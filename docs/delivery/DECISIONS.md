@@ -2079,7 +2079,7 @@ Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions
   | All modes | "Ask me about…", "The best advice I've been given…", "Right now I'm learning…" |
   | Business only | "At work, I'm best at…", "I'd love to collaborate on…" |
 
-- **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The editor says "Answer up to 3" and disables the rest once three are answered.
+- **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The count and the save run under the member's lifecycle lease (PR 662 review), so two new answers sent at once from two devices can't pass the limit together. The editor says "Answer up to 3" and disables the rest once three are answered.
 - **On profiles:** prompts appear with the other details, question and answer, in catalogue order. They are never used for discovery, ranking or scores.
 - **Migration** `ProfilePromptRemoval` adds the prompt ids to `content_removal_guard()`'s list of free-text details. Down restores the D463 guard.
 
