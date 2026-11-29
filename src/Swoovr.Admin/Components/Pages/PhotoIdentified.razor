@@ -1,10 +1,11 @@
+@page "/photo-verified"
 @page "/media/photo-identified"
 @inject AdminClient Admin
 @inject NavigationManager Navigation
-<PageTitle>Photo Identified — Swoovr admin</PageTitle>
+<PageTitle>Photo Verified — Swoovr admin</PageTitle>
 @* D424/D427/D452 (issue 530): one photo of the member holding the code and date, compared with the public profile photos they
    had when they sent it. Approve awards Photo Verified for 12 months; it never means ID Verified. Support and Admin. *@
-<MediaTabs Active="photo-identified" Title="Photo Identified" Description="Photo Verified requests: one photo holding the code and date, compared with the member's profile photos." />
+<MediaTabs Active="photo-identified" Title="Photo Verified" Description="Members asking for Photo Verified: one photo holding the code and date, compared with their profile photos." />
 @if (message is not null) { <p class="notice" role="status" data-result="@resultCode">@message</p> }
 @if (notice is null && loadError is null)
 {
@@ -12,6 +13,14 @@
         <div class="ui-stat"><strong>@items.Count</strong><span>Waiting</span></div>
         <div class="ui-stat"><strong>@(items.Count == 0 ? "—" : Ago(items[0].SubmittedAt))</strong><span>Oldest waiting</span></div>
     </div>
+}
+@if (summary is { } counts && (counts.Checking > 0 || counts.Hidden > 0))
+{
+    @* D461 (issue 643): say why a request a member has sent may not be listed here. *@
+    <ul class="photo-identified-notes" data-photo-verified-notes>
+        @if (counts.Checking > 0) { <li data-photo-verified-checking="@counts.Checking">@AdminText.PhotoVerifiedChecking(counts.Checking)</li> }
+        @if (counts.Hidden > 0) { <li data-photo-verified-hidden="@counts.Hidden">@AdminText.PhotoVerifiedHidden(counts.Hidden)</li> }
+    </ul>
 }
 @if (notice is not null)
 {
@@ -29,7 +38,7 @@
     </section>
 }
 else if (loadError is not null) { <div class="ui-empty"><strong>Not available</strong>@loadError</div> }
-else if (items.Count == 0) { <div class="ui-empty" data-photo-identified="none"><strong>Nothing waiting</strong>Photo Verified requests appear here.</div> }
+else if (items.Count == 0) { <div class="ui-empty" data-photo-identified="none"><strong>Nothing waiting for you</strong>Photo Verified requests appear here once their photo passes the automatic checks.</div> }
 else
 {
     <ul class="photo-identified-list" data-photo-identified="@items.Count">
@@ -83,6 +92,7 @@ else
     private string? message, resultCode, loadError;
     /// <summary>Set while the reviewer's safety acknowledgement is missing or expired (the notice text and version).</summary>
     private MediaReviewQueue? notice;
+    private PhotoVerifiedSummary? summary;
     private const string AckRequired = "media-safety-ack-required";
 
     /// <summary>Staff labels for PhotoVerificationPolicy.Reasons; the member sees their own wording.</summary>
@@ -95,6 +105,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        summary = (await Admin.PhotoVerifiedSummaryAsync()).Value;
         var result = await Admin.PhotoIdentifiedAsync();
         items = result.Value ?? [];
         (notice, loadError) = (null, null);
@@ -106,7 +117,7 @@ else
     {
         if (Field("confirmed") != "on") { (message, resultCode) = ("Tick \u201cI understand\u201d first.", "ack-confirm"); await OnInitializedAsync(); return; }
         var result = await Admin.AcknowledgePhotoSafetyAsync(notice?.NoticeVersion ?? "", true);
-        if (result.Ok) { Navigation.NavigateTo("/media/photo-identified", forceLoad: true); return; }
+        if (result.Ok) { Navigation.NavigateTo("/photo-verified", forceLoad: true); return; }
         (message, resultCode) = (result.Code == "invalid-safety-ack" ? "The safety notice changed. Read the current notice and acknowledge it again." : AdminText.Refusal(result.Status, result.Code), result.Code ?? "failed");
         await OnInitializedAsync();
     }
@@ -117,7 +128,7 @@ else
         var reason = decision == "reject" ? Field("reason") : null;
         if (decision == "reject" && string.IsNullOrEmpty(reason)) { (message, resultCode) = ("Choose a reason.", "reason-required"); return; }
         var result = await Admin.DecidePhotoIdentifiedAsync(id, decision, reason);
-        if (result.Ok) { Navigation.NavigateTo("/media/photo-identified?decided=" + decision, forceLoad: true); return; }
+        if (result.Ok) { Navigation.NavigateTo("/photo-verified?decided=" + decision, forceLoad: true); return; }
         if (result.Code == AckRequired) { (message, resultCode) = ("Your safety acknowledgement ran out. Acknowledge the notice again, then decide.", AckRequired); await OnInitializedAsync(); return; }
         (message, resultCode) = (result.Code == ProblemCodes.PhotoVerificationStale ? "Their profile photos changed. Reject it as \"Profile photos changed\"." : AdminText.Refusal(result.Status, result.Code), result.Code ?? "failed");
         await OnInitializedAsync();

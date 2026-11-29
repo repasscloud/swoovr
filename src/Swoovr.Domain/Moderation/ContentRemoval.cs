@@ -15,6 +15,8 @@ public sealed class ContentRemoval
     public string Field {get;set;}="";
     public string? ModeId {get;set;}
     public Guid? MessageId {get;set;}
+    /// <summary>D463: what a profile-detail (the detail id) or photo-caption (the photo id) removal names; null otherwise.</summary>
+    public string? Target {get;set;}
     public DateTimeOffset RemovedAt {get;set;}
     /// <summary>Cleared only by guarded case-content disposal; minimal decision metadata has its separate clock.</summary>
     public byte[]? SealedSnapshot {get;set;}
@@ -34,9 +36,13 @@ public static class ContentRemovalPolicy
         try{return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(Hash(source)),Convert.FromHexString(expected));}
         catch(FormatException){return false;}
     }
-    public static bool ValidTarget(string field,string? mode,Guid? message)=>field switch
+    public static bool ValidTarget(string field,string? mode,Guid? message,string? target=null)=>(target is null||field is "profile-detail" or "photo-caption")&&field switch
     {
         "about"=>mode is null&&message is null,
+        // D463 (#448): one free-text profile detail, named by its catalogue id.
+        "profile-detail"=>mode is null&&message is null&&ProfileAttributes.Find(target) is{Kind:AttributeKind.Text},
+        // D463 (#569): one photo's caption, named by the photo.
+        "photo-caption"=>mode is null&&message is null&&Guid.TryParse(target,out var photo)&&photo!=Guid.Empty&&target==photo.ToString("D"),
         // Issue 389 (D382): the text picture.
         "picture-text"=>mode is null&&message is null,
         "mode-about"=>mode is not null&&ConnectionModeIds.All.Contains(mode)&&message is null,

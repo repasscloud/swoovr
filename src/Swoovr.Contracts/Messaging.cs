@@ -21,7 +21,17 @@ public sealed record ConversationView(Guid Id, PersonSummary Person, DateTimeOff
 /// not-accepted when it couldn't be delivered; the recipient then never sees the message at all.
 /// </summary>
 public sealed record MessageView(Guid Id, Guid ConversationId, bool Mine, string Kind, string Text, DateTimeOffset SentAt, bool CanDelete, bool Deleted = false,
-    PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null);
+    PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null, SharedAlbumCard? Album = null);
+
+/// <summary>
+/// D470 (#653, F4): an "album" message's card. Open is whether it can be opened now (for the recipient: shared, not stopped and
+/// the gate holds; for the owner: not stopped). Photos is how many this viewer would see; never which ones are hidden or why.
+/// </summary>
+public sealed record SharedAlbumCard(Guid ShareId, string Name, int Photos, bool Open, bool Stopped);
+
+/// <summary>D470: a shared album as its viewer sees it. Links are short-lived; the recipient's are checked again when served.</summary>
+public sealed record SharedAlbumView(Guid ShareId, string Name, bool Mine, IReadOnlyList<SharedAlbumPhoto> Photos);
+public sealed record SharedAlbumPhoto(Guid Id, string Link, bool Explicit);
 
 /// <summary>
 /// Issue 544 (D455): a "location" message's place: the exact point the sender chose (5 decimal places) and an optional label.
@@ -31,6 +41,15 @@ public sealed record ChatLocationView(double Latitude, double Longitude, string?
 
 /// <summary>Issue 543 (D456): send one of my own approved library photos in a chat.</summary>
 public sealed record LibraryPhoto(Guid? PhotoId);
+
+/// <summary>D466 (#543, #431 §4): send one photo from one of my own albums.</summary>
+public sealed record AlbumPhoto(Guid? AlbumId, Guid? PhotoId);
+
+/// <summary>
+/// D466: one of my albums I may send from in this chat (shared in a mode we're connected in). ExplicitAccepted is whether its
+/// explicit photos may be sent to this person now; it says no more than a refused send would (never which check failed).
+/// </summary>
+public sealed record ChatAlbumOption(Guid Id, string Name, bool ExplicitAccepted, Guid? SharedHere = null);
 
 /// <summary>Issue 544: share one place in a chat. Label is optional, one line of up to 80 characters.</summary>
 public sealed record ShareLocation(double? Latitude, double? Longitude, string? Label);

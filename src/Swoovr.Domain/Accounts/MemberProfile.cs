@@ -114,6 +114,8 @@ public sealed class MemberProfile
     public DateTimeOffset? OnboardingCompletedAt { get; set; }
     /// <summary>Issue 566: when the member closed the Explore notice. Once set it never shows again, on any device.</summary>
     public DateTimeOffset? ExploreNoticeDismissedAt { get; set; }
+    /// <summary>D468 (#644): how this member reads and enters measurements: "metric" (default) or "imperial".</summary>
+    public string Units { get; set; } = MeasurementUnits.Metric;
     /// <summary>D382: the optional onboarding steps the member continued past (<see cref="ProfileOnboarding.About"/>, <see cref="ProfileOnboarding.Identity"/>).</summary>
     public List<string> OnboardingSteps { get; set; } = [];
     /// <summary>

@@ -2,8 +2,16 @@ using System.Text.Json;
 
 namespace Swoovr.Domain;
 
+/// <summary>D468 (#644): a member's measurement units. Values are always stored metric; each viewer reads their own.</summary>
+public static class MeasurementUnits
+{
+    public const string Metric = "metric", Imperial = "imperial";
+    public static bool Valid(string? units) => units is Metric or Imperial;
+}
+
 /// <summary>How an attribute's value is shaped.</summary>
-public enum AttributeKind { Single, Multi, Boolean, Measure }
+/// <summary>How an attribute's value is shaped. Text (D463) is a short free-text answer, screened like About me.</summary>
+public enum AttributeKind { Single, Multi, Boolean, Measure, Text }
 
 /// <summary>One selectable option: a stable id (never shown) and its English label (a localisation key later).</summary>
 public sealed record AttributeOption(string Id, string Label, bool Deprecated = false);
@@ -32,10 +40,12 @@ public sealed class ProfileAttributeValue
     public List<string> Modes { get; set; } = [];
     public int CatalogueVersion { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>D463: for a free-text detail, the text-review revision of the current text (TextHarmQueue); null otherwise.</summary>
+    public Guid? TextRevision { get; set; }
 }
 
-/// <summary>Why a value can't be saved.</summary>
-public enum AttributeRefusal { None, Unknown, Unavailable, InvalidValue, InvalidModes }
+/// <summary>Why a value can't be saved. ContactDetails (D463): a free-text answer with a phone number, email, link or handle.</summary>
+public enum AttributeRefusal { None, Unknown, Unavailable, InvalidValue, InvalidModes, ContactDetails }
 
 /// <summary>
 /// Issue 448 (owner decision, 27 November 2026; D457): optional, typed profile details. Every detail is optional, stored
@@ -48,6 +58,8 @@ public static class ProfileAttributes
     /// <summary>Raised when options or details change; stored with each value so older answers stay readable.</summary>
     public const int Version = 1;
     public const int MaxMulti = 12;
+    /// <summary>D464 (#450): at most this many prompts answered, each up to PromptMax characters.</summary>
+    public const int MaxPrompts = 3, PromptMax = 300;
     public static readonly IReadOnlyList<string> AllModes = ["dating", "friends", "activities", "business"];
     private static readonly IReadOnlyList<string> Social = ["dating", "friends", "activities"];
     private static readonly IReadOnlyList<string> DatingOnly = ["dating"];
@@ -64,11 +76,14 @@ public static class ProfileAttributes
     private static AttributeDefinition Multi(string id, string category, string label, IReadOnlyList<string> modes, List<AttributeOption> options, int max = MaxMulti, bool sensitive = false) =>
         new(id, category, label, AttributeKind.Multi, options, modes, sensitive, max);
     private static AttributeDefinition Flag(string id, string category, string label, IReadOnlyList<string> modes) => new(id, category, label, AttributeKind.Boolean, YesNo, modes);
+    /// <summary>D463: a short free-text answer of up to <paramref name="max"/> characters (Max is the length, not a number).</summary>
+    private static AttributeDefinition FreeText(string id, string category, string label, IReadOnlyList<string> modes, int max) =>
+        new(id, category, label, AttributeKind.Text, [], modes, Max: max);
 
     /// <summary>Categories in display order, with their headings.</summary>
     public static readonly IReadOnlyList<(string Id, string Label)> Categories =
     [
-        ("appearance", "Appearance"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
+        ("prompts", "Prompts"), ("appearance", "Appearance"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
         ("personality", "Personality"), ("interests", "Interests"), ("background", "Culture and languages"), ("work", "Education and work"),
         ("beliefs", "Beliefs and values"), ("astrology", "Astrology"), ("communication", "Communication"), ("availability", "Availability"),
         ("accessibility", "Accessibility"),
@@ -91,6 +106,19 @@ public static class ProfileAttributes
     /// <summary>The catalogue, in display order within each category.</summary>
     public static readonly IReadOnlyList<AttributeDefinition> All =
     [
+        // D464 (#450): prompts, free-text answers screened like About me; a member answers at most MaxPrompts of them.
+        FreeText("prompt-weekend", "prompts", "A perfect weekend looks like…", Social, PromptMax),
+        FreeText("prompt-looking-for", "prompts", "I'm looking for someone who…", DatingOnly, PromptMax),
+        FreeText("prompt-green-flag", "prompts", "A green flag for me is…", DatingOnly, PromptMax),
+        FreeText("prompt-ask-me", "prompts", "Ask me about…", AllModes, PromptMax),
+        FreeText("prompt-advice", "prompts", "The best advice I've been given…", AllModes, PromptMax),
+        FreeText("prompt-learning", "prompts", "Right now I'm learning…", AllModes, PromptMax),
+        FreeText("prompt-pleasures", "prompts", "My simple pleasures…", Social, PromptMax),
+        FreeText("prompt-together", "prompts", "Let's do this together…", Social, PromptMax),
+        FreeText("prompt-friends-say", "prompts", "My friends would describe me as…", Social, PromptMax),
+        FreeText("prompt-debate", "prompts", "An opinion I'll happily debate…", Social, PromptMax),
+        FreeText("prompt-best-at", "prompts", "At work, I'm best at…", ["business"], PromptMax),
+        FreeText("prompt-collaborate", "prompts", "I'd love to collaborate on…", ["business"], PromptMax),
         // Appearance (identity details — age, gender, pronouns, orientation — stay in their own model, D138).
         new("height", "appearance", "Height", AttributeKind.Measure, [], AllModes, Min: 120, Max: 230, Unit: "cm"),
         new("weight", "appearance", "Weight", AttributeKind.Measure, [], Social, Sensitive: true, Min: 30, Max: 300, Unit: "kg"),
@@ -125,6 +153,9 @@ public static class ProfileAttributes
         Multi("affection", "relationships", "Affection style", DatingOnly, L(("words", "Kind words"), ("time", "Time together"), ("gifts", "Thoughtful gifts"), ("help", "Helping out"), ("touch", "Physical affection")), 3),
         Multi("date-activities", "relationships", "Favourite dates", DatingOnly, L(("coffee", "Coffee"), ("drinks", "Drinks"), ("dinner", "Dinner"), ("walk", "A walk"), ("outdoors", "Something outdoors"), ("show", "A show or gig"), ("museum", "A gallery or museum"), ("active", "Something active")), 5),
         Single("long-distance", "relationships", "Long distance", DatingOnly, L(("yes", "Open to long distance"), ("no", "Prefers someone nearby"), ("maybe", "Maybe, for the right person"))),
+        // D463 (#448 free text): short answers, screened like About me and published per mode like every detail.
+        FreeText("ideal-first-date", "relationships", "Ideal first date", DatingOnly, 200),
+        FreeText("deal-breakers", "relationships", "Deal breakers", DatingOnly, 200),
         // Personality.
         Multi("traits", "personality", "Personality", Social, L(("adventurous", "Adventurous"), ("calm", "Calm"), ("curious", "Curious"), ("easygoing", "Easygoing"), ("funny", "Funny"), ("kind", "Kind"), ("organised", "Organised"), ("outgoing", "Outgoing"), ("thoughtful", "Thoughtful"), ("creative", "Creative"), ("ambitious", "Ambitious"), ("loyal", "Loyal")), 5),
         Single("social-energy", "personality", "Social energy", Social, L(("introvert", "Introvert"), ("ambivert", "Somewhere in between"), ("extrovert", "Extrovert"))),
@@ -133,6 +164,9 @@ public static class ProfileAttributes
         Multi("weekends", "personality", "Weekends", Social, L(("outdoors", "Outdoors"), ("social", "Catching up with friends"), ("relaxing", "Relaxing at home"), ("sport", "Sport"), ("exploring", "Exploring somewhere new"), ("working", "Working on projects")), 3),
         // Interests: shared interests (#452) compare these ids only.
         Multi("interests", "interests", "Interests", AllModes, Interests),
+        FreeText("favourite-music", "interests", "Favourite music", Social, 150),
+        FreeText("favourite-films", "interests", "Favourite films", Social, 150),
+        FreeText("favourite-tv", "interests", "Favourite TV", Social, 150),
         // Culture and languages.
         Single("ethnicity", "background", "Ethnicity", Social, [], sensitive: true),
         Single("nationality", "background", "Nationality", Social, [], sensitive: true),
@@ -140,6 +174,7 @@ public static class ProfileAttributes
         Multi("languages-learning", "background", "Learning", AllModes, Languages, 4),
         // Education and work.
         Single("education", "work", "Education", AllModes, WithPreferNot(("school", "High school"), ("trade", "Trade or TAFE"), ("bachelor", "Bachelor's degree"), ("postgraduate", "Postgraduate degree"), ("studying", "Studying now"))),
+        FreeText("occupation", "work", "Occupation", AllModes, 60),
         // Beliefs and values: unavailable until reviewed (#448 §5).
         Single("religion", "beliefs", "Religion", Social, [], sensitive: true),
         Single("spirituality", "beliefs", "Spirituality", Social, [], sensitive: true),
@@ -155,6 +190,8 @@ public static class ProfileAttributes
         Flag("voice-calls", "communication", "Open to voice calls", AllModes),
         Flag("video-calls", "communication", "Open to video calls", AllModes),
         Flag("arranged-meetings", "communication", "Prefers arranged meet-ups to spontaneous ones", AllModes),
+        // D463 (#570): boundaries inform people; they never block a message.
+        FreeText("communication-boundaries", "communication", "Boundaries", AllModes, 200),
         // Availability (#571): general availability only; trips stay in the travel subsystem.
         Multi("availability", "availability", "Usually free", AllModes, L(("weekdays", "Weekdays"), ("weekday-evenings", "Weekday evenings"), ("weekends", "Weekends"), ("daytime", "Daytime"), ("evenings", "Evenings"), ("flexible", "Flexible"), ("arranged", "By arrangement")), 7),
         Multi("travel-interests", "availability", "Travel interests", Social, L(("beach", "Beaches"), ("cities", "Cities"), ("nature", "Nature"), ("food", "Food"), ("culture", "Culture"), ("road-trips", "Road trips")), 4),
@@ -195,11 +232,44 @@ public static class ProfileAttributes
                 canonical = value.GetBoolean() ? "true" : "false"; return AttributeRefusal.None;
             case AttributeKind.Measure when value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n >= definition.Min && n <= definition.Max:
                 canonical = n.ToString(System.Globalization.CultureInfo.InvariantCulture); return AttributeRefusal.None;
+            case AttributeKind.Text when value.ValueKind == JsonValueKind.String:
+                // D463: one trimmed line or a few, no control characters, within the detail's length, no contact details.
+                var text = CleanText(value.GetString());
+                if (text is null || text.Length > definition.Max || text.Any(c => char.IsControl(c) && c != '\n')) return AttributeRefusal.InvalidValue;
+                if (PictureTextPolicy.ContactDetails(text)) return AttributeRefusal.ContactDetails;
+                canonical = JsonSerializer.Serialize(text); return AttributeRefusal.None;
             default: return AttributeRefusal.InvalidValue;
         }
     }
 
-    /// <summary>The option ids a stored value holds (empty for a yes/no or a measure).</summary>
+    /// <summary>D463: free text trimmed, line endings as \n, at most two blank-free line breaks in a row; null when empty.</summary>
+    public static string? CleanText(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var lines = value.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(l => l.Trim());
+        var text = string.Join('\n', lines);
+        while (text.Contains("\n\n\n", StringComparison.Ordinal)) text = text.Replace("\n\n\n", "\n\n", StringComparison.Ordinal);
+        return text.Trim();
+    }
+
+    /// <summary>D463: a free-text value's text, or null when the value isn't a string.</summary>
+    public static string? TextOf(string json)
+    {
+        try { using var doc = JsonDocument.Parse(json); return doc.RootElement.ValueKind == JsonValueKind.String ? doc.RootElement.GetString() : null; }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>
+    /// D463: the text-review source id of one member's free-text detail: stable for the account and detail, so a review
+    /// finding names exactly one detail and a later removal can be matched to it.
+    /// </summary>
+    public static Guid TextSourceId(Guid account, string detail)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"swoovr:profile-detail:{account:D}:{detail}"));
+        return new Guid(hash.AsSpan(0, 16));
+    }
+
+    /// <summary>The option ids a stored value holds (empty for a yes/no, a measure or free text).</summary>
     public static IReadOnlyList<string> OptionIds(string json)
     {
         try
@@ -219,7 +289,7 @@ public static class ProfileAttributes
     /// The labels a viewer reads for one published value, or null when it isn't shown: unknown, unavailable (a sensitive or
     /// retired detail), not published in this mode, or not valid for it. "Prefer not to say" is shown as the member chose it.
     /// </summary>
-    public static IReadOnlyList<string>? Shown(ProfileAttributeValue value, string mode)
+    public static IReadOnlyList<string>? Shown(ProfileAttributeValue value, string mode, string? units = null)
     {
         var definition = Find(value.AttributeId);
         if (definition is null || !definition.Available || !definition.Modes.Contains(mode) || !value.Modes.Contains(mode)) return null;
@@ -227,7 +297,9 @@ public static class ProfileAttributes
         {
             case AttributeKind.Boolean: return value.Value == "true" ? ["Yes"] : value.Value == "false" ? ["No"] : null;
             case AttributeKind.Measure:
-                return int.TryParse(value.Value, out var n) ? [definition.Unit == "cm" ? Height(n) : $"{n} {definition.Unit}"] : null;
+                // D468: in the viewer's units; with none given (moderation snapshots), both.
+                return int.TryParse(value.Value, out var n) ? [definition.Unit == "cm" ? Height(n, units) : $"{n} {definition.Unit}"] : null;
+            case AttributeKind.Text: return TextOf(value.Value) is { Length: > 0 } text ? [text] : null;
             default:
                 var labels = OptionIds(value.Value).Select(id => definition.Options.FirstOrDefault(o => o.Id == id)?.Label).Where(l => l is not null).Select(l => l!).ToList();
                 return labels.Count == 0 ? null : labels;
@@ -248,9 +320,17 @@ public static class ProfileAttributes
     }
 
     /// <summary>"178 cm (5′10″)": both units from the canonical centimetres.</summary>
-    public static string Height(int centimetres)
+    public static string Height(int centimetres, string? units = null)
     {
         var inches = (int)Math.Round(centimetres / 2.54);
-        return $"{centimetres} cm ({inches / 12}′{inches % 12}″)";
+        return units switch
+        {
+            MeasurementUnits.Metric => $"{centimetres} cm",
+            MeasurementUnits.Imperial => $"{inches / 12}′{inches % 12}″",
+            _ => $"{centimetres} cm ({inches / 12}′{inches % 12}″)",
+        };
     }
+
+    /// <summary>D468: feet and inches entered by an imperial member, as the stored whole centimetres.</summary>
+    public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);
 }

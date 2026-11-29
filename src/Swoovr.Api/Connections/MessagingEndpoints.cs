@@ -130,11 +130,24 @@ public static partial class MessagingEndpoints
             var links = accounts.Services.GetRequiredService<Media.MediaLinks>();
             // Issue 545: each meet-up card with its current state.
             var meetups = await MeetupsForAsync(db, conversation, page, me, now, cancellationToken);
+            var albums = await AlbumCardsAsync(db, page, me, cancellationToken); // D470
             // D423 (182.4): their explicit photos load only while this member may receive them now, in an open conversation.
             var otherId = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
-            var explicitAllowed = conversation.ClosedAt is null && media.Values.Any(i => i.AccountId != me && i.ContentRating == ContentRating.Explicit)
-                && await ExplicitChat.AllowedAsync(db, otherId, me, cancellationToken);
-            return Results.Ok(new MessagePage(page.Select(m => View(m, me, now, media.GetValueOrDefault(m.MediaId ?? Guid.Empty), links, meetups.GetValueOrDefault(m.Id), explicitAllowed)).ToList(),
+            // D466: a photo sent from an album is checked with its album (still the sender's, still in the mode the switch is on for).
+            var explicitAllowed = new Dictionary<Guid, bool>();
+            var directAllowed = false;
+            if (conversation.ClosedAt is null)
+                foreach (var source in media.Values.Where(i => i.AccountId != me && i.ContentRating == ContentRating.Explicit).Select(i => i.SourceAlbumId).Distinct())
+                {
+                    var allowed = await ExplicitChat.AllowedAsync(db, otherId, me, cancellationToken, source);
+                    if (source is { } album) explicitAllowed[album] = allowed; else directAllowed = allowed;
+                }
+            bool ExplicitAllowed(MediaItem? item) => item?.SourceAlbumId is { } album ? explicitAllowed.GetValueOrDefault(album) : directAllowed;
+            return Results.Ok(new MessagePage(page.Select(m =>
+                {
+                    var item = media.GetValueOrDefault(m.MediaId ?? Guid.Empty);
+                    return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item), albums.GetValueOrDefault(m.Id));
+                }).ToList(),
                 rows.Count > MessagingPolicy.PageSize, page.LastOrDefault()?.SentAt, firstUnread));
         });
 
@@ -284,6 +297,40 @@ public static partial class MessagingEndpoints
             return await SendChatPhotoAsync(id, bytes, current, accounts, hub, clock, cancellationToken);
         });
 
+        // D466 (#543, #431 §4): my albums I may send from in this chat (shared in a mode we're connected in), and whether their
+        // explicit photos may go to this person now. The photos themselves come from my own photos list.
+        api.MapGet("/conversations/{id:guid}/albums", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (db, me) = (accounts.Db!, current!.Account!.Id);
+            var conversation = await OpenAsync(db, id, me, cancellationToken);
+            if (conversation is null) return NotAvailable();
+            var other = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
+            var options = new List<ChatAlbumOption>();
+            foreach (var album in await db.PhotoAlbums.AsNoTracking().Where(a => a.AccountId == me).OrderBy(a => a.CreatedAt).ToListAsync(cancellationToken))
+                if (await ExplicitChat.AlbumSharedAsync(db, me, other, album.Id, cancellationToken))
+                    options.Add(new ChatAlbumOption(album.Id, album.Name, await ExplicitChat.AllowedAsync(db, me, other, cancellationToken, album.Id),
+                        // D470: the share of this album in this chat, while it isn't stopped.
+                        await db.AlbumShares.Where(s => s.AlbumId == album.Id && s.ConversationId == id && s.StoppedAt == null).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken)));
+            return Results.Ok(options);
+        });
+
+        // D466 (#543, #431 §4): send one photo from one of my albums. An approved album photo isn't screened again and appears at
+        // once, as a chat copy that keeps its rating. An explicit one goes only where ExplicitChat.AllowedAsync says so for this
+        // album now; otherwise 409 explicit-not-accepted and nothing exists for the recipient. Every other chat photo rule applies.
+        api.MapPost("/conversations/{id:guid}/photos/album", async (Guid id, AlbumPhoto request, ClaimsPrincipal user, AccountResolver accounts, IHubContext<MessagesHub> hub,
+            TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
+            if (current!.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+            if (await OpenAsync(accounts.Db!, id, current!.Account!.Id, cancellationToken) is null) return NotAvailable();
+            if (request.AlbumId is not { } album || request.PhotoId is not { } photo) return AlbumPhotoNotFound();
+            return await SendChatPhotoAsync(id, null, current, accounts, hub, clock, cancellationToken, (album, photo));
+        });
+
         // D213: the closure, mode changes, farewell, system event and audit commit together; retries are harmless.
         api.MapPost("/conversations/{id:guid}/end", async (Guid id, EndConversation request, ClaimsPrincipal user, AccountResolver accounts, IHubContext<MessagesHub> hub,
             TimeProvider clock, CancellationToken cancellationToken) =>
@@ -357,8 +404,9 @@ public static partial class MessagingEndpoints
     }
 
     /// <summary>#41: a chat photo's bytes, after the request is read: every send rule, the daily limit, then the upload pipeline (screening deferred).</summary>
-    private static async Task<IResult> SendChatPhotoAsync(Guid id, byte[] upload, CurrentAccount current, AccountResolver accounts, IHubContext<MessagesHub> hub,
-        TimeProvider clock, CancellationToken cancellationToken)
+    /// <param name="fromAlbum">D466: instead of <paramref name="upload"/>, one of the sender's album photos (a chat copy, not screened again).</param>
+    private static async Task<IResult> SendChatPhotoAsync(Guid id, byte[]? upload, CurrentAccount current, AccountResolver accounts, IHubContext<MessagesHub> hub,
+        TimeProvider clock, CancellationToken cancellationToken, (Guid Album, Guid Photo)? fromAlbum = null)
     {
         var (db, me, now) = (accounts.Db!, current.Account!.Id, clock.GetUtcNow());
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
@@ -384,7 +432,26 @@ public static partial class MessagingEndpoints
         if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
         if (await db.MediaItems.CountAsync(i => i.AccountId == me && i.Purpose == AttachmentPolicy.Purpose && i.CreatedAt > now - AttachmentPolicy.Day, cancellationToken) >= AttachmentPolicy.PerDay)
             return Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.AttachmentLimit, $"You can send up to {AttachmentPolicy.PerDay} photos a day.");
-        var (item, error) = await pipeline.UploadAsync(me, upload, null, now, cancellationToken, conversation.Id, deferScreening: true);
+        MediaItem? item;
+        var error = MediaUploadError.None;
+        if (fromAlbum is { } pick)
+        {
+            var source = await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == pick.Photo && i.AccountId == me, cancellationToken);
+            var inAlbum = await db.PhotoAlbumItems.AnyAsync(e => e.AlbumId == pick.Album && e.MediaId == pick.Photo
+                && db.PhotoAlbums.Any(a => a.Id == pick.Album && a.AccountId == me), cancellationToken);
+            if (source is null || !AttachmentPolicy.FromAlbum(source, me, inAlbum)) return AlbumPhotoNotFound();
+            // D466 (#431 §4): every failing case of the explicit gate is the same neutral refusal, and nothing is created.
+            if (AttachmentPolicy.InheritedRating(source) == ContentRating.Explicit)
+            {
+                if (!await ExplicitChat.AllowedAsync(db, me, other, cancellationToken, pick.Album))
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.ExplicitNotAccepted, "Recipient does not allow adult content.");
+            }
+            else if (!await ExplicitChat.AlbumSharedAsync(db, me, other, pick.Album, cancellationToken))
+                return Problem(StatusCodes.Status409Conflict, ProblemCodes.AlbumNotShared, "This album isn't shared in a mode you're connected in.");
+            item = await pipeline.CopyForChatAsync(source, pick.Album, conversation.Id, now, cancellationToken);
+            if (item is null) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
+        }
+        else (item, error) = await pipeline.UploadAsync(me, upload!, null, now, cancellationToken, conversation.Id, deferScreening: true);
         if (error != MediaUploadError.None) return error switch
         {
             MediaUploadError.TooBig => Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Photos can be up to 10 MB."),
@@ -403,11 +470,20 @@ public static partial class MessagingEndpoints
         // The message exists from now, for the sender only; LastMessageAt moves when the recipient can see it.
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Photo, Body = "", SentAt = now, MediaId = item!.Id };
         db.Messages.Add(message);
+        // PR 667 review: an album copy is published at once, so the explicit gate is checked again here, in the same save.
+        if (fromAlbum is not null) await ExplicitChat.RefuseUnlessAllowedAsync(db, message, other, item, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (fromAlbum is not null)
+        {
+            // D466: already approved, so it is delivered now (the explicit gate is checked once more on the way, as for any chat photo).
+            if (frees) await PushReleasedAsync(hub, [(id, other)], cancellationToken);
+            await AttachmentChangedAsync(accounts.Services, item, now, cancellationToken);
+            return Results.Created($"/api/messages/{message.Id}", View(message, me, now, item, accounts.Services.GetRequiredService<Media.MediaLinks>()));
+        }
         pipeline.ScheduleScreening(item!.Id);
         var view = View(message, me, now, item);
         await BetaMessageAudience.SendAsync(accounts.Services,me,view,cancellationToken);
@@ -445,10 +521,10 @@ public static partial class MessagingEndpoints
     public static async Task<int> UnansweredCountAsync(SwoovrDbContext db, Guid conversation, Guid sender, Guid recipient, int cap, CancellationToken cancellationToken)
     {
         var lastReply = await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == recipient
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album))
             .MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken);
         return await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == sender
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location) && (lastReply == null || m.SentAt > lastReply))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album) && (lastReply == null || m.SentAt > lastReply))
             .Take(cap).CountAsync(cancellationToken);
     }
 
@@ -468,7 +544,7 @@ public static partial class MessagingEndpoints
         // D423 (#546): an explicit photo goes only to an eligible recipient, checked now. Otherwise it never reaches them (no
         // message, notification, count or link) and only the sender learns it wasn't delivered, in neutral words.
         if (conversation is not null && item.ContentRating == ContentRating.Explicit && message.ExplicitRefusedAt is null
-            && !await ExplicitChat.AllowedAsync(db, message.SenderAccountId, other, cancellationToken))
+            && !await ExplicitChat.AllowedAsync(db, message.SenderAccountId, other, cancellationToken, item.SourceAlbumId))
         {
             message.ExplicitRefusedAt = now;
             Audit.Record(db, now, null, "system", "message.explicit-refused", "message", message.Id.ToString());
@@ -493,6 +569,8 @@ public static partial class MessagingEndpoints
         catch { await transaction.DisposeAsync(); throw; }
     }
 
+    private static IResult AlbumPhotoNotFound() => Problem(StatusCodes.Status404NotFound, ProblemCodes.PhotoNotFound, "Choose an approved photo from one of your albums.");
+
     private static IResult NotAvailable() => Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That conversation isn't available.");
 
     /// <summary>#300 (D380): neutral, never the recipient's number, never another channel. Clients say the same (Swoovr.Client.MessageText).</summary>
@@ -506,8 +584,9 @@ public static partial class MessagingEndpoints
     /// </summary>
     /// <param name="explicitAllowed">D423: the caller checked <see cref="ExplicitChat.AllowedAsync"/> for this viewer as the
     /// recipient now; without it an explicit photo gets no link for them (the sender always sees their own).</param>
+    /// <param name="album">D470: an "album" message's card for this viewer (<see cref="AlbumCardsAsync"/>).</param>
     public static MessageView View(Message message, Guid viewer, DateTimeOffset now, MediaItem? media = null, Media.MediaLinks? links = null, MeetupView? meetup = null,
-        bool explicitAllowed = false)
+        bool explicitAllowed = false, SharedAlbumCard? album = null)
     {
         // PR 583 review: removing a meet-up's note keeps its card and controls (the note reads "Removed by Swoovr."), so the plan
         // can still be answered and never blocks the chat's next invitation.
@@ -534,7 +613,8 @@ public static partial class MessagingEndpoints
         var text = message.Kind == MessageKind.Location ? place?.Label ?? "" : MessagingPolicy.VisibleText(message);
         return new(message.Id, message.ConversationId, message.SenderAccountId == viewer, Wire(message.Kind), text, message.SentAt,
             MessagingPolicy.MayDeleteForBoth(message, viewer, now), message.DeletedAt is not null, photo, state, meetup, explicitPhoto ? true : null,
-            place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label));
+            place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label),
+            message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null);
     }
 
     private static async Task<Dictionary<Guid, MediaItem>> MediaForAsync(SwoovrDbContext db, IEnumerable<Message> messages, CancellationToken cancellationToken)

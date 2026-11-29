@@ -1,0 +1,21 @@
+@* D470 (issue 653, F4): a whole album shared in this chat. It opens the photos that were in it when it was shared, for as long
+   as the owner keeps sharing it and the gate holds; the owner can stop sharing from here or from the album page. *@
+<div class="location-card" data-album-share="@Card.ShareId" data-album-share-open="@(Card.Open ? "true" : "false")">
+    <p class="meetup-kicker"><Icon Name="image" Size="14" />Album</p>
+    <p class="meetup-title" data-album-share-name>@Card.Name</p>
+    @if (Card.Open)
+    {
+        <p class="meetup-line" data-album-share-count>@(Card.Photos == 1 ? "1 photo" : $"{Card.Photos} photos")</p>
+        <div class="meetup-actions">
+            <a class="button button-secondary meetup-button" href="/shared-albums/@Card.ShareId" data-album-share-view>Open album</a>
+            @if (Mine) { <button type="button" class="button button-secondary meetup-button" disabled="@Busy" @onclick="() => Stop.InvokeAsync()" data-album-share-stop>Stop sharing</button> }
+        </div>
+    }
+    else { <p class="meetup-line" data-album-share-closed>@(Card.Stopped ? "No longer shared." : "This album isn't available.")</p> }
+</div>
+@code {
+    [Parameter, EditorRequired] public SharedAlbumCard Card { get; set; } = default!;
+    [Parameter] public bool Mine { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback Stop { get; set; }
+}

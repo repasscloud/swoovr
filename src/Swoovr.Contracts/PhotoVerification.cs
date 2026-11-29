@@ -16,5 +16,10 @@ public sealed record PhotoVerificationCodeRequest(DateOnly Date);
 public sealed record PhotoIdentifiedItem(Guid Id, Guid AccountId, string? DisplayName, string Code, DateOnly WrittenDate, DateTimeOffset SubmittedAt,
     string? Evidence, IReadOnlyList<PhotoView> ProfilePhotos, bool ProfilePhotosChanged);
 
+/// <summary>D461 (#643): what the staff member's Photo Verified queue can't show them. Waiting: requests they can decide now.
+/// Checking: requests still in the automatic photo checks (they join the queue when the checks finish). Hidden: requests
+/// another staff member must decide, because of a conflict of interest with this staff member (D134/D146); a count only.</summary>
+public sealed record PhotoVerifiedSummary(int Waiting, int Checking, int Hidden);
+
 /// <summary>D424: approve, or reject with one of the reasons (PhotoVerificationPolicy.Reasons).</summary>
 public sealed record PhotoIdentifiedDecision(string? Decision, string? Reason);

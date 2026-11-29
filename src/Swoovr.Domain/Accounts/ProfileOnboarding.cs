@@ -61,6 +61,15 @@ public enum PictureTextError { None, TooLong, ControlCharacters, ContactDetails 
 /// moderated like other public profile text (the text-harm queue and content removal), and contact details are
 /// refused when saved: email addresses, links, social handles and phone numbers (eight or more digits).
 /// </summary>
+/// <summary>D463 (#569): a photo caption: one line, up to 150 characters, no contact details. Blank removes it.</summary>
+public static class PhotoCaptionPolicy
+{
+    public const int Max = 150;
+    public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    public static PictureTextError Check(string? text) => text is null ? PictureTextError.None : text.Any(char.IsControl) ? PictureTextError.ControlCharacters
+        : text.Length > Max ? PictureTextError.TooLong : PictureTextPolicy.ContactDetails(text) ? PictureTextError.ContactDetails : PictureTextError.None;
+}
+
 public static partial class PictureTextPolicy
 {
     public const int Max = 100;

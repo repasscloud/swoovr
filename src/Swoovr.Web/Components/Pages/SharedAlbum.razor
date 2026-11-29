@@ -1,0 +1,19 @@
+@page "/shared-albums/{ShareId:guid}"
+<PageTitle>Shared album — Swoovr</PageTitle>
+<div class="conversation-page">
+@if (!signedIn)
+{
+    <div class="page-heading"><h1>Shared album</h1><p>Sign in to see this album.</p></div>
+    <p class="account-actions"><a class="primary-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a></p>
+}
+else
+{
+    <SharedAlbumPanel ShareId="ShareId" @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+}
+</div>
+@code {
+    [Parameter] public Guid ShareId { get; set; }
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool signedIn;
+    protected override void OnInitialized() => signedIn = HttpContext.User.Identity?.IsAuthenticated == true;
+}

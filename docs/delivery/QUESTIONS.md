@@ -3069,3 +3069,46 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 - Issue: [#596](https://github.com/repasscloud/swoovr/issues/596) (for #572; D398, D443, D448). Status: ANSWERED, owner 28 November 2026: B, and a star on the profile too (**D449**).
 - **195.1 Explore cards.** **A (recommended):** favourite from the profile's ⋯ menu only; cards stay action-free (D398). **B:** a small star over the photo. **C:** a long-press / right-click card menu.
+
+### Q196 — Explore filters on profile details, including unpublished answers
+
+- Issue: [#657](https://github.com/repasscloud/swoovr/issues/657) (D457, #448 §14). Status: OPEN.
+- **196.1 Filters on details.** **A (recommended):** Explore filters can use profile details, but only the values a member has **published in that mode**. An unpublished or unanswered detail never excludes anyone. **B:** filters also use unpublished answers, as #657 proposes.
+  - **Why A:** B lets a viewer learn hidden answers by filtering. For example, filtering "Pisces only" and seeing who remains reveals the star sign of members who chose not to show it. B also reverses D457 ("details never feed discovery filters").
+- **196.2 Which details.** **A (recommended):** start with a short list of single-choice, non-sensitive details (for example smoking, drinking, children, relationship intentions). Sensitive categories are never filterable. **B:** every published detail.
+- **196.3 Exclude filters.** **A (recommended):** "Only show…" filters only, no "hide anyone who…", so nobody is penalised for an answer. **B:** both.
+
+### Q197 — Sensitive and intimate profile attributes
+
+- Issue: [#663](https://github.com/repasscloud/swoovr/issues/663) (#448 §5, D457). Status: OPEN.
+- **197.1 General appearance additions** (build, complexion, hair texture, glasses, body art and similar, none sensitive). **A (recommended):** build them now as ordinary optional details. **B:** wait for the whole #663 review.
+- **197.2 Intimate attributes** (Dating only). **A (recommended):** don't build until the privacy review, legal sign-off and Privacy Notice wording are done. The proposed safeguards (ID Verified to publish and to view, viewer opt-in, per-field control, never on Explore) then become the spec. **B:** build now behind a feature flag that stays off.
+- **197.3 Ethnicity, nationality, religion and other sensitive identity fields.** **A (recommended):** the same gate as D457 §5 (privacy review, consent wording, notice). **B:** release with explicit consent only.
+
+### Q198 — One name for the founding badge
+
+- Issue: [#658](https://github.com/repasscloud/swoovr/issues/658) (D406, Q11, D141). Status: OPEN.
+- **198.1** **A (recommended):** "Founding member" everywhere, the name viewers see today. **B:** "Swoovr Founder" everywhere.
+
+### Q199 — Photo Verified: manual grants and expiry
+
+- Issue: [#656](https://github.com/repasscloud/swoovr/issues/656) (D424, D427, D452). Status: OPEN.
+- **199.1 Manual Photo Verified.** **A (recommended):** expires after 12 months like the photo check (D427). **B:** never expires, as the code does today.
+- **199.2 Staff reasons.** **A (recommended):** a manual grant needs a photo-specific reason; "confirmed from an approved document" is an ID reason and is not allowed for the photo badge. **B:** any staff reason.
+
+### Q200 — ClamAV freshness: freshclam run by a loop in the container
+
+- Issue: [#376](https://github.com/repasscloud/swoovr/issues/376) (D379, D467, PR #651). Status: OPEN.
+- **200.1** **A (recommended):** accept the in-container loop that runs `freshclam` every 2 h. ClamAV 1.5.4 has no up-to-date hook, so this is how the freshness marker gets refreshed. **B:** keep freshclam's own daemon and refresh the marker only when the database actually updates. With B the marker can look stale while signatures are current.
+
+### Q201 — Explicit album photos: whose switch
+
+- Issue: [#653](https://github.com/repasscloud/swoovr/issues/653) (D428, D451, D466). Status: OPEN.
+- **201.1** **A (recommended):** keep D428. The **recipient's** Receive explicit switch decides, with both members ID Verified and the album in that mode. **B:** both members must have the switch on, as #653 suggests.
+
+### Q202 — Asking to see someone's albums
+
+- Issue: [#569](https://github.com/repasscloud/swoovr/issues/569) (album requests; D466, D470, F4). Status: OPEN.
+- **202.1 Who can ask.** **A (recommended):** only members connected in a mode the album could be shared in, from the profile's ⋯ menu ("Ask to see albums"). **B:** anyone who can see the profile.
+- **202.2 What the owner sees.** **A (recommended):** a chat message card "… would like to see your albums" with **Share an album** (the D470 flow) and **Not now** (the asker isn't told it was declined). One request per pair per 30 days. **B:** a notification only.
+- **202.3 Albums with adult photos.** **A (recommended):** nothing changes: sharing still follows D466/D470, so an ineligible asker sees only the standard photos. **B:** albums with adult photos can't be requested.
