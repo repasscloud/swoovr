@@ -20,9 +20,10 @@ public static class ReturningMatch
 
     /// <summary>
     /// PR 650 review: joining an open case is one conditional update, run now in the caller's connection (and transaction,
-    /// when there is one), that applies only while the case is still open. A staff close that got there first makes it
-    /// match nothing, so the signal opens a new case instead of landing on the closed one; a close that comes after waits
-    /// for the row and refuses while a signal it hasn't seen is there (<see cref="AddedSinceAsync"/>).
+    /// when there is one), that applies only while the case is still open. A staff close or action (which marks it Reviewed)
+    /// that got there first makes it match nothing, so the signal opens a new case instead of landing on one that left the
+    /// queue; a close or action that comes after waits for the row and refuses while a signal it hasn't seen is there
+    /// (<see cref="AddedSinceAsync"/>).
     /// </summary>
     public static async Task FlagAsync(SwoovrDbContext db, Guid account, string signal, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -57,8 +58,8 @@ public static class ReturningMatch
     }
 
     /// <summary>
-    /// PR 650 review: inside the close's transaction, locks the case row (waiting for a match still being added) and returns
-    /// the match signals on it now that <paramref name="seen"/> doesn't have. A close refuses while there are any.
+    /// PR 650 review: inside a close's or a staff action's transaction, locks the case row (waiting for a match still being
+    /// added) and returns the match signals on it now that <paramref name="seen"/> doesn't have. Both refuse while there are any.
     /// </summary>
     public static async Task<List<string>> AddedSinceAsync(SwoovrDbContext db, Guid caseId, IReadOnlyCollection<string> seen, CancellationToken cancellationToken)
     {

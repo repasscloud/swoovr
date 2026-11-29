@@ -835,6 +835,10 @@ public static class ModerationEndpoints
         await using var outcomeCase=item is not null?await Retention.PreservationLease.CaseAsync(db,item.Id,cancellationToken):null;
         // RegistryPopulation may save source state: own the transaction BEFORE staging the sanction/registry changes.
         await using var outcomeTransaction=await db.Database.BeginTransactionAsync(cancellationToken);
+        // D465 (PR 650 review): this marks the case Reviewed, out of the open queue, so (as for a close) a returning-member match
+        // added since the case was loaded is never moved out unseen, nor acted on under the queue it had before the match.
+        if (item is not null && (await ReturningMatch.AddedSinceAsync(db, item.Id, item.MatchSignals, cancellationToken)).Count > 0)
+            return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "A returning-member match was just added to this case. Review it before acting.");
         Sanction? sanction = null;
         if (action != ModerationAction.Dismiss)
         {
