@@ -396,7 +396,7 @@ install_release() { # install_release SOURCE_DIR (a staged release's swoovr-uat 
   if [[ -f "$LIVE/release.env" ]] && ! cmp -s "$LIVE/release.env" "$src/release.env"; then
     cp -a "$LIVE/release.env" "$LIVE/release.env.previous"
   fi
-  for item in bin zammad postgres realms; do rm -rf -- "${LIVE:?}/$item"; [[ -e "$src/$item" ]] && cp -a "$src/$item" "$LIVE/$item"; done
+  for item in bin zammad postgres realms clamav; do rm -rf -- "${LIVE:?}/$item"; [[ -e "$src/$item" ]] && cp -a "$src/$item" "$LIVE/$item"; done
   for item in compose.yaml Caddyfile thirdparty.env release.env release-manifest.json README.md VULTR-VM.md .gitignore; do
     [[ -e "$src/$item" ]] && cp -a "$src/$item" "$LIVE/$item"
   done

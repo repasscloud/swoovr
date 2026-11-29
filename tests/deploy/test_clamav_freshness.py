@@ -96,6 +96,9 @@ class ComposeChecks(unittest.TestCase):
         self.check('deploy/vultr-uat/compose.yaml', './clamav/swoovr-clamav.sh', ['./tls/trust:/etc/swoovr/tls:ro'])
         bundle = (ROOT / 'deploy/vultr-uat/bin/make-bundle.sh').read_text()
         self.assertIn('containers/clamav/swoovr-clamav.sh" "$bundle/clamav/swoovr-clamav.sh"', bundle)
+        # PR 651 review: the installer copies clamav/ into the live directory (deploy and rollback), or the bind mount is empty.
+        installer = (ROOT / 'deploy/vultr-uat/bin/swoovr').read_text()
+        self.assertRegex(installer, r'for item in [a-z ]*\bclamav\b[a-z ]*; do rm -rf -- "\$\{LIVE:\?\}/\$item"')
 
     def test_local(self):
         # compose.local.yaml has plain scalars Ruby 2.6's Psych refuses (Docker accepts them), so read its blocks as text.
