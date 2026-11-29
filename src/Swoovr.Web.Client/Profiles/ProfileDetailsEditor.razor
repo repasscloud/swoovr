@@ -25,6 +25,7 @@
                             @onclick="() => Fold(category.Id)" data-detail-toggle="@category.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @category.Label</span></button>
                 </div>
                 <div class="rd-mode-body" id="@($"details-{category.Id}")" hidden="@(!open)">
+                    @if (category.Id == "prompts") { <p class="field-help" data-prompts-hint>Answer up to 3. Each answer shows where you choose, like your other details.</p> }
                     @foreach (var d in details)
                     {
                         var current = values.GetValueOrDefault(d.Id);
@@ -71,7 +72,7 @@
                                     var written = current?.Value.ValueKind == JsonValueKind.String ? current.Value.GetString() : null;
                                     <div class="field">
                                         <label for="@($"detail-{d.Id}")">@d.Label <span class="rd-count" data-detail-count-text="@d.Id">· @(drafts.GetValueOrDefault(d.Id, written)?.Length ?? 0)/@d.Max</span></label>
-                                        <textarea id="@($"detail-{d.Id}")" rows="2" maxlength="@d.Max" placeholder="Optional" disabled="@busy"
+                                        <textarea id="@($"detail-{d.Id}")" rows="2" maxlength="@d.Max" placeholder="Optional" disabled="@(busy || d.Category == "prompts" && written is null && answered >= 3)"
                                                   @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
                                     </div>
                                     break;
@@ -160,6 +161,7 @@
         else (status, message) = ("failed", result.Code switch
         {
             ProblemCodes.ProfileTextContact => $"Remove phone numbers, email addresses, links and handles from {d.Label}, then try again.",
+            ProblemCodes.ProfilePromptLimit => "Answer up to 3 prompts. Remove one to answer another.",
             ProblemCodes.InvalidProfileDetail => $"Check {d.Label}.",
             _ => "That couldn't be saved. Try again.",
         });

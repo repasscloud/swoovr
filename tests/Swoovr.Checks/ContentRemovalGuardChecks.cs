@@ -75,6 +75,8 @@ static class ContentRemovalGuardChecks
             check("a photo report can remove that photo's caption",await Accepted(Copy("photo-caption",$"'{captioned.Id}'",other.Id.ToString(),photoReport.Id.ToString())));
             check("a photo report can't remove another photo's caption",await Refused(Copy("photo-caption",$"'{otherPhoto.Id}'",other.Id.ToString(),photoReport.Id.ToString())));
             check("a photo report can't remove profile text",await Refused(Copy("profile-detail","'occupation'",other.Id.ToString(),photoReport.Id.ToString())));
+
+            check("a prompt answer removal is accepted (D464)",await Accepted(Copy("profile-detail","'prompt-advice'",other.Id.ToString(),otherReport.Id.ToString())));
             check("a detail that isn't free text is refused",await Refused(Copy("profile-detail","'smoking'",other.Id.ToString(),otherReport.Id.ToString())));
             check("a profile-detail removal needs its detail",await Refused(Copy("profile-detail","NULL",other.Id.ToString(),otherReport.Id.ToString())));
             check("a caption of someone else's or no photo is refused",await Refused(Copy("photo-caption",$"'{Guid.NewGuid()}'",other.Id.ToString(),otherReport.Id.ToString())));

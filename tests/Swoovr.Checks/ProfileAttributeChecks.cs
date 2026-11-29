@@ -76,14 +76,22 @@ static class ProfileAttributeChecks
         Expect(Swoovr.Client.ProfileDetailText.SectionFor("astrology") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("beliefs") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("something-new") == "more"
             && Swoovr.Client.ProfileDetailText.SectionFor("interests") == "interests" && Swoovr.Client.ProfileDetailText.SectionFor("more") == "more", "More details collects the rest");
         Expect(Swoovr.Client.ProfileDetailText.Sections.Select(s => s.Id).Distinct().Count() == Swoovr.Client.ProfileDetailText.Sections.Count, "each card once");
+        Expect(Swoovr.Client.ProfileDetailText.SectionFor("prompts") == "prompts" && Swoovr.Client.ProfileDetailText.Sections[0].Id == "prompts", "prompts have their own first card (D464)");
         Expect(Swoovr.Client.ProfileDetailText.LookingFor(["Long-term relationship", "Dating"], ["dating", "Marriage"]).SequenceEqual(["Long-term relationship", "Dating", "Marriage"]), "Looking for: each label once");
         Expect(Swoovr.Client.ProfileDetailText.BothLike(["Hiking"]) == "You both like hiking" && Swoovr.Client.ProfileDetailText.BothLike(["Hiking", "Travel"]) == "You both like hiking and travel"
             && Swoovr.Client.ProfileDetailText.BothLike(["Coffee", "TV", "Travel"]) == "You both like coffee, TV and travel", "wording");
 
         // D463: free-text details. Trimmed, within their length, no control characters or contact details; shown as written.
-        var texts = all.Where(a => a.Kind == AttributeKind.Text).ToList();
+        var texts = all.Where(a => a.Kind == AttributeKind.Text && a.Category != "prompts").ToList();
         Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation" }.Order()), "the free-text details");
         Expect(texts.All(a => a.Available && a.Max is > 0 and <= 200 && a.Options.Count == 0), "free text: a length, no options");
+        // D464 (#450): twelve prompts, free text up to 300 characters, each in sensible modes; Business prompts only there.
+        var prompts = all.Where(a => a.Category == "prompts").ToList();
+        Expect(prompts.Count == 12 && prompts.All(a => a.Kind == AttributeKind.Text && a.Available && a.Max == ProfileAttributes.PromptMax && a.Id.StartsWith("prompt-")), "the prompt catalogue");
+        Expect(ProfileAttributes.MaxPrompts == 3 && ProfileAttributes.Categories[0].Id == "prompts", "three answers; prompts first");
+        Expect(prompts.Where(a => a.Modes.Contains("business")).All(a => a.Modes.SequenceEqual(["business"]) || a.Modes.SequenceEqual(ProfileAttributes.AllModes)), "Business prompts are for Business");
+        Expect(Check("prompt-green-flag", "\"Kindness\"", "friends") == AttributeRefusal.InvalidModes && Check("prompt-green-flag", "\"Kindness\"", "dating") == AttributeRefusal.None, "a Dating prompt stays in Dating");
+        Expect(ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "prompt-advice"), "a prompt answer can be removed by staff");
         Expect(ProfileAttributes.Find("ideal-first-date")!.Modes.SequenceEqual(["dating"]) && ProfileAttributes.Find("deal-breakers")!.Modes.SequenceEqual(["dating"]), "dating answers stay in Dating");
         Expect(ProfileAttributes.Check("occupation", J("\"  Nurse  \""), ["friends"], out var t1, out _) == AttributeRefusal.None && t1 == "\"Nurse\"", "trimmed and stored as a string");
         Expect(ProfileAttributes.Check("deal-breakers", J("\"Smoking\\r\\n\\r\\n\\r\\nRudeness\""), [], out var t2, out _) == AttributeRefusal.None && t2 == "\"Smoking\\n\\nRudeness\"", "line breaks kept, at most one blank line");

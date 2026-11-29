@@ -33,6 +33,9 @@ public static class ProfileAttributeEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+            // D464 (PR 662 review): a prompt answer is read, counted and saved under the member's lifecycle lease, so two new
+            // answers sent at once (two devices) are checked one after the other and can't pass the limit of three together.
+            await using var answers = ProfileAttributes.Find(id)?.Category == "prompts" ? await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken) : null;
             var existing = await db.ProfileAttributeValues.SingleOrDefaultAsync(v => v.AccountId == me && v.AttributeId == id, cancellationToken);
             var refusal = ProfileAttributes.Check(id, request.Value, request.Modes, out var canonical, out var modes,
                 existing is null ? null : ProfileAttributes.OptionIds(existing.Value).ToHashSet());
@@ -46,6 +49,13 @@ public static class ProfileAttributeEndpoints
                 case AttributeRefusal.InvalidModes:
                     return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose where to show it from the modes this detail can appear in.");
                 default: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose one of the options for this detail.");
+            }
+            // D464 (#450): at most three prompts answered; changing an answer you already have is always fine.
+            if (existing is null && ProfileAttributes.Find(id)!.Category == "prompts")
+            {
+                var prompts = ProfileAttributes.All.Where(a => a.Category == "prompts").Select(a => a.Id).ToList();
+                if (await db.ProfileAttributeValues.CountAsync(v => v.AccountId == me && prompts.Contains(v.AttributeId), cancellationToken) >= ProfileAttributes.MaxPrompts)
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.ProfilePromptLimit, $"Answer up to {ProfileAttributes.MaxPrompts} prompts. Remove one to answer another.");
             }
             if (existing is null)
                 db.ProfileAttributeValues.Add(existing = new ProfileAttributeValue { AccountId = me, AttributeId = id });

@@ -422,7 +422,12 @@
         @<text>
             @* Issue 452 (D459): only interests you both chose and both show here; never a score. *@
             @if (section == "interests" && SharedInterests is { Count: > 0 } both) { <p class="person-shared" data-shared-interests="@both.Count"><Icon Name="users" Size="16" />@ProfileDetailText.BothLike(both)</p> }
-            @if (items.Where(d => d.Id != "interests").ToList() is { Count: > 0 } rows)
+            @* D464: a prompt's question above its answer, so long questions never squeeze the answer. *@
+            @if (section == "prompts")
+            {
+                <dl class="person-prompts">@foreach (var d in items) { <div data-person-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd></div> }</dl>
+            }
+            else if (items.Where(d => d.Id != "interests").ToList() is { Count: > 0 } rows)
             {
                 <dl class="person-basics person-rows">
                     @foreach (var d in rows) { <div data-person-detail="@d.Id"><dt>@(d.Id == ProfileDetailText.IntentionsId ? $"{d.Label} in Dating" : d.Label)</dt><dd>@string.Join(", ", d.Values)</dd></div> }

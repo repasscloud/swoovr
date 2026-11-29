@@ -1002,7 +1002,10 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* Issue 638: in a card, each detail is one row, its label beside its value. */
 .person-rows { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .person-rows > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; align-items: baseline; }
-.person-rows dd { margin: 0; overflow-wrap: anywhere; }
+.person-rows dd { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
+.person-prompts { display: grid; gap: 14px; margin: 0; }
+.person-prompts dt { color: var(--muted); font-size: .875rem; }
+.person-prompts dd { margin: 4px 0 0; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
 .person-mode-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .person-mode-head .person-subhead { margin: 0 0 6px; }
 .person-mode-state { margin-left: auto; color: var(--muted); font: var(--type-small); }
