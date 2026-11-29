@@ -4,7 +4,10 @@
    row is for the member only and is never shown to anyone else. Sensitive categories aren't offered until reviewed.
    D473 (Issue 663): restricted details (identity and background, income) are marked Private, saved unpublished and published
    one by one (All never includes them); identity and background details need the member's consent first, in its own
-   dialog, and can be withdrawn here at any time, which removes them all. *@
+   dialog, and can be withdrawn here at any time, which removes them all.
+   D473 part 2 (Issue 663 §2): Intimate characteristics is its own locked section, folded by default, offered alike to every
+   member (nothing is inferred from gender or anything else). Adding one needs ID Verified and the separate intimate consent;
+   each is Dating only, saved unpublished and connections only, and can be shown to all Dating viewers who may see it. *@
 @using System.Text.Json
 @inject MemberClient Members
 <section class="rd-card" aria-labelledby="details-heading" data-profile-details="@(catalogue is null ? "loading" : "ready")">
@@ -30,7 +33,7 @@
             var open = expanded.Contains(category.Id);
             <article class="rd-mode" data-detail-category="@category.Id" data-detail-open="@(open ? "true" : "false")">
                 <div class="rd-mode-head">
-                    <div class="rd-mode-name"><strong>@category.Label</strong>
+                    <div class="rd-mode-name"><strong>@if (category.Id == "intimate") { <Icon Name="lock" Size="16" /> }@category.Label</strong>
                         @if (answered > 0) { <span class="field-help" data-detail-count="@answered">@answered of @details.Count answered</span> }</div>
                     <button type="button" class="button button-secondary button-xs" aria-expanded="@(open ? "true" : "false")" aria-controls="@($"details-{category.Id}")"
                             @onclick="() => Fold(category.Id)" data-detail-toggle="@category.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @category.Label</span></button>
@@ -38,17 +41,23 @@
                 <div class="rd-mode-body" id="@($"details-{category.Id}")" hidden="@(!open)">
                     @if (category.Id == "prompts") { <p class="field-help" data-prompts-hint>Answer up to 3. Each answer shows where you choose, like your other details.</p> }
                     @if (details.Any(d => d.Restricted == "sensitive-identity")) { @ConsentPanel() }
+                    @if (category.Id == "intimate") { @IntimatePanel() }
                     @foreach (var d in details)
                     {
                         var current = values.GetValueOrDefault(d.Id);
                         var shownIn = current?.Modes ?? [];
                         var eligible = d.Modes.Where(m => Modes.Any(x => x.Id == m)).ToList();
                         // D473: an identity and background detail waits for consent; nothing can be chosen before it.
-                        var locked = d.Restricted == "sensitive-identity" && restricted?.IdentityConsent != true;
+                        var locked = d.Restricted == "sensitive-identity" && restricted?.IdentityConsent != true
+                            || d.Restricted == "intimate" && intimate is not { IdVerified: true, Consent: true };
                         var busy = this.busy || locked;
                         <div class="profile-detail@(d.Restricted is null ? "" : " profile-detail-restricted")" data-detail="@d.Id" data-detail-saved="@(current is null ? "no" : "yes")"
                              data-detail-restricted="@d.Restricted" data-detail-locked="@(locked ? "true" : null)">
-                            @if (d.Restricted is not null)
+                            @if (d.Restricted == "intimate")
+                            {
+                                @if (d.Help is not null) { <p class="field-help" data-detail-help="@d.Id">@d.Help</p> }
+                            }
+                            else if (d.Restricted is not null)
                             {
                                 <p class="profile-detail-private field-help" data-detail-private-note="@d.Id"><Icon Name="lock" Size="14" /><span>Private. Shown only where you choose it, one detail at a time. Never used in filters or matching.</span></p>
                             }
@@ -96,6 +105,21 @@
                                                   @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
                                     </div>
                                     break;
+                                case "measure" when d.Unit == "cm-body":
+                                    @* D473 part 2 (D468 units): an intimate measurement in whole centimetres; an imperial member enters inches
+                                       (to one decimal) and the API stores the nearest centimetre. *@
+                                    var imperial = Units == "imperial";
+                                    var stored = current?.Value.ValueKind == JsonValueKind.Number ? current.Value.GetInt32() : (int?)null;
+                                    <div class="field">
+                                        <label for="@($"detail-{d.Id}")">@d.Label (@(imperial ? "in" : "cm"))</label>
+                                        <input id="@($"detail-{d.Id}")" type="number" inputmode="decimal" disabled="@busy"
+                                               min="@(imperial ? ProfileDetailText.Inches(d.Min ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture) : d.Min?.ToString())"
+                                               max="@(imperial ? ProfileDetailText.Inches(d.Max ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture) : d.Max?.ToString())"
+                                               step="@(imperial ? "0.1" : "1")"
+                                               value="@(stored is { } cm ? imperial ? ProfileDetailText.Inches(cm).ToString(System.Globalization.CultureInfo.InvariantCulture) : cm.ToString() : "")"
+                                               @onchange="e => BodyMeasureAsync(d, e.Value as string, imperial)" data-detail-number="@d.Id" />
+                                    </div>
+                                    break;
                                 case "measure" when d.Unit == "kg" && Units == "imperial":
                                     @* D473 (D468 units): an imperial member enters pounds; the API stores the nearest whole kilogram. *@
                                     <div class="field">
@@ -138,9 +162,14 @@
                                         var on = shownIn.Contains(m);
                                         <label class="check"><input type="checkbox" checked="@on" disabled="@busy" @onchange="e => PublishAsync(d, current, Toggle(shownIn, m, e.Value is true))" data-detail-mode="@($"{d.Id}:{m}")" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> @Modes.First(x => x.Id == m).Label</label>
                                     }
+                                    @if (d.Restricted == "intimate")
+                                    {
+                                        @* D473 part 2: on from the first save; off shows it to every Dating viewer who may see intimate details. *@
+                                        <label class="check"><input type="checkbox" checked="@current.ConnectionsOnly" disabled="@busy" @onchange="e => ConnectionsOnlyAsync(d, current, e.Value is true)" data-detail-connections-only="@d.Id" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Connections only</label>
+                                    }
                                     @if (d.Restricted is null && eligible.Count > 1 && !eligible.All(shownIn.Contains)) { <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => PublishAsync(d, current, eligible)" data-detail-all="@d.Id">All</button> }
                                     @if (eligible.Count == 0) { <span class="field-help">Turn on @(string.Join(" or ", d.Modes.Select(ModeLabel))) to show this.</span> }
-                                    <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => RemoveAsync(d)" data-detail-remove="@d.Id">Remove<span class="visually-hidden"> @d.Label</span></button>
+                                    <button type="button" class="button button-secondary button-xs" disabled="@this.busy" @onclick="() => RemoveAsync(d)" data-detail-remove="@d.Id">Remove<span class="visually-hidden"> @d.Label</span></button>
                                 </div>
                                 @if (shownIn.Count == 0) { <p class="field-help" data-detail-private="@d.Id">Saved. Not shown to anyone yet.</p> }
                             }
@@ -152,6 +181,7 @@
     }
     @* D473: withdrawal always works, even while identity and background details aren't offered. *@
     @if (catalogue is not null && restricted is { IdentityConsent: true } && !catalogue.Details.Any(d => d.Restricted == "sensitive-identity")) { @ConsentPanel() }
+    @if (catalogue is not null && intimate is { Consent: true } && !catalogue.Details.Any(d => d.Restricted == "intimate")) { @IntimatePanel() }
     <p role="status" aria-live="polite" class="field-help" data-details-status="@status">@message</p>
 </section>
 <MemberDialog Kind="restricted-consent" Title="Add identity and background details?" Open="@(dialog == "consent")" Closed="CloseDialog">
@@ -183,6 +213,36 @@
         </div>
     </div>
 </MemberDialog>
+<MemberDialog Kind="intimate-consent" Title="Add intimate details?" Open="@(dialog == "intimate-consent")" Closed="CloseDialog">
+    @* D473 part 2 (notice 0.23): its own express consent, never preselected; separate from the identity and background consent,
+       from Receive explicit media and from accepting the Privacy Notice. *@
+    <div class="restricted-consent" data-intimate-consent-dialog>
+        <p>Intimate details are about your body and can reveal your sex life or health. They're self-described, not checked or measured by us. We save them only if you agree.</p>
+        <dl class="restricted-consent-terms">
+            <div><dt>What they're for</dt><dd>Showing on your Dating profile, only if you choose, so people can get to know you. They're never used in Explore, filters, matching, ranking, recommendations or advertising.</dd></div>
+            <div><dt>Who can see them</dt><dd>Nobody until you show a detail in Dating. Then only ID Verified members who can already see your Dating profile and chose to see intimate details, and, while Connections only is on, only people you're connected with in Dating. Never on Explore cards, in other modes, notifications or previews. Blocks and account restrictions hide them. Our staff can see them only for a specific privacy, safety or legal reason, and that access is recorded.</dd></div>
+            <div><dt>What you need</dt><dd>You need to be ID Verified to add or show them. If you stop being ID Verified, or your ID check is under review, they stop showing until it's resolved.</dd></div>
+            <div><dt>It's optional</dt><dd>Saying no, or saying yes and adding nothing, changes nothing about your account, who sees you or what you can use. Anyone who sees them may remember them, so choose carefully.</dd></div>
+            <div><dt>How long we keep them</dt><dd>Until you remove them. Removing one, or withdrawing consent, deletes it from your profile and our active records, and we keep no history of it. We keep a short record that you agreed and withdrew, without the details, for up to 24 months.</dd></div>
+            <div><dt>Changing your mind</dt><dd>Choose <strong>Withdraw consent and remove intimate details</strong> under Intimate characteristics at any time. That removes them all at once.</dd></div>
+        </dl>
+        <p class="field-help">@ProfileDetailText.IntimateNotConsent More in our <a href="/privacy">Privacy Notice</a>.</p>
+        <label class="check restricted-consent-check"><input type="checkbox" checked="@consentTicked" @onchange="e => consentTicked = e.Value is true" data-intimate-consent-tick /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> I agree to Swoovr saving and showing the intimate details I choose to add, as described here.</label>
+        <div class="dialog-actions">
+            <button type="button" class="button button-secondary" @onclick="CloseDialog" data-intimate-consent-decline>Not now</button>
+            <button type="button" class="button" disabled="@(!consentTicked || busy)" @onclick="IntimateAgreeAsync" data-intimate-consent-agree>Agree</button>
+        </div>
+    </div>
+</MemberDialog>
+<MemberDialog Kind="intimate-withdraw" Title="Withdraw consent?" Open="@(dialog == "intimate-withdraw")" Closed="CloseDialog">
+    <div class="restricted-consent" data-intimate-withdraw-dialog>
+        <p>This removes every intimate detail you've added straight away. You can agree again later and add them again.</p>
+        <div class="dialog-actions">
+            <button type="button" class="button button-secondary" @onclick="CloseDialog" data-intimate-withdraw-cancel>Keep them</button>
+            <button type="button" class="button" disabled="@busy" @onclick="IntimateWithdrawAsync" data-intimate-withdraw-confirm>Withdraw and remove</button>
+        </div>
+    </div>
+</MemberDialog>
 @code {
     /// <summary>The modes the member uses (labels), so a detail can only be shown where it may appear.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Label)> Modes { get; set; } = [];
@@ -190,6 +250,8 @@
     private ProfileDetailCatalogue? catalogue;
     /// <summary>D473: whether restricted details are offered, and the member's identity and background consent.</summary>
     private RestrictedDetailState? restricted;
+    /// <summary>D473 part 2: intimate details: offered, ID Verified now, and the separate intimate consent.</summary>
+    private IntimateDetailState? intimate;
     private string? dialog;
     private bool consentTicked;
     private Dictionary<string, ProfileDetailValue> values = [];
@@ -199,10 +261,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var (catalogueResult, mineResult, restrictedResult) = (Members.ProfileDetailCatalogueAsync(), Members.MyProfileDetailsAsync(), Members.RestrictedDetailsAsync());
+        var (catalogueResult, mineResult, restrictedResult, intimateResult) = (Members.ProfileDetailCatalogueAsync(), Members.MyProfileDetailsAsync(), Members.RestrictedDetailsAsync(),
+            Members.IntimateDetailsAsync());
         catalogue = (await catalogueResult).Value;
         values = ((await mineResult).Value ?? []).ToDictionary(v => v.Id);
         restricted = (await restrictedResult).Value;
+        intimate = (await intimateResult).Value;
     }
 
     private void Fold(string id) { if (!expanded.Remove(id)) expanded.Add(id); }
@@ -282,19 +346,34 @@
         return next.Count == 0 ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(next));
     }
     private Task PublishAsync(ProfileDetailDefinition d, ProfileDetailValue current, IReadOnlyList<string> modes) => SaveAsync(d, current.Value, modes);
+    /// <summary>D473 part 2: an intimate measurement: whole centimetres, or inches to one decimal for an imperial member.</summary>
+    private Task BodyMeasureAsync(ProfileDetailDefinition d, string? text, bool imperial)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return RemoveAsync(d);
+        if (!double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var entered)) return Fail("Use a number.");
+        var cm = imperial ? ProfileDetailText.CentimetresFromInches(entered) : (int)Math.Round(entered);
+        return cm < d.Min || cm > d.Max
+            ? Fail(imperial ? $"Use {ProfileDetailText.Inches(d.Min ?? 0)} to {ProfileDetailText.Inches(d.Max ?? 0)} in." : $"Use {d.Min} to {d.Max} cm.")
+            : SaveAsync(d, JsonSerializer.SerializeToElement(cm));
+    }
+    /// <summary>D473 part 2: Connections only, per intimate detail.</summary>
+    private Task ConnectionsOnlyAsync(ProfileDetailDefinition d, ProfileDetailValue current, bool on) => SaveAsync(d, current.Value, current.Modes, on);
 
-    private async Task SaveAsync(ProfileDetailDefinition d, JsonElement value, IReadOnlyList<string>? modes = null)
+    private async Task SaveAsync(ProfileDetailDefinition d, JsonElement value, IReadOnlyList<string>? modes = null, bool? connectionsOnly = null)
     {
         busy = true;
-        // A new detail starts unpublished; a change keeps where it already shows.
-        var result = await Members.SaveProfileDetailAsync(d.Id, new ProfileDetailUpdate(value, modes ?? values.GetValueOrDefault(d.Id)?.Modes ?? []));
+        // A new detail starts unpublished; a change keeps where it already shows (and, for an intimate one, Connections only).
+        var saved = values.GetValueOrDefault(d.Id);
+        var result = await Members.SaveProfileDetailAsync(d.Id, new ProfileDetailUpdate(value, modes ?? saved?.Modes ?? [],
+            d.Restricted == "intimate" ? connectionsOnly ?? saved?.ConnectionsOnly : null));
         busy = false;
         if (result.Value is { } mine) { values = mine.ToDictionary(v => v.Id); (status, message) = ("saved", $"{d.Label} saved."); }
         else (status, message) = ("failed", result.Code switch
         {
             ProblemCodes.ProfileTextContact => $"Remove phone numbers, email addresses, links and handles from {d.Label}, then try again.",
             ProblemCodes.ProfilePromptLimit => "Answer up to 3 prompts. Remove one to answer another.",
-            ProblemCodes.ConsentRequired => "Agree to adding identity and background details first.",
+            ProblemCodes.ConsentRequired => d.Restricted == "intimate" ? "Agree to adding intimate details first." : "Agree to adding identity and background details first.",
+            ProblemCodes.IdVerificationRequired => "Only ID Verified members can add intimate details.",
             ProblemCodes.InvalidProfileDetail => $"Check {d.Label}.",
             _ => "That couldn't be saved. Try again.",
         });
@@ -331,6 +410,59 @@
                 </div>
             }
         </div>;
+
+    /// <summary>
+    /// D473 part 2: the rules of the intimate section, then what's needed next: ID Verified, the separate consent, or (once
+    /// given) the way to withdraw it, which removes every intimate detail.
+    /// </summary>
+    private RenderFragment IntimatePanel() =>
+        @<div class="restricted-consent-panel" data-intimate-panel="@(intimate is null ? "loading" : !intimate.IdVerified && !intimate.Consent ? "needs-id" : intimate.Consent ? "given" : "needed")">
+            <Icon Name="lock" Size="18" />
+            <div>
+                <p>Private and Dating only. Saved hidden; shown only where you choose, to ID Verified members who chose to see intimate details, and only to your Dating connections while Connections only is on. Never on Explore cards, in filters, matching or other modes.</p>
+                @if (intimate?.Consent == true)
+                {
+                    <p>You agreed to adding intimate details@(intimate.ConsentAt is { } at ? $" on {at.ToLocalTime():d MMM yyyy}" : "").@(intimate.IdVerified ? "" : " They aren't shown while you're not ID Verified.")</p>
+                    <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick='() => OpenDialog("intimate-withdraw")' data-intimate-withdraw>Withdraw consent and remove intimate details</button>
+                }
+                else if (intimate?.IdVerified != true)
+                {
+                    <p>You need to be ID Verified to add intimate details.</p>
+                    <a class="button button-secondary button-xs" href="/me/verification" data-intimate-verify>Verify your ID</a>
+                }
+                else
+                {
+                    <p>They need your consent before you add them. It's entirely optional.</p>
+                    <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick='() => OpenDialog("intimate-consent")' data-intimate-consent-open>Review and agree</button>
+                }
+            </div>
+        </div>;
+
+    private async Task IntimateAgreeAsync()
+    {
+        if (!consentTicked) return;
+        busy = true;
+        var result = await Members.GiveIntimateConsentAsync();
+        busy = false;
+        if (result.Value is { } state) { intimate = state; CloseDialog(); (status, message) = ("consented", "Thanks. You can now add intimate details."); }
+        else (status, message) = ("failed", result.Code == ProblemCodes.IdVerificationRequired ? "Only ID Verified members can add intimate details." : "That couldn't be saved. Try again.");
+    }
+
+    private async Task IntimateWithdrawAsync()
+    {
+        busy = true;
+        var result = await Members.WithdrawIntimateConsentAsync();
+        var mine = result.Ok ? await Members.MyProfileDetailsAsync() : null;
+        busy = false;
+        if (result.Value is { } state)
+        {
+            intimate = state;
+            if (mine?.Value is { } list) values = list.ToDictionary(v => v.Id);
+            CloseDialog();
+            (status, message) = ("withdrawn", "Consent withdrawn. Your intimate details are removed.");
+        }
+        else (status, message) = ("failed", "That couldn't be done. Try again.");
+    }
 
     private void OpenDialog(string which) { dialog = which; consentTicked = false; }
     private void CloseDialog() { dialog = null; consentTicked = false; }

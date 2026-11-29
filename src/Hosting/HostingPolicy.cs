@@ -95,6 +95,9 @@ public static class HostingPolicy
         // may run them first with synthetic data; production stays off until the normal release approval.
         if(Flag("Profiles:RestrictedDetails:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversRestrictedDetails(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Profiles:RestrictedDetails:Enabled");
+        // D473 part 2 (#663 §2): intimate details have their own flag, under the same rule (notice 0.23; private UAT first).
+        if(Flag("Profiles:IntimateDetails:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversRestrictedDetails(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Profiles:IntimateDetails:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

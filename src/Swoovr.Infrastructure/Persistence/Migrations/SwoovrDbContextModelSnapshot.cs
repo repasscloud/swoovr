@@ -5496,6 +5496,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("show_distance");
 
+                    b.Property<bool>("ShowIntimateDetails")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_intimate_details");
+
                     b.Property<bool>("ShowOnline")
                         .HasColumnType("boolean")
                         .HasColumnName("show_online");
@@ -7081,6 +7085,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("catalogue_version");
 
+                    b.Property<bool>("ConnectionsOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("connections_only");
+
                     b.PrimitiveCollection<List<string>>("Modes")
                         .IsRequired()
                         .HasColumnType("text[]")
@@ -7108,6 +7116,8 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
                     b.ToTable("profile_attribute_values", t =>
                         {
+                            t.HasCheckConstraint("ck_profile_attribute_values_connections_only", "NOT connections_only OR sealed_value IS NOT NULL");
+
                             t.HasCheckConstraint("ck_profile_attribute_values_sealed", "sealed_value IS NULL OR value = 'null'::jsonb");
                         });
                 });

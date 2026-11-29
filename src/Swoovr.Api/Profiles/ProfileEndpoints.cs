@@ -295,8 +295,14 @@ public static class ProfileEndpoints
             // Issue 448 (D457): each shown mode's published details only.
             // D468 (#644): measurements in the viewer's own units.
             // D473 (#663): restricted details only while the release flag is on, and only where published in a shown mode.
+            // D473 part 2 (#663 §2): intimate details only in Dating, only for an eligible viewer of an eligible publisher
+            // (IntimateDetailPolicy: the flag, both ID Verified now, the viewer's opt-in, no block or restriction), and a
+            // connections-only one only for a Dating connection. Everyone else's response never holds them.
+            var restrictedDetails = RestrictedDetails.From(accounts.Services);
+            var intimate = await IntimateDetailEndpoints.AudienceAsync(db, restrictedDetails, current.Profile!, current.Enforcement, person.Profile, shownIds,
+                clock.GetUtcNow(), cancellationToken);
             var details = await ProfileAttributeEndpoints.PublishedAsync(db, person.Profile.AccountId, shownIds, cancellationToken, current.Profile!.Units,
-                RestrictedDetails.From(accounts.Services));
+                restrictedDetails, intimate);
             // Issue 571 (D460): their trip to the viewer's own area, by the same rule as the viewer's Who's visiting list, in the
             // first shown mode that has one. Nothing about trips anywhere else.
             ProfileTravelView? trip = null;

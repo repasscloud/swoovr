@@ -19,8 +19,12 @@ public enum AttributeKind { Single, Multi, Boolean, Measure, Text }
 /// Every restricted detail is encrypted at rest, private by default (saved unpublished; the editor's "All" never publishes
 /// it), never filterable or compared, never in Explore, routine profile versions, logs, audit details or analytics, opened
 /// by staff only with a recorded reason, and off unless `Profiles:RestrictedDetails:Enabled`.
+/// D473 part 2 (#663 §2): Intimate details have every one of those protections, their own consent ("intimate") and their
+/// own release flag (`Profiles:IntimateDetails:Enabled`), and more (<see cref="IntimateDetailPolicy"/>): Dating only, ID
+/// Verified to add and to show them, an ID Verified viewer who opted in, optionally connections only per detail, and never
+/// through the ordinary path, so nothing but the profile view (after its own eligibility check) can show one.
 /// </summary>
-public enum DetailRestriction { None, SensitiveIdentity, Income }
+public enum DetailRestriction { None, SensitiveIdentity, Income, Intimate }
 
 /// <summary>One selectable option: a stable id (never shown) and its English label (a localisation key later).</summary>
 public sealed record AttributeOption(string Id, string Label, bool Deprecated = false);
@@ -34,7 +38,7 @@ public sealed record AttributeOption(string Id, string Label, bool Deprecated = 
 /// </summary>
 public sealed record AttributeDefinition(string Id, string Category, string Label, AttributeKind Kind, IReadOnlyList<AttributeOption> Options,
     IReadOnlyList<string> Modes, bool Sensitive = false, int MaxChoices = 1, int? Min = null, int? Max = null, string? Unit = null, bool Deprecated = false,
-    bool Unfilterable = false, DetailRestriction Restriction = DetailRestriction.None)
+    bool Unfilterable = false, DetailRestriction Restriction = DetailRestriction.None, string? Help = null)
 {
     /// <summary>Whether the catalogue offers it at all (a restricted detail also needs the release flag: <see cref="AvailableWith"/>).</summary>
     public bool Available => !Sensitive && !Deprecated;
@@ -42,8 +46,19 @@ public sealed record AttributeDefinition(string Id, string Category, string Labe
     /// <summary>D473: a restricted detail (sensitive identity or income).</summary>
     public bool Restricted => Restriction != DetailRestriction.None;
 
-    /// <summary>D473: whether members can save, publish and read it now, given the server's restricted-details flag.</summary>
-    public bool AvailableWith(bool restrictedEnabled) => Available && (!Restricted || restrictedEnabled);
+    /// <summary>D473 part 2: an intimate detail (#663 §2).</summary>
+    public bool Intimate => Restriction == DetailRestriction.Intimate;
+
+    /// <summary>
+    /// D473: whether members can save, publish and read it now, given the server's restricted-details flag, and (part 2)
+    /// the separate intimate-details flag for intimate details.
+    /// </summary>
+    public bool AvailableWith(bool restrictedEnabled, bool intimateEnabled = false) => Available && Restriction switch
+    {
+        DetailRestriction.None => true,
+        DetailRestriction.Intimate => intimateEnabled,
+        _ => restrictedEnabled,
+    };
 
     /// <summary>
     /// D472/D482: whether Explore detail filters may use it. Only available single-choice, multiple-choice and yes/no details
@@ -68,6 +83,12 @@ public sealed class ProfileAttributeValue
     /// <summary>D463: for a free-text detail, the text-review revision of the current text (TextHarmQueue); null otherwise.</summary>
     public Guid? TextRevision { get; set; }
     /// <summary>
+    /// D473 part 2 (#663 §2): an intimate detail shown only to members connected with its owner in Dating. On from the first
+    /// save (DEFAULT, the more private choice); the owner can turn it off per detail. Always false for any other detail
+    /// (the database checks it is false unless the value is sealed).
+    /// </summary>
+    public bool ConnectionsOnly { get; set; }
+    /// <summary>
     /// D473: a restricted detail's value, sealed with the identity store keys and bound to the account and detail
     /// (RestrictedDetailSeal). Its <see cref="Value"/> is then the JSON literal null, so nothing that reads values in the
     /// ordinary way (filters, snapshots, shared interests) can ever see it.
@@ -88,23 +109,35 @@ public sealed class RestrictedDetailConsent
 {
     public Guid Id { get; set; }
     public Guid AccountId { get; set; }
-    /// <summary>The consent's scope: <see cref="RestrictedDetailConsents.SensitiveIdentity"/>.</summary>
+    /// <summary>The consent's scope: <see cref="RestrictedDetailConsents.SensitiveIdentity"/> or (part 2) <see cref="RestrictedDetailConsents.Intimate"/>.</summary>
     public string Category { get; set; } = "";
     public DateTimeOffset GrantedAt { get; set; }
     public string NoticeVersion { get; set; } = "";
     public DateTimeOffset? WithdrawnAt { get; set; }
-    /// <summary>"withdrawn" (the member) or "account-closed"; null while active.</summary>
+    /// <summary>"withdrawn" (the member), "account-closed" or "feature-removed" (a migration rolled back); null while active.</summary>
     public string? WithdrawnReason { get; set; }
 }
 
-/// <summary>D473: consent scopes, retention and the rule for which details need consent.</summary>
+/// <summary>
+/// D473: consent scopes, retention and the rule for which details need consent. Part 2: intimate details have their own
+/// consent ("intimate"), given and withdrawn separately from sensitive identity (and from explicit media, D466).
+/// </summary>
 public static class RestrictedDetailConsents
 {
-    public const string SensitiveIdentity = "sensitive-identity";
+    public const string SensitiveIdentity = "sensitive-identity", Intimate = "intimate";
     public const string Withdrawn = "withdrawn", AccountClosed = "account-closed";
     /// <summary>Notice 0.23: minimal consent and withdrawal records are kept at most 24 months after withdrawal or account closure.</summary>
     public static readonly TimeSpan RecordRetention = TimeSpan.FromDays(730);
-    public static bool NeedsConsent(AttributeDefinition definition) => definition.Restriction == DetailRestriction.SensitiveIdentity;
+    /// <summary>The consent a detail needs before it's saved, or null (income and ordinary details need none).</summary>
+    public static string? CategoryOf(AttributeDefinition definition) => definition.Restriction switch
+    {
+        DetailRestriction.SensitiveIdentity => SensitiveIdentity,
+        DetailRestriction.Intimate => Intimate,
+        _ => null,
+    };
+    public static bool NeedsConsent(AttributeDefinition definition) => CategoryOf(definition) is not null;
+    /// <summary>The details one consent covers (withdrawing it removes exactly these).</summary>
+    public static IReadOnlyList<string> Covered(string category) => ProfileAttributes.All.Where(a => CategoryOf(a) == category).Select(a => a.Id).ToList();
     public static bool Due(RestrictedDetailConsent consent, DateTimeOffset now) => consent.WithdrawnAt is { } ended && ended + RecordRetention <= now;
 }
 
@@ -140,18 +173,32 @@ public static class ProfileAttributes
     /// <summary>D463: a short free-text answer of up to <paramref name="max"/> characters (Max is the length, not a number).</summary>
     private static AttributeDefinition FreeText(string id, string category, string label, IReadOnlyList<string> modes, int max) =>
         new(id, category, label, AttributeKind.Text, [], modes, Max: max);
+    /// <summary>
+    /// D473 part 2 (#663 §2): one intimate detail. Dating only, restricted as Intimate, never filterable. Offered to every
+    /// member alike: nothing about anatomy is inferred from gender, orientation, photos or documents (each member chooses
+    /// what applies, or Not applicable).
+    /// </summary>
+    private static AttributeDefinition Intimate(AttributeDefinition definition, string? help = null) =>
+        definition with { Restriction = DetailRestriction.Intimate, Unfilterable = true, Help = help };
+    /// <summary>D473 part 2: a body measurement in whole centimetres, shown in each viewer's units (D468).</summary>
+    private static AttributeDefinition BodyMeasure(string id, string label, int min, int max) =>
+        new(id, "intimate", label, AttributeKind.Measure, [], DatingOnly, Min: min, Max: max, Unit: BodyUnit);
+    /// <summary>D473 part 2: the unit of an intimate body measurement (whole centimetres; "15 cm (5.9 in)").</summary>
+    public const string BodyUnit = "cm-body";
+    private static readonly AttributeOption NotApplicable = O("not-applicable", "Not applicable");
+
     /// <summary>D473: "None", "Some", "Prefer not to say" (scars, birthmarks and the like).</summary>
     private static List<AttributeOption> NoneSome() => WithPreferNot(("none", "None"), ("some", "Some"));
 
     /// <summary>
     /// Categories in display order, with their headings. D473 (#663): the D457 Appearance category is split into the four
-    /// general appearance groups (the intimate section comes in its own PR), Culture and languages is Identity &amp;
+    /// general appearance groups, then (part 2) the separate, locked Intimate characteristics, Culture and languages is Identity &amp;
     /// background, and Education &amp; work stays further down, after them.
     /// </summary>
     public static readonly IReadOnlyList<(string Id, string Label)> Categories =
     [
         ("prompts", "Prompts"), ("physical", "Physical characteristics"), ("face-hair", "Face & hair"), ("style-expression", "Style & expression"),
-        ("body-art", "Body art & grooming"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
+        ("body-art", "Body art & grooming"), ("intimate", "Intimate characteristics"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
         ("personality", "Personality"), ("interests", "Interests"), ("background", "Identity & background"), ("work", "Education & work"),
         ("beliefs", "Beliefs and values"), ("astrology", "Astrology"), ("communication", "Communication"), ("availability", "Availability"),
         ("accessibility", "Accessibility"),
@@ -264,6 +311,26 @@ public static class ProfileAttributes
         Single("scars", "body-art", "Visible scars", Social, NoneSome()) with { Unfilterable = true },
         Single("birthmarks", "body-art", "Birthmarks", Social, NoneSome()),
         Single("stretch-marks", "body-art", "Stretch marks", Social, NoneSome()) with { Unfilterable = true },
+        // D473 part 2 (#663 §2): Intimate characteristics, a separate locked section. Every detail optional, Dating only,
+        // restricted (sealed, private by default, own consent, ID Verified both ways, viewer opt-in, connections only by
+        // default). Measures are self-described, not verified, and stored in whole centimetres.
+        Intimate(BodyMeasure("penis-length", "Penis length (erect)", 5, 30), "Measured erect, along the top from the base to the tip."),
+        Intimate(BodyMeasure("penis-girth", "Penis girth (erect)", 5, 25), "Measured erect, around the thickest part (the circumference)."),
+        Intimate(Single("circumcision", "intimate", "Circumcision", DatingOnly, [.. L(("circumcised", "Circumcised"), ("uncircumcised", "Uncircumcised"),
+            ("other", "Other / self-described")), NotApplicable, PreferNot])),
+        Intimate(Single("cup-size", "intimate", "Cup size", DatingOnly, [.. L(("aa", "AA"), ("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("dd", "DD"), ("e", "E"),
+            ("f", "F"), ("ff", "FF"), ("g", "G"), ("gg", "GG"), ("h", "H"), ("hh", "HH"), ("j", "J"), ("jj", "JJ"), ("k", "K")), NotApplicable, PreferNot]),
+            "Australian and UK cup sizes. A cup size depends on the band size, so on its own it isn't a measurement."),
+        Intimate(BodyMeasure("band-size", "Band (underbust)", 55, 130), "Measured snugly around the ribcage, just under the bust."),
+        Intimate(BodyMeasure("chest", "Chest", 60, 180), "Around the fullest part of the chest."),
+        Intimate(BodyMeasure("waist", "Waist", 40, 180), "Around the natural waist, usually the narrowest part."),
+        Intimate(BodyMeasure("hips", "Hips", 60, 180), "Around the fullest part of the hips."),
+        Intimate(Single("buttocks", "intimate", "Buttocks shape", DatingOnly, WithPreferNot(("flat", "Flat"), ("average", "Average"), ("rounded", "Rounded"), ("prominent", "Prominent")))),
+        Intimate(Single("pubic-hair", "intimate", "Pubic hair", DatingOnly, WithPreferNot(("natural", "Natural"), ("trimmed", "Trimmed"), ("partly-shaved", "Partially shaved"),
+            ("shaved", "Completely shaved")))),
+        Intimate(Single("intimate-piercings", "intimate", "Intimate piercings", DatingOnly, WithPreferNot(("none", "None"), ("one", "One"), ("multiple", "Multiple")))),
+        Intimate(FreeText("intimate-piercing-details", "intimate", "Intimate piercings, in your own words", DatingOnly, 100),
+            "Optional, a few words. Screened like your other text; no contact details."),
         // Lifestyle.
         Single("smoking", "lifestyle", "Smoking", Social, Frequency),
         Single("vaping", "lifestyle", "Vaping", Social, Frequency),
@@ -379,15 +446,15 @@ public static class ProfileAttributes
     /// <summary>
     /// Checks a value against its definition and returns it in canonical JSON (option ids in catalogue order, no repeats).
     /// Deprecated options can be kept but not newly chosen. D473: a restricted detail is unavailable unless the server's
-    /// restricted-details flag is on (<paramref name="restrictedEnabled"/>).
+    /// restricted-details flag is on (<paramref name="restrictedEnabled"/>); part 2: an intimate one, the intimate flag.
     /// </summary>
     public static AttributeRefusal Check(string? id, JsonElement value, IReadOnlyCollection<string>? modes, out string canonical, out List<string> cleanModes,
-        IReadOnlyCollection<string>? currentOptions = null, bool restrictedEnabled = false)
+        IReadOnlyCollection<string>? currentOptions = null, bool restrictedEnabled = false, bool intimateEnabled = false)
     {
         (canonical, cleanModes) = ("", []);
         var definition = Find(id);
         if (definition is null) return AttributeRefusal.Unknown;
-        if (!definition.AvailableWith(restrictedEnabled)) return AttributeRefusal.Unavailable;
+        if (!definition.AvailableWith(restrictedEnabled, intimateEnabled)) return AttributeRefusal.Unavailable;
         var asked = modes ?? [];
         if (asked.Count > AllModes.Count || asked.Any(m => !definition.Modes.Contains(m)) || asked.Distinct().Count() != asked.Count) return AttributeRefusal.InvalidModes;
         cleanModes = AllModes.Where(asked.Contains).ToList();
@@ -479,24 +546,39 @@ public static class ProfileAttributes
     public static IReadOnlyList<string>? ShownRestricted(ProfileAttributeValue value, string? opened, string mode, bool restrictedEnabled, string? units = null)
     {
         var definition = Find(value.AttributeId);
-        if (definition is not { Restricted: true } || opened is null || !restrictedEnabled) return null;
+        // Part 2: never an intimate detail; only ShownIntimate reads those, after the viewer's eligibility is decided.
+        if (definition is not { Restricted: true, Intimate: false } || opened is null || !restrictedEnabled) return null;
         return Labels(definition, opened, value.Modes, mode, units, restrictedEnabled);
+    }
+
+    /// <summary>
+    /// D473 part 2 (#663 §2): the labels of an intimate detail's opened value, or null. Only for an
+    /// <paramref name="audience"/> the profile view decided is eligible (IntimateDetailPolicy: the flag, Dating, both ID
+    /// Verified, the viewer's opt-in, no block or restriction); only in Dating, only where published there, and a
+    /// connections-only detail only for a viewer connected with its owner in Dating.
+    /// </summary>
+    public static IReadOnlyList<string>? ShownIntimate(ProfileAttributeValue value, string? opened, string mode, IntimateAudience? audience, string? units = null)
+    {
+        var definition = Find(value.AttributeId);
+        if (definition is not { Intimate: true } || opened is null || audience is null || mode != IntimateDetailPolicy.Mode) return null;
+        if (value.ConnectionsOnly && !audience.Connected) return null;
+        return Labels(definition, opened, value.Modes, mode, units, intimateEnabled: true);
     }
 
     /// <summary>The labels of every option in a value, for the member's own export and staff opening with a reason (D473).</summary>
     public static IReadOnlyList<string> AllLabels(AttributeDefinition definition, string json, string? units = null) =>
-        Labels(definition, json, AllModes, AllModes.First(definition.Modes.Contains), units, true, ignoreModes: true) ?? [];
+        Labels(definition, json, AllModes, AllModes.First(definition.Modes.Contains), units, true, ignoreModes: true, intimateEnabled: true) ?? [];
 
     private static IReadOnlyList<string>? Labels(AttributeDefinition definition, string json, IReadOnlyList<string> published, string mode, string? units,
-        bool restrictedEnabled = false, bool ignoreModes = false)
+        bool restrictedEnabled = false, bool ignoreModes = false, bool intimateEnabled = false)
     {
-        if (!definition.AvailableWith(restrictedEnabled) || !definition.Modes.Contains(mode) || !ignoreModes && !published.Contains(mode)) return null;
+        if (!definition.AvailableWith(restrictedEnabled, intimateEnabled) || !definition.Modes.Contains(mode) || !ignoreModes && !published.Contains(mode)) return null;
         switch (definition.Kind)
         {
             case AttributeKind.Boolean: return json == "true" ? ["Yes"] : json == "false" ? ["No"] : null;
             case AttributeKind.Measure:
                 // D468: in the viewer's units; with none given (moderation snapshots), both.
-                return int.TryParse(json, out var n) ? [definition.Unit switch { "cm" => Height(n, units), "kg" => Weight(n, units), _ => $"{n} {definition.Unit}" }] : null;
+                return int.TryParse(json, out var n) ? [definition.Unit switch { "cm" => Height(n, units), "kg" => Weight(n, units), BodyUnit => Length(n, units), _ => $"{n} {definition.Unit}" }] : null;
             case AttributeKind.Text: return TextOf(json) is { Length: > 0 } text ? [text] : null;
             default:
                 var labels = OptionIds(json).Select(id => definition.Options.FirstOrDefault(o => o.Id == id)?.Label).Where(l => l is not null).Select(l => l!).ToList();
@@ -546,6 +628,17 @@ public static class ProfileAttributes
         var pounds = Pounds(kilograms);
         return units switch { MeasurementUnits.Metric => $"{kilograms} kg", MeasurementUnits.Imperial => $"{pounds} lb", _ => $"{kilograms} kg ({pounds} lb)" };
     }
+
+    /// <summary>D473 part 2 (D468 units): "15 cm (5.9 in)": a body measurement from the canonical whole centimetres.</summary>
+    public static string Length(int centimetres, string? units = null)
+    {
+        var inches = Inches(centimetres).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        return units switch { MeasurementUnits.Metric => $"{centimetres} cm", MeasurementUnits.Imperial => $"{inches} in", _ => $"{centimetres} cm ({inches} in)" };
+    }
+
+    /// <summary>D473 part 2: inches to one decimal for whole centimetres, and back (an imperial entry is stored as the nearest centimetre).</summary>
+    public static double Inches(int centimetres) => Math.Round(centimetres / 2.54, 1);
+    public static int CentimetresFromInches(double inches) => (int)Math.Round(inches * 2.54);
 
     /// <summary>D473: whole pounds for whole kilograms, and back (an imperial entry is stored as the nearest kilogram).</summary>
     public static int Pounds(int kilograms) => (int)Math.Round(kilograms * 2.20462262);

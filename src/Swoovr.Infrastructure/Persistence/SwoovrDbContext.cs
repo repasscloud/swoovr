@@ -1195,7 +1195,12 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             value.Property(v => v.AttributeId).HasMaxLength(32);
             value.Property(v => v.Value).HasColumnType("jsonb");
             // D473: a restricted value is sealed; its plain column then holds only the JSON null.
-            value.ToTable(table => table.HasCheckConstraint("ck_profile_attribute_values_sealed", "sealed_value IS NULL OR value = 'null'::jsonb"));
+            value.ToTable(table =>
+            {
+                table.HasCheckConstraint("ck_profile_attribute_values_sealed", "sealed_value IS NULL OR value = 'null'::jsonb");
+                // D473 part 2: only a sealed (restricted) value can be connections only; in practice an intimate one.
+                table.HasCheckConstraint("ck_profile_attribute_values_connections_only", "NOT connections_only OR sealed_value IS NOT NULL");
+            });
         });
         model.Entity<RestrictedDetailConsent>(consent =>
         {

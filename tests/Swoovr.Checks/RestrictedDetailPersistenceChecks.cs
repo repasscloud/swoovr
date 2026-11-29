@@ -120,7 +120,7 @@ static class RestrictedDetailPersistenceChecks
         // Withdrawal: every sensitive identity detail at once; income stays; only the consent row remains.
         await RestrictedDetailEndpoints.WithdrawAsync(db, owner, now, default);
         db.ChangeTracker.Clear();
-        var identityIds = ProfileAttributes.All.Where(RestrictedDetailConsents.NeedsConsent).Select(a => a.Id).ToList();
+        var identityIds = RestrictedDetailConsents.Covered(RestrictedDetailConsents.SensitiveIdentity);
         check("D473 withdrawal deletes every identity and background detail", !await db.ProfileAttributeValues.AnyAsync(v => v.AccountId == owner && identityIds.Contains(v.AttributeId))
             && await Row("income") is not null);
         check("D473 withdrawal keeps only the minimal consent row", await db.RestrictedDetailConsents.SingleAsync(c => c.AccountId == owner) is { WithdrawnReason: RestrictedDetailConsents.Withdrawn, WithdrawnAt: not null });
