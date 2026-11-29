@@ -5707,6 +5707,13 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
 
+                    b.Property<string>("DetailCriteria")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("detail_criteria")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.PrimitiveCollection<List<Guid>>("ExcludedChips")
                         .IsRequired()
                         .HasColumnType("uuid[]")
@@ -5764,6 +5771,8 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("mode_filters", t =>
                         {
                             t.HasCheckConstraint("ck_mode_filters_ages", "(min_age IS NULL OR min_age >= 18) AND (max_age IS NULL OR max_age <= 120) AND (min_age IS NULL OR max_age IS NULL OR min_age <= max_age)");
+
+                            t.HasCheckConstraint("ck_mode_filters_detail_criteria", "jsonb_typeof(detail_criteria) = 'array'");
                         });
                 });
 

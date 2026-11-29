@@ -519,6 +519,8 @@ public static class ProfileEndpoints
         var facts = await FactsAsync(db, people.Select(c => c.Profile.AccountId).ToList(), selected.Id, today, cancellationToken);
         var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
         var tier = await Moderation.Entitlements.TierAsync(db, viewer, now, cancellationToken);
+        // D472 (#682): the viewer's detail criteria, against each candidate's saved answers (published or not), read now.
+        var answers = await DetailAnswersAsync(db, filter, people.Select(c => c.Profile.AccountId).ToList(), cancellationToken);
         // D352: members of this market who are checked in somewhere else are still listed, but their home city isn't where they are.
         var away = (await MarketEndpoints.ActiveTripsAsync(db, people.Where(c => !visitorIds.Contains(c.Profile.AccountId)).Select(c => c.Profile.AccountId).ToList(),
             now, cancellationToken)).Where(a => a.Value.Trip.ArrivalMarketId != people.First(c => c.Profile.AccountId == a.Key).Profile.HomeMarketId).Select(a => a.Key).ToHashSet();
@@ -539,7 +541,8 @@ public static class ProfileEndpoints
                 new MemberMode { ModeId = selected.Id, Enabled = true, Visible = true }, c.Candidate(bots))
             && MatchPolicy.Reciprocal(selected.Id, mine, facts[c.Profile.AccountId])
             && MatchPolicy.FilterAllows(filter, mine, facts[c.Profile.AccountId], tier, Located(c.Profile.AccountId))
-            && GpsFilterAllows(c.Profile.AccountId)).ToList();
+            && GpsFilterAllows(c.Profile.AccountId)
+            && answers.Allows(c.Profile.AccountId)).ToList();
         if (filter is { Sort: ExploreSort.Compatibility } && tier >= PlanTier.Plus)
             shown = shown.OrderByDescending(c => MatchPolicy.Shared(mine, facts[c.Profile.AccountId])).ToList();
         // Q154: Near me puts the nearest visible band first (stable, so Recent or Compatibility orders within a band).
@@ -591,6 +594,28 @@ public static class ProfileEndpoints
                 // Issue 499 (D410): mutual, worked out after the list and its order are settled.
                 OnlineStatusPolicy.Shows(online, viewer, c.Profile, now), favourites.Contains(c.Profile.AccountId));
         }).ToList();
+    }
+
+    /// <summary>
+    /// D472 (#682): the viewer's usable detail criteria for this mode and, only for the details they name, each candidate's
+    /// saved answer (detail id and stored JSON; never sealed values). Nothing from here reaches a response: it only keeps or
+    /// leaves out a person, so the order of everyone kept is unchanged and nothing says which answer counted.
+    /// </summary>
+    internal sealed record DetailAnswers(IReadOnlyList<DetailCriterion> Criteria, string ModeId, IReadOnlyDictionary<Guid, Dictionary<string, string>> ByAccount)
+    {
+        private static readonly Dictionary<string, string> None = [];
+        public bool Allows(Guid account) => Criteria.Count == 0 || DetailFilterPolicy.Allows(Criteria, ByAccount.GetValueOrDefault(account) ?? None, ModeId);
+    }
+
+    internal static async Task<DetailAnswers> DetailAnswersAsync(SwoovrDbContext db, ModeFilter? filter, List<Guid> accounts, CancellationToken cancellationToken)
+    {
+        var criteria = filter is null ? [] : DetailFilterPolicy.Usable(DetailFilterPolicy.Parse(filter.DetailCriteria), filter.ModeId);
+        if (criteria.Count == 0 || accounts.Count == 0) return new([], filter?.ModeId ?? "", new Dictionary<Guid, Dictionary<string, string>>());
+        var details = criteria.Select(c => c.Detail).Distinct().ToList();
+        var rows = await db.ProfileAttributeValues.AsNoTracking()
+            .Where(v => accounts.Contains(v.AccountId) && details.Contains(v.AttributeId) && v.SealedValue == null)
+            .Select(v => new { v.AccountId, v.AttributeId, v.Value }).ToListAsync(cancellationToken);
+        return new(criteria, filter!.ModeId, rows.GroupBy(r => r.AccountId).ToDictionary(g => g.Key, g => g.ToDictionary(r => r.AttributeId, r => r.Value)));
     }
 
     /// <summary>What a person allows others to see (D138, D139): age unless hidden, gender and pronouns unless hidden.</summary>

@@ -632,6 +632,20 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-chip:has(input:disabled) { opacity: .45; cursor: default; }
 .rd-chip:has(input:disabled) input { cursor: default; }
 .rd-chip:has(input:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* D472: detail filters, one folding row per category (closed until opened), Must have and Must not have chips per detail. */
+.rd-folds { display: grid; gap: 8px; min-width: 0; }
+.rd-fold { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); min-width: 0; }
+.rd-fold > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; cursor: pointer; list-style: none; font: 600 .9375rem/1.3 var(--font); }
+.rd-fold > summary::-webkit-details-marker { display: none; }
+.rd-fold > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); margin-top: -4px; transition: transform .2s; }
+.rd-fold[open] > summary::after { transform: rotate(-135deg); margin-top: 4px; }
+.rd-fold > summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; border-radius: 14px; }
+.rd-fold-body { display: grid; gap: 16px; padding: 14px 16px 16px; border-top: 1px solid var(--border); }
+.rd-detail-filter { display: grid; gap: 8px; min-width: 0; }
+.rd-detail-filter-name { margin: 0; font: 600 .875rem/1.3 var(--font); }
+.rd-chip-label { flex: 0 0 100%; color: var(--muted); font: 400 .8125rem/1.3 var(--font); }
+@media (prefers-reduced-motion: reduce) { .rd-fold > summary::after { transition: none; } }
 .rd-page .chip-row { gap: 8px; margin: 0; }
 .rd-page .chip-row .chip { min-height: 34px; padding: 0 12px; font: 600 .8125rem/1.2 var(--font); }
 .rd-page .chip-picker > p { margin: 0 0 10px; }

@@ -1078,6 +1078,10 @@ body:has(.public-layout) { padding-bottom: 0; }
 .mf-sec-title { margin: 0; font: 600 .9375rem/1.3 var(--font); }
 .mf-count { color: var(--muted); font: 400 .8125rem/1.3 var(--font); }
 .mf-hint { margin: -4px 0 0; color: var(--muted); font: 400 .8125rem/1.4 var(--font); }
+/* D472: the dialog's summary of detail filters (set on the full page). */
+.mf-detail-summary { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font: 400 .8125rem/1.4 var(--font); }
+.mf-detail-must, .mf-detail-not { font-weight: 600; }
+.mf-detail-not { color: var(--muted); }
 
 /* Age and ID Verified only on one line. */
 .mf-basics { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; }

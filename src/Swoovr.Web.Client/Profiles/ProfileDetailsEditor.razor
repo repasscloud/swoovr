@@ -4,7 +4,8 @@
    row is for the member only and is never shown to anyone else. Sensitive categories aren't offered until reviewed.
    D473 (Issue 663): restricted details (identity and background, income) are marked Private, saved unpublished and published
    one by one (All never includes them); identity and background details need the member's consent first, in its own
-   dialog, and can be withdrawn here at any time, which removes them all. *@
+   dialog, and can be withdrawn here at any time, which removes them all. D472 (Issue 682): filterable details say other
+   members' filters can use them even when hidden. *@
 @using System.Text.Json
 @inject MemberClient Members
 <section class="rd-card" aria-labelledby="details-heading" data-profile-details="@(catalogue is null ? "loading" : "ready")">
@@ -144,6 +145,9 @@
                                 </div>
                                 @if (shownIn.Count == 0) { <p class="field-help" data-detail-private="@d.Id">Saved. Not shown to anyone yet.</p> }
                             }
+                            @* D472 (owner chose this line only): other members' Must have and Must not have filters read a saved answer
+                               even when it isn't shown. Restricted, sensitive and intimate details are never filterable, so never say it. *@
+                            @if (d.Filterable && d.Restricted is null) { <p class="field-help" data-detail-filter-note="@d.Id">Filters can use this even when it's hidden</p> }
                         </div>
                     }
                 </div>
