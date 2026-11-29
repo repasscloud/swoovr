@@ -218,6 +218,8 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     assert.equal((await call(root, `/api/admin/accounts/${ids.bel}/verification/delete`, { method: 'POST' })).status, 404); pass();
     r = await call(root, `/api/admin/accounts/${ids.bel}/verification/allow-again`, { method: 'POST' });
     assert.equal(r.status, 200); assert.equal(r.body.canRequestIdVerification, true); pass();
+    // Issue 688: a second "allow another attempt" has nothing to give (the admin page disables the button).
+    assert.deepEqual(code(await call(root, `/api/admin/accounts/${ids.bel}/verification/allow-again`, { method: 'POST' })), [409, 'attempt-already-allowed']); pass();
     assert.deepEqual([(await view('bel')).body.canStart, (await view('bel')).body.idStatus], [true, 'rejected']); pass();
     assert.deepEqual(code(await call(root, `/api/admin/accounts/${ids.ana}/verification/allow-again`, { method: 'POST' })), [409, 'invalid-request']); pass(); // already verified
     r = await call(root, `/api/admin/accounts/${ids.ana}/verification/revoke`, { method: 'POST' });
@@ -683,6 +685,8 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); pass();
             if (url.includes('review=')) {
               assert.equal((await page.textContent('[data-dob-why]')).trim(), "The member's date differs from the date on their ID"); pass();
+              // Issue 693: the Correction row in its bordered box has no second line above it.
+              assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-review-dialog] [data-dob-correction-tools]')).borderTopWidth), '0px'); pass();
               if (output) await page.screenshot({ path: `${output}/${name}-open.png` });
               // The filter no longer holds the changed reason, but the open review's own forms still answer.
               await page.check('[data-resolve=notVerified]', { force: true }); await page.fill('[data-dob-form] textarea[name=reason]', 'Fictional 1 1 1971 1/1/1971'); await page.click('[data-dob-save]');
@@ -690,6 +694,12 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
             }
             else if (output) await page.screenshot({ path: `${output}/${name}-open.png` });
           }
+          // Issue 688: "Allow another attempt" is disabled, and says so, while the member can already start one.
+          const belAllowed = (await sql(`SELECT can_request_id_verification::text FROM member_profiles WHERE account_id = '${ids.bel}'`)) === 'true';
+          await page.goto(`${admin}/accounts/${ids.bel}/verification`);
+          assert.equal(await page.locator('[data-allow-again=allowed]').count(), belAllowed ? 1 : 0); pass();
+          assert.equal(await page.locator('button[data-op=allow-again]').isDisabled(), belAllowed); pass();
+          if (belAllowed) { assert.equal((await page.textContent('[data-allow-again=allowed]')).trim(), 'Another attempt is already allowed'); pass(); }
           await sql(`UPDATE member_profiles SET date_of_birth = '1971-01-01' WHERE account_id = '${ids.bare}'`);
           await page.goto(`${admin}/dob-reviews?review=${bareReview}`);
           assert.match(await page.textContent('[data-dob-form]'), /Approve date of birth and ID/); pass();
