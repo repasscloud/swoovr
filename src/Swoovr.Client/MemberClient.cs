@@ -474,6 +474,9 @@ public sealed partial class MemberClient(HttpClient transport)
         return SendAsync<MyPhotoView>(new HttpRequestMessage(HttpMethod.Post, "api/me/photos") { Content = form }, cancellationToken);
     }
 
+    /// <summary>D463 (#569): set or clear a profile photo's caption.</summary>
+    public Task<ApiResult<MyPhotosView>> SavePhotoCaptionAsync(Guid id, string? caption, CancellationToken token = default) =>
+        SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/photos/{id}/caption") { Content = JsonContent.Create(new PhotoCaptionUpdate(caption)) }, token);
     public Task<ApiResult<MyPhotosView>> DeletePhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/photos/{id}"), cancellationToken);
 

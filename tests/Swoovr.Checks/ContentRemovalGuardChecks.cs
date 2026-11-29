@@ -59,6 +59,19 @@ static class ContentRemovalGuardChecks
             check("sealed decision cannot be deleted",await Refused($"DELETE FROM content_removal WHERE id='{id}'"));
             check("content case/report association is checked on insert",await Refused($"INSERT INTO content_removal SELECT gen_random_uuid(),'{other.Id}','{report.Id}',subject_account_id,actor_account_id,field,mode_id,message_id,removed_at,sealed_snapshot,snapshot_hash,evidence_disposed_at FROM content_removal WHERE id='{id}'"));
             check("invalid field shape is refused on insert",await Refused($"INSERT INTO content_removal SELECT gen_random_uuid(),case_id,report_id,subject_account_id,actor_account_id,'message',NULL,NULL,removed_at,sealed_snapshot,snapshot_hash,evidence_disposed_at FROM content_removal WHERE id='{id}'"));
+            // D463: a removal target only on profile-detail (a free-text detail id) and photo-caption (a photo of the subject).
+            async Task<bool> Accepted(string text){try{await Sql(text);return true;}catch(PostgresException){return false;}}
+            string Copy(string field,string target,string caseId,string reportId)=>"INSERT INTO content_removal(id,case_id,report_id,subject_account_id,actor_account_id,field,mode_id,message_id,target,removed_at,sealed_snapshot,snapshot_hash,evidence_disposed_at) "
+                +$"SELECT gen_random_uuid(),'{caseId}','{reportId}',subject_account_id,actor_account_id,'{field}',NULL,NULL,{target},removed_at,sealed_snapshot,snapshot_hash,evidence_disposed_at FROM content_removal WHERE id='{id}'";
+            var captioned=new MediaItem{Id=Guid.NewGuid(),AccountId=subject,Status=MediaStatus.Passed,CreatedAt=now.AddMonths(-28),Caption="Fictional caption"};
+            db.MediaItems.Add(captioned);await db.SaveChangesAsync();
+            check("a free-text detail removal is accepted",await Accepted(Copy("profile-detail","'occupation'",other.Id.ToString(),otherReport.Id.ToString())));
+            check("a photo caption removal is accepted",await Accepted(Copy("photo-caption",$"'{captioned.Id}'",other.Id.ToString(),otherReport.Id.ToString())));
+            check("a detail that isn't free text is refused",await Refused(Copy("profile-detail","'smoking'",other.Id.ToString(),otherReport.Id.ToString())));
+            check("a profile-detail removal needs its detail",await Refused(Copy("profile-detail","NULL",other.Id.ToString(),otherReport.Id.ToString())));
+            check("a caption of someone else's or no photo is refused",await Refused(Copy("photo-caption",$"'{Guid.NewGuid()}'",other.Id.ToString(),otherReport.Id.ToString())));
+            check("no target on other fields",await Refused(Copy("about","'occupation'",other.Id.ToString(),otherReport.Id.ToString())));
+            check("a removal's target is immutable",await Refused($"UPDATE content_removal SET target='occupation' WHERE id='{id}'"));
             check("content evidence cannot disappear before approved case disposal",await Refused($"UPDATE content_removal SET sealed_snapshot=NULL,snapshot_hash=''::bytea,evidence_disposed_at=now() WHERE id='{id}'"));
             var rotated=EvidenceSeal.Seal(2,key2,payload);
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE content_removal SET sealed_snapshot={rotated} WHERE id={id}");

@@ -77,6 +77,25 @@ const ADELAIDE = 2078025;
     assert.equal((await call(tk.cat, '/api/blocks', { method: 'POST', body: { profileId: pid.ana } })).status, 204);
     assert.equal((await call(tk.cat, `/api/profiles/${pid.ana}?mode=dating`)).status, 404); pass();
 
+    // D463: free-text details. Contact details refused; the text is trimmed, published per mode and screened (a revision
+    // per change, none for publishing only). Ben's, so Ana's assertions below stay as they are.
+    assert.deepEqual(code(await put('ben', 'occupation', 'Call me on 0412 345 678', ['friends'])), [400, 'profile-text-contact']); pass();
+    assert.deepEqual(code(await put('ben', 'occupation', 'x'.repeat(61), ['friends'])), [400, 'invalid-profile-detail']); pass();
+    assert.equal((await put('ben', 'occupation', '  Fictional nurse  ', ['friends'])).status, 200);
+    const firstRevision = await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`);
+    assert.match(firstRevision, /^[0-9a-f-]{36}$/, 'screened: a text revision'); pass();
+    const benFriends = (await call(tk.ana, `/api/profiles/${pid.ben}?mode=friends`)).body;
+    assert.deepEqual(detailsIn(benFriends, 'friends').filter(d => d.id === 'occupation').map(d => d.values), [['Fictional nurse']], 'shown as written, trimmed'); pass();
+    assert.equal((await put('ben', 'occupation', 'Fictional nurse', ['friends', 'dating'])).status, 200);
+    assert.equal(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'publishing only: same revision'); pass();
+    assert.equal((await put('ben', 'occupation', 'Fictional paramedic', ['friends'])).status, 200);
+    assert.notEqual(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'new text: a new revision'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
+    // D463 (#569): captions are validated before anything else and only for the member's own photos.
+    const caption = (photo, text) => call(tk.ben, `/api/me/photos/${photo}/caption`, { method: 'PUT', body: { caption: text } });
+    assert.deepEqual(code(await caption(crypto.randomUUID(), 'see www.example.com')), [400, 'profile-text-contact']); pass();
+    assert.deepEqual(code(await caption(crypto.randomUUID(), 'Fictional sunset')), [404, 'unknown-photo']); pass();
+
     // Publishing changes take effect at once; removing deletes it.
     assert.equal((await put('ana', 'height', 172, [])).status, 200);
     assert.ok(!detailsIn(await view('ben', 'friends'), 'friends').some(d => d.id === 'height'), 'unpublished again'); pass();

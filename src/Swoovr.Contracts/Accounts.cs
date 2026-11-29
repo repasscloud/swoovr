@@ -240,6 +240,8 @@ public static class ProblemCodes
     public const string InvalidLocation = "invalid-location";
     /// <summary>Issue 448 (D457): an unknown or not yet available profile detail; a value or modes it doesn't accept.</summary>
     public const string UnknownProfileDetail = "unknown-profile-detail", InvalidProfileDetail = "invalid-profile-detail";
+    /// <summary>D463: free text (a profile detail or a photo caption) with a phone number, email address, link or handle.</summary>
+    public const string ProfileTextContact = "profile-text-contact";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>

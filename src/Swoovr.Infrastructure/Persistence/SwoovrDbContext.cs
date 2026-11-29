@@ -417,6 +417,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         model.Entity<MediaItem>(item =>
         {
             item.Property(i => i.ObjectKey).HasMaxLength(64);
+            item.Property(i => i.Caption).HasMaxLength(PhotoCaptionPolicy.Max);
             item.Property(i => i.PreservationSourceKey).HasMaxLength(64);
             item.Property(i => i.PreservationError).HasMaxLength(32);
             item.Property(i => i.ContentType).HasMaxLength(32);
@@ -1301,7 +1302,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         });
         model.Entity<ContentRemoval>(r=>
         {
-            r.Property(x=>x.Field).HasMaxLength(24);r.Property(x=>x.ModeId).HasMaxLength(32);
+            r.Property(x=>x.Field).HasMaxLength(24);r.Property(x=>x.ModeId).HasMaxLength(32);r.Property(x=>x.Target).HasMaxLength(64);
             r.HasIndex(x=>x.CaseId);r.HasIndex(x=>x.SubjectAccountId);r.HasIndex(x=>x.MessageId);
             r.HasOne<ModerationCase>().WithMany().HasForeignKey(x=>x.CaseId).OnDelete(DeleteBehavior.Restrict);
             r.HasOne<Report>().WithMany().HasForeignKey(x=>x.ReportId).OnDelete(DeleteBehavior.Restrict);

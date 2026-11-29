@@ -80,6 +80,35 @@ static class ProfileAttributeChecks
         Expect(Swoovr.Client.ProfileDetailText.BothLike(["Hiking"]) == "You both like hiking" && Swoovr.Client.ProfileDetailText.BothLike(["Hiking", "Travel"]) == "You both like hiking and travel"
             && Swoovr.Client.ProfileDetailText.BothLike(["Coffee", "TV", "Travel"]) == "You both like coffee, TV and travel", "wording");
 
+        // D463: free-text details. Trimmed, within their length, no control characters or contact details; shown as written.
+        var texts = all.Where(a => a.Kind == AttributeKind.Text).ToList();
+        Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation" }.Order()), "the free-text details");
+        Expect(texts.All(a => a.Available && a.Max is > 0 and <= 200 && a.Options.Count == 0), "free text: a length, no options");
+        Expect(ProfileAttributes.Find("ideal-first-date")!.Modes.SequenceEqual(["dating"]) && ProfileAttributes.Find("deal-breakers")!.Modes.SequenceEqual(["dating"]), "dating answers stay in Dating");
+        Expect(ProfileAttributes.Check("occupation", J("\"  Nurse  \""), ["friends"], out var t1, out _) == AttributeRefusal.None && t1 == "\"Nurse\"", "trimmed and stored as a string");
+        Expect(ProfileAttributes.Check("deal-breakers", J("\"Smoking\\r\\n\\r\\n\\r\\nRudeness\""), [], out var t2, out _) == AttributeRefusal.None && t2 == "\"Smoking\\n\\nRudeness\"", "line breaks kept, at most one blank line");
+        Expect(Check("occupation", JsonSerializer.Serialize(new string('a', 61))) == AttributeRefusal.InvalidValue && Check("occupation", "\"   \"") == AttributeRefusal.InvalidValue, "too long or blank");
+        Expect(Check("occupation", "\"Nurse\\u0007\"") == AttributeRefusal.InvalidValue && Check("occupation", "42") == AttributeRefusal.InvalidValue, "control characters or not text");
+        foreach (var contact in new[] { "Text me on 0412 345 678", "me@example.com", "see www.example.com", "find me @fictional_handle" })
+            Expect(Check("favourite-music", JsonSerializer.Serialize(contact)) == AttributeRefusal.ContactDetails, "contact details refused: " + contact);
+        var job = new ProfileAttributeValue { AttributeId = "occupation", Value = "\"Nurse\"", Modes = ["friends"] };
+        Expect(ProfileAttributes.Shown(job, "friends")?.Single() == "Nurse" && ProfileAttributes.Shown(job, "dating") is null, "free text shown where published");
+        var someone = Guid.NewGuid();
+        Expect(ProfileAttributes.TextSourceId(someone, "occupation") == ProfileAttributes.TextSourceId(someone, "occupation")
+            && ProfileAttributes.TextSourceId(someone, "occupation") != ProfileAttributes.TextSourceId(someone, "favourite-tv")
+            && ProfileAttributes.TextSourceId(someone, "occupation") != ProfileAttributes.TextSourceId(Guid.NewGuid(), "occupation"), "one stable review source per member and detail");
+        // D463 (#569): photo captions.
+        Expect(PhotoCaptionPolicy.Clean("  Sunset   at  the beach ") == "Sunset at the beach" && PhotoCaptionPolicy.Clean("  ") is null, "caption: one tidy line");
+        Expect(PhotoCaptionPolicy.Check(new string('a', 150)) == PictureTextError.None && PhotoCaptionPolicy.Check(new string('a', 151)) == PictureTextError.TooLong, "caption: 150 characters");
+        Expect(PhotoCaptionPolicy.Check("dm me on insta @fictional_handle") == PictureTextError.ContactDetails, "caption: no contact details");
+        // D463: content removal names exactly one free-text detail or one photo; no other field takes a target.
+        Expect(ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "occupation") && !ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "smoking")
+            && !ContentRemovalPolicy.ValidTarget("profile-detail", null, null, null) && !ContentRemovalPolicy.ValidTarget("profile-detail", "dating", null, "occupation"), "profile-detail: a free-text detail only");
+        var photo = Guid.NewGuid().ToString("D");
+        Expect(ContentRemovalPolicy.ValidTarget("photo-caption", null, null, photo) && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, Guid.Empty.ToString("D"))
+            && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, "not-a-photo") && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, photo.ToUpperInvariant()), "photo-caption: one photo id");
+        Expect(!ContentRemovalPolicy.ValidTarget("about", null, null, "occupation") && !ContentRemovalPolicy.ValidTarget("message", null, Guid.NewGuid(), photo), "no target on other fields");
+
         Console.WriteLine($"PASS: profile details (#448, D457) ({checks}).");
     }
 }

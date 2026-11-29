@@ -2020,3 +2020,31 @@ From the owner's UAT feedback on [#643](https://github.com/repasscloud/swoovr/is
   - Not connected anywhere: the button reads **Request sent** only when every mode still open to a request has one pending; otherwise **Connect**, with the pending mode shown in the modes card. Connected somewhere, the menu row reads **Respond to request**, **Connect in another mode** or **Manage connection**.
   - Cards flow in CSS columns (about 300px wide) so they pack without gaps; reading order is column by column. No tabs: nothing is hidden on desktop.
   - Interest chips are plain (shared ones are not highlighted); there is no score, ranking or percentage anywhere.
+
+### D463 — Free-text profile details and photo captions, screened like About me (#448, #569, #570, 29 November 2026)
+
+Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions, F5 CONFIRMED 29 November 2026) and #570 (boundaries) left for a slice with text screening.
+- **Free-text details (DEFAULT, from the #448 catalogue lists):** a new `Text` kind. Each detail is optional and published per mode like every other detail (D457), with these lengths:
+
+  | Detail | Category | Modes | Length |
+  |---|---|---|---|
+  | Occupation | Education and work | all | 60 |
+  | Favourite music, Favourite films, Favourite TV | Interests | social | 150 each |
+  | Ideal first date, Deal breakers | Relationships | Dating only | 200 each |
+  | Boundaries | Communication | all | 200 |
+
+  Boundaries inform people and never block a message (#570).
+- **Checks:** text is trimmed, keeps line breaks (at most one blank line) and may not contain control characters. Phone numbers, emails, links and handles are refused with `profile-text-contact`, using the same broad rule as the text picture (D382). Free text is shown exactly as written and is never used in discovery, filters, shared interests or any score.
+- **Captions (#569, F5):** one per profile photo, up to 150 characters on one line, the same contact rule. Not for chat photos or adult album photos. Members edit them in the photo viewer on /me/photos. Other members see them in the profile photo viewer only with a photo they can already see. `PUT /api/me/photos/{id}/caption`; blank removes it.
+- **Screening (DEFAULT):** two new text-review sources, `ProfileDetail` and `PhotoCaption`, are queued in the same transaction as the change.
+  - A detail's review source id is stable per member and detail (`ProfileAttributes.TextSourceId`), so a finding names exactly one detail.
+  - A caption's source is the photo.
+  - Changing the text creates a new revision; publishing alone doesn't. Replaced text, a removed detail or a deleted photo is skipped as stale.
+  - The audit records that something changed, never the text.
+- **Staff removal (DEFAULT):** the content-removal flow lists a reported member's free-text details and captions. A removal names its **target** (the detail id or the photo); the database guard accepts a target only on these two fields and keeps it immutable.
+  - Removing a detail deletes it from every mode. The member can write a new one, which is screened again.
+  - Removing a caption clears it.
+  - The member gets the usual "content removed" standing notice, and the original is kept as sealed evidence (D133).
+- **Data export:** includes free-text details (with the other details) and each photo's caption.
+- **Migration** `TextScreeningSources`: adds `profile_attribute_values.text_revision`, `media_items.caption` and `caption_revision`, and `content_removal.target`, and replaces `content_removal_guard()`. Down restores the LocationMessageRemoval guard.
+- **OPEN (owner, not blocking):** the Privacy Notice's "Your profile" list names abouts and interests but not optional profile details or photo captions. The D457 details already ship under that wording. Recommended: add "profile details and photo captions you choose to add" at the next notice revision.

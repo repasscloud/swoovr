@@ -59,6 +59,10 @@ public sealed class TextHarmCandidateReviewService(SwoovrDbContext db,EvidenceKe
         _=Open(row); // No marking unreadable/disposed evidence as reviewed.
         if(outcome=="actioned")
         {
+            // D463: a free-text detail's removal names its detail; the review names the detail's stable source id.
+            var removalTarget=removalId is{}given?await db.Set<ContentRemoval>().AsNoTracking().Where(r=>r.Id==given).Select(r=>r.Target).SingleOrDefaultAsync(token):null;
+            var detailMatches=row.Source==TextHarmSource.ProfileDetail&&removalTarget is not null&&ProfileAttributes.TextSourceId(subject,removalTarget)==row.SourceId;
+            var captionTarget=row.SourceId.ToString("D");
             var actual= sanctionId is{}sanction
                 ? await db.Sanctions.AsNoTracking().AnyAsync(s=>s.Id==sanction&&s.CaseId==caseId&&s.AccountId==subject&&s.StartsAt>=row.CreatedAt,token)
                 : await db.Set<ContentRemoval>().AsNoTracking().AnyAsync(r=>r.Id==removalId&&r.CaseId==caseId&&r.SubjectAccountId==subject&&r.RemovedAt>=row.CreatedAt
@@ -66,7 +70,9 @@ public sealed class TextHarmCandidateReviewService(SwoovrDbContext db,EvidenceKe
                        // Issue 586 (D444): a place is removed by the message that carries its meet-up.
                        row.Source==TextHarmSource.MeetupVenue?r.Field=="meetup-venue"&&db.Meetups.Any(m=>m.Id==row.SourceId&&m.MessageId==r.MessageId):
                        row.Source==TextHarmSource.ModeAbout?r.Field=="mode-about"&&r.ModeId==row.ModeId:
-                       row.Source==TextHarmSource.ProfilePicture?r.Field=="picture-text":r.Field=="about"),token);
+                       row.Source==TextHarmSource.ProfilePicture?r.Field=="picture-text":
+                       row.Source==TextHarmSource.ProfileDetail?r.Field=="profile-detail"&&detailMatches:
+                       row.Source==TextHarmSource.PhotoCaption?r.Field=="photo-caption"&&r.Target==captionTarget:r.Field=="about"),token);
             if(!actual)throw Refuse(409,"text-review-action-required");
         }
         if(row.ReviewedAt is{}reviewed)
