@@ -3105,3 +3105,10 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 - Issue: [#653](https://github.com/repasscloud/swoovr/issues/653) (D428, D451, D466). Status: OPEN.
 - **201.1** **A (recommended):** keep D428. The **recipient's** Receive explicit switch decides, with both members ID Verified and the album in that mode. **B:** both members must have the switch on, as #653 suggests.
+
+### Q202 — Asking to see someone's albums
+
+- Issue: [#569](https://github.com/repasscloud/swoovr/issues/569) (album requests; D466, D470, F4). Status: OPEN.
+- **202.1 Who can ask.** **A (recommended):** only members connected in a mode the album could be shared in, from the profile's ⋯ menu ("Ask to see albums"). **B:** anyone who can see the profile.
+- **202.2 What the owner sees.** **A (recommended):** a chat message card "… would like to see your albums" with **Share an album** (the D470 flow) and **Not now** (the asker isn't told it was declined). One request per pair per 30 days. **B:** a notification only.
+- **202.3 Albums with adult photos.** **A (recommended):** nothing changes: sharing still follows D466/D470, so an ineligible asker sees only the standard photos. **B:** albums with adult photos can't be requested.
