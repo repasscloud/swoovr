@@ -103,7 +103,7 @@
             @if (AnyConnected)
             {
                 @* D143: one conversation per connected pair, across modes. Connecting in another mode is in the ⋯ menu. *@
-                <button type="button" class="button person-action person-action-main" disabled="@busy" @onclick="MessageAsync" data-message-person><Icon Name="chat" Size="16" />Message</button>
+                <button type="button" class="button person-action person-action-main" disabled="@busy" @onclick="() => MessageAsync()" data-message-person><Icon Name="chat" Size="16" />Message</button>
             }
             else
             {
@@ -192,7 +192,8 @@
         }
         else
         {
-        <p class="field-help">A request goes to one mode at a time. Nothing connects until they accept.</p>
+        @* Issue 687: once connected in every shown mode there's nothing to request, so no request help. *@
+        @if (person.Modes.Any(m => m.Connection != "connected")) { <p class="field-help">A request goes to one mode at a time. Nothing connects until they accept.</p> }
         <ul class="request-list connect-modes" data-connect-modes>
             @foreach (var mode in person.Modes)
             {
@@ -202,16 +203,20 @@
                     @switch (mode.Connection)
                     {
                         case "connected":
-                            <span class="field-help" data-connection-label>@MemberText.ConnectionLabel(mode.Id)</span>
+                            @* Issue 687: connected shows just two buttons, Disconnect and Go to chat; no "Match" label or status line. *@
                             @if (confirmDisconnect == mode.Id)
                             {
                                 <span class="field-help">@MemberText.DisconnectExplained</span>
                                 <button type="button" class="button" disabled="@busy" @onclick="() => DisconnectAsync(mode.ConnectionId!.Value)" data-disconnect-confirm>Disconnect</button>
                                 <button type="button" class="button button-secondary" @onclick="() => confirmDisconnect = null">Keep</button>
                             }
-                            else if (mode.ConnectionId is not null)
+                            else
                             {
-                                <button type="button" class="button button-secondary" disabled="@busy" @onclick="() => confirmDisconnect = mode.Id" data-disconnect>Disconnect</button>
+                                @if (mode.ConnectionId is not null)
+                                {
+                                    <button type="button" class="button button-secondary" disabled="@busy" @onclick="() => confirmDisconnect = mode.Id" data-disconnect>Disconnect</button>
+                                }
+                                <button type="button" class="button" disabled="@busy" @onclick="() => MessageAsync(mode.Id)" data-go-chat>Go to chat</button>
                             }
                             break;
                         case "sent":
@@ -488,7 +493,8 @@
     {
         busy = true;
         var result = await Members.AnswerRequestAsync(requestId, answer);
-        (connectStatus, connectMessage) = result.Ok ? (answer, answer == "accept" ? "Connected." : answer == "decline" ? "Declined." : "Request withdrawn.")
+        // Issue 687: accepting shows the connected buttons (Disconnect, Go to chat), not a "Connected." line.
+        (connectStatus, connectMessage) = result.Ok ? (answer, answer == "accept" ? null : answer == "decline" ? "Declined." : "Request withdrawn.")
             : ("failed", "That request isn't available any more.");
         await ReloadAsync();
         await Unread.ChangedByMemberAsync(); // issue 540
@@ -515,16 +521,19 @@
         finally { busy = false; }
     }
 
-    private async Task MessageAsync()
+    /// <summary>Opens (or starts) the pair's one conversation (D143). <paramref name="modeId"/> is the connected mode the
+    /// connect dialog's Go to chat names (Issue 687); the page's Message button prefers the viewed mode.</summary>
+    private async Task MessageAsync(string? modeId = null)
     {
         busy = true;
-        var selected = person?.Modes.FirstOrDefault(m => m.Id == Mode && m.Connection == "connected") ?? person?.Modes.FirstOrDefault(m => m.Connection == "connected");
+        var selected = person?.Modes.FirstOrDefault(m => m.Id == (modeId ?? Mode) && m.Connection == "connected") ?? person?.Modes.FirstOrDefault(m => m.Connection == "connected");
         var result = selected is null ? await Members.StartConversationAsync(Id) : await Members.StartConversationInModeAsync(Id, selected.Id);
         busy = false;
         if (result.Value is { } conversation) { (messageStatus, messageError) = (null, null); Navigation.NavigateTo($"/chats/{conversation.Id}"); }
         else
         {
             (messageStatus, messageError) = ("failed", "You can message people you're connected with.");
+            if (dialog == Dialogs.Connect) Close(); // the reason shows beside the page's button
             await ReloadAsync(); // the connection may have ended since the page loaded; the buttons follow
         }
     }

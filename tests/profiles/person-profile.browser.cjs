@@ -117,6 +117,11 @@ let checks = 0; const pass = () => checks++;
    assert.equal(await page.locator('[data-open-connect]').count(), 0, 'no Connect button when connected everywhere shown'); pass();
    await page.click('[data-safety-menu]'); await page.click('[data-manage-connection]');
    await page.waitForSelector('[data-member-dialog=connect]');
+   // Issue 687: connected shows only Disconnect and Go to chat; no "Match" label, no "Connected." line, no request help.
+   for (const li of await page.locator('[data-connect-mode][data-connection=connected]').all())
+    assert.deepEqual((await li.locator('button').allInnerTexts()).map(t => t.trim()), ['Disconnect', 'Go to chat']);
+   assert.equal(await page.locator('[data-member-dialog=connect] [data-connection-label]').count(), 0); pass();
+   assert.doesNotMatch(await page.locator('[data-member-dialog=connect]').innerText(), /\bMatch\b|Connected\.|one mode at a time/); pass();
    await page.keyboard.press('Escape'); await page.waitForSelector('[data-member-dialog=connect]', { state: 'detached' });
    await page.waitForFunction(() => document.activeElement?.matches('[data-safety-menu]')); pass();
    // Codex (PR 464): a sent report replaces its form; focus returns to the dialog heading and Escape still closes it.
