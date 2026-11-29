@@ -121,6 +121,8 @@ services:
       Email__Branding__MemberUrl: http://localhost:5081/
       Email__Branding__AdminUrl: http://localhost:5082/
       TextHarm__Enabled: "true"
+      # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
+      Profiles__RestrictedDetails__Enabled: "true"
       Retention__Worker: "true"
       # D336: support attachments are scanned by the local ClamAV, exactly as hosted (D321: localhost matches UAT).
       Attachments__Scanning__ClamAv__Host: 127.0.0.1

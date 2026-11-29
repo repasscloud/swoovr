@@ -9,9 +9,18 @@ public static class MeasurementUnits
     public static bool Valid(string? units) => units is Metric or Imperial;
 }
 
-/// <summary>How an attribute's value is shaped.</summary>
 /// <summary>How an attribute's value is shaped. Text (D463) is a short free-text answer, screened like About me.</summary>
 public enum AttributeKind { Single, Multi, Boolean, Measure, Text }
+
+/// <summary>
+/// D473 (#663): how a detail is protected beyond the D457 rules. SensitiveIdentity details can reveal racial or ethnic
+/// origin, religious or philosophical beliefs or citizenship: they need the member's express consent before the first save
+/// (restricted_detail_consents), and withdrawing it removes them all. Income bands are restricted without that consent.
+/// Every restricted detail is encrypted at rest, private by default (saved unpublished; the editor's "All" never publishes
+/// it), never filterable or compared, never in Explore, routine profile versions, logs, audit details or analytics, opened
+/// by staff only with a recorded reason, and off unless `Profiles:RestrictedDetails:Enabled`.
+/// </summary>
+public enum DetailRestriction { None, SensitiveIdentity, Income }
 
 /// <summary>One selectable option: a stable id (never shown) and its English label (a localisation key later).</summary>
 public sealed record AttributeOption(string Id, string Label, bool Deprecated = false);
@@ -19,23 +28,30 @@ public sealed record AttributeOption(string Id, string Label, bool Deprecated = 
 /// <summary>
 /// One optional profile detail in the catalogue (#448, D457). Ids are stable and never reused; labels can change. Modes are
 /// the discovery modes the detail may be published in (Dating-only details never leave Dating). Sensitive details
-/// (ethnicity, religion, politics, weight and the like) are listed so their ids are reserved, but stay unavailable until their
-/// privacy review, consent and notice wording are done (owner, #448 §5): they can't be saved or shown.
+/// (politics, causes, romantic orientation, accessibility) are listed so their ids are reserved, but stay unavailable until
+/// their privacy review, consent and notice wording are done (owner, #448 §5): they can't be saved or shown. Restricted
+/// details (D473) are available only while the server's release flag is on.
 /// </summary>
 public sealed record AttributeDefinition(string Id, string Category, string Label, AttributeKind Kind, IReadOnlyList<AttributeOption> Options,
     IReadOnlyList<string> Modes, bool Sensitive = false, int MaxChoices = 1, int? Min = null, int? Max = null, string? Unit = null, bool Deprecated = false,
-    bool Unfilterable = false)
+    bool Unfilterable = false, DetailRestriction Restriction = DetailRestriction.None)
 {
-    /// <summary>Whether members can save and publish it today.</summary>
+    /// <summary>Whether the catalogue offers it at all (a restricted detail also needs the release flag: <see cref="AvailableWith"/>).</summary>
     public bool Available => !Sensitive && !Deprecated;
+
+    /// <summary>D473: a restricted detail (sensitive identity or income).</summary>
+    public bool Restricted => Restriction != DetailRestriction.None;
+
+    /// <summary>D473: whether members can save, publish and read it now, given the server's restricted-details flag.</summary>
+    public bool AvailableWith(bool restrictedEnabled) => Available && (!Restricted || restrictedEnabled);
 
     /// <summary>
     /// D472/D482: whether Explore detail filters may use it. Only available single-choice, multiple-choice and yes/no details
-    /// qualify: never free text, sensitive or retired details, and measures stay out by default. <see cref="Unfilterable"/>
-    /// keeps out a choice detail that reveals sex life or a similar intimate preference (relationship style, a DEFAULT).
-    /// Restricted details (income, identity and background) are to be marked Sensitive or Unfilterable when they arrive.
+    /// qualify: never free text, sensitive, restricted (D473) or retired details, and measures stay out by default.
+    /// <see cref="Unfilterable"/> keeps out a choice detail that reveals sex life, health or a similar trait (relationship
+    /// style, complexion and the like, DEFAULTs).
     /// </summary>
-    public bool Filterable => Available && !Unfilterable && Kind is AttributeKind.Single or AttributeKind.Multi or AttributeKind.Boolean;
+    public bool Filterable => Available && !Restricted && !Unfilterable && Kind is AttributeKind.Single or AttributeKind.Multi or AttributeKind.Boolean;
 }
 
 /// <summary>A member's saved value and where it's published. Nothing is published until the member chooses a mode.</summary>
@@ -51,10 +67,46 @@ public sealed class ProfileAttributeValue
     public DateTimeOffset UpdatedAt { get; set; }
     /// <summary>D463: for a free-text detail, the text-review revision of the current text (TextHarmQueue); null otherwise.</summary>
     public Guid? TextRevision { get; set; }
+    /// <summary>
+    /// D473: a restricted detail's value, sealed with the identity store keys and bound to the account and detail
+    /// (RestrictedDetailSeal). Its <see cref="Value"/> is then the JSON literal null, so nothing that reads values in the
+    /// ordinary way (filters, snapshots, shared interests) can ever see it.
+    /// </summary>
+    public byte[]? SealedValue { get; set; }
 }
 
 /// <summary>Why a value can't be saved. ContactDetails (D463): a free-text answer with a phone number, email, link or handle.</summary>
 public enum AttributeRefusal { None, Unknown, Unavailable, InvalidValue, InvalidModes, ContactDetails }
+
+/// <summary>
+/// D473 (#663 §3, notice 0.23): a member's express consent to collecting their sensitive identity and background details.
+/// Granted in its own dialog (never preselected, separate from the notice acknowledgement and explicit-media consent),
+/// recorded with the notice version it was given under. Withdrawing it (or closing the account) removes every such detail
+/// at once; this minimal record, which holds no detail value, is kept at most 24 months after that and then deleted.
+/// </summary>
+public sealed class RestrictedDetailConsent
+{
+    public Guid Id { get; set; }
+    public Guid AccountId { get; set; }
+    /// <summary>The consent's scope: <see cref="RestrictedDetailConsents.SensitiveIdentity"/>.</summary>
+    public string Category { get; set; } = "";
+    public DateTimeOffset GrantedAt { get; set; }
+    public string NoticeVersion { get; set; } = "";
+    public DateTimeOffset? WithdrawnAt { get; set; }
+    /// <summary>"withdrawn" (the member) or "account-closed"; null while active.</summary>
+    public string? WithdrawnReason { get; set; }
+}
+
+/// <summary>D473: consent scopes, retention and the rule for which details need consent.</summary>
+public static class RestrictedDetailConsents
+{
+    public const string SensitiveIdentity = "sensitive-identity";
+    public const string Withdrawn = "withdrawn", AccountClosed = "account-closed";
+    /// <summary>Notice 0.23: minimal consent and withdrawal records are kept at most 24 months after withdrawal or account closure.</summary>
+    public static readonly TimeSpan RecordRetention = TimeSpan.FromDays(730);
+    public static bool NeedsConsent(AttributeDefinition definition) => definition.Restriction == DetailRestriction.SensitiveIdentity;
+    public static bool Due(RestrictedDetailConsent consent, DateTimeOffset now) => consent.WithdrawnAt is { } ended && ended + RecordRetention <= now;
+}
 
 /// <summary>
 /// Issue 448 (owner decision, 27 November 2026; D457): optional, typed profile details. Every detail is optional, stored
@@ -65,7 +117,7 @@ public enum AttributeRefusal { None, Unknown, Unavailable, InvalidValue, Invalid
 public static class ProfileAttributes
 {
     /// <summary>Raised when options or details change; stored with each value so older answers stay readable.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
     public const int MaxMulti = 12;
     /// <summary>D464 (#450): at most this many prompts answered, each up to PromptMax characters.</summary>
     public const int MaxPrompts = 3, PromptMax = 300;
@@ -88,15 +140,25 @@ public static class ProfileAttributes
     /// <summary>D463: a short free-text answer of up to <paramref name="max"/> characters (Max is the length, not a number).</summary>
     private static AttributeDefinition FreeText(string id, string category, string label, IReadOnlyList<string> modes, int max) =>
         new(id, category, label, AttributeKind.Text, [], modes, Max: max);
+    /// <summary>D473: "None", "Some", "Prefer not to say" (scars, birthmarks and the like).</summary>
+    private static List<AttributeOption> NoneSome() => WithPreferNot(("none", "None"), ("some", "Some"));
 
-    /// <summary>Categories in display order, with their headings.</summary>
+    /// <summary>
+    /// Categories in display order, with their headings. D473 (#663): the D457 Appearance category is split into the four
+    /// general appearance groups (the intimate section comes in its own PR), Culture and languages is Identity &amp;
+    /// background, and Education &amp; work stays further down, after them.
+    /// </summary>
     public static readonly IReadOnlyList<(string Id, string Label)> Categories =
     [
-        ("prompts", "Prompts"), ("appearance", "Appearance"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
-        ("personality", "Personality"), ("interests", "Interests"), ("background", "Culture and languages"), ("work", "Education and work"),
+        ("prompts", "Prompts"), ("physical", "Physical characteristics"), ("face-hair", "Face & hair"), ("style-expression", "Style & expression"),
+        ("body-art", "Body art & grooming"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
+        ("personality", "Personality"), ("interests", "Interests"), ("background", "Identity & background"), ("work", "Education & work"),
         ("beliefs", "Beliefs and values"), ("astrology", "Astrology"), ("communication", "Communication"), ("availability", "Availability"),
         ("accessibility", "Accessibility"),
     ];
+
+    /// <summary>D473: the four general appearance groups (one Appearance card on the profile, D462).</summary>
+    public static readonly IReadOnlyList<string> AppearanceCategories = ["physical", "face-hair", "style-expression", "body-art"];
 
     private static readonly List<AttributeOption> Languages = L(("en", "English"), ("zh", "Mandarin"), ("yue", "Cantonese"), ("ar", "Arabic"), ("vi", "Vietnamese"),
         ("it", "Italian"), ("el", "Greek"), ("hi", "Hindi"), ("pa", "Punjabi"), ("es", "Spanish"), ("tl", "Tagalog"), ("fr", "French"), ("de", "German"),
@@ -111,6 +173,28 @@ public static class ProfileAttributes
         ("writing", "Writing"), ("podcasts", "Podcasts"), ("gaming", "Gaming"), ("board-games", "Board games"), ("technology", "Technology"),
         ("science", "Science"), ("history", "History"), ("languages", "Learning languages"), ("volunteering", "Volunteering"), ("animals", "Animals"),
         ("fashion", "Fashion"), ("diy", "DIY"), ("cars", "Cars"), ("meditation", "Meditation"), ("beach", "The beach"), ("markets", "Markets"));
+
+    /// <summary>
+    /// D473 (#663 §3): self-identified ethnicity, using #663's illustrative grouping (DEFAULT, open to review against the
+    /// Australian Standard Classification of Cultural and Ethnic Groups). Several can be chosen without a "mixed" label.
+    /// </summary>
+    private static readonly List<AttributeOption> Ethnicities = WithPreferNot(("aboriginal", "Aboriginal Australian"), ("torres-strait", "Torres Strait Islander"),
+        ("pacific", "Pacific Islander"), ("northern-european", "Northern European"), ("western-european", "Western European"), ("southern-european", "Southern European"),
+        ("eastern-european", "Eastern European"), ("south-eastern-european", "South-Eastern European"), ("east-asian", "East Asian"), ("south-east-asian", "South-East Asian"),
+        ("south-asian", "South Asian"), ("central-asian", "Central Asian"), ("middle-eastern", "Middle Eastern"), ("north-african", "North African"),
+        ("sub-saharan-african", "Sub-Saharan African"), ("caribbean", "Caribbean"), ("latin-american", "Latin American"),
+        ("indigenous-americas", "Indigenous peoples of the Americas"), ("mixed", "Mixed heritage"), ("other", "Other / self-described"));
+
+    private static List<AttributeOption> CountryOptions(params (string Id, string Label)[] extra) =>
+        [.. Countries.All.Select(c => O(c.Code, c.Name)), .. L(extra), PreferNot];
+
+    /// <summary>D473 (#663 §4): annual gross personal income, in bands with the currency stated (AUD for the Australian launch).</summary>
+    private static readonly List<AttributeOption> IncomeBands = WithPreferNot(("under-30k", "Under AUD 30,000"), ("30k-49k", "AUD 30,000–49,999"),
+        ("50k-74k", "AUD 50,000–74,999"), ("75k-99k", "AUD 75,000–99,999"), ("100k-149k", "AUD 100,000–149,999"), ("150k-199k", "AUD 150,000–199,999"),
+        ("200k-plus", "AUD 200,000 or more"));
+
+    private static readonly List<AttributeOption> NaturalHairColours = WithPreferNot(("black", "Black"), ("brown", "Brown"), ("blonde", "Blonde"), ("red", "Red"),
+        ("grey", "Grey or white"), ("other", "Other"));
 
     /// <summary>The catalogue, in display order within each category.</summary>
     public static readonly IReadOnlyList<AttributeDefinition> All =
@@ -128,17 +212,58 @@ public static class ProfileAttributes
         FreeText("prompt-debate", "prompts", "An opinion I'll happily debate…", Social, PromptMax),
         FreeText("prompt-best-at", "prompts", "At work, I'm best at…", ["business"], PromptMax),
         FreeText("prompt-collaborate", "prompts", "I'd love to collaborate on…", ["business"], PromptMax),
-        // Appearance (identity details — age, gender, pronouns, orientation — stay in their own model, D138).
-        new("height", "appearance", "Height", AttributeKind.Measure, [], AllModes, Min: 120, Max: 230, Unit: "cm"),
-        new("weight", "appearance", "Weight", AttributeKind.Measure, [], Social, Sensitive: true, Min: 30, Max: 300, Unit: "kg"),
-        Single("body-type", "appearance", "Body type", Social, WithPreferNot(("slim", "Slim"), ("athletic", "Athletic"), ("average", "Average"), ("curvy", "Curvy"), ("solid", "Solid"), ("larger", "Larger"))),
-        Single("eye-colour", "appearance", "Eye colour", Social, L(("brown", "Brown"), ("blue", "Blue"), ("green", "Green"), ("hazel", "Hazel"), ("grey", "Grey"), ("other", "Other"))),
-        Single("hair-colour", "appearance", "Hair colour", Social, L(("black", "Black"), ("brown", "Brown"), ("blonde", "Blonde"), ("red", "Red"), ("grey", "Grey or white"), ("dyed", "Dyed"), ("none", "No hair"))),
-        Single("hair-length", "appearance", "Hair length", Social, L(("none", "Shaved or bald"), ("short", "Short"), ("medium", "Medium"), ("long", "Long"))),
-        Single("facial-hair", "appearance", "Facial hair", Social, L(("none", "None"), ("stubble", "Stubble"), ("moustache", "Moustache"), ("beard", "Beard"))),
-        Single("tattoos", "appearance", "Tattoos", Social, L(("none", "None"), ("few", "A few"), ("many", "Many"))),
-        Single("piercings", "appearance", "Piercings", Social, L(("none", "None"), ("few", "A few"), ("many", "Many"))),
-        Multi("style", "appearance", "Personal style", Social, L(("casual", "Casual"), ("classic", "Classic"), ("sporty", "Sporty"), ("alternative", "Alternative"), ("smart", "Smart"), ("outdoorsy", "Outdoorsy"), ("creative", "Creative")), 3),
+        // D473 (#663 §1): general appearance in four groups (identity details — age, gender, pronouns, orientation — stay in
+        // their own model, D138). Existing ids and saved values are kept; nothing here is inferred from photos or identity.
+        // Physical characteristics. Height and weight are stored metric and shown in each viewer's units (D468).
+        new("height", "physical", "Height", AttributeKind.Measure, [], AllModes, Min: 120, Max: 230, Unit: "cm"),
+        new("weight", "physical", "Weight", AttributeKind.Measure, [], Social, Min: 30, Max: 300, Unit: "kg"),
+        // D473: body type takes several descriptors now (#663: don't force one label); a saved single answer still reads.
+        Multi("body-type", "physical", "Body type", Social, [.. L(("slim", "Slim"), ("average", "Average"), ("athletic", "Athletic"), ("muscular", "Muscular"),
+            ("stocky", "Stocky"), ("curvy", "Curvy"), ("larger", "Large")), new("solid", "Solid", Deprecated: true), PreferNot], 3),
+        Single("build", "physical", "Build", Social, WithPreferNot(("petite", "Petite"), ("medium", "Medium frame"), ("broad", "Broad"), ("heavyset", "Heavyset"))),
+        // DEFAULT: complexion is never filterable, so it can't become a proxy for ethnicity in Explore.
+        Single("complexion", "physical", "Complexion", Social, WithPreferNot(("fair", "Fair"), ("light", "Light"), ("medium", "Medium"), ("olive", "Olive"),
+            ("tan", "Tan"), ("deep", "Deep"))) with { Unfilterable = true },
+        Single("shoulders", "physical", "Shoulder width", Social, WithPreferNot(("narrow", "Narrow"), ("average", "Average"), ("broad", "Broad"))),
+        Single("muscle-definition", "physical", "Muscle definition", Social, WithPreferNot(("soft", "Soft"), ("some", "Some definition"), ("toned", "Toned"),
+            ("defined", "Well defined"), ("very", "Very muscular"))),
+        // Face and hair.
+        Single("eye-colour", "face-hair", "Eye colour", Social, L(("brown", "Brown"), ("blue", "Blue"), ("green", "Green"), ("hazel", "Hazel"), ("grey", "Grey"), ("amber", "Amber"), ("other", "Other"))),
+        Single("hair-colour", "face-hair", "Hair colour", Social, L(("black", "Black"), ("brown", "Brown"), ("blonde", "Blonde"), ("red", "Red"), ("grey", "Grey or white"), ("dyed", "Coloured or dyed"), ("none", "No hair"))),
+        Single("natural-hair-colour", "face-hair", "Natural hair colour", Social, NaturalHairColours),
+        Single("hair-length", "face-hair", "Hair length", Social, L(("none", "Shaved or bald"), ("short", "Short"), ("medium", "Medium"), ("long", "Long"))),
+        Single("hair-texture", "face-hair", "Hair texture", Social, WithPreferNot(("straight", "Straight"), ("wavy", "Wavy"), ("curly", "Curly"), ("coily", "Coily"))),
+        Single("hairline", "face-hair", "Hairline", Social, WithPreferNot(("full", "Full"), ("receding", "Receding"), ("thinning", "Thinning"), ("bald", "Bald"))),
+        Single("facial-hair", "face-hair", "Facial hair", Social, L(("none", "Clean-shaven"), ("stubble", "Stubble"), ("moustache", "Moustache"), ("goatee", "Goatee"), ("beard", "Beard"))),
+        Single("freckles", "face-hair", "Freckles", Social, WithPreferNot(("none", "None"), ("some", "Some"), ("lots", "Lots"))),
+        // Style and expression.
+        Multi("style", "style-expression", "Personal style", Social, L(("casual", "Casual"), ("classic", "Classic"), ("sporty", "Sporty"), ("alternative", "Alternative"),
+            ("smart", "Smart"), ("formal", "Formal"), ("eclectic", "Eclectic"), ("outdoorsy", "Outdoorsy"), ("creative", "Creative")), 3),
+        Single("presentation", "style-expression", "Physical presentation", Social, WithPreferNot(("masculine", "Masculine"), ("feminine", "Feminine"),
+            ("androgynous", "Androgynous"), ("mixed", "A mix"))),
+        Single("glasses", "style-expression", "Glasses", Social, L(("never", "Never"), ("sometimes", "Sometimes"), ("regularly", "Regularly"))),
+        Single("makeup", "style-expression", "Makeup", Social, WithPreferNot(("none", "Don't wear makeup"), ("occasions", "For occasions"), ("sometimes", "Sometimes"),
+            ("everyday", "Every day"))),
+        Single("nails", "style-expression", "Nail style", Social, WithPreferNot(("natural", "Natural"), ("manicured", "Short and manicured"), ("painted", "Painted"),
+            ("long", "Long or acrylic"), ("varies", "It varies"))),
+        Single("clothing-size", "style-expression", "Clothing size", Social, WithPreferNot(("xxs", "XXS"), ("xs", "XS"), ("s", "S"), ("m", "M"), ("l", "L"),
+            ("xl", "XL"), ("xxl", "XXL"), ("3xl", "3XL"), ("4xl", "4XL or larger"))),
+        // DEFAULT: EU sizes, the one system without separate men's and women's scales.
+        Single("shoe-size", "style-expression", "Shoe size", Social, [.. Enumerable.Range(34, 17).Select(n => O("eu-" + n, "EU " + n)), PreferNot]),
+        // Body art and grooming. Intimate piercings and grooming are in the separate intimate section (#663 §2).
+        Single("tattoos", "body-art", "Tattoos", Social, L(("none", "None"), ("few", "A few"), ("many", "Many"), ("heavily", "Heavily tattooed"))),
+        // D473: piercings by where they are (several fit); the D457 counts stay readable.
+        Multi("piercings", "body-art", "Piercings", Social, [.. L(("none", "None"), ("ears", "Ears"), ("facial", "Face"), ("body", "Body")),
+            new("few", "A few", Deprecated: true), new("many", "Many", Deprecated: true), PreferNot], 3),
+        Single("body-hair", "body-art", "Body hair", Social, WithPreferNot(("smooth", "Smooth"), ("light", "Light"), ("moderate", "Moderate"), ("hairy", "Hairy"),
+            ("very-hairy", "Very hairy"))),
+        Multi("body-modifications", "body-art", "Body modifications", Social, WithPreferNot(("none", "None"), ("stretched-ears", "Stretched ears"),
+            ("scarification", "Scarification"), ("implants", "Subdermal implants"), ("other", "Other")), 4),
+        // DEFAULT: these can touch on health, so they're never filterable.
+        Single("cosmetic-enhancements", "body-art", "Cosmetic enhancements", Social, NoneSome()) with { Unfilterable = true },
+        Single("scars", "body-art", "Visible scars", Social, NoneSome()) with { Unfilterable = true },
+        Single("birthmarks", "body-art", "Birthmarks", Social, NoneSome()),
+        Single("stretch-marks", "body-art", "Stretch marks", Social, NoneSome()) with { Unfilterable = true },
         // Lifestyle.
         Single("smoking", "lifestyle", "Smoking", Social, Frequency),
         Single("vaping", "lifestyle", "Vaping", Social, Frequency),
@@ -183,17 +308,47 @@ public static class ProfileAttributes
         FreeText("favourite-music", "interests", "Favourite music", Social, 150),
         FreeText("favourite-films", "interests", "Favourite films", Social, 150),
         FreeText("favourite-tv", "interests", "Favourite TV", Social, 150),
-        // Culture and languages.
-        Single("ethnicity", "background", "Ethnicity", Social, [], sensitive: true),
-        Single("nationality", "background", "Nationality", Social, [], sensitive: true),
+        // D473 (#663 §3): identity and background. Languages are ordinary details (as D457); native languages are never
+        // filterable (DEFAULT: they can stand in for ethnic origin). Everything else here is restricted sensitive identity:
+        // consent first, encrypted, private by default, never filtered, compared or shown in Explore. Nationality and
+        // ethnicity are separate; nothing is ever inferred.
+        Multi("ethnicity", "background", "Ethnicity", Social, Ethnicities, 6) with { Restriction = DetailRestriction.SensitiveIdentity },
+        FreeText("ethnicity-own-words", "background", "Ethnicity, in your own words", Social, 60) with { Restriction = DetailRestriction.SensitiveIdentity },
+        Multi("nationality", "background", "Nationality", Social, CountryOptions(("stateless", "Stateless")), 3) with { Restriction = DetailRestriction.SensitiveIdentity },
+        Single("country-of-birth", "background", "Country of birth", Social, CountryOptions()) with { Restriction = DetailRestriction.SensitiveIdentity },
+        FreeText("cultural-background", "background", "Cultural background", Social, 100) with { Restriction = DetailRestriction.SensitiveIdentity },
+        FreeText("cultural-traditions", "background", "Cultural traditions", Social, 150) with { Restriction = DetailRestriction.SensitiveIdentity },
         Multi("languages", "background", "Languages", AllModes, Languages, 8),
+        Multi("languages-native", "background", "Native languages", AllModes, Languages, 3) with { Unfilterable = true },
         Multi("languages-learning", "background", "Learning", AllModes, Languages, 4),
-        // Education and work.
-        Single("education", "work", "Education", AllModes, WithPreferNot(("school", "High school"), ("trade", "Trade or TAFE"), ("bachelor", "Bachelor's degree"), ("postgraduate", "Postgraduate degree"), ("studying", "Studying now"))),
+        // Religion and spiritual beliefs are separate details (#663 §3), each with its own self-description.
+        Single("religion", "background", "Religion", Social, WithPreferNot(("no-religion", "No religion"), ("atheist", "Atheist"), ("agnostic", "Agnostic"),
+            ("spiritual-not-religious", "Spiritual but not religious"), ("bahai", "Bahá'í"), ("buddhist", "Buddhist"), ("christian-catholic", "Christian – Catholic"),
+            ("christian-orthodox", "Christian – Orthodox"), ("christian-protestant", "Christian – Protestant"), ("christian-other", "Christian – other"),
+            ("hindu", "Hindu"), ("jewish", "Jewish"), ("muslim", "Muslim"), ("sikh", "Sikh"), ("first-nations", "First Nations spirituality"), ("pagan", "Pagan"),
+            ("other", "Other / self-described"))) with { Restriction = DetailRestriction.SensitiveIdentity },
+        FreeText("religion-own-words", "background", "Religion, in your own words", Social, 60) with { Restriction = DetailRestriction.SensitiveIdentity },
+        Single("spirituality", "background", "Spiritual beliefs", Social, WithPreferNot(("not-spiritual", "Not spiritual"), ("spiritual-not-religious", "Spiritual but not religious"),
+            ("spiritual-religious", "Spiritual and religious"), ("atheist", "Atheist"), ("agnostic", "Agnostic"), ("exploring", "Still exploring"),
+            ("other", "Other / self-described"))) with { Restriction = DetailRestriction.SensitiveIdentity },
+        FreeText("spirituality-own-words", "background", "Spiritual beliefs, in your own words", Social, 60) with { Restriction = DetailRestriction.SensitiveIdentity },
+        // D473 (#663 §4): education and work, after appearance and identity. Employer and institution are optional, never required.
+        Single("education", "work", "Education", AllModes, WithPreferNot(("school", "Secondary school"), ("trade", "Vocational or trade (TAFE)"), ("certificate", "Certificate or diploma"),
+            ("bachelor", "Bachelor's degree"), ("postgraduate", "Postgraduate degree"), ("doctorate", "Doctorate"), ("studying", "Studying now"), ("other", "Other"))),
+        FreeText("institution", "work", "School, college or university", AllModes, 60),
+        Multi("employment", "work", "Employment", AllModes, WithPreferNot(("full-time", "Full-time"), ("part-time", "Part-time"), ("casual", "Casual"), ("contract", "Contract"),
+            ("self-employed", "Self-employed"), ("business-owner", "Business owner"), ("student", "Student"), ("seeking-work", "Looking for work"),
+            ("not-working", "Not currently working"), ("retired", "Retired"), ("caring", "Caring responsibilities"), ("other", "Other")), 3),
+        Single("industry", "work", "Field of work", AllModes, WithPreferNot(("agriculture", "Agriculture"), ("arts-media", "Arts and media"), ("community", "Community services"),
+            ("education", "Education"), ("engineering", "Engineering"), ("finance", "Finance"), ("government", "Government"), ("healthcare", "Healthcare"),
+            ("hospitality", "Hospitality"), ("legal", "Legal"), ("professional", "Professional services"), ("retail", "Retail"), ("science", "Science"),
+            ("technology", "Technology"), ("trades", "Trades"), ("transport", "Transport"), ("other", "Other"))),
         FreeText("occupation", "work", "Occupation", AllModes, 60),
-        // Beliefs and values: unavailable until reviewed (#448 §5).
-        Single("religion", "beliefs", "Religion", Social, [], sensitive: true),
-        Single("spirituality", "beliefs", "Spirituality", Social, [], sensitive: true),
+        FreeText("employer", "work", "Employer", AllModes, 60),
+        // D473: income is restricted (private by default, never filtered or ranked, no verification implied) without the
+        // sensitive-identity consent; Dating only (DEFAULT).
+        Single("income", "work", "Annual income (before tax)", DatingOnly, IncomeBands) with { Restriction = DetailRestriction.Income },
+        // Beliefs and values: unavailable until reviewed (#448 §5; not part of #663).
         Single("politics", "beliefs", "Political views", Social, [], sensitive: true),
         Multi("causes", "beliefs", "Causes I care about", Social, [], sensitive: true),
         // Astrology.
@@ -216,21 +371,23 @@ public static class ProfileAttributes
         Multi("accessibility", "accessibility", "Accessibility", AllModes, [], sensitive: true),
     ];
 
+
     private static readonly Dictionary<string, AttributeDefinition> ById = All.ToDictionary(a => a.Id);
 
     public static AttributeDefinition? Find(string? id) => id is not null && ById.TryGetValue(id, out var d) ? d : null;
 
     /// <summary>
     /// Checks a value against its definition and returns it in canonical JSON (option ids in catalogue order, no repeats).
-    /// Deprecated options can be kept but not newly chosen.
+    /// Deprecated options can be kept but not newly chosen. D473: a restricted detail is unavailable unless the server's
+    /// restricted-details flag is on (<paramref name="restrictedEnabled"/>).
     /// </summary>
     public static AttributeRefusal Check(string? id, JsonElement value, IReadOnlyCollection<string>? modes, out string canonical, out List<string> cleanModes,
-        IReadOnlyCollection<string>? currentOptions = null)
+        IReadOnlyCollection<string>? currentOptions = null, bool restrictedEnabled = false)
     {
         (canonical, cleanModes) = ("", []);
         var definition = Find(id);
         if (definition is null) return AttributeRefusal.Unknown;
-        if (!definition.Available) return AttributeRefusal.Unavailable;
+        if (!definition.AvailableWith(restrictedEnabled)) return AttributeRefusal.Unavailable;
         var asked = modes ?? [];
         if (asked.Count > AllModes.Count || asked.Any(m => !definition.Modes.Contains(m)) || asked.Distinct().Count() != asked.Count) return AttributeRefusal.InvalidModes;
         cleanModes = AllModes.Where(asked.Contains).ToList();
@@ -304,22 +461,58 @@ public static class ProfileAttributes
     /// <summary>
     /// The labels a viewer reads for one published value, or null when it isn't shown: unknown, unavailable (a sensitive or
     /// retired detail), not published in this mode, or not valid for it. "Prefer not to say" is shown as the member chose it.
+    /// D473: a restricted detail is never shown through here (its stored value is sealed); only <see cref="ShownRestricted"/>
+    /// reads one, and only the profile view calls that. So profile versions, shared interests and anything else built on
+    /// this never carry a restricted value.
     /// </summary>
     public static IReadOnlyList<string>? Shown(ProfileAttributeValue value, string mode, string? units = null)
     {
         var definition = Find(value.AttributeId);
-        if (definition is null || !definition.Available || !definition.Modes.Contains(mode) || !value.Modes.Contains(mode)) return null;
+        if (definition is null || definition.Restricted || value.SealedValue is not null) return null;
+        return Labels(definition, value.Value, value.Modes, mode, units);
+    }
+
+    /// <summary>
+    /// D473: the labels of a restricted detail's opened value (<paramref name="opened"/>, canonical JSON) where it's
+    /// published in this mode, or null. Null whenever the flag is off, so existing values are hidden from everyone.
+    /// </summary>
+    public static IReadOnlyList<string>? ShownRestricted(ProfileAttributeValue value, string? opened, string mode, bool restrictedEnabled, string? units = null)
+    {
+        var definition = Find(value.AttributeId);
+        if (definition is not { Restricted: true } || opened is null || !restrictedEnabled) return null;
+        return Labels(definition, opened, value.Modes, mode, units, restrictedEnabled);
+    }
+
+    /// <summary>The labels of every option in a value, for the member's own export and staff opening with a reason (D473).</summary>
+    public static IReadOnlyList<string> AllLabels(AttributeDefinition definition, string json, string? units = null) =>
+        Labels(definition, json, AllModes, AllModes.First(definition.Modes.Contains), units, true, ignoreModes: true) ?? [];
+
+    private static IReadOnlyList<string>? Labels(AttributeDefinition definition, string json, IReadOnlyList<string> published, string mode, string? units,
+        bool restrictedEnabled = false, bool ignoreModes = false)
+    {
+        if (!definition.AvailableWith(restrictedEnabled) || !definition.Modes.Contains(mode) || !ignoreModes && !published.Contains(mode)) return null;
         switch (definition.Kind)
         {
-            case AttributeKind.Boolean: return value.Value == "true" ? ["Yes"] : value.Value == "false" ? ["No"] : null;
+            case AttributeKind.Boolean: return json == "true" ? ["Yes"] : json == "false" ? ["No"] : null;
             case AttributeKind.Measure:
                 // D468: in the viewer's units; with none given (moderation snapshots), both.
-                return int.TryParse(value.Value, out var n) ? [definition.Unit == "cm" ? Height(n, units) : $"{n} {definition.Unit}"] : null;
-            case AttributeKind.Text: return TextOf(value.Value) is { Length: > 0 } text ? [text] : null;
+                return int.TryParse(json, out var n) ? [definition.Unit switch { "cm" => Height(n, units), "kg" => Weight(n, units), _ => $"{n} {definition.Unit}" }] : null;
+            case AttributeKind.Text: return TextOf(json) is { Length: > 0 } text ? [text] : null;
             default:
-                var labels = OptionIds(value.Value).Select(id => definition.Options.FirstOrDefault(o => o.Id == id)?.Label).Where(l => l is not null).Select(l => l!).ToList();
+                var labels = OptionIds(json).Select(id => definition.Options.FirstOrDefault(o => o.Id == id)?.Label).Where(l => l is not null).Select(l => l!).ToList();
                 return labels.Count == 0 ? null : labels;
         }
+    }
+
+    /// <summary>
+    /// D473: a stored value as its detail reads it now: a single answer saved before a detail took several (body type,
+    /// piercings) reads as a list of one. Anything else is returned as stored.
+    /// </summary>
+    public static string Normalised(AttributeDefinition definition, string json)
+    {
+        if (definition.Kind != AttributeKind.Multi) return json;
+        try { using var doc = JsonDocument.Parse(json); return doc.RootElement.ValueKind == JsonValueKind.String ? JsonSerializer.Serialize(new[] { doc.RootElement.GetString() }) : json; }
+        catch (JsonException) { return json; }
     }
 
     /// <summary>
@@ -346,6 +539,17 @@ public static class ProfileAttributes
             _ => $"{centimetres} cm ({inches / 12}′{inches % 12}″)",
         };
     }
+
+    /// <summary>D473 (D468 units): "70 kg (154 lb)": weight from the canonical whole kilograms.</summary>
+    public static string Weight(int kilograms, string? units = null)
+    {
+        var pounds = Pounds(kilograms);
+        return units switch { MeasurementUnits.Metric => $"{kilograms} kg", MeasurementUnits.Imperial => $"{pounds} lb", _ => $"{kilograms} kg ({pounds} lb)" };
+    }
+
+    /// <summary>D473: whole pounds for whole kilograms, and back (an imperial entry is stored as the nearest kilogram).</summary>
+    public static int Pounds(int kilograms) => (int)Math.Round(kilograms * 2.20462262);
+    public static int Kilograms(int pounds) => (int)Math.Round(pounds / 2.20462262);
 
     /// <summary>D468: feet and inches entered by an imperial member, as the stored whole centimetres.</summary>
     public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);

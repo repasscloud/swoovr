@@ -81,11 +81,16 @@ public static class StaffAccessPolicy
     public const string DiditDecisionOpen = "didit-decision-open";
     /// <summary>Issue 488 (D413): an admin looks at a member's ID document for an open date of birth review.</summary>
     public const string IdImageOpen = "id-image-open";
+    /// <summary>
+    /// D473 (#663, notice 0.23): Trust &amp; Safety, Legal or an admin opens a member's restricted profile details (identity and
+    /// background, income) for a specific support, privacy, safety or legal purpose. Never routine browsing.
+    /// </summary>
+    public const string RestrictedDetailsOpen = "restricted-details-open";
     public const string EvidenceExport = "evidence-export";
     public const string Termination = "termination";
     public const string IdentifierRelease = "identifier-release";
     public const string AccountReinstatement = "account-reinstatement";
-    public static readonly IReadOnlyList<string> Capabilities = [IdentityOpen, EvidenceExport, Termination, IdentifierRelease, AccountReinstatement,ProfileDobOpen,DiditDecisionOpen,IdImageOpen,TicketLegal,TicketRestricted,TicketSecurity,TicketPrivacy];
+    public static readonly IReadOnlyList<string> Capabilities = [IdentityOpen, EvidenceExport, Termination, IdentifierRelease, AccountReinstatement,ProfileDobOpen,DiditDecisionOpen,IdImageOpen,TicketLegal,TicketRestricted,TicketSecurity,TicketPrivacy,RestrictedDetailsOpen];
     /// <summary>DEFAULT (owner, 27 October 2026): 60 minutes, renewable.</summary>
     public static readonly TimeSpan Duration = TimeSpan.FromMinutes(60);
     /// <summary>At most eight renewals: a working day, then ask again.</summary>
@@ -109,8 +114,12 @@ public static class StaffAccessPolicy
 
     public static AccessRefusal CheckRequest(string? capability, string? purpose, Func<AccountRole, bool> allows) =>
         capability is null || !Capabilities.Contains(capability) ? AccessRefusal.Unknown
-        : !(capability==TicketPrivacy ? allows(AccountRole.Admin)||allows(AccountRole.Legal) : capability==ProfileDobOpen ? allows(AccountRole.Support)||allows(AccountRole.Admin)||allows(AccountRole.Legal) : allows(RoleFor(capability))) ? AccessRefusal.NotPermitted
+        : !(capability==TicketPrivacy ? allows(AccountRole.Admin)||allows(AccountRole.Legal) : capability==ProfileDobOpen ? allows(AccountRole.Support)||allows(AccountRole.Admin)||allows(AccountRole.Legal)
+           : capability==RestrictedDetailsOpen ? MayOpenRestrictedDetails(allows) : allows(RoleFor(capability))) ? AccessRefusal.NotPermitted
         : string.IsNullOrWhiteSpace(purpose) || purpose.Length > PurposeMax ? AccessRefusal.PurposeRequired : AccessRefusal.None;
+
+    /// <summary>D473: who may open restricted profile details (with a grant and a recorded reason): Trust &amp; Safety, Legal or Admin.</summary>
+    public static bool MayOpenRestrictedDetails(Func<AccountRole, bool> allows) => allows(AccountRole.TrustSafety) || allows(AccountRole.Legal) || allows(AccountRole.Admin);
 
     public static bool Active(AccessGrant grant, DateTimeOffset now) => grant.RevokedAt is null && grant.ExpiresAt > now;
 
@@ -190,6 +199,8 @@ public static class StaffAccessPolicy
             "mfa" => ("mfa", Id(3), false),
             "accounts" when parts.Length > 4 && parts[4] == "identity" => ("identity", Id(3), false),
             "accounts" when parts.Length > 4 && parts[4] is "date-of-birth" or "dob-history" or "didit-decision" or "id-image" => ("identity", Id(3), false),
+            // D473: opening a member's restricted profile details (with a recorded reason) is always a view.
+            "accounts" when parts.Length > 4 && parts[4] == "restricted-details" => ("restricted-details", Id(3), false),
             "accounts" when parts.Length > 4 && parts[4] is "profile-preview" or "profile-photos" or "action-history" or "assurance" or "dob-correction" => ("account-inspection", Id(3), false),
             "media" => ("media", Id(3), false),
             _ => null,
@@ -198,7 +209,7 @@ public static class StaffAccessPolicy
         var action = status is 401 or 403 ? "refused"
             : resource == "banned-identifiers" && parts.Length > 3 && parts[3] == "lookup" ? "query"
             : export ? "export"
-            : resource == "identity" || resource is "media" or "account-inspection" && (path.EndsWith("/view") || path.EndsWith("/appeal-view")) ? "view"
+            : resource is "identity" or "restricted-details" || resource is "media" or "account-inspection" && (path.EndsWith("/view") || path.EndsWith("/appeal-view")) ? "view"
             : method is "GET" or "HEAD" ? (id is null ? "query" : "view")
             : "change";
         return (resource, id, action);

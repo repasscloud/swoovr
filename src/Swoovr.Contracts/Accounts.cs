@@ -244,6 +244,8 @@ public static class ProblemCodes
     public const string ProfileTextContact = "profile-text-contact";
     /// <summary>D464 (#450): a fourth prompt answer; remove one first.</summary>
     public const string ProfilePromptLimit = "profile-prompt-limit";
+    /// <summary>D473 (#663): a sensitive identity or background detail needs the member's consent first (RestrictedDetailState).</summary>
+    public const string ConsentRequired = "consent-required";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>

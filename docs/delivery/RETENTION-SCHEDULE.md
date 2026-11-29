@@ -17,6 +17,8 @@ Status: **Approved, 2 November 2026 (legal approval D288; D310).** Owner decisio
 | Data | Period and trigger | Status | Disposal and exceptions |
 | --- | --- | --- | --- |
 | Active account and profile | While the account is open | CONFIRMED | Member can edit or remove optional data at any time. |
+| Restricted profile details (identity and background, income; D473) | While the member keeps them | CONFIRMED D473/D474 (notice 0.23); build DEFAULT | Encrypted at rest. Removing one, withdrawing consent (identity and background, all at once) or account deletion deletes it from active records; never in routine profile versions, so no ordinary history remains. Backups expire on their own schedule. |
+| Restricted-detail consent records (D473) | 24 months after withdrawal or account closure | CONFIRMED notice 0.23; build DEFAULT | Hold no detail value. Deleted by the retention job (`RestrictedDetailRetention`); a member under a legal hold keeps them while it lasts; an unknown hold status deletes nothing. |
 | Account recovery after a deletion request | 30 days after the request; immediate deletion on request | CONFIRMED D170, D216 | Hidden from discovery at once. Cancellation ends when final deletion begins. Provider uncertainty leaves a retryable finalising state. |
 | Account tombstone | 730 days after final deletion | DEFAULT D170 | Required review foreign keys extend retention. If another member keeps their own messages, the deleted member's sign-in mapping is removed and a minimal referential stub remains. |
 | Deleted message text (delete for both) | 30 days after deletion | CONFIRMED D167, D216 | Text erased; a neutral deleted-message reference remains. Case snapshots and holds are independent. |

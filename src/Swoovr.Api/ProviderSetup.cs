@@ -55,6 +55,7 @@ public static class ProviderSetup
             services.AddScoped<Moderation.ContentRemovalService>();
             services.AddScoped<Notifications.PolicyNoticePublisher>();
             services.AddScoped<Notifications.PolicyNoticeRetention>();
+            services.AddScoped<Profiles.RestrictedDetailRetention>();
             services.AddScoped<Policies.PolicyAcceptanceService>();
             services.AddScoped<Analytics.BetaJourneyRecorder>();
             services.AddScoped<Analytics.BetaScorecardQuery>();

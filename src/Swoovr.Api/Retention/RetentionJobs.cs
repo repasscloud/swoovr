@@ -9,13 +9,15 @@ public sealed record RetentionJobRun(SafetyRetentionRun Safety, PurgeRun? Accoun
     public Swoovr.Api.Ticketing.HelpdeskRetentionRun? Helpdesk { get; init; }
 }
 
-public sealed class RetentionJobs(SafetyRetention safety, AccountDeletion accounts, MessageRetention messages, MediaPipeline media, StaffConflictHistory conflicts, BannedIdentifierRegistry bans, RegistryExpiry expiry, RegistryDisposal disposal, OperationalRetention operational, Swoovr.Infrastructure.Persistence.SwoovrDbContext db, Swoovr.Api.Safety.MeetingSafetyRetention meetingSafety, Swoovr.Api.Moderation.TextHarmRetention textHarm,Swoovr.Api.Moderation.ModerationTransparencyRetention reporting,Swoovr.Api.Notifications.PolicyNoticeRetention policyNotices,Swoovr.Api.Analytics.BetaJourneyRetention betaJourney,BetaEnrolmentRetention betaEnrolments,Swoovr.Api.Ticketing.HelpdeskRetention helpdesk,ILogger<RetentionJobs> log)
+public sealed class RetentionJobs(SafetyRetention safety, AccountDeletion accounts, MessageRetention messages, MediaPipeline media, StaffConflictHistory conflicts, BannedIdentifierRegistry bans, RegistryExpiry expiry, RegistryDisposal disposal, OperationalRetention operational, Swoovr.Infrastructure.Persistence.SwoovrDbContext db, Swoovr.Api.Safety.MeetingSafetyRetention meetingSafety, Swoovr.Api.Moderation.TextHarmRetention textHarm,Swoovr.Api.Moderation.ModerationTransparencyRetention reporting,Swoovr.Api.Notifications.PolicyNoticeRetention policyNotices,Swoovr.Api.Analytics.BetaJourneyRetention betaJourney,BetaEnrolmentRetention betaEnrolments,Swoovr.Api.Ticketing.HelpdeskRetention helpdesk,ILogger<RetentionJobs> log,Swoovr.Api.Profiles.RestrictedDetailRetention restrictedConsents)
 {
     public async Task<RetentionJobRun> RunAsync(DateTimeOffset now, CancellationToken token,bool restoring=false)
     {
         if(!await betaEnrolments.PurgeAsync(token))return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
         if(!await betaJourney.PurgeAsync(token))return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
         if(await policyNotices.PurgeAsync(token) is null)return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
+        // D473 (notice 0.23): restricted-detail consent records end 24 months after withdrawal or account closure.
+        if(await restrictedConsents.PurgeAsync(token) is null)return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
         if(!await reporting.PurgeAsync(token))return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
         if(await textHarm.PurgeAsync(now,token) is null)return new(new SafetyRetentionRun(0,0,0,0,true),null,null,0,0,true);
         await conflicts.ReconcileAsync(now, token);

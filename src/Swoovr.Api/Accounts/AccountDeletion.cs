@@ -271,6 +271,10 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.MemberIdentities.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // Issue 448 (D457): optional profile details.
         await db.ProfileAttributeValues.Where(v => v.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // D473 (notice 0.23): restricted details went with them; the minimal consent record (no values) ends now and is
+        // deleted 24 months later by retention.
+        await db.RestrictedDetailConsents.Where(c => c.AccountId == id && c.WithdrawnAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.WithdrawnAt, now).SetProperty(c => c.WithdrawnReason, RestrictedDetailConsents.AccountClosed), cancellationToken);
         await db.BotModeAuthorisations.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.BotMarkets.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.MarketInterests.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);

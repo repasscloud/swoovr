@@ -7026,6 +7026,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("text[]")
                         .HasColumnName("modes");
 
+                    b.Property<byte[]>("SealedValue")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sealed_value");
+
                     b.Property<Guid?>("TextRevision")
                         .HasColumnType("uuid")
                         .HasColumnName("text_revision");
@@ -7042,7 +7046,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasKey("AccountId", "AttributeId")
                         .HasName("pk_profile_attribute_values");
 
-                    b.ToTable("profile_attribute_values");
+                    b.ToTable("profile_attribute_values", t =>
+                        {
+                            t.HasCheckConstraint("ck_profile_attribute_values_sealed", "sealed_value IS NULL OR value = 'null'::jsonb");
+                        });
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ProfileOption", b =>
@@ -7698,6 +7705,59 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("report_outcome_states", null, t =>
                         {
                             t.HasCheckConstraint("ck_report_outcome_checkpoint", "revision>=0 AND (fingerprint IS NULL OR fingerprint ~ '^[0-9a-f]{64}$')");
+                        });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.RestrictedDetailConsent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("category");
+
+                    b.Property<DateTimeOffset>("GrantedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("granted_at");
+
+                    b.Property<string>("NoticeVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("notice_version");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("withdrawn_at");
+
+                    b.Property<string>("WithdrawnReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("withdrawn_reason");
+
+                    b.HasKey("Id")
+                        .HasName("pk_restricted_detail_consents");
+
+                    b.HasIndex("WithdrawnAt")
+                        .HasDatabaseName("ix_restricted_detail_consents_withdrawn_at");
+
+                    b.HasIndex("AccountId", "Category")
+                        .IsUnique()
+                        .HasDatabaseName("ix_restricted_detail_consents_account_id_category")
+                        .HasFilter("withdrawn_at IS NULL");
+
+                    b.ToTable("restricted_detail_consents", t =>
+                        {
+                            t.HasCheckConstraint("ck_restricted_detail_consents_withdrawal", "(withdrawn_at IS NULL) = (withdrawn_reason IS NULL)");
                         });
                 });
 

@@ -88,15 +88,31 @@ public sealed record ProfileDetailCatalogue(int Version, IReadOnlyList<ProfileDe
 public sealed record ProfileDetailCategory(string Id, string Label);
 /// <summary>
 /// Kind is single, multi, boolean or measure (whole numbers in Unit, between Min and Max). Modes: where it may be published.
-/// Filterable (D472, D482): whether Explore detail filters may use it.
+/// Filterable (D472, D482): whether Explore detail filters may use it. Restricted (D473): "sensitive-identity" (needs the
+/// member's consent first, RestrictedDetailState) or "income"; null for ordinary details. Restricted details are private
+/// by default and each is published on its own.
 /// </summary>
 public sealed record ProfileDetailDefinition(string Id, string Category, string Label, string Kind, IReadOnlyList<ProfileDetailOption> Options, IReadOnlyList<string> Modes,
-    int MaxChoices, int? Min, int? Max, string? Unit, bool Filterable = false);
+    int MaxChoices, int? Min, int? Max, string? Unit, bool Filterable = false, string? Restricted = null);
 public sealed record ProfileDetailOption(string Id, string Label);
 /// <summary>Issue 448: a member's own saved detail: the value as JSON (an option id, a list of them, true/false or a number) and where it's shown.</summary>
 public sealed record ProfileDetailValue(string Id, System.Text.Json.JsonElement Value, IReadOnlyList<string> Modes);
 /// <summary>Issue 448: save a detail. Modes empty: saved but not shown to anyone.</summary>
 public sealed record ProfileDetailUpdate(System.Text.Json.JsonElement Value, IReadOnlyList<string>? Modes);
+
+/// <summary>
+/// D473 (#663, notice 0.23): whether restricted details are offered (the server's release flag) and the member's consent to
+/// sensitive identity and background details. A consent given earlier still shows (and can be withdrawn) when they aren't.
+/// </summary>
+public sealed record RestrictedDetailState(bool Available, bool IdentityConsent, DateTimeOffset? IdentityConsentAt, string? NoticeVersion);
+/// <summary>D473: Agree must be true: the member ticked the (never preselected) consent box in the consent dialog.</summary>
+public sealed record RestrictedConsentRequest(bool Agree);
+
+/// <summary>D473: a staff request to open a member's restricted details, with its recorded purpose (1–500 characters).</summary>
+public sealed record RestrictedDetailsRequest(string? Purpose);
+/// <summary>D473: one restricted detail as staff read it after recording a reason. Sha256 is a free-text value's source hash, for content removal.</summary>
+public sealed record StaffRestrictedDetail(string Id, string Category, string Label, IReadOnlyList<string> Values, IReadOnlyList<string> ShownIn, string? Sha256 = null);
+public sealed record StaffRestrictedDetails(IReadOnlyList<StaffRestrictedDetail> Details, bool IdentityConsent, DateTimeOffset? IdentityConsentAt);
 
 /// <summary>#91: one captured version of what others could see (Mode "core" or a mode id), as JSON.</summary>
 public sealed record ProfileVersionView(string Mode, DateTimeOffset CapturedAt, string ContentJson, string Sha256);

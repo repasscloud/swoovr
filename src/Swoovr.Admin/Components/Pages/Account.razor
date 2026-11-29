@@ -71,7 +71,7 @@ else
         @switch (Current)
         {
             case "overview": <AccountOverview Account="account" Contact="contact" Permissions="permissions" Changed="ReloadAsync" Report="Report" />; break;
-            case "profiles": <AccountProfiles AccountId="Id" />; break;
+            case "profiles": <AccountProfiles AccountId="Id" Report="Report" />; break;
             case "verification": <AccountVerification Account="account" Verification="verification" Permissions="permissions" Changed="ReloadAsync" Report="Report" />; break;
             case "media": <AccountMedia AccountId="Id" Report="Report" />; break;
             case "conversations": <AccountConversations AccountId="Id" Permissions="permissions" />; break;

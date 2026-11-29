@@ -45,7 +45,57 @@ else
         </section>
     }
 }
+@* D473 (Issue 663, notice 0.23): restricted profile details (identity and background, income) are never part of routine
+   browsing. Trust & Safety, Legal or an admin opens them with a recorded reason, which also takes the time-limited
+   restricted-details-open access; the API records the access (ids only) and refuses everyone else. Nothing about them,
+   not even whether there are any, shows before that. *@
+<section class="ui-card" data-restricted-details="@(restricted is null ? "closed" : "open")">
+    <div class="ui-card-head"><h2>Restricted profile details</h2>
+        @if (restricted is null) {<button type="button" class="ui-button-ghost" data-dialog-open="restricted-open" data-op="restricted-open">Restricted — show with reason</button>}</div>
+    @if (restricted is null)
+    {
+        <p class="ui-help">Identity and background details and income are private to the member. Open them only for a specific support, privacy, safety or legal purpose.</p>
+    }
+    else if (restricted.Details.Count == 0)
+    {
+        <p data-restricted-none>No restricted details saved.@(restricted.IdentityConsent ? " Consent to identity and background details is active." : "")</p>
+    }
+    else
+    {
+        <dl class="ad-dl" data-restricted-list="@restricted.Details.Count">
+            @foreach (var d in restricted.Details)
+            {
+                <div data-restricted-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd><dd><span class="ui-sub">@(d.ShownIn.Count == 0 ? "Not shown" : "Shown in " + string.Join(", ", d.ShownIn))</span></dd></div>
+            }
+        </dl>
+        <p class="ui-help">Consent to identity and background details: @(restricted.IdentityConsent ? $"given {restricted.IdentityConsentAt:d MMM yyyy}" : "not active").</p>
+    }
+</section>
+<ConfirmDialog Id="restricted-open" FormName="restricted-open" Title="Open restricted profile details" Confirm="Open" OnSubmit="OpenRestrictedAsync">
+    <label class="ui-field"><span>Purpose</span><select name="purpose" required>@foreach (var p in Purposes){<option>@p</option>}</select></label>
+    <NoteField Name="detail" Label="Details" Required="true" Max="300" />
+    <p class="ui-help">Trust &amp; Safety, Legal or admin only. Access lasts 60 minutes and is recorded against your name.</p>
+</ConfirmDialog>
 @code {
+    [Parameter] public Action<(int Status, string? Code, string Done)>? Report { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private static readonly string[] Purposes = ["Member support request", "Privacy request", "Investigate a report", "Respond to a lawful request"];
+    private StaffRestrictedDetails? restricted;
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    private async Task OpenRestrictedAsync()
+    {
+        var purpose = $"{Field("purpose")}: {Field("detail").Trim()}";
+        var grants = (await Admin.GrantsAsync()).Value ?? [];
+        if (!grants.Any(g => g.Active && g.Capability == "restricted-details-open"))
+        {
+            var grant = await Admin.RequestGrantAsync(new AccessGrantRequest("restricted-details-open", purpose));
+            if (!grant.Ok) { Report?.Invoke((grant.Status, grant.Code, "")); return; }
+        }
+        var result = await Admin.RestrictedDetailsAsync(AccountId, purpose);
+        restricted = result.Value;
+        Report?.Invoke((result.Status, result.Code, "Restricted details opened. Access is recorded."));
+    }
     [Parameter, EditorRequired] public Guid AccountId { get; set; }
     [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
     private StaffProfilePreview? preview;

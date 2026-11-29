@@ -1,7 +1,10 @@
 @* Issue 448 (owner decision 27 November 2026, D457): optional profile details, one folding row per category so nobody
    faces one long form. Every detail is optional: choose, skip, change or remove it, and pick where it shows (nowhere by
    default; any of the modes it can appear in, or all of them at once). Changes save as they're made. The count on each
-   row is for the member only and is never shown to anyone else. Sensitive categories aren't offered until reviewed. *@
+   row is for the member only and is never shown to anyone else. Sensitive categories aren't offered until reviewed.
+   D473 (Issue 663): restricted details (identity and background, income) are marked Private, saved unpublished and published
+   one by one (All never includes them); identity and background details need the member's consent first, in its own
+   dialog, and can be withdrawn here at any time, which removes them all. *@
 @using System.Text.Json
 @inject MemberClient Members
 <section class="rd-card" aria-labelledby="details-heading" data-profile-details="@(catalogue is null ? "loading" : "ready")">
@@ -34,12 +37,21 @@
                 </div>
                 <div class="rd-mode-body" id="@($"details-{category.Id}")" hidden="@(!open)">
                     @if (category.Id == "prompts") { <p class="field-help" data-prompts-hint>Answer up to 3. Each answer shows where you choose, like your other details.</p> }
+                    @if (details.Any(d => d.Restricted == "sensitive-identity")) { @ConsentPanel() }
                     @foreach (var d in details)
                     {
                         var current = values.GetValueOrDefault(d.Id);
                         var shownIn = current?.Modes ?? [];
                         var eligible = d.Modes.Where(m => Modes.Any(x => x.Id == m)).ToList();
-                        <div class="profile-detail" data-detail="@d.Id" data-detail-saved="@(current is null ? "no" : "yes")">
+                        // D473: an identity and background detail waits for consent; nothing can be chosen before it.
+                        var locked = d.Restricted == "sensitive-identity" && restricted?.IdentityConsent != true;
+                        var busy = this.busy || locked;
+                        <div class="profile-detail@(d.Restricted is null ? "" : " profile-detail-restricted")" data-detail="@d.Id" data-detail-saved="@(current is null ? "no" : "yes")"
+                             data-detail-restricted="@d.Restricted" data-detail-locked="@(locked ? "true" : null)">
+                            @if (d.Restricted is not null)
+                            {
+                                <p class="profile-detail-private field-help" data-detail-private-note="@d.Id"><Icon Name="lock" Size="14" /><span>Private. Shown only where you choose it, one detail at a time. Never used in filters or matching.</span></p>
+                            }
                             @switch (d.Kind)
                             {
                                 case "single":
@@ -84,6 +96,15 @@
                                                   @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
                                     </div>
                                     break;
+                                case "measure" when d.Unit == "kg" && Units == "imperial":
+                                    @* D473 (D468 units): an imperial member enters pounds; the API stores the nearest whole kilogram. *@
+                                    <div class="field">
+                                        <label for="@($"detail-{d.Id}")">@d.Label (lb)</label>
+                                        <input id="@($"detail-{d.Id}")" type="number" inputmode="numeric" min="@ProfileDetailText.Pounds(d.Min ?? 0)" max="@ProfileDetailText.Pounds(d.Max ?? 0)" step="1" disabled="@busy"
+                                               value="@(current?.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.Pounds(current.Value.GetInt32()).ToString() : "")"
+                                               @onchange="e => PoundsAsync(d, e.Value as string)" data-detail-pounds="@d.Id" />
+                                    </div>
+                                    break;
                                 case "measure" when d.Unit == "cm" && Units == "imperial":
                                     @* D468: an imperial member enters feet and inches; the API still stores whole centimetres. *@
                                     var (feet, inch) = current?.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(current.Value.GetInt32()) : (0, 0);
@@ -104,6 +125,7 @@
                                                value="@(current?.Value.ValueKind == JsonValueKind.Number ? current.Value.GetInt32().ToString() : "")"
                                                @onchange="e => MeasureAsync(d, e.Value as string)" data-detail-number="@d.Id" />
                                         @if (d.Unit == "cm" && current?.Value.ValueKind == JsonValueKind.Number) { <p class="field-help" data-detail-imperial="@d.Id">@ProfileDetailText.Height(current.Value.GetInt32())</p> }
+                                        @if (d.Unit == "kg" && current?.Value.ValueKind == JsonValueKind.Number) { <p class="field-help" data-detail-imperial="@d.Id">About @ProfileDetailText.Pounds(current.Value.GetInt32()) lb</p> }
                                     </div>
                                     break;
                             }
@@ -116,7 +138,7 @@
                                         var on = shownIn.Contains(m);
                                         <label class="check"><input type="checkbox" checked="@on" disabled="@busy" @onchange="e => PublishAsync(d, current, Toggle(shownIn, m, e.Value is true))" data-detail-mode="@($"{d.Id}:{m}")" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> @Modes.First(x => x.Id == m).Label</label>
                                     }
-                                    @if (eligible.Count > 1 && !eligible.All(shownIn.Contains)) { <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => PublishAsync(d, current, eligible)" data-detail-all="@d.Id">All</button> }
+                                    @if (d.Restricted is null && eligible.Count > 1 && !eligible.All(shownIn.Contains)) { <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => PublishAsync(d, current, eligible)" data-detail-all="@d.Id">All</button> }
                                     @if (eligible.Count == 0) { <span class="field-help">Turn on @(string.Join(" or ", d.Modes.Select(ModeLabel))) to show this.</span> }
                                     <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => RemoveAsync(d)" data-detail-remove="@d.Id">Remove<span class="visually-hidden"> @d.Label</span></button>
                                 </div>
@@ -128,13 +150,48 @@
             </article>
         }
     }
+    @* D473: withdrawal always works, even while identity and background details aren't offered. *@
+    @if (catalogue is not null && restricted is { IdentityConsent: true } && !catalogue.Details.Any(d => d.Restricted == "sensitive-identity")) { @ConsentPanel() }
     <p role="status" aria-live="polite" class="field-help" data-details-status="@status">@message</p>
 </section>
+<MemberDialog Kind="restricted-consent" Title="Add identity and background details?" Open="@(dialog == "consent")" Closed="CloseDialog">
+    @* D473 (notice 0.23): express, specific and informed consent at the point of collection. The box is never ticked for
+       the member; this is separate from accepting the Privacy Notice and from explicit-media consent. *@
+    <div class="restricted-consent" data-restricted-consent-dialog>
+        <p>Ethnicity, nationality, country of birth, cultural background and traditions, religion and spiritual beliefs can be sensitive information. We save them only if you agree.</p>
+        <dl class="restricted-consent-terms">
+            <div><dt>What they're for</dt><dd>Showing on your profile, in the modes you choose, so people can get to know you. They're never used in Explore filters, matching, ranking or "You both like".</dd></div>
+            <div><dt>Who can see them</dt><dd>Nobody until you choose where each one shows. Then only members who can already see your profile in that mode. Our staff can see them only for a specific support, privacy, safety or legal reason, and that access is recorded.</dd></div>
+            <div><dt>It's optional</dt><dd>Saying no, or saying yes and adding nothing, changes nothing about your account, who sees you or what you can use.</dd></div>
+            <div><dt>How long we keep them</dt><dd>Until you remove them. Removing one, or withdrawing consent, deletes it from your profile and our active records, and we keep no history of it. We keep a short record that you agreed and withdrew, without the details, for up to 24 months.</dd></div>
+            <div><dt>Changing your mind</dt><dd>Choose <strong>Withdraw consent and remove these details</strong> under Identity &amp; background at any time. That removes them all at once.</dd></div>
+        </dl>
+        <p class="field-help">More in our <a href="/privacy">Privacy Notice</a>.</p>
+        <label class="check restricted-consent-check"><input type="checkbox" checked="@consentTicked" @onchange="e => consentTicked = e.Value is true" data-restricted-consent-tick /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> I agree to Swoovr saving and showing the identity and background details I choose to add, as described here.</label>
+        <div class="dialog-actions">
+            <button type="button" class="button button-secondary" @onclick="CloseDialog" data-restricted-consent-decline>Not now</button>
+            <button type="button" class="button" disabled="@(!consentTicked || busy)" @onclick="AgreeAsync" data-restricted-consent-agree>Agree</button>
+        </div>
+    </div>
+</MemberDialog>
+<MemberDialog Kind="restricted-withdraw" Title="Withdraw consent?" Open="@(dialog == "withdraw")" Closed="CloseDialog">
+    <div class="restricted-consent" data-restricted-withdraw-dialog>
+        <p>This removes every identity and background detail you've added, from every mode, straight away. You can agree again later and add them again.</p>
+        <div class="dialog-actions">
+            <button type="button" class="button button-secondary" @onclick="CloseDialog" data-restricted-withdraw-cancel>Keep them</button>
+            <button type="button" class="button" disabled="@busy" @onclick="WithdrawAsync" data-restricted-withdraw-confirm>Withdraw and remove</button>
+        </div>
+    </div>
+</MemberDialog>
 @code {
     /// <summary>The modes the member uses (labels), so a detail can only be shown where it may appear.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Label)> Modes { get; set; } = [];
     [Parameter] public IReadOnlyList<(string Id, string Label)> AllModes { get; set; } = [];
     private ProfileDetailCatalogue? catalogue;
+    /// <summary>D473: whether restricted details are offered, and the member's identity and background consent.</summary>
+    private RestrictedDetailState? restricted;
+    private string? dialog;
+    private bool consentTicked;
     private Dictionary<string, ProfileDetailValue> values = [];
     private readonly HashSet<string> expanded = [];
     private bool busy;
@@ -142,9 +199,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var (catalogueResult, mineResult) = (Members.ProfileDetailCatalogueAsync(), Members.MyProfileDetailsAsync());
+        var (catalogueResult, mineResult, restrictedResult) = (Members.ProfileDetailCatalogueAsync(), Members.MyProfileDetailsAsync(), Members.RestrictedDetailsAsync());
         catalogue = (await catalogueResult).Value;
         values = ((await mineResult).Value ?? []).ToDictionary(v => v.Id);
+        restricted = (await restrictedResult).Value;
     }
 
     private void Fold(string id) { if (!expanded.Remove(id)) expanded.Add(id); }
@@ -162,7 +220,13 @@
     }
     private string ModeLabel(string id) => AllModes.FirstOrDefault(m => m.Id == id).Label ?? id;
     private static string? Single(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.String ? v.Value.GetString() : null;
-    private static List<string> Multi(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.Array ? v.Value.EnumerateArray().Select(e => e.GetString()!).ToList() : [];
+    /// <summary>D473: a single answer saved before a detail took several (body type, piercings) reads as one chosen chip.</summary>
+    private static List<string> Multi(ProfileDetailValue? v) => v?.Value.ValueKind switch
+    {
+        JsonValueKind.Array => v.Value.EnumerateArray().Select(e => e.GetString()!).ToList(),
+        JsonValueKind.String => [v.Value.GetString()!],
+        _ => [],
+    };
     private static List<string> Toggle(IReadOnlyList<string> list, string item, bool on) => on ? [.. list.Where(x => x != item), item] : list.Where(x => x != item).ToList();
 
     private readonly Dictionary<string, string?> drafts = [];
@@ -202,6 +266,14 @@
         imperialDrafts.Remove(d.Id);
         return SaveAsync(d, JsonSerializer.SerializeToElement(cm));
     }
+    /// <summary>D473: pounds entered by an imperial member, saved as the nearest whole kilogram.</summary>
+    private Task PoundsAsync(ProfileDetailDefinition d, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return RemoveAsync(d);
+        if (!int.TryParse(text, out var lb)) return Fail("Use a whole number.");
+        var kg = ProfileDetailText.Kilograms(lb);
+        return kg < d.Min || kg > d.Max ? Fail($"Use {ProfileDetailText.Pounds(d.Min ?? 0)} to {ProfileDetailText.Pounds(d.Max ?? 0)} lb.") : SaveAsync(d, JsonSerializer.SerializeToElement(kg));
+    }
     private Task MeasureAsync(ProfileDetailDefinition d, string? text) =>
         string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : int.TryParse(text, out var n) ? SaveAsync(d, JsonSerializer.SerializeToElement(n)) : Fail("Use a whole number.");
     private Task ToggleAsync(ProfileDetailDefinition d, List<string> picked, string option)
@@ -222,6 +294,7 @@
         {
             ProblemCodes.ProfileTextContact => $"Remove phone numbers, email addresses, links and handles from {d.Label}, then try again.",
             ProblemCodes.ProfilePromptLimit => "Answer up to 3 prompts. Remove one to answer another.",
+            ProblemCodes.ConsentRequired => "Agree to adding identity and background details first.",
             ProblemCodes.InvalidProfileDetail => $"Check {d.Label}.",
             _ => "That couldn't be saved. Try again.",
         });
@@ -238,4 +311,53 @@
     }
 
     private Task Fail(string text) { (status, message) = ("failed", text); return Task.CompletedTask; }
+
+    /// <summary>D473: the identity and background consent: ask for it, or show it with the way to withdraw it.</summary>
+    private RenderFragment ConsentPanel() =>
+        @<div class="restricted-consent-panel" data-restricted-consent="@(restricted?.IdentityConsent == true ? "given" : "needed")">
+            <Icon Name="lock" Size="18" />
+            @if (restricted?.IdentityConsent == true)
+            {
+                <div>
+                    <p>You agreed to adding identity and background details@(restricted.IdentityConsentAt is { } at ? $" on {at.ToLocalTime():d MMM yyyy}" : "").</p>
+                    <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick='() => OpenDialog("withdraw")' data-restricted-withdraw>Withdraw consent and remove these details</button>
+                </div>
+            }
+            else
+            {
+                <div>
+                    <p>Ethnicity, nationality, religion and the other details marked Private here need your consent before you add them. It's entirely optional.</p>
+                    <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick='() => OpenDialog("consent")' data-restricted-consent-open>Review and agree</button>
+                </div>
+            }
+        </div>;
+
+    private void OpenDialog(string which) { dialog = which; consentTicked = false; }
+    private void CloseDialog() { dialog = null; consentTicked = false; }
+
+    private async Task AgreeAsync()
+    {
+        if (!consentTicked) return;
+        busy = true;
+        var result = await Members.GiveRestrictedConsentAsync();
+        busy = false;
+        if (result.Value is { } state) { restricted = state; CloseDialog(); (status, message) = ("consented", "Thanks. You can now add identity and background details."); }
+        else (status, message) = ("failed", "That couldn't be saved. Try again.");
+    }
+
+    private async Task WithdrawAsync()
+    {
+        busy = true;
+        var result = await Members.WithdrawRestrictedConsentAsync();
+        var mine = result.Ok ? await Members.MyProfileDetailsAsync() : null;
+        busy = false;
+        if (result.Value is { } state)
+        {
+            restricted = state;
+            if (mine?.Value is { } list) values = list.ToDictionary(v => v.Id);
+            CloseDialog();
+            (status, message) = ("withdrawn", "Consent withdrawn. Your identity and background details are removed.");
+        }
+        else (status, message) = ("failed", "That couldn't be done. Try again.");
+    }
 }

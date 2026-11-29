@@ -147,6 +147,14 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<List<ProfileDetailValue>>(new HttpRequestMessage(HttpMethod.Put, $"api/me/profile-attributes/{id}") { Content = JsonContent.Create(update) }, token);
     public Task<ApiResult<List<ProfileDetailValue>>> RemoveProfileDetailAsync(string id, CancellationToken token = default) =>
         SendAsync<List<ProfileDetailValue>>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/profile-attributes/{id}"), token);
+    /// <summary>D473: whether restricted details are offered, and the member's consent to identity and background details.</summary>
+    public Task<ApiResult<RestrictedDetailState>> RestrictedDetailsAsync(CancellationToken token = default) =>
+        SendAsync<RestrictedDetailState>(new HttpRequestMessage(HttpMethod.Get, "api/me/restricted-details"), token);
+    public Task<ApiResult<RestrictedDetailState>> GiveRestrictedConsentAsync(CancellationToken token = default) =>
+        SendAsync<RestrictedDetailState>(new HttpRequestMessage(HttpMethod.Put, "api/me/restricted-details/consent") { Content = JsonContent.Create(new RestrictedConsentRequest(true)) }, token);
+    /// <summary>D473: withdraw consent; every identity and background detail is removed at once.</summary>
+    public Task<ApiResult<RestrictedDetailState>> WithdrawRestrictedConsentAsync(CancellationToken token = default) =>
+        SendAsync<RestrictedDetailState>(new HttpRequestMessage(HttpMethod.Delete, "api/me/restricted-details/consent"), token);
 
     public Task<ApiResult<ProfileOptionsView>> ProfileOptionsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<ProfileOptionsView>(new HttpRequestMessage(HttpMethod.Get, "api/profile-options"), cancellationToken);

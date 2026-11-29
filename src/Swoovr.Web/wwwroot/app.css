@@ -997,6 +997,8 @@ body:has(.public-layout) { padding-bottom: 0; }
 .person-cat-toggle:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; border-radius: 8px; }
 .person-cat-toggle[aria-expanded=true] > .icon:last-child { transform: rotate(180deg); }
 .person-subhead { margin: 14px 0 6px; color: var(--muted); font: 600 .8125rem/1.3 var(--font); text-transform: uppercase; letter-spacing: .04em; }
+/* D473: the Appearance card's first group heading sits at the top of the card body. */
+.person-cat-body > .person-subhead:first-child { margin-top: 0; }
 .person-mode + .person-mode { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .person-mode-name, .person-mode-fact { margin: 0 0 8px; }
 /* Issue 452 (D459): interests both members chose and show; plain text, no score. */

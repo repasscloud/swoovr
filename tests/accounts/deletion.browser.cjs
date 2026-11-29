@@ -114,6 +114,11 @@ const REAUTH_SECONDS = Number(process.env.SWOOVR_REAUTH_SECONDS ?? 45);
     assert.deepEqual([r.status, r.body.state, r.body.dueAt], [200, 'none', null]); pass();
     assert.equal((await call(tokens.ana, '/api/explore?mode=friends')).status, 200); pass();
     assert.equal((await call(tokens.bob, `/api/profiles/${pid.ana}`)).status, 200, 'back in discovery'); pass();
+    // D473 (#663): restricted details and their consent, so final deletion can be seen to remove the values and end the
+    // consent record (kept, without values, at most 24 months).
+    assert.equal((await call(tokens.ana, '/api/me/restricted-details/consent', { method: 'PUT', body: { agree: true } })).status, 200);
+    assert.equal((await call(tokens.ana, '/api/me/profile-attributes/ethnicity', { method: 'PUT', body: { value: ['caribbean'], modes: [] } })).status, 200);
+    assert.equal((await call(tokens.ana, '/api/me/profile-attributes/income', { method: 'PUT', body: { value: 'prefer-not', modes: [] } })).status, 200); pass();
 
     // Request again, then delete now, then the purge job.
     await fresh('ana');
@@ -168,6 +173,9 @@ const REAUTH_SECONDS = Number(process.env.SWOOVR_REAUTH_SECONDS ?? 45);
       assert.equal(await sql(`SELECT count(*) FROM member_profiles WHERE account_id = '${ids[n]}'`), '0'); pass();
       assert.equal((await kc('/users?exact=true&email=' + encodeURIComponent(members[n].email))).length, 0, n + "'s Keycloak user deleted"); pass();
     }
+    // D473: every restricted value is gone; the consent record says the account closed and holds no value.
+    assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${ids.ana}'`), '0', 'restricted details deleted'); pass();
+    assert.equal(await sql(`SELECT string_agg(withdrawn_reason, ',') FROM restricted_detail_consents WHERE account_id = '${ids.ana}'`), 'account-closed'); pass();
     for (const table of ['member_modes', 'mode_filters', 'member_identities', 'trips', 'data_exports', 'beta_enrolments', 'member_appearances'])
     { assert.equal(await sql(`SELECT count(*) FROM ${table} WHERE account_id = '${ids.ana}'`), '0', table); pass(); }
     assert.equal(await sql(`SELECT count(*) FROM connection_requests WHERE '${ids.ana}' IN (from_account_id, to_account_id)`), '0', 'requests'); pass();
