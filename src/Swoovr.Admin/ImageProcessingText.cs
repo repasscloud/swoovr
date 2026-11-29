@@ -21,6 +21,32 @@ public static class ImageProcessingText
 
     public static string Service(bool? ready) => ready switch { true => "Answering", false => "Not answering", null => "Unknown" };
 
+    /// <summary>D467: when the malware scanner last checked for new signatures, in words.</summary>
+    public static string Signatures(Swoovr.Contracts.SignatureFreshness freshness, DateTimeOffset now)
+    {
+        var checkedText = freshness.LastCheckAt is { } at ? "last checked " + Ago(now - at) : "no successful check recorded";
+        var daily = freshness.DailyVersion is { } version ? " (daily " + version + ")" : "";
+        return freshness.State switch
+        {
+            "fresh" => "Up to date, " + checkedText + daily,
+            "stale" => "Not checked for over 24 hours, " + checkedText + daily,
+            "expired" => "Not checked for over 4 days, " + checkedText + daily,
+            _ => freshness.Configured ? "Unknown, " + checkedText : "Not reported on this server",
+        };
+    }
+
+    /// <summary>D467: what a stale, expired or unknown reading means. Observe-only: scanning carries on either way.</summary>
+    public static string SignaturesHelp(Swoovr.Contracts.SignatureFreshness freshness)
+    {
+        var error = freshness.LastErrorAt is { } failed ? " The updater last failed at " + AccountLabels.When(failed) + (freshness.LastErrorCode is { } code ? " (exit code " + code + ")." : ".") : "";
+        return "Files are still scanned and uploads continue. The signature updater should check every 2 hours; ask an operator to look at the clamav service." + error;
+    }
+
+    private static string Ago(TimeSpan age) => age.TotalMinutes < 1 ? "just now"
+        : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago"
+        : age.TotalDays < 2 ? $"{(int)age.TotalHours} h ago"
+        : $"{(int)age.TotalDays} days ago";
+
     /// <summary>The last attempt's machine code, in words. Unknown codes are shown as they are.</summary>
     public static string Reason(string code) => code switch
     {

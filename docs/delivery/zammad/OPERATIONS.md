@@ -29,6 +29,7 @@ Template with placeholders: `containers/zammad/api.env.example`. Names match the
 | `Ticketing:Zammad:SafetyReportToken` | Safety report identity (D420): creates internal-note items in "Trust & Safety" for sensitive reports, as its own customer. Without it, items wait (no attempts used) |
 | `Location:HomeCityCheck:AdminBaseUrl` | Swoovr Admin's public origin for the account link in Home City check notes (path only without it) |
 | `Attachments:Scanning:ClamAv:Host`, `Port`, `TimeoutSeconds`, `MaxStreamBytes` | ClamAV for support attachments (D336); required on hosted hosts. `Attachments:Scanning:Enabled=false` is Development only |
+| `Attachments:Scanning:FreshnessMarkerPath`, `FreshnessWatch` | D467: the ClamAV wrapper's last-check marker (read-only volume) and its 15-minute background check (default on). Observe-only |
 | `Ticketing:Zammad:StaffDirectoryToken` | Staff directory credential; enables staff synchronisation (none: staff can't use the helpdesk) |
 | `Ticketing:Staff:Worker`, `SyncSeconds`, `VerifyMinutes` | Staff synchronisation on/off (default on), interval (60 s), full verification against Zammad (10 min) |
 | `Ticketing:Zammad:WebhookSecret` | HMAC secret shared with the Zammad webhook (≥32 chars); enables the event worker |
@@ -93,14 +94,16 @@ Swoovr roles decide every staff member's queues; Zammad is never managed as a se
 
 ## Attachment scanning (D336)
 
-- **Service:** the pinned `clamav/clamav@sha256:c21aa18c…` image, unmodified, with its `CLAMD_CONF_*` limits (see `compose.local.yaml`).
+- **Service:** the pinned `clamav/clamav@sha256:c21aa18c…` image with its `CLAMD_CONF_*` limits (see `compose.local.yaml`), started through `containers/clamav/swoovr-clamav.sh` (D467, bind-mounted; the image itself is unchanged).
   - Give it about 4 GB of memory.
   - Persist `/var/lib/clamav` so freshclam updates survive restarts.
-  - freshclam checks for new signatures every 2 hours (`FRESHCLAM_CHECKS: "12"`), with no external scheduler. Alert after 24 hours without a successful check; fail closed after 96 hours (D379).
+  - freshclam checks for new signatures every 2 hours (`FRESHCLAM_CHECKS: "12"`), run by the wrapper inside the container (no external scheduler). Alert after 24 hours without a successful check; fail closed after 96 hours (D379). D467 builds the record, status and alert **observe-only**: the 96-hour gate isn't enforced yet.
+  - **Freshness record (D467):** after each successful check the wrapper writes `/var/lib/swoovr-freshness/.swoovr-last-check` (`checked_at`, `daily`, `result=ok`) and after a failed one `.swoovr-last-error` (`failed_at`, `exit_code`), in the `clamav-freshness` volume the API mounts read-only.
   - Allow outbound HTTPS to the ClamAV mirror.
   - Never publish port 3310; only the API reaches it.
 - **API settings:** `Attachments:Scanning:ClamAv:Host`, plus optionally `Port` (3310), `TimeoutSeconds` (120) and `MaxStreamBytes` (160 MB; must cover the largest allowed file). Hosted hosts refuse to start without a host, or with scanning or its worker switched off.
 - **Monitoring:** alert on `GET /health/attachments` returning 503 (scanner not answering; its body counts waiting files). Admin → Support requests → Integration health shows the scanner, files being checked, retrying and blocked.
+- **Signature freshness (D467):** `GET /health/attachments` also returns `signatures.state`: `fresh` (checked within 24 hours), `stale` (24 hours or more: investigate), `expired` (96 hours or more: the future fail-closed point, reported only) or `unknown` (no marker yet, or unreadable), with `lastCheckAt`, `dailyVersion`, `lastErrorAt` and `lastErrorCode`. It never changes the status code. Admin → Overview → Image processing shows the same as **Malware signatures**. The API logs one warning `Malware signature freshness is stale|expired|unknown…` each time the state changes, and an information line when it is fresh again. To look on the UAT host: `./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-check /var/lib/swoovr-freshness/.swoovr-last-error`; to check now: `./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once`.
   - The scanner container can report itself healthy after clamd has died (for example after an out-of-memory kill), so monitor this endpoint, not the container status.
 - **Outage:** messages still go through and their files wait in quarantine. Once ClamAV answers again they are scanned and released automatically. Nothing is ever released unscanned.
 - **Blocked files** stay in Swoovr's quarantine (never in Zammad) for 30 days, then the copy is removed. The hold row keeps the facts: name, size, hash, detection.

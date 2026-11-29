@@ -125,8 +125,11 @@ services:
       # D336: support attachments are scanned by the local ClamAV, exactly as hosted (D321: localhost matches UAT).
       Attachments__Scanning__ClamAv__Host: 127.0.0.1
       Attachments__Scanning__ClamAv__Port: "3310"
+      # D467 (#376): when freshclam last checked for signatures, written by the clamav service. Observe-only.
+      Attachments__Scanning__FreshnessMarkerPath: /var/lib/swoovr-freshness/.swoovr-last-check
     volumes:
       - api-data:/app/.local
+      - clamav-freshness:/var/lib/swoovr-freshness:ro
       - ./tests/fixtures/geonames:/fixtures/geonames:ro
     depends_on:
       postgres:
@@ -161,9 +164,10 @@ services:
       Api__BaseUrl: http://127.0.0.1:5080/
     volumes:
       - admin-keys:/home/app/.aspnet/DataProtection-Keys
-  # D336 (#221): the owner-approved ClamAV image, pinned by digest and unmodified; limits come from its CLAMD_CONF_*
-  # settings. It shares the private namespace (port 3310 is never published) and keeps its signature database in a
-  # volume; freshclam inside the container updates signatures automatically. A file over a limit is never cleared.
+  # D336 (#221): the owner-approved ClamAV image, pinned by digest; limits come from its CLAMD_CONF_* settings. It
+  # shares the private namespace (port 3310 is never published) and keeps its signature database in a volume;
+  # freshclam inside the container updates signatures automatically, started by the D467 wrapper so each successful
+  # check is recorded. A file over a limit is never cleared.
   clamav:
     <<: *app
     image: clamav/clamav@sha256:c21aa18cc0a358678255a3dfb343a4555b58f71b97d7b869df8fdf7ea0a5b4b1
@@ -181,8 +185,12 @@ services:
       # Loopback only: the API shares this namespace and reaches it on 127.0.0.1. The namespace is also attached to the
       # helpdesk network, so listening on every address would let the Zammad containers reach the scanner.
       CLAMD_CONF_TCPAddr: 127.0.0.1
+    # D467 (#376): the same freshness wrapper as UAT (deploy/vultr-uat/compose.yaml); it hands over to the image's /init.
+    entrypoint: ["/bin/sh", "/opt/swoovr/swoovr-clamav.sh"]
     volumes:
       - clamav-db:/var/lib/clamav
+      - clamav-freshness:/var/lib/swoovr-freshness
+      - ./containers/clamav/swoovr-clamav.sh:/opt/swoovr/swoovr-clamav.sh:ro
     mem_limit: 4g
     cpus: 2
     # Under VM-wide memory pressure the kernel kills the largest process; prefer short-lived ones (a Rails runner,
@@ -222,3 +230,4 @@ volumes:
   admin-keys: *volume
   model-cache: *volume
   clamav-db: *volume
+  clamav-freshness: *volume

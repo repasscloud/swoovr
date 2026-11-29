@@ -27,9 +27,12 @@ public static class AttachmentScanningSetup
             if (port is < 1 or > 65535 || seconds is < 5 or > 900 || maximum < Swoovr.Contracts.SupportAttachmentPolicy.MaxVideoBytes)
                 throw new InvalidOperationException("Invalid Attachments:Scanning:ClamAv settings (the stream limit must cover the largest allowed file).");
             services.AddSingleton<IAttachmentMalwareScanner>(new ClamAvScanner(new(host, port, TimeSpan.FromSeconds(seconds), maximum)));
+            // D467 (#376): the 24-hour signature freshness alert, observe-only.
+            if (configuration.GetValue("Attachments:Scanning:FreshnessWatch", true)) services.AddHostedService<ScannerFreshnessWatch>();
         }
         else services.AddSingleton<IAttachmentMalwareScanner, UnconfiguredAttachmentScanner>();
         services.AddSingleton<SupportAttachmentSignal>();
+        services.AddSingleton<ScannerFreshnessMonitor>();
         if (persistence)
         {
             services.AddScoped<SupportAttachmentQuarantine>();
@@ -38,8 +41,11 @@ public static class AttachmentScanningSetup
         return services;
     }
 
-    /// <summary>For monitoring and alerts: 200 when the scanner answers, else 503. Readiness doesn't depend on it.</summary>
-    public static void Map(WebApplication app) => app.MapGet("/health/attachments", async (HttpContext context, IAttachmentMalwareScanner scanner, IServiceProvider services) =>
+    /// <summary>
+    /// For monitoring and alerts: 200 when the scanner answers, else 503. Readiness doesn't depend on it. `signatures` is
+    /// the D467 freshness reading (fresh, stale, expired or unknown); it is reported only and never changes the status code.
+    /// </summary>
+    public static void Map(WebApplication app) => app.MapGet("/health/attachments", async (HttpContext context, IAttachmentMalwareScanner scanner, ScannerFreshnessMonitor freshness, IServiceProvider services) =>
     {
         context.Response.Headers.CacheControl = "no-store";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
@@ -49,6 +55,6 @@ public static class AttachmentScanningSetup
         if (services.GetService<SwoovrDbContext>() is { } db)
             try { waiting = await db.Set<SupportAttachmentHold>().LongCountAsync(h => h.ReleasedAt == null && (h.State == AttachmentScanState.Pending || h.State == AttachmentScanState.Scanning || h.State == AttachmentScanState.Failed), timeout.Token); }
             catch (Exception e) when (e is System.Data.Common.DbException or InvalidOperationException or OperationCanceledException) { }
-        return Results.Json(new { status = healthy ? "healthy" : "unhealthy", scanner = scanner.Name, waiting }, statusCode: healthy ? 200 : 503);
+        return Results.Json(new { status = healthy ? "healthy" : "unhealthy", scanner = scanner.Name, waiting, signatures = freshness.Read() }, statusCode: healthy ? 200 : 503);
     });
 }

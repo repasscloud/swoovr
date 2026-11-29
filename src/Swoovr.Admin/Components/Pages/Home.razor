@@ -67,8 +67,16 @@ else
         <dl class="image-processing-services">
             <div><dt>Screening service</dt><dd data-screening-service>@ImageProcessingText.Service(ip.ScreeningReady)</dd></div>
             <div><dt>Malware scanner</dt><dd data-malware-scanner>@ImageProcessingText.Service(ip.MalwareScannerReady)</dd></div>
+            @if (ip.Signatures is { } signatures)
+            {
+                <div><dt>Malware signatures</dt><dd data-signature-freshness="@signatures.State">@ImageProcessingText.Signatures(signatures, ip.CheckedAt)</dd></div>
+            }
             <div><dt>Oldest waiting photo</dt><dd data-oldest-pending>@(ip.OldestPendingAt is { } oldest ? Waited(ip.CheckedAt - oldest) : "None waiting")</dd></div>
         </dl>
+        @if (ip.Signatures is { State: not "fresh" } stale)
+        {
+            <p class="help" data-signature-freshness-help>@ImageProcessingText.SignaturesHelp(stale)</p>
+        }
         <ul class="tiles" data-image-processing-counts>
             <li><a href="/media"><strong data-processing-pending>@ip.Pending</strong> waiting to be checked</a></li>
             <li><a href="/media"><strong data-processing-over-hour>@ip.PendingOverHour</strong> waiting over an hour</a></li>
