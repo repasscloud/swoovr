@@ -181,6 +181,20 @@ const ADELAIDE = 2078025;
       assert.equal((await call(tk.trv, '/api/me/profile-attributes/height', { method: 'DELETE' })).status, 200);
       assert.equal((await call(tk.trv, '/api/me/units', { method: 'PUT', body: { units: 'metric' } })).status, 200);
     }
+
+    // Issue 451: private, gentle suggestions, only to the member, gone once done.
+    {
+      const own = await signIn('trv', { width: 1280, height: 900 });
+      const ideas = async () => { await own.page.goto(web + '/me/profile'); await own.page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
+        return own.page.locator('[data-profile-suggestion]').evaluateAll(es => es.map(e => e.dataset.profileSuggestion)); };
+      assert.deepEqual(await ideas(), ['start'], 'nothing answered: one idea'); pass();
+      assert.equal((await put('trv', 'smoking', 'never', [])).status, 200);
+      assert.deepEqual(await ideas(), ['start', 'publish'], 'saved but shown nowhere'); pass();
+      assert.equal((await put('trv', 'interests', ['hiking'], ['dating'])).status, 200);
+      assert.deepEqual(await ideas(), [], 'done: no suggestions'); pass();
+      assert.ok(!JSON.stringify((await call(tk.ana, `/api/profiles/${pid.trv}?mode=dating`)).body ?? {}).includes('conversation'), 'never in what others receive'); pass();
+      await own.context.close();
+    }
     let { context, page } = await signIn('ana', { width: 1280, height: 900 });
     await page.goto(web + '/me/profile');
     await page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
