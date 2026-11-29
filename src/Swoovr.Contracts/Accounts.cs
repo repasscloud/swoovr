@@ -38,6 +38,8 @@ public sealed record ContactView(string? Email, string? Mobile, bool Revealed);
 public static class SetupSteps
 {
     public const string Names = "names", Phone = "phone", Policies = "policies", DateOfBirth = "dateOfBirth";
+    /// <summary>D474 (#663): acknowledging the Privacy Notice in force, after account setup and before the profile steps.</summary>
+    public const string PrivacyNotice = "privacyNotice";
     /// <summary>Issue 389 (D382): the profile steps that follow, until the profile's onboarding flag is set.</summary>
     public const string Profile = "profile", About = "about", Photos = "photos", Modes = "modes", Identity = "identity", DatingShowMe = "datingShowMe";
 
