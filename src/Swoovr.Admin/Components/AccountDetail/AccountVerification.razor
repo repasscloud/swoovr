@@ -18,7 +18,7 @@
                 <td class="ad-right">@if (Permissions?.Verify == true && !Account.Bot) {<button type="button" class="ui-button-ghost" data-dialog-open="founding" data-op="@(Founding ? "remove-founding" : "grant-founding")">@(Founding ? "Remove Founding member" : "Grant Founding member")</button>} else if (Account.Bot) {<span class="ui-sub">Not for bots</span>} else {<RoleNote />}</td></tr>
             <tr data-badge="didit"><td><strong>Didit check</strong></td><td><span class="ui-pill" data-tone="quiet">@AccountLabels.Id(Account.IdStatus)</span></td><td>Didit</td>
                 <td><span class="ui-sub">@(attempts is { Attempts.Count: > 0 } list ? $"{list.Attempts.Count} attempt{(list.Attempts.Count == 1 ? "" : "s")}" : "No attempts")</span></td>
-                <td class="ad-right">@if (Permissions?.Verify == true) {<form method="post" @formname="allow-again" @onsubmit="AllowAgainAsync"><AntiforgeryToken /><button type="submit" class="ui-button-ghost" data-op="allow-again">Allow another attempt</button></form>} else {<RoleNote />}</td></tr>
+                <td class="ad-right">@if (Permissions?.Verify == true && attempts is { CanRequestIdVerification: true }) {<button type="button" class="ui-button-ghost" data-op="allow-again" disabled aria-describedby="allow-again-note">Allow another attempt</button><span class="ui-sub" id="allow-again-note" data-allow-again="allowed">Another attempt is already allowed</span>} else if (Permissions?.Verify == true) {<form method="post" @formname="allow-again" @onsubmit="AllowAgainAsync"><AntiforgeryToken /><button type="submit" class="ui-button-ghost" data-op="allow-again">Allow another attempt</button></form>} else {<RoleNote />}</td></tr>
         </tbody>
     </table>
 </div>
@@ -71,13 +71,28 @@
 }
 else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> }
 
-@foreach (var (badge, label, on) in new[] { ("idVerified", "ID Verified", Account.IdStatus == "verified"), ("photoVerified", "Photo Verified", Verification?.PhotoStatus == "verified") })
+@* Issue 692: Apply and Revoke are separate dialogs with their own ids (and form names, which a stale sign-in resumes), so
+   coming back from a fresh sign-in after a revoke can never open the Apply dialog in its place. Both are always rendered, so
+   each submits the action it showed; if someone changed the badge meanwhile the API answers that there is nothing to change.
+   Issue 656 (D476): Photo Verified has its own reasons; applying either badge by hand needs a note of what was checked. *@
+@foreach (var (badge, label) in new[] { ("idVerified", "ID Verified"), ("photoVerified", "Photo Verified") })
 {
-    <ConfirmDialog Id="@($"override-{badge}")" FormName="@($"override-{badge}")" Title="@($"{(on ? "Revoke" : "Apply")} {label}")" Confirm="@(on ? "Revoke" : "Apply")" OnSubmit="() => OverrideAsync(badge, !on)">
-        <ReasonField Reasons="@(on ? AccountReasons.VerifyRevoke : AccountReasons.VerifyApply)" />
-        <NoteField />
-        <p class="ui-help">@(on ? "The badge leaves profiles now. Verification evidence is kept." : "Recorded as a staff override, never as a provider result.")</p>
-    </ConfirmDialog>
+    @foreach (var apply in new[] { true, false })
+    {
+        var action = apply ? "apply" : "revoke";
+        <ConfirmDialog Id="@($"override-{badge}-{action}")" FormName="@($"override-{badge}-{action}")" Title="@($"{(apply ? "Apply" : "Revoke")} {label}")" Confirm="@(apply ? "Apply" : "Revoke")" OnSubmit="() => OverrideAsync(badge, apply)">
+            <ReasonField Reasons="@AccountReasons.ForOverride(badge, apply)" />
+            @if (apply)
+            {
+                <NoteField Label="What was checked" Required="true" Min="VerificationOverrideRequest.NoteMin" Max="VerificationOverrideRequest.NoteMax" Rows="3" />
+                <p class="ui-help">Required, at least @VerificationOverrideRequest.NoteMin characters. Members never see it.</p>
+            }
+            else { <NoteField /> }
+            <p class="ui-help">@(!apply ? "The badge leaves profiles now. Verification evidence is kept."
+                : badge == "photoVerified" ? "Recorded as a staff override, never as a provider result. It ends after 12 months, like the photo check."
+                : "Recorded as a staff override, never as a provider result.")</p>
+        </ConfirmDialog>
+    }
 }
 <ConfirmDialog Id="founding" FormName="founding" Title="@(Founding ? "Remove Founding member" : "Grant Founding member")" Confirm="@(Founding ? "Remove" : "Grant")" OnSubmit="FoundingAsync">
     @* PR 674 review: the action shown when the dialog opened goes with the form, so a change made meanwhile never flips it. *@
@@ -121,7 +136,7 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
         ? (manual ? @<span>Staff override <span class="ad-tag ad-tag-solid">Manual</span></span> : @<span>@provider</span>)
         : @<span>—</span>;
     private RenderFragment Action(string badge, bool on) => Permissions?.Verify == true
-        ? @<button type="button" class="ui-button-ghost" data-dialog-open="@($"override-{badge}")" data-op="@($"{(on ? "revoke" : "apply")}-{badge}")">@(on ? "Revoke badge" : "Apply badge")</button>
+        ? @<button type="button" class="ui-button-ghost" data-dialog-open="@($"override-{badge}-{(on ? "revoke" : "apply")}")" data-op="@($"{(on ? "revoke" : "apply")}-{badge}")">@(on ? "Revoke badge" : "Apply badge")</button>
         : @<RoleNote />;
 
     private async Task OverrideAsync(string badge, bool apply)

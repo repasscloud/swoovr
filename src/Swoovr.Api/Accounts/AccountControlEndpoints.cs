@@ -161,24 +161,29 @@ public static class AccountControlEndpoints
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
             if (denied is not null) return denied;
             var badge = request.Badge switch { "photoVerified" => VerificationBadge.PhotoVerified, "idVerified" => VerificationBadge.IdVerified, _ => (VerificationBadge?)null };
-            if (badge is null || !AccountReasons.Valid(request.Apply ? AccountReasons.VerifyApply : AccountReasons.VerifyRevoke, request.ReasonCode)
-                || request.Note is { Length: > 1000 })
-                return Problem(400, ProblemCodes.InvalidRequest, "Choose a badge and a listed reason.");
+            // D476 (Q199, #656): each badge has its own reasons, so an ID reason is refused for Photo Verified (and the reverse).
+            if (badge is null || !AccountReasons.Valid(AccountReasons.ForOverride(request.Badge, request.Apply), request.ReasonCode)
+                || request.Note is { Length: > VerificationOverrideRequest.NoteMax })
+                return Problem(400, ProblemCodes.InvalidRequest, "Choose a badge and a reason listed for it.");
+            // Issue 692: applying a badge by hand needs a note of what was checked (10 to 1,000 characters once trimmed).
+            if (!VerificationOverrideRequest.NoteValid(request.Apply, request.Note))
+                return Problem(400, ProblemCodes.NoteRequired, $"Add a note of at least {VerificationOverrideRequest.NoteMin} characters saying what was checked.");
             var now = clock.GetUtcNow();
             if (!current!.RecentlyAuthenticated(now)) return Problem(403, ProblemCodes.StaleSession, "Sign in again to do this.");
             var db = accounts.Db!;
             await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, id, token);
+            // D476: the retention run now ends manual awards too, under the media lease, so an award never races its expiry.
+            await using var media = await AccountLifecycleLease.AcquireMediaAsync(db, id, token);
             var profile = await db.MemberProfiles.FindAsync([id], token);
             if (profile is null) return Results.NotFound();
+            await db.Entry(profile).ReloadAsync(token);
             if (await StaffAccessEndpoints.ExcludedAsync(db, current.Account!.Id, [id], token)) return StaffAccessEndpoints.Conflict();
-            var target = request.Apply ? VerificationStatus.Verified : VerificationStatus.NotStarted;
             if (badge == VerificationBadge.PhotoVerified)
             {
                 if (PhotoVerificationPolicy.Current(profile, now) == request.Apply) return Problem(409, ProblemCodes.InvalidRequest, "Nothing to change.");
-                (profile.PhotoStatus, profile.PhotoCheckedAt, profile.PhotoManual) = (target, now, request.Apply);
                 // PR 608/610 review: a manual award or a revoke replaces any photo-check award, so its matched photos (and
-                // their "Photo verified" dates) and its 12-month end go with it.
-                profile.PhotoVerifiedUntil = null;
+                // their "Photo verified" dates) go with it. D476: a manual award has its own 12-month end; a revoke has none.
+                PhotoVerificationPolicy.Override(profile, request.Apply, now);
                 await db.PhotoVerificationMatches.Where(m => m.AccountId == id).ExecuteDeleteAsync(token);
             }
             else

@@ -236,6 +236,10 @@ public static class ProblemCodes
     /// <summary>D166: there's no date-of-birth correction open for this member (none was needed, or it was used).</summary>
     public const string DobCorrectionNotOpen = "dob-correction-not-open";
     public const string NameCorrectionNotOpen = "name-correction-not-open";
+    /// <summary>Issue 688: the member already has an ID verification attempt they can start.</summary>
+    public const string AttemptAlreadyAllowed = "attempt-already-allowed";
+    /// <summary>Issue 692: a manual ID or Photo Verified needs a note of what was checked.</summary>
+    public const string NoteRequired = "note-required";
     public const string NameCheckOpen = "name-check-open";
     public const string InvalidMeetup = "invalid-meetup";
     /// <summary>Issue 544 (D455): a shared location with no valid point, or a label that is too long.</summary>

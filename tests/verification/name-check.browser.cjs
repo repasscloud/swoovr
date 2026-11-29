@@ -6,7 +6,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { api, web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, localEnv, matchReady } = require('../auth/local-tokens.cjs');
+const { api, web, admin, createMember, createStaff, memberToken, staffToken, fillStaffOtp, rootAdminToken, cli, sql, call, claims, localEnv, matchReady } = require('../auth/local-tokens.cjs');
 
 const ADELAIDE = 2078025;
 const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
@@ -77,6 +77,15 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     // A different name: the member asks for a check; an admin decides; the reason says it came from the ID.
     await approve('dif', 'Other', 'Person');
     assert.equal((await me('dif')).nameCheck, 'correctionNeeded'); pass();
+    // Issue 689: an Admin reviewer (not the root fixture), for the count, the list and Didit's name.
+    const reviewer = await createStaff('namecheck-admin');
+    assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: reviewer.email, role: 'admin' } })).status, 201);
+    const adm = await staffToken(browser, reviewer); await call(adm, '/api/session');
+    // Nothing to decide until the member acts: listed as waiting for the member, not counted.
+    assert.ok((await call(adm, '/api/admin/name-reviews/waiting-for-member')).body.some(x => x.accountId === ids.dif), 'waiting for the member'); pass();
+    assert.equal((await call(tokens.dif, '/api/admin/name-reviews/waiting-for-member')).status, 403); pass();
+    const openReviews = async () => Number(await sql('SELECT count(*) FROM name_change_reviews WHERE resolved_at IS NULL'));
+    assert.equal((await call(adm, '/api/admin/workspace')).body.nameReviewsWaiting, await openReviews()); pass();
     r = await call(tokens.dif, '/api/me/verification/name', { method: 'POST', body: { choice: 'review' } });
     assert.deepEqual([r.status, r.body.nameCheck], [200, 'manualReview']); pass();
     assert.equal((await call(tokens.dif, '/api/me/registered-names')).body.firstName, 'Fictional', 'the name stays until an admin decides'); pass();
@@ -84,6 +93,39 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     const difReview = queue.find(x => x.accountId === ids.dif);
     assert.equal(difReview?.reason, 'id-name-differs'); pass();
     assert.equal((await call(tokens.dif, '/api/admin/name-reviews')).status, 403); pass();
+    assert.ok(!(await call(adm, '/api/admin/name-reviews/waiting-for-member')).body.some(x => x.accountId === ids.dif), 'asked: no longer waiting on the member'); pass();
+    assert.equal((await call(adm, '/api/admin/workspace')).body.nameReviewsWaiting, await openReviews(), 'counted once asked'); pass();
+    // Issue 689: what Didit read, for the open name review only, through the same restricted, logged access as a date of birth review.
+    const didit = body => call(adm, `/api/admin/accounts/${ids.dif}/didit-decision`, { method: 'POST', body: { reason: 'identity-discrepancy-review', ...body } });
+    assert.deepEqual(code(await didit({ nameReviewId: difReview.id })), [403, 'elevated-access-required']); pass();
+    assert.equal((await call(adm, '/api/admin/access/grants', { method: 'POST', body: { capability: 'didit-decision-open', purpose: 'Fictional name review' } })).status, 201); pass();
+    assert.equal((await didit({ nameReviewId: crypto.randomUUID() })).status, 404, 'not another review'); pass();
+    assert.equal((await didit({})).status, 404, 'no date of birth review'); pass();
+    r = await didit({ nameReviewId: difReview.id });
+    assert.deepEqual([r.status, r.body.result, r.body.documents?.[0]?.name, r.body.documents?.[0]?.nameMatches, r.body.reviewReason ?? null], [200, 'available', 'Other Person', false, null]); pass();
+    assert.equal(await sql(`SELECT reason_code FROM restricted.identity_accesses WHERE account_id = '${ids.dif}' ORDER BY id DESC LIMIT 1`), 'identity-discrepancy-review'); pass();
+    // The review opens as a centred modal, with the count in the navigation and Didit's result inside it.
+    {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }), page = await context.newPage();
+      await page.goto(admin + '/');
+      await page.fill('#username', reviewer.email); await page.fill('#password', reviewer.password); await page.click('#kc-login');
+      await fillStaffOtp(page, reviewer);
+      await page.waitForSelector('[data-dashboard]', { timeout: 20000 });
+      assert.equal(await page.locator('.admin-sidebar [data-nav-name-count]').first().getAttribute('data-nav-name-count'), String(await openReviews())); pass();
+      await page.goto(`${admin}/name-reviews?review=${difReview.id}`);
+      await page.waitForSelector('[data-name-review-dialog]');
+      await page.waitForFunction(() => document.querySelector('[data-name-review-dialog]').matches(':modal'), null, { timeout: 10000 }); pass();
+      const box = await page.locator('[data-name-review-dialog]').boundingBox();
+      assert.ok(Math.abs(box.x + box.width / 2 - 640) < 4, 'centred'); pass();
+      assert.equal(await page.locator('[data-name-review-dialog] select[name=purpose]').count(), 0, 'the review is the purpose'); pass();
+      await page.click('[data-name-review-dialog] [data-didit-decision=closed] summary');
+      await page.click('[data-name-review-dialog] [data-didit-show]');
+      await page.waitForSelector('[data-name-review-dialog] [data-didit-decision=available]', { timeout: 20000 }); pass();
+      assert.match(await page.textContent('[data-name-review-dialog] [data-didit-name]'), /Other Person/); pass();
+      assert.equal(await page.textContent('[data-name-review-dialog] [data-didit-name] [data-didit-match]'), 'Mismatch'); pass();
+      if (output) await page.screenshot({ path: output + '/name-review-dialog-1280.png' });
+      await context.close();
+    }
     r = await call(root, `/api/admin/name-reviews/${difReview.id}/resolve`, { method: 'POST', body: { outcome: 'matches', reason: 'Fictional: a known alias on the ID.' } });
     assert.equal(r.status, 200); pass();
     assert.equal((await me('dif')).nameCheck, 'none', 'the review closes the check'); pass();

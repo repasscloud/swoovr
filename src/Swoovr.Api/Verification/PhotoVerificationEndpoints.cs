@@ -301,7 +301,20 @@ public static class PhotoVerificationEndpoints
     /// </summary>
     public static async Task<int> RetainAsync(SwoovrDbContext db, MediaPipeline pipeline, DateTimeOffset now, CancellationToken token)
     {
-        var dueAwards = await db.MemberProfiles.AsNoTracking().Where(p => p.PhotoStatus == VerificationStatus.Verified && !p.PhotoManual && p.PhotoVerifiedUntil != null && p.PhotoVerifiedUntil <= now)
+        var expired = await ExpireAwardsAsync(db, now, token);
+        await db.PhotoVerificationAttempts.Where(a => a.State == PhotoCheckState.Issued && a.IssuedAt <= now - PhotoVerificationPolicy.CodeLifetime)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, PhotoCheckState.Expired), token);
+        await db.SaveChangesAsync(token);
+        return expired + await DeleteEvidenceAsync(db, pipeline, now, token);
+    }
+
+    /// <summary>
+    /// D427: Photo Verified ends after 12 months. D476 (Q199, #656): a manual (staff) award ends the same way, recorded as
+    /// expired with the same audit; it never had matched photos. Returns how many ended.
+    /// </summary>
+    public static async Task<int> ExpireAwardsAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken token)
+    {
+        var dueAwards = await db.MemberProfiles.AsNoTracking().Where(p => p.PhotoStatus == VerificationStatus.Verified && p.PhotoVerifiedUntil != null && p.PhotoVerifiedUntil <= now)
             .Select(p => p.AccountId).ToListAsync(token);
         var expired = 0;
         foreach (var account in dueAwards)
@@ -312,7 +325,7 @@ public static class PhotoVerificationEndpoints
             await using var transaction = await db.Database.BeginTransactionAsync(token);
             var profile = await db.MemberProfiles.SingleOrDefaultAsync(p => p.AccountId == account, token);
             if (profile is not null) await db.Entry(profile).ReloadAsync(token);
-            if (profile is not { PhotoStatus: VerificationStatus.Verified, PhotoManual: false, PhotoVerifiedUntil: { } until } || until > now) continue;
+            if (profile is not { PhotoStatus: VerificationStatus.Verified, PhotoVerifiedUntil: { } until } || until > now) continue;
             (profile.PhotoStatus, profile.PhotoVerifiedUntil) = (VerificationStatus.Expired, null);
             await db.PhotoVerificationMatches.Where(m => m.AccountId == account).ExecuteDeleteAsync(token);
             Audit.Record(db, now, null, "system", "verification.photoVerified.expired", "account", account.ToString());
@@ -320,9 +333,11 @@ public static class PhotoVerificationEndpoints
             await transaction.CommitAsync(token);
             expired++;
         }
-        await db.PhotoVerificationAttempts.Where(a => a.State == PhotoCheckState.Issued && a.IssuedAt <= now - PhotoVerificationPolicy.CodeLifetime)
-            .ExecuteUpdateAsync(u => u.SetProperty(a => a.State, PhotoCheckState.Expired), token);
-        await db.SaveChangesAsync(token);
+        return expired;
+    }
+
+    private static async Task<int> DeleteEvidenceAsync(SwoovrDbContext db, MediaPipeline pipeline, DateTimeOffset now, CancellationToken token)
+    {
         // PR 608 review: batches of 200 that skip past held evidence, so held rows never keep unheld ones from their deletion.
         var deleted = 0;
         var held = new HashSet<Guid>();
@@ -343,7 +358,7 @@ public static class PhotoVerificationEndpoints
                 deleted++;
             }
         }
-        return expired + deleted;
+        return deleted;
     }
 
     /// <summary>D461 (#643): the staff member's Photo Verified counts. Waiting uses the same rule as the queue (evidence that

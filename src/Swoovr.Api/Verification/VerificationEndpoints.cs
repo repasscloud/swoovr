@@ -393,6 +393,16 @@ public static class VerificationEndpoints
                 x.r.Revision, x.r.CreatedAt, x.r.ResolvedAt, x.r.Outcome is { } o ? NameWire(o) : null, x.r.ResolutionNote,
                 x.r.ResolvedBy is null ? null : StaffName(x.ResolverFirst, x.ResolverLast, x.ResolverEmail), x.r.Reason)).ToList());
         });
+        // Issue 689: members whose approved ID has a different name and who haven't taken it or asked for a check yet. There is
+        // nothing for staff to decide until they do, so this is a list, not a review (and not in the navigation count).
+        names.MapGet("/waiting-for-member", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        {
+            var (_, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            if (denied is not null) return denied;
+            var rows = await accounts.Db!.MemberProfiles.AsNoTracking().Where(p => p.NameCheck == NameCheck.CorrectionNeeded)
+                .OrderBy(p => p.NameCheckAt).Take(200).Select(p => new NameCorrectionWaitingView(p.AccountId, p.DisplayName, p.NameCheckAt)).ToListAsync(cancellationToken);
+            return Results.Ok(rows);
+        });
         names.MapPost("/{reviewId:guid}/resolve", async (Guid reviewId, NameReviewDecision request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
             CancellationToken cancellationToken) =>
         {
@@ -456,6 +466,9 @@ public static class VerificationEndpoints
             {
                 if (profile.IdStatus == VerificationStatus.Verified || await OpenAttemptAsync(db, id, cancellationToken) is not null)
                     return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "This member is verified or has a check open.");
+                // Issue 688: nothing to give when the member can already start one (the admin page disables the button then).
+                if (profile.CanRequestIdVerification)
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.AttemptAlreadyAllowed, "Another attempt is already allowed.");
                 profile.CanRequestIdVerification = true;
             }
             else

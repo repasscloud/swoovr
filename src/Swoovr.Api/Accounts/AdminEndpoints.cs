@@ -32,9 +32,11 @@ public static class AdminEndpoints
             var escalations = administration ? await EscalationEndpoints.VisibleTo(accounts.Db!, current.Account.Id).CountAsync(e => e.ResolvedAt == null, token) : (int?)null;
             // D461 (#643): Photo Verified requests this staff member can decide, for the navigation and the overview.
             var photoVerified = administration || support ? (await PhotoVerificationEndpoints.SummaryAsync(accounts.Db!, current.Account.Id, token)).Waiting : (int?)null;
+            // Issue 689: the open name reviews an Admin can decide (the Name changes queue), like the date of birth count.
+            var nameReviews = administration ? await accounts.Db!.NameChangeReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified)) : Results.Forbid();
+                    photoVerified, nameReviews)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
