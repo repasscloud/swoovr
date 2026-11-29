@@ -29,12 +29,19 @@ public static class ProfileDetailText
         // D464 (#450): prompts first, question above answer.
         new("prompts", "Prompts", "chat"), new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
         new("lifestyle", "Lifestyle", "leaf"), new("personality", "Personality & social", "smile"), new("interests", "Interests", "zap"),
-        new("background", "Culture & languages", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
+        new("background", "Identity & background", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
         new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
     ];
 
+    /// <summary>
+    /// D473 (#663 §1): the four general appearance groups share the one Appearance card (D462), each under its own small
+    /// heading, in this order.
+    /// </summary>
+    public static readonly IReadOnlyList<string> AppearanceGroups = ["physical", "face-hair", "style-expression", "body-art"];
+
     /// <summary>Issue 638: the card a detail's category belongs in.</summary>
-    public static string SectionFor(string category) => category != "more" && Sections.Any(s => s.Id == category) ? category : "more";
+    public static string SectionFor(string category) => AppearanceGroups.Contains(category) ? "appearance"
+        : category != "more" && Sections.Any(s => s.Id == category) ? category : "more";
 
     /// <summary>Issue 638: height shows as a key fact beside the name, not in Appearance.</summary>
     public const string HeightId = "height";
@@ -59,6 +66,10 @@ public static class ProfileDetailText
         var inches = (int)Math.Round(centimetres / 2.54);
         return (inches / 12, inches % 12);
     }
+
+    /// <summary>D473 (D468 units): the stored whole kilograms as whole pounds, and an imperial entry as the stored kilograms.</summary>
+    public static int Pounds(int kilograms) => (int)Math.Round(kilograms * 2.20462262);
+    public static int Kilograms(int pounds) => (int)Math.Round(pounds / 2.20462262);
 
     /// <summary>D468: feet and inches as the whole centimetres the API stores (the same rounding as the server).</summary>
     public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);

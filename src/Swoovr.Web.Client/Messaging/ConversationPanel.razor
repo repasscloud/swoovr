@@ -68,7 +68,7 @@
     <ul class="chat-thread" aria-live="polite" data-messages="@messages.Count">
         @foreach (var m in messages)
         {
-            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
+            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) || (m.Kind == "albumRequest" && m.AlbumRequest is not null) ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
                 @oncontextmenu="() => OpenMessageMenu(m)" @oncontextmenu:preventDefault="@(m.Kind != "system")">
                 <span class="visually-hidden">@(m.Kind == "system" ? "Swoovr" : m.Mine ? "You" : conversation.Person.DisplayName): </span>
                 @if (m.Kind == "farewell") { <p class="field-help">Predefined farewell</p> }
@@ -128,6 +128,11 @@
                 {
                     @* D470: a shared album's card. *@
                     @if (m.Album is { } shared) { <AlbumShareCard Card="shared" Mine="m.Mine" Busy="busy" Stop="() => StopShareAsync(m, shared)" View="from => OpenAlbum(shared, from)" /> }
+                }
+                else if (m.Kind == "albumRequest")
+                {
+                    @* D479: Ask to see albums. Share an album opens the D470 dialog; sharing answers it. *@
+                    @if (m.AlbumRequest is { } asked) { <AlbumAskCard Card="asked" Mine="m.Mine" Busy="busy" Share="OpenAlbums" NotNow="() => NotNowAsync(m, asked)" /> }
                 }
                 else { <p>@m.Text</p> }
                 @if (m.Kind != "system")
@@ -421,9 +426,30 @@
         busy = true;
         var result = await Members.ShareAlbumAsync(Id, album);
         busy = false;
-        if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; pickingAlbum = false; (status, message) = ("album-shared", null); return; }
+        if (result.Value is { } sent)
+        {
+            if (messages.All(m => m.Id != sent.Id)) messages.Add(sent);
+            // D479: the share answered their open requests in this chat (the API says the same when the chat is read again).
+            for (var i = 0; i < messages.Count; i++)
+                if (messages[i] is { Mine: false, AlbumRequest: { Pending: true } asked }) messages[i] = messages[i] with { AlbumRequest = asked with { Pending = false } };
+            followNew = true; pickingAlbum = false; (status, message) = ("album-shared", null); return;
+        }
         if (result.Code == ProblemCodes.UnansweredLimit) { pickingAlbum = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         albumMessage = PhotoText.Refusal(result.Code);
+    }
+
+    // D479: Not now. Only this member's card changes; the asker isn't told.
+    private async Task NotNowAsync(MessageView m, AlbumRequestCard card)
+    {
+        busy = true;
+        var result = await Members.AlbumRequestNotNowAsync(card.Id);
+        busy = false;
+        if (result.Value is { } updated) Upsert(updated);
+        else
+        {
+            var index = messages.FindIndex(x => x.Id == m.Id);
+            if (index >= 0) messages[index] = m with { AlbumRequest = card with { Pending = false } };
+        }
     }
 
     private async Task StopShareAsync(MessageView m, SharedAlbumCard card)

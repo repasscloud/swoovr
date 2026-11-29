@@ -25,15 +25,55 @@ static class ProfileAttributeChecks
         Expect(all.Where(a => a.Available && a.Kind is AttributeKind.Single or AttributeKind.Multi).All(a => a.Options.Count >= 2), "choices to choose from");
         Expect(all.Where(a => a.Kind == AttributeKind.Measure).All(a => a.Min < a.Max && a.Unit is not null), "measures have a range and unit");
         Expect(all.All(a => a.Modes.Count > 0 && a.Modes.All(ProfileAttributes.AllModes.Contains)), "modes are real modes");
-        // Sensitive categories (#448 §5): listed, never available until reviewed.
-        foreach (var id in new[] { "weight", "ethnicity", "nationality", "religion", "spirituality", "politics", "causes", "romantic-orientation", "accessibility" })
+        // Sensitive categories (#448 §5) not in #663: listed, never available until reviewed.
+        foreach (var id in new[] { "politics", "causes", "romantic-orientation", "accessibility" })
             Expect(ProfileAttributes.Find(id) is { Sensitive: true, Available: false }, "sensitive and unavailable: " + id);
-        Expect(Check("religion", "\"x\"", "dating") == AttributeRefusal.Unavailable && Check("weight", "70", "dating") == AttributeRefusal.Unavailable, "can't be saved");
+        // D473: the #663 identity details are restricted (unavailable while the flag is off); weight is general appearance.
+        Expect(Check("religion", "\"buddhist\"", "dating") == AttributeRefusal.Unavailable && Check("politics", "\"x\"") == AttributeRefusal.Unavailable, "can't be saved");
+        Expect(Check("weight", "70", "dating") == AttributeRefusal.None && ProfileAttributes.Find("weight") is { Available: true, Restricted: false, Filterable: false, Unit: "kg" }, "weight: an ordinary measure");
         Expect(Check("nope", "\"x\"") == AttributeRefusal.Unknown, "unknown detail");
         // Dating-only details never leave Dating.
         foreach (var id in new[] { "relationship-status", "relationship-structure", "relationship-intentions", "wants-children", "dating-pace", "date-activities", "long-distance", "affection" })
             Expect(ProfileAttributes.Find(id)!.Modes.SequenceEqual(["dating"]), "Dating only: " + id);
         Expect(Check("relationship-status", "\"single\"", "friends") == AttributeRefusal.InvalidModes, "not publishable in Friends");
+
+        // D482 (#679, #680): the owner's options, in the owner's order; "Not answered" is no row, never an option.
+        Expect(ProfileAttributes.Version == 3, "catalogue version 3 for D473");
+        var status = ProfileAttributes.Find("relationship-status")!;
+        Expect(status.Options.Select(o => o.Label).SequenceEqual(["Single", "Dating", "In a relationship", "Engaged", "Married", "In a civil partnership",
+            "In a de facto relationship", "Separated", "Divorced", "Widowed", "It's complicated", "On a relationship break", "Prefer not to say"]), "relationship status labels in order");
+        Expect(status.Options.Select(o => o.Id).SequenceEqual(["single", "dating", "partnered", "engaged", "married", "civil-partnership", "de-facto",
+            "separated", "divorced", "widowed", "complicated", "on-a-break", "prefer-not"]), "relationship status ids in order");
+        var style = ProfileAttributes.Find("relationship-structure")!;
+        Expect(style.Label == "Relationship style" && style.Options.Select(o => o.Label).SequenceEqual(["Monogamous", "Open relationship", "Consensually non-monogamous (CNM)",
+            "Polyamorous", "Swinging", "Relationship anarchy", "Exploring", "Still figuring it out", "Prefer not to say"]), "relationship style labels in order");
+        Expect(style.Options.Select(o => o.Id).SequenceEqual(["monogamous", "open", "cnm", "polyamorous", "swinging", "relationship-anarchy", "exploring", "figuring-out", "prefer-not"]),
+            "relationship style ids in order");
+        Expect(!status.Options.Concat(style.Options).Any(o => o.Id.Length == 0 || o.Label.Contains("Not answered", StringComparison.Ordinal) || o.Deprecated), "Not answered is never stored; nothing retired");
+        // Saved values with the version-1 ids still validate and show.
+        foreach (var (detail, option, label) in new[] { ("relationship-status", "single", "Single"), ("relationship-status", "separated", "Separated"),
+            ("relationship-status", "divorced", "Divorced"), ("relationship-status", "widowed", "Widowed"), ("relationship-status", "partnered", "In a relationship"),
+            ("relationship-status", "prefer-not", "Prefer not to say"), ("relationship-structure", "monogamous", "Monogamous"), ("relationship-structure", "open", "Open relationship"),
+            ("relationship-structure", "polyamorous", "Polyamorous"), ("relationship-structure", "figuring-out", "Still figuring it out"), ("relationship-structure", "prefer-not", "Prefer not to say") })
+        {
+            Expect(Check(detail, JsonSerializer.Serialize(option), "dating") == AttributeRefusal.None, $"old id still valid: {detail}/{option}");
+            var old = new ProfileAttributeValue { AttributeId = detail, Value = JsonSerializer.Serialize(option), Modes = ["dating"], CatalogueVersion = 1 };
+            Expect(ProfileAttributes.Shown(old, "dating")?.Single() == label, $"version-1 value shows: {detail}/{option}");
+        }
+        Expect(ProfileAttributes.Shown(new ProfileAttributeValue { AttributeId = "relationship-status", Value = "\"complicated\"", Modes = ["dating"] }, "dating")?.Single() == "It's complicated", "apostrophe label");
+        Expect(ProfileAttributes.Shown(new ProfileAttributeValue { AttributeId = "relationship-status", Value = "\"gone\"", Modes = ["dating"] }, "dating") is null, "unknown ids dropped on show");
+
+        // D472/D482: Filterable only for available choice and yes/no details; never free text, sensitive, retired or (by default) measures.
+        Expect(all.Where(a => a.Filterable).All(a => a.Available && !a.Sensitive && !a.Deprecated && a.Kind is AttributeKind.Single or AttributeKind.Multi or AttributeKind.Boolean),
+            "Filterable never sensitive, text, measure or retired");
+        Expect(all.Where(a => a.Kind is AttributeKind.Text or AttributeKind.Measure || a.Sensitive || a.Deprecated).All(a => !a.Filterable), "excluded kinds never filterable");
+        Expect(!style.Filterable && status.Filterable, "relationship style isn't filterable (DEFAULT); status is");
+        Expect(all.Where(a => a.Available && !a.Restricted && a.Kind is AttributeKind.Single or AttributeKind.Multi or AttributeKind.Boolean).Where(a => !a.Filterable).Select(a => a.Id).Order()
+            .SequenceEqual(new[] { "relationship-structure", "complexion", "cosmetic-enhancements", "scars", "stretch-marks", "languages-native" }.Order()),
+            "held back from filters: relationship style and the D473 DEFAULTs only");
+        var listed = Swoovr.Api.Profiles.ProfileAttributeEndpoints.Catalogue();
+        Expect(listed.Version == 3 && !listed.Details.Single(d => d.Id == "relationship-structure").Filterable
+            && listed.Details.Single(d => d.Id == "relationship-status").Filterable && !listed.Details.Single(d => d.Id == "height").Filterable, "catalogue API exposes filterable");
 
         // Values: typed and canonical.
         Expect(ProfileAttributes.Check("smoking", J("\"never\""), [], out var c1, out var m1) == AttributeRefusal.None && c1 == "\"never\"" && m1.Count == 0, "saved unpublished by default");
@@ -85,6 +125,8 @@ static class ProfileAttributeChecks
         // Issue 638 (D462): every category has one card; Astrology and anything unknown go to More details.
         foreach (var (category, _) in ProfileAttributes.Categories)
             Expect(Swoovr.Client.ProfileDetailText.Sections.Any(s => s.Id == Swoovr.Client.ProfileDetailText.SectionFor(category)), "a card for " + category);
+        Expect(new[] { "physical", "face-hair", "style-expression", "body-art" }.All(c => Swoovr.Client.ProfileDetailText.SectionFor(c) == "appearance")
+            && Swoovr.Client.ProfileDetailText.AppearanceGroups.SequenceEqual(ProfileAttributes.AppearanceCategories), "D473: one Appearance card for the four groups");
         Expect(Swoovr.Client.ProfileDetailText.SectionFor("astrology") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("beliefs") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("something-new") == "more"
             && Swoovr.Client.ProfileDetailText.SectionFor("interests") == "interests" && Swoovr.Client.ProfileDetailText.SectionFor("more") == "more", "More details collects the rest");
         Expect(Swoovr.Client.ProfileDetailText.Sections.Select(s => s.Id).Distinct().Count() == Swoovr.Client.ProfileDetailText.Sections.Count, "each card once");
@@ -95,7 +137,8 @@ static class ProfileAttributeChecks
 
         // D463: free-text details. Trimmed, within their length, no control characters or contact details; shown as written.
         var texts = all.Where(a => a.Kind == AttributeKind.Text && a.Category != "prompts").ToList();
-        Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation" }.Order()), "the free-text details");
+        Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation",
+            "ethnicity-own-words", "cultural-background", "cultural-traditions", "religion-own-words", "spirituality-own-words", "institution", "employer" }.Order()), "the free-text details");
         Expect(texts.All(a => a.Available && a.Max is > 0 and <= 200 && a.Options.Count == 0), "free text: a length, no options");
         // D464 (#450): twelve prompts, free text up to 300 characters, each in sensible modes; Business prompts only there.
         var prompts = all.Where(a => a.Category == "prompts").ToList();

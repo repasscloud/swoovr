@@ -27,10 +27,24 @@ else
         <ul class="list" data-content-sources>
             @foreach (var source in sources)
             {
-                <li><a href="@SourceUrl(source)">@Label(source.Field, source.ModeId, source.MessageId, source.Label)</a> · report @source.ReportId</li>
+                <li><a href="@SourceUrl(source)">@Label(source.Field, source.ModeId, source.MessageId, source.Label)</a> · report @source.ReportId@(source.Restricted ? " · Restricted — show with reason" : "")</li>
             }
         </ul>
-        @if (selected is not null)
+        @* D473 (Issue 663): a restricted detail's text is not shown until staff record a reason (Trust & Safety, Legal or admin); the
+           API records the access. Opening it gives the exact text and its source hash for the removal below. *@
+        @if (selected is { Restricted: true } && selected.Sha256.Length == 0)
+        {
+            <h2>@Label(selected.Field, selected.ModeId, selected.MessageId, selected.Label)</h2>
+            <p>Restricted — show with reason. This is a restricted profile detail (identity and background). Open it only if you need it for this case.</p>
+            <form method="post" @formname="restricted-source" @onsubmit="OpenRestrictedAsync" class="stack" data-restricted-source-form data-enhance="true">
+                <AntiforgeryToken />
+                <label>Purpose<select name="purpose" required><option>Investigate a report</option><option>Respond to a lawful request</option></select></label>
+                <label>Details<textarea name="detail" rows="2" maxlength="300" required></textarea></label>
+                <p>Trust &amp; Safety, Legal or admin only. Access lasts 60 minutes and is recorded against your name.</p>
+                <button type="submit" data-open-restricted-source>Show with reason</button>
+            </form>
+        }
+        else if (selected is not null)
         {
             <h2>@Label(selected.Field, selected.ModeId, selected.MessageId, selected.Label)</h2>
             <p>Review the exact current text before confirming. If it changes, reload and review it again.</p>
@@ -104,6 +118,8 @@ else
         await LoadAsync();
         if (detail is null) return;
         selected = sources.FirstOrDefault(s => s.ReportId == Report && s.Field == Field && s.ModeId == Mode && s.MessageId == MessageId && s.Target == Target);
+        // D473: a removal posted for a restricted detail carries the hash staff opened it with; keep its form in place.
+        if (selected is { Restricted: true } && RemovalForm is { Sha256: { Length: > 0 } posted } && RemovalForm.Target == selected.Target) selected = selected with { Sha256 = posted };
         if (selected is not null && RemovalForm is null)
             RemovalForm = new() { CommandId = Guid.NewGuid(), ReportId = selected.ReportId, Field = selected.Field,
                 ModeId = selected.ModeId, MessageId = selected.MessageId, Target = selected.Target, Sha256 = selected.Sha256 };
@@ -137,7 +153,8 @@ else
         if (f is null || !f.Confirmed || f.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(f.Reason))
         { message = "Enter a staff reason and confirm the individual removal."; resultCode = "confirmation-required"; return; }
         var current = sources.FirstOrDefault(s => s.ReportId == f.ReportId && s.Field == f.Field && s.ModeId == f.ModeId && s.MessageId == f.MessageId && s.Target == f.Target);
-        if (current is null || current.Sha256 != f.Sha256)
+        // D473: a restricted source is listed without its hash; the API compares the exact current text itself.
+        if (current is null || !current.Restricted && current.Sha256 != f.Sha256 || current.Restricted && string.IsNullOrEmpty(f.Sha256))
         { message = "The source is no longer available or has changed. Reload and review the current text before removing it."; resultCode = "source-changed"; selected = null; return; }
         var result = await Admin.RemoveContentAsync(Id, new(f.CommandId, f.ReportId, f.Field!, f.ModeId, f.MessageId, f.Sha256!, f.Reason,new(f.PolicyBasis,"member-report",f.ReportId), f.Target));
         receipt = result.Value;
@@ -146,6 +163,29 @@ else
         if (result.Ok) RemovalForm = null;
         await LoadAsync();
     }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private string Form(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    /// <summary>D473: take restricted-details-open (if not already held) and open the member's restricted details with the reason.</summary>
+    private async Task OpenRestrictedAsync()
+    {
+        if (detail is null || selected is not { Restricted: true } source) return;
+        var purpose = $"{Form("purpose")}: {Form("detail").Trim()}";
+        var grants = (await Admin.GrantsAsync()).Value ?? [];
+        if (!grants.Any(g => g.Active && g.Capability == "restricted-details-open"))
+        {
+            var grant = await Admin.RequestGrantAsync(new AccessGrantRequest("restricted-details-open", purpose));
+            if (!grant.Ok) { Show(grant.Status, grant.Code, ""); return; }
+        }
+        var opened = await Admin.RestrictedDetailsAsync(detail.Case.SubjectAccountId, purpose);
+        if (!opened.Ok) { Show(opened.Status, opened.Code, ""); return; }
+        if (opened.Value!.Details.FirstOrDefault(d => d.Id == source.Target) is not { Sha256: { } hash } found)
+        { message = "That detail is no longer available. Reload the sources."; resultCode = "source-changed"; selected = null; return; }
+        selected = source with { Text = string.Join(", ", found.Values), Sha256 = hash };
+        RemovalForm = new() { CommandId = Guid.NewGuid(), ReportId = selected.ReportId, Field = selected.Field, ModeId = selected.ModeId, MessageId = selected.MessageId, Target = selected.Target, Sha256 = hash };
+        Show(200, null, "Restricted detail opened. Access is recorded.");
+    }
+
     private string SourceUrl(ContentRemovalSource s) => $"/cases/{Id}/content?report={s.ReportId}&field={Uri.EscapeDataString(s.Field)}"
         + (s.ModeId is null ? "" : "&mode=" + Uri.EscapeDataString(s.ModeId)) + (s.MessageId is null ? "" : "&message=" + s.MessageId)
         + (s.Target is null ? "" : "&target=" + Uri.EscapeDataString(s.Target));

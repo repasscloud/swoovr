@@ -227,6 +227,9 @@ services:
       Explore__OnlineStatus: "true"
       # D427/D453: Photo Verified is on with Privacy Notice 0.22 (effective 28 November 2026); Support or Admin decide each one.
       Verification__PhotoVerified__Enabled: "true"
+      # D473/D474 (#663): restricted profile details (identity and background, income), with consent and withdrawal, on in
+      # private UAT with synthetic data. HostingPolicy keeps them off in production until notice 0.23 is in force there.
+      Profiles__RestrictedDetails__Enabled: "true"
       # Issue 438: Didit returns the member here. Without it the API used to fall back to localhost.
       Didit__Callbacks__Web: https://uat.swoovr.app/me/verification/return
       Beta__Enabled: "true"

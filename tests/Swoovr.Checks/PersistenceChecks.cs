@@ -130,6 +130,8 @@ static class PersistenceChecks
             await MediaCopyProvenanceChecks.Run(options, Check);
             await AlbumChatPersistenceChecks.Run(options, Check);
             await AlbumSharePersistenceChecks.Run(options, Check);
+            await RestrictedDetailPersistenceChecks.Run(options, Check);
+            await AlbumRequestPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);
             await Travel(options, Check);

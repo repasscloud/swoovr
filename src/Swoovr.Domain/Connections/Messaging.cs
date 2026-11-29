@@ -30,8 +30,9 @@ public static class ClosedReasons
 }
 
 /// <summary>What a message carries: text, or one photo through the media quarantine (#41, D203; policy §5). Issue 544 (D455):
-/// Location carries one shared place in its text (<see cref="ChatLocationPolicy"/>).</summary>
-public enum MessageKind { Text, Photo, Farewell, System, Meetup, Location, Album }
+/// Location carries one shared place in its text (<see cref="ChatLocationPolicy"/>). D470: Album is a shared album's card.
+/// D479 (#569): AlbumRequest is "Ask to see albums", a card with no text of its own (<see cref="AlbumRequest"/>).</summary>
+public enum MessageKind { Text, Photo, Farewell, System, Meetup, Location, Album, AlbumRequest }
 
 /// <summary>
 /// A message. Deleting for both (within five minutes, rule 8) shows it to both members as deleted at once; its text

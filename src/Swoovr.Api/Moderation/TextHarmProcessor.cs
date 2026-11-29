@@ -110,7 +110,9 @@ public sealed class TextHarmProcessor(SwoovrDbContext db,EvidenceKeys keys,Evide
         {
             if(intent.ModeId is not null)return null;
             var value=await db.ProfileAttributeValues.AsNoTracking().SingleOrDefaultAsync(v=>v.AccountId==intent.AccountId&&v.TextRevision==intent.Revision,token);
-            return value is not null&&ProfileAttributes.TextSourceId(intent.AccountId,value.AttributeId)==intent.SourceId&&ProfileAttributes.TextOf(value.Value)==text?new(null):null;
+            // D473: a restricted detail's text is sealed; its revision (new for every change of text) is what identifies it.
+            return value is not null&&ProfileAttributes.TextSourceId(intent.AccountId,value.AttributeId)==intent.SourceId
+                &&(value.SealedValue is not null||ProfileAttributes.TextOf(value.Value)==text)?new(null):null;
         }
         // D463 (#569): a photo's caption, while the photo is still theirs and has this caption.
         if(intent.Source==TextHarmSource.PhotoCaption)

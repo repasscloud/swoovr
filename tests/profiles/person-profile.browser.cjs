@@ -312,7 +312,8 @@ let checks = 0; const pass = () => checks++;
     await sql(`INSERT INTO media_items(id,account_id,status,object_key,sha256,upload_sha256,content_type,width,height,bytes,created_at,screen_attempts,known_content_checked,screener,screened_at) VALUES('${media}','${account}','Passed','photos/${media.replaceAll('-','')}',decode('${hash}','hex'),decode('${hash}','hex'),'image/jpeg',640,480,${jpeg.length},now()-interval '2 hours',1,false,'synthetic-fixture',now())`);
    }
    // Some published details in Friends, so the cards show (fictional values: the first option of each detail).
-   for (const detail of (await call(a, '/api/profile-attributes')).body.details.filter(d => d.modes.includes('friends'))) {
+   // D473: restricted details (identity and background, income) need consent and their own publishing; profile-details covers them.
+   for (const detail of (await call(a, '/api/profile-attributes')).body.details.filter(d => d.modes.includes('friends') && !d.restricted)) {
     const value = { measure: 175, boolean: true, multi: detail.options.slice(0, Math.min(3, detail.maxChoices)).map(o => o.id) }[detail.kind] ?? detail.options[0]?.id;
     if (value !== undefined) assert.equal((await call(a, `/api/me/profile-attributes/${detail.id}`, { method: 'PUT', body: { value, modes: ['friends'] } })).status, 200, detail.id);
    }
@@ -344,6 +345,9 @@ let checks = 0; const pass = () => checks++;
     await page.setViewportSize({ width, height: 900 }); await page.goto(`${web}/people/${id}?mode=friends`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 }); await page.waitForSelector('[data-person-more]');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow at ' + width); pass();
     if (width === 1440) assert.ok(await page.locator('[data-person-section]').count() >= 5, 'several category cards'); pass();
+    // D473 (#663 §1): the four general appearance groups share one Appearance card, each under its own small heading.
+    assert.deepEqual(await page.locator('[data-person-section=appearance] [data-person-group]').evaluateAll(es => es.map(e => e.dataset.personGroup)),
+      ['physical', 'face-hair', 'style-expression', 'body-art'], 'Appearance groups in order'); pass();
     assert.ok(await page.isVisible('[data-person-head] .person-about'), 'About me in the hero'); pass();
     if (output) { await page.screenshot({ path: `${output}/person-638-${width}.png`, fullPage: true }); await page.screenshot({ path: `${output}/person-638-${width}-viewport.png` }); }
    }

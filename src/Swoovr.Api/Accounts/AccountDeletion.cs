@@ -261,6 +261,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         // Issue 545: plans with a deleted member are called off (their own proposals go with their messages).
         await db.Meetups.Where(m => (m.ProposerAccountId == id || m.RecipientAccountId == id) && (m.Status == MeetupStatus.Pending || m.Status == MeetupStatus.Accepted))
             .ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, MeetupStatus.Cancelled).SetProperty(m => m.AnsweredAt, now), cancellationToken);
+        // D479 (#569): their album requests, asked or received (their own cards go with their messages).
+        await db.AlbumRequests.Where(r => r.AskerAccountId == id || r.OwnerAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Messages.Where(m => m.SenderAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.ConnectionRequests.Where(r => r.FromAccountId == id || r.ToAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Blocks.Where(b => b.BlockerAccountId == id || b.BlockedAccountId == id).ExecuteDeleteAsync(cancellationToken);
@@ -271,6 +273,10 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.MemberIdentities.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // Issue 448 (D457): optional profile details.
         await db.ProfileAttributeValues.Where(v => v.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // D473 (notice 0.23): restricted details went with them; the minimal consent record (no values) ends now and is
+        // deleted 24 months later by retention.
+        await db.RestrictedDetailConsents.Where(c => c.AccountId == id && c.WithdrawnAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(c => c.WithdrawnAt, now).SetProperty(c => c.WithdrawnReason, RestrictedDetailConsents.AccountClosed), cancellationToken);
         await db.BotModeAuthorisations.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.BotMarkets.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.MarketInterests.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);

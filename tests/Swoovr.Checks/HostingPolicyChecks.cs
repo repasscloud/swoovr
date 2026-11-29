@@ -35,6 +35,11 @@ static class HostingPolicyChecks
          Expect(With("media.example.test","0.20, 17 November 2026","Uat").Length==0&&With("","0.20, 17 November 2026","Uat").Length==0,"UAT before the notice");
          foreach(var env in new[]{"Production","Staging","uat-typo"})Expect(With("media.example.test","0.20, 17 November 2026",env).Contains("notice-required:Didit:IdImages:Enabled"),"never elsewhere: "+env);
          foreach(var bad in new[]{"localhost","127.0.0.1","*.example.test"})Expect(With(bad,"0.20, 17 November 2026","Uat").Length>0,"UAT image host refused: "+bad);}
+        // D473/D474 (#663): restricted profile details need notice 0.23 in force; private UAT may run them first (as D414).
+        {string[] With(string notice,string env="Production"){var c=Api();c["Profiles:RestrictedDetails:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
+         Expect(With("0.23, 29 November 2026").Length==0,"restricted details with notice 0.23 in force");
+         Expect(With("0.22, 28 November 2026").SequenceEqual(["notice-required:Profiles:RestrictedDetails:Enabled"])&&With("0.23, 11 December 2026").Length==1,"not before notice 0.23");
+         Expect(With("0.22, 28 November 2026","Uat").Length==0,"private UAT before the notice");}
         // D427 (#530): Photo Verified needs notice 0.22 in force; private UAT may run it first (as D414).
         {string[] With(string notice,string env="Production"){var c=Api();c["Verification:PhotoVerified:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
          Expect(With("0.22, 3 December 2026").Length==0,"Photo Verified with notice 0.22 in force");

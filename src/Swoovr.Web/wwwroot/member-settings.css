@@ -738,6 +738,20 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .profile-suggestions { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 12px; list-style: none; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); }
 .profile-suggestions li { display: flex; gap: 8px; align-items: flex-start; color: var(--text); font-size: .875rem; }
 .profile-suggestions .icon { flex: 0 0 auto; margin-top: 2px; color: var(--muted); }
+/* D473: Private (restricted) details and the identity and background consent panel and dialog. */
+.profile-detail-private { display: flex; gap: 6px; align-items: flex-start; margin: 0; max-width: none; }
+.profile-detail-private .icon { flex: 0 0 auto; margin-top: 2px; }
+.profile-detail[data-detail-locked] :is(.field, .profile-detail-choices) { opacity: .6; }
+.restricted-consent-panel { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); }
+.restricted-consent-panel > div { display: grid; gap: 8px; justify-items: start; min-width: 0; }
+.restricted-consent-panel p { margin: 0; max-width: none; }
+.restricted-consent-panel .icon { flex: 0 0 auto; margin-top: 2px; color: var(--muted); }
+.restricted-consent-panel .button { width: auto; }
+.restricted-consent p { max-width: none; }
+.restricted-consent-terms { display: grid; gap: 10px; margin: 12px 0; }
+.restricted-consent-terms dt { font-weight: 600; }
+.restricted-consent-terms dd { margin: 2px 0 0; }
+.restricted-consent-check { margin-top: 8px; }
 
 /* Issue 669: a notice row puts its title, date and Appeal action in one head row; the reason follows; a sent appeal is a
    soft status panel. The appeal form opens in the member dialog with its fields spaced like the page forms. */

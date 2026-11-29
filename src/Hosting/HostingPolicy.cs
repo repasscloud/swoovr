@@ -91,6 +91,10 @@ public static class HostingPolicy
         // D414): private UAT may run it first to test with the owner's own photos.
         if(Flag("Verification:PhotoVerified:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoVerification(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Verification:PhotoVerified:Enabled");
+        // D473/D474 (#663): restricted profile details only once Privacy Notice 0.23 is in force. DEFAULT (as D414): private UAT
+        // may run them first with synthetic data; production stays off until the normal release approval.
+        if(Flag("Profiles:RestrictedDetails:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversRestrictedDetails(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Profiles:RestrictedDetails:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

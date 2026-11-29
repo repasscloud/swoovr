@@ -294,7 +294,9 @@ public static class ProfileEndpoints
                 clock.GetUtcNow(), cancellationToken);
             // Issue 448 (D457): each shown mode's published details only.
             // D468 (#644): measurements in the viewer's own units.
-            var details = await ProfileAttributeEndpoints.PublishedAsync(db, person.Profile.AccountId, shownIds, cancellationToken, current.Profile!.Units);
+            // D473 (#663): restricted details only while the release flag is on, and only where published in a shown mode.
+            var details = await ProfileAttributeEndpoints.PublishedAsync(db, person.Profile.AccountId, shownIds, cancellationToken, current.Profile!.Units,
+                RestrictedDetails.From(accounts.Services));
             // Issue 571 (D460): their trip to the viewer's own area, by the same rule as the viewer's Who's visiting list, in the
             // first shown mode that has one. Nothing about trips anywhere else.
             ProfileTravelView? trip = null;

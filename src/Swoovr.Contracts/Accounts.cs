@@ -252,6 +252,8 @@ public static class ProblemCodes
     public const string ProfileTextContact = "profile-text-contact";
     /// <summary>D464 (#450): a fourth prompt answer; remove one first.</summary>
     public const string ProfilePromptLimit = "profile-prompt-limit";
+    /// <summary>D473 (#663): a sensitive identity or background detail needs the member's consent first (RestrictedDetailState).</summary>
+    public const string ConsentRequired = "consent-required";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>
@@ -362,6 +364,8 @@ public static class ProblemCodes
     /// <summary>D470 (#653): the album is already shared in this chat (stop it first), or has no approved photos to share.</summary>
     public const string AlbumAlreadyShared = "album-already-shared";
     public const string AlbumEmpty = "album-empty";
+    /// <summary>D479 (#569): the pair already has an album request from the last 30 days (either way round; never how it was answered).</summary>
+    public const string AlbumRequestLimit = "album-request-limit";
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";

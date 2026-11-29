@@ -2,9 +2,13 @@
 // sensitive category; a detail is saved unpublished by default and shown only in the modes the member published it in, to
 // viewers who can see that mode (Dating-only details never elsewhere); a block hides everything; removal, the export, the
 // audit (ids only) and the profile snapshot for moderation. Owned stack; every person is fictional.
+// D473 (#663 part 1): general appearance, identity and background, education, work and income. Restricted details (the
+// owned stack runs with Profiles:RestrictedDetails:Enabled, as local and UAT) need consent first (identity and
+// background), are sealed at rest, saved unpublished, never in another member's response unless published in a shown
+// mode, never in Explore, routine profile versions or the audit, and withdrawing consent removes them all.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { api, web, createMember, memberToken, cli, call, sql, claims, matchReady } = require('../auth/local-tokens.cjs');
+const { api, web, createMember, memberToken, createStaff, staffToken, rootAdminToken, cli, call, sql, claims, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
@@ -14,7 +18,7 @@ const ADELAIDE = 2078025;
   let passed = 0; const pass = () => passed++;
   const code = r => [r.status, r.body?.code];
   try {
-    const names = ['ana', 'ben', 'cat'];
+    const names = ['ana', 'ben', 'cat', 'dee', 'eve'];
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('pdet-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const tk = {}, pid = {}, id = {};
@@ -27,18 +31,31 @@ const ADELAIDE = 2078025;
       await matchReady(tk[n]);
     }
 
-    // The catalogue: no sensitive category, Dating-only details say so.
+    // The catalogue: no sensitive category still under review, Dating-only details say so.
     const catalogue = (await call(tk.ana, '/api/profile-attributes')).body;
     const ids = catalogue.details.map(d => d.id);
-    for (const hidden of ['religion', 'politics', 'ethnicity', 'weight', 'romantic-orientation', 'accessibility', 'nationality', 'causes', 'spirituality'])
+    for (const hidden of ['politics', 'romantic-orientation', 'accessibility', 'causes'])
       assert.ok(!ids.includes(hidden), 'not offered: ' + hidden);
     pass();
+    // D473: the #663 details are offered; restricted ones say so and are never filterable.
+    assert.equal(catalogue.version, 3); pass();
+    for (const offered of ['weight', 'build', 'complexion', 'natural-hair-colour', 'presentation', 'shoe-size', 'body-hair', 'ethnicity', 'nationality', 'country-of-birth',
+      'cultural-background', 'cultural-traditions', 'languages-native', 'religion', 'spirituality', 'employment', 'industry', 'employer', 'institution', 'income'])
+      assert.ok(ids.includes(offered), 'offered: ' + offered);
+    pass();
+    const restrictedIds = catalogue.details.filter(d => d.restricted).map(d => d.id + ':' + d.restricted);
+    assert.deepEqual(restrictedIds, ['ethnicity:sensitive-identity', 'ethnicity-own-words:sensitive-identity', 'nationality:sensitive-identity', 'country-of-birth:sensitive-identity',
+      'cultural-background:sensitive-identity', 'cultural-traditions:sensitive-identity', 'religion:sensitive-identity', 'religion-own-words:sensitive-identity',
+      'spirituality:sensitive-identity', 'spirituality-own-words:sensitive-identity', 'income:income'], 'restricted details'); pass();
+    assert.ok(catalogue.details.filter(d => d.restricted).every(d => !d.filterable), 'restricted never filterable'); pass();
+    assert.deepEqual(catalogue.categories.map(c => c.id).slice(0, 5), ['prompts', 'physical', 'face-hair', 'style-expression', 'body-art'], 'appearance groups first'); pass();
+    assert.ok(catalogue.categories.findIndex(c => c.id === 'work') > catalogue.categories.findIndex(c => c.id === 'background'), 'Education & work after Identity & background'); pass();
     assert.deepEqual(catalogue.details.find(d => d.id === 'relationship-status').modes, ['dating']); pass();
     assert.ok(catalogue.details.find(d => d.id === 'interests').options.some(o => o.id === 'hiking')); pass();
 
     const put = (who, detail, value, modes) => call(tk[who], `/api/me/profile-attributes/${detail}`, { method: 'PUT', body: { value, modes } });
     // Refused: sensitive, unknown, a bad value, a mode it can't appear in.
-    assert.deepEqual(code(await put('ana', 'religion', 'x', ['dating'])), [404, 'unknown-profile-detail']); pass();
+    assert.deepEqual(code(await put('ana', 'politics', 'x', ['dating'])), [404, 'unknown-profile-detail']); pass();
     assert.deepEqual(code(await put('ana', 'nope', 'x', [])), [404, 'unknown-profile-detail']); pass();
     assert.deepEqual(code(await put('ana', 'height', 400, [])), [400, 'invalid-profile-detail']); pass();
     assert.deepEqual(code(await put('ana', 'relationship-status', 'single', ['friends'])), [400, 'invalid-profile-detail']); pass();
@@ -117,6 +134,86 @@ const ADELAIDE = 2078025;
     assert.deepEqual(code(await caption(crypto.randomUUID(), 'see www.example.com')), [400, 'profile-text-contact']); pass();
     assert.deepEqual(code(await caption(crypto.randomUUID(), 'Fictional sunset')), [404, 'unknown-photo']); pass();
 
+    // D473 (#663 part 1): restricted details through the real API. Dee owns them; Ben shares her market (he can open her
+    // profile); Eve blocks her.
+    {
+      const dput = (detail, value, modes) => put('dee', detail, value, modes);
+      const deeView = async (who, mode) => (await call(tk[who], `/api/profiles/${pid.dee}?mode=${mode}`));
+      const deeIn = async (who, mode) => detailsIn((await deeView(who, mode)).body, mode);
+      assert.deepEqual(code(await dput('ethnicity', ['southern-european'], [])), [409, 'consent-required'], 'consent first'); pass();
+      assert.deepEqual(code(await dput('religion-own-words', 'Fictional belief', [])), [409, 'consent-required'], 'free text too'); pass();
+      const state0 = (await call(tk.dee, '/api/me/restricted-details')).body;
+      assert.deepEqual([state0.available, state0.identityConsent], [true, false]); pass();
+      assert.deepEqual(code(await call(tk.dee, '/api/me/restricted-details/consent', { method: 'PUT', body: { agree: false } })), [400, 'invalid-request'], 'never preselected'); pass();
+      const agreed = await call(tk.dee, '/api/me/restricted-details/consent', { method: 'PUT', body: { agree: true } });
+      assert.equal(agreed.status, 200); assert.equal(agreed.body.identityConsent, true); assert.match(agreed.body.noticeVersion, /^0\.\d+, /); pass();
+      // Saved, sealed and unpublished the first time whatever was asked; publishing is its own step.
+      assert.equal((await dput('ethnicity', ['southern-european', 'pacific'], ['dating'])).status, 200);
+      const row = await sql(`SELECT value::text || '|' || array_to_string(modes, ',') || '|' || (sealed_value IS NOT NULL)::text FROM profile_attribute_values WHERE account_id = '${id.dee}' AND attribute_id = 'ethnicity'`);
+      assert.equal(row, 'null||true', 'sealed, unpublished: ' + row); pass();
+      assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${id.dee}' AND (encode(sealed_value, 'escape') ILIKE '%southern%' OR encode(sealed_value, 'escape') ILIKE '%pacific%')`), '0', 'encrypted at rest'); pass();
+      assert.deepEqual((await call(tk.dee, '/api/me/profile-attributes')).body.find(v => v.id === 'ethnicity').value, ['pacific', 'southern-european'], 'the owner reads it back'); pass();
+      assert.ok(!(await deeIn('ben', 'dating')).some(d => d.id === 'ethnicity'), 'private by default'); pass();
+      assert.equal((await dput('ethnicity', ['southern-european', 'pacific'], ['dating'])).status, 200);
+      assert.deepEqual((await deeIn('ben', 'dating')).filter(d => d.id === 'ethnicity').map(d => d.values), [['Pacific Islander', 'Southern European']], 'published in Dating'); pass();
+      assert.ok(!(await deeIn('ben', 'friends')).some(d => d.id === 'ethnicity'), 'never in a mode it isn\'t published in, even asked directly'); pass();
+      assert.equal((await call(tk.eve, '/api/blocks', { method: 'POST', body: { profileId: pid.dee } })).status, 204);
+      assert.equal((await deeView('eve', 'dating')).status, 404, 'a blocked viewer gets nothing'); pass();
+      // Saved but unpublished restricted details never reach anyone; income needs no consent but is private by default.
+      assert.equal((await dput('religion', 'buddhist', [])).status, 200);
+      assert.equal((await dput('religion-own-words', 'Fictional mindful practice', [])).status, 200);
+      assert.match(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.dee}' AND attribute_id = 'religion-own-words'`), /^[0-9a-f-]{36}$/, 'screened'); pass();
+      assert.equal((await dput('income', '50k-74k', ['dating'])).status, 200);
+      assert.equal(await sql(`SELECT array_to_string(modes, ',') FROM profile_attribute_values WHERE account_id = '${id.dee}' AND attribute_id = 'income'`), '', 'income private by default'); pass();
+      const benRaw = JSON.stringify((await deeView('ben', 'dating')).body);
+      assert.ok(!benRaw.includes('Buddhist') && !benRaw.includes('mindful') && !benRaw.includes('AUD'), 'unpublished restricted details never sent'); pass();
+      assert.equal((await dput('income', '50k-74k', ['dating'])).status, 200);
+      assert.deepEqual((await deeIn('ben', 'dating')).filter(d => d.id === 'income').map(d => d.values), [['AUD 50,000–74,999']], 'income once published'); pass();
+      // General appearance is ordinary: weight in each viewer's units, never filterable; body type takes several.
+      assert.equal((await dput('weight', 70, ['dating'])).status, 200);
+      assert.equal((await dput('body-type', ['athletic', 'curvy'], ['dating'])).status, 200);
+      assert.equal((await dput('eye-colour', 'amber', ['dating'])).status, 200);
+      const appearance = await deeIn('ben', 'dating');
+      assert.deepEqual(appearance.filter(d => ['weight', 'body-type', 'eye-colour'].includes(d.id)).map(d => [d.id, d.values.join('|')]),
+        [['weight', '70 kg'], ['body-type', 'Athletic|Curvy'], ['eye-colour', 'Amber']], 'appearance in Ben\'s metric units'); pass();
+      // Never in Explore, routine profile versions or the audit.
+      const explore = JSON.stringify((await call(tk.ben, '/api/explore?mode=dating')).body);
+      assert.ok(!explore.includes('Pacific') && !explore.includes('AUD') && !explore.includes('ethnicity'), 'never in Explore'); pass();
+      const versions = await sql(`SELECT coalesce(string_agg(content_json, ' '), '') FROM profile_versions WHERE account_id = '${id.dee}'`);
+      assert.ok(versions.includes('eye-colour') && !versions.includes('ethnicity') && !versions.includes('Pacific') && !versions.includes('income') && !versions.includes('AUD'), 'routine versions never hold restricted details'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE detail ILIKE '%pacific%' OR detail ILIKE '%southern%' OR detail ILIKE '%buddhist%' OR detail ILIKE '%mindful%' OR detail ILIKE '%50k%'`), '0', 'no value in the audit'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.dee}' AND action = 'profile.restricted-consent.granted'`), '1'); pass();
+      // Staff: only Trust & Safety, Legal or admin, with a grant and a recorded reason; the access is recorded (ids only).
+      const root = await rootAdminToken(browser);
+      const legal = await createStaff('pdet-legal'), support = await createStaff('pdet-support');
+      assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: legal.email, role: 'legal' } })).status, 201);
+      assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: support.email, role: 'support' } })).status, 201);
+      const legalToken = await staffToken(browser, legal), supportToken = await staffToken(browser, support);
+      const reveal = (token, purpose) => call(token, `/api/admin/accounts/${id.dee}/restricted-details`, { method: 'POST', body: { purpose } });
+      assert.equal((await reveal(supportToken, 'Fictional support look')).status, 403, 'Support never'); pass();
+      assert.equal((await call(supportToken, '/api/admin/access/grants', { method: 'POST', body: { capability: 'restricted-details-open', purpose: 'Fictional' } })).status, 403, 'no grant for Support'); pass();
+      assert.deepEqual(code(await reveal(legalToken, 'Fictional privacy request')), [403, 'elevated-access-required'], 'a grant first'); pass();
+      assert.equal((await call(legalToken, '/api/admin/access/grants', { method: 'POST', body: { capability: 'restricted-details-open', purpose: 'Fictional privacy request' } })).status, 201);
+      assert.deepEqual(code(await reveal(legalToken, '  ')), [400, 'purpose-required'], 'a reason'); pass();
+      const opened = await reveal(legalToken, 'Privacy request: fictional member asked for a copy');
+      assert.equal(opened.status, 200); pass();
+      assert.deepEqual(opened.body.details.find(d => d.id === 'ethnicity').values, ['Pacific Islander', 'Southern European'], 'staff read it with a reason'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'restricted-details.opened' AND target_id = '${id.dee}' AND detail IS NULL`), '1', 'recorded, ids only'); pass();
+      // Export: the member's own restricted values and the consent record.
+      const deeTicket = await call(tk.dee, '/api/me/export', { method: 'POST' });
+      const deeExport = await (await fetch(api + '/' + deeTicket.body.path, { headers: { Authorization: 'Bearer ' + tk.dee } })).json();
+      assert.deepEqual(deeExport.profileDetails.find(d => d.detail === 'ethnicity')?.value, ['pacific', 'southern-european'], 'export: own restricted value'); pass();
+      assert.equal(deeExport.restrictedDetailConsents.length, 1); assert.equal(deeExport.restrictedDetailConsents[0].withdrawnAt, null); pass();
+      // Withdrawal removes every identity and background detail at once; income and appearance stay; only the consent row remains.
+      const withdrawn = await call(tk.dee, '/api/me/restricted-details/consent', { method: 'DELETE' });
+      assert.equal(withdrawn.status, 200); assert.equal(withdrawn.body.identityConsent, false); pass();
+      assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${id.dee}' AND attribute_id IN ('ethnicity','religion','religion-own-words')`), '0', 'all removed'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${id.dee}' AND attribute_id IN ('income','weight')`), '2', 'income and appearance stay'); pass();
+      assert.equal(await sql(`SELECT withdrawn_reason FROM restricted_detail_consents WHERE account_id = '${id.dee}' AND withdrawn_at IS NOT NULL`), 'withdrawn'); pass();
+      assert.ok(!(await deeIn('ben', 'dating')).some(d => d.id === 'ethnicity'), 'gone for viewers at once'); pass();
+      assert.deepEqual(code(await dput('ethnicity', ['pacific'], [])), [409, 'consent-required'], 'consent again before adding again'); pass();
+    }
+
     // Publishing changes take effect at once; removing deletes it.
     assert.equal((await put('ana', 'height', 172, [])).status, 200);
     assert.ok(!detailsIn(await view('ben', 'friends'), 'friends').some(d => d.id === 'height'), 'unpublished again'); pass();
@@ -166,7 +263,7 @@ const ADELAIDE = 2078025;
       assert.equal((await call(tk.trv, '/api/me/units', { method: 'PUT', body: { units: 'imperial' } })).status, 200);
       const imperial = await signIn('trv', { width: 1280, height: 900 });
       await imperial.page.goto(web + '/me/profile'); await imperial.page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
-      await imperial.page.click('[data-detail-toggle=appearance]');
+      await imperial.page.click('[data-detail-toggle=physical]');
       const stored = () => sql(`SELECT coalesce((SELECT value::text FROM profile_attribute_values WHERE account_id = '${id.trv}' AND attribute_id = 'height'), 'none')`);
       await imperial.page.fill('[data-detail-feet=height]', '3'); await imperial.page.press('[data-detail-feet=height]', 'Tab');
       await imperial.page.waitForSelector('[data-details-status=failed]');
@@ -208,7 +305,7 @@ const ADELAIDE = 2078025;
     await page.check('[data-detail-mode="alcohol:dating"]');
     await page.waitForSelector('[data-detail="alcohol"]:not(:has([data-detail-private]))');
     assert.equal(await sql(`SELECT array_to_string(modes, ',') FROM profile_attribute_values WHERE account_id = '${id.ana}' AND attribute_id = 'alcohol'`), 'dating'); pass();
-    await page.click('[data-detail-toggle=appearance]');
+    await page.click('[data-detail-toggle=physical]');
     await page.fill('[data-detail-number=height]', '183'); await page.press('[data-detail-number=height]', 'Tab');
     await page.waitForSelector('[data-detail-imperial=height]');
     assert.equal((await page.textContent('[data-detail-imperial=height]')).trim(), 'About 6′0″'); pass();
@@ -241,6 +338,53 @@ const ADELAIDE = 2078025;
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll at 390 px'); pass();
     if (output) await page.screenshot({ path: output + '/profile-details-public.png', fullPage: true });
     await context.close();
+
+    // D473: the editor's identity and background consent, at 1440 and 390 px. Eve (no consent yet) sees the fields
+    // locked with the Private note; the dialog's box starts unticked; agreeing unlocks them; a restricted detail has no All;
+    // withdrawing removes them. Then Ben sees Dee's one Appearance card with its group headings.
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      ({ context, page } = await signIn('eve', viewport));
+      await page.goto(web + '/me/profile');
+      await page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
+      await page.click('[data-detail-toggle=background]');
+      await page.waitForSelector('[data-restricted-consent=needed]');
+      assert.equal(await page.getAttribute('[data-detail=ethnicity]', 'data-detail-locked'), 'true', 'locked before consent'); pass();
+      assert.ok(await page.isVisible('[data-detail-private-note=ethnicity]') && await page.isVisible('[data-detail-private-note=nationality]'), 'Private note'); pass();
+      assert.equal(await page.getAttribute('[data-detail=languages]', 'data-detail-locked'), null, 'languages are ordinary'); pass();
+      if (output) await page.screenshot({ path: `${output}/profile-details-identity-${viewport.width}.png`, fullPage: true });
+      await page.click('[data-restricted-consent-open]');
+      await page.waitForSelector('[data-restricted-consent-dialog]');
+      assert.equal(await page.isChecked('[data-restricted-consent-tick]'), false, 'never preselected'); pass();
+      assert.equal(await page.isDisabled('[data-restricted-consent-agree]'), true); pass();
+      assert.deepEqual(await page.evaluate(audit), [], 'consent dialog accessibility'); pass();
+      if (output) await page.screenshot({ path: `${output}/profile-details-consent-${viewport.width}.png` });
+      await page.check('[data-restricted-consent-tick]', { force: true });
+      await page.click('[data-restricted-consent-agree]');
+      await page.waitForSelector('[data-restricted-consent=given]');
+      await page.click('[data-detail-chip="ethnicity:east-asian"]');
+      await page.waitForSelector('[data-detail="ethnicity"][data-detail-saved=yes] [data-detail-private=ethnicity]');
+      assert.equal(await page.locator('[data-detail-all=ethnicity]').count(), 0, 'no All for a restricted detail'); pass();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${viewport.width} px`); pass();
+      if (output) await page.screenshot({ path: `${output}/profile-details-identity-given-${viewport.width}.png`, fullPage: true });
+      await page.click('[data-restricted-withdraw]');
+      await page.waitForSelector('[data-restricted-withdraw-dialog]');
+      await page.click('[data-restricted-withdraw-confirm]');
+      await page.waitForSelector('[data-restricted-consent=needed]');
+      assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${id.eve}' AND attribute_id = 'ethnicity'`), '0', 'withdrawn from the editor'); pass();
+      await context.close();
+    }
+    {
+      assert.equal((await put('dee', 'tattoos', 'some', ['dating'])).status, 400, 'old count ids only'); pass();
+      assert.equal((await put('dee', 'tattoos', 'heavily', ['dating'])).status, 200);
+      ({ context, page } = await signIn('ben', { width: 1440, height: 900 }));
+      await page.goto(`${web}/people/${pid.dee}?mode=dating`);
+      await page.waitForSelector('[data-person-section=appearance]', { timeout: 20000 });
+      assert.deepEqual(await page.locator('[data-person-section=appearance] [data-person-group]').evaluateAll(es => es.map(e => e.dataset.personGroup)),
+        ['physical', 'face-hair', 'body-art'], 'one Appearance card, its groups in order'); pass();
+      assert.equal(await page.locator('[data-person-section=work] [data-person-detail=income]').count(), 1, 'income in Education & work'); pass();
+      if (output) await page.screenshot({ path: output + '/profile-details-appearance-1440.png', fullPage: true });
+      await context.close();
+    }
 
     console.log(`PASS: profile-details (${passed} checks).`);
   } finally {

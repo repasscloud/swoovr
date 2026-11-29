@@ -172,7 +172,7 @@ public static class SecurityEndpoints
 /// `keys rotate` (#89): re-seals every value of a key set under a newer configured version. Older versions stay readable
 /// until re-sealed, so the command can run while the hosts serve; it pages through rows and saves as it goes.
 /// Sets: contact-history (contact_histories), evidence (evidence_items), police (reports.police_reference, evidence keys),
-/// identity (restricted.verified_identities), location (member_locations, D348). Nothing is logged but counts.
+/// identity (restricted.verified_identities, the date of birth history and restricted profile details, D473), location (member_locations, D348). Nothing is logged but counts.
 /// </summary>
 public sealed class KeyRotation(IServiceProvider services, ContactHistoryKeys contact, Evidence.EvidenceKeys evidence, Verification.IdentityKeys identity,
     Travel.LocationKeys location)
@@ -235,6 +235,8 @@ public sealed class KeyRotation(IServiceProvider services, ContactHistoryKeys co
             default:
                 foreach (var record in await db.VerifiedIdentities.ToListAsync(cancellationToken)) Apply(record.Sealed, v => record.Sealed = v);
                 foreach(var record in await db.DobChangeHistories.ToListAsync(cancellationToken))Apply(record.Sealed,v=>record.Sealed=v);
+                // D473: restricted profile details are sealed with the identity keys too.
+                foreach(var row in await db.ProfileAttributeValues.Where(v=>v.SealedValue!=null).ToListAsync(cancellationToken))Apply(row.SealedValue!,v=>row.SealedValue=v);
                 break;
         }
         Audit.Record(db, DateTimeOffset.UtcNow, null, "system", "keys.rotated", null, null, $"{set}:v{target}:resealed:{resealed}");
@@ -251,7 +253,7 @@ public sealed class KeyRotation(IServiceProvider services, ContactHistoryKeys co
             "evidence" => await db.EvidenceItems.Select(i => i.Sealed).Concat(db.Set<TextHarmIntent>().Where(r=>r.SealedText!=null).Select(r=>r.SealedText!)).Concat(db.Set<TextHarmReview>().Where(r=>r.SealedEvidence!=null).Select(r=>r.SealedEvidence!)).Concat(db.Set<ContentRemoval>().Where(r=>r.SealedSnapshot!=null).Select(r=>r.SealedSnapshot!)).ToListAsync(cancellationToken),
             "police" => (await db.Reports.Where(r => r.PoliceReference != null).Select(r => r.PoliceReference).ToListAsync(cancellationToken)).Select(v => v!).ToList(),
             "location" => await db.MemberLocations.Select(l => l.SealedCell).ToListAsync(cancellationToken),
-            _ => await db.VerifiedIdentities.Select(i => i.Sealed).Concat(db.DobChangeHistories.Select(i=>i.Sealed)).ToListAsync(cancellationToken),
+            _ => await db.VerifiedIdentities.Select(i => i.Sealed).Concat(db.DobChangeHistories.Select(i=>i.Sealed)).Concat(db.ProfileAttributeValues.Where(v=>v.SealedValue!=null).Select(v=>v.SealedValue!)).ToListAsync(cancellationToken),
         };
         return firsts.Where(v => v.Length > 0).GroupBy(v => v[0]).ToDictionary(g => g.Key, g => g.Count());
     }

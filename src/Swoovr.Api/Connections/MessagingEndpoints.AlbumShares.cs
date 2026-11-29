@@ -156,6 +156,8 @@ public static partial class MessagingEndpoints
         db.AlbumShareItems.AddRange(snapshot.Select((m, i) => new AlbumShareItem { Id = Guid.NewGuid(), ShareId = share.Id, MediaId = m.Id, Position = i }));
         conversation.LastMessageAt = now;
         Audit.Record(db, now, me, "account", "album.shared", "album-share", share.Id.ToString(), $"photos:{snapshot.Count}");
+        // D479: sharing answers their open "Ask to see albums" requests in this chat.
+        var answered = await AnswerAlbumRequestsBySharingAsync(db, me, other, id, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await barrier.DisposeAsync();
@@ -163,6 +165,9 @@ public static partial class MessagingEndpoints
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
         await PushAlbumMessageAsync(accounts.Services, db, message, [me, other], now, cancellationToken);
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Message, me, null, id, now, cancellationToken, AlbumPreview);
+        // D479: only the owner's request cards change (the buttons go); the asker's never do.
+        foreach (var request in await db.Messages.AsNoTracking().Where(m => answered.Contains(m.Id)).ToListAsync(cancellationToken))
+            await PushAlbumRequestAsync(accounts.Services, db, request, [me], now, cancellationToken);
         var cards = await AlbumCardsAsync(db, [message], me, cancellationToken);
         return Results.Created($"/api/album-shares/{share.Id}", View(message, me, now, album: cards.GetValueOrDefault(message.Id)));
     }

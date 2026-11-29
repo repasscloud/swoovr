@@ -13,7 +13,7 @@ public sealed class ContentRemovalRefusal(int status,string code):Exception("Con
 {public int Status{get;}=status;public string Code{get;}=code;}
 
 /// <summary>Case-scoped field removal with independent encrypted evidence and exact-source comparison.</summary>
-public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,EvidencePreservation evidence,ModerationTransparencyRecorder reporting)
+public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,EvidencePreservation evidence,ModerationTransparencyRecorder reporting,Verification.IdentityKeys identityKeys,TimeProvider clock)
 {
     private sealed record Snapshot(string Text,string Reason,string ExpectedSha256);
     private static ContentRemovalRefusal Refuse(int status,string code)=>new(status,code);
@@ -99,7 +99,10 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             {
                 detail=await db.ProfileAttributeValues.SingleOrDefaultAsync(v=>v.AccountId==subject.Value&&v.AttributeId==request.Target,token);
                 if(detail is null)throw Refuse(404,"content-not-available");
-                await db.Entry(detail).ReloadAsync(token);text=ProfileAttributes.TextOf(detail.Value);
+                await db.Entry(detail).ReloadAsync(token);
+                // D473: a restricted detail's text is sealed; staff opened it with a recorded reason to get its source hash.
+                var json=detail.SealedValue is null?detail.Value:new Swoovr.Api.Profiles.RestrictedDetails(false,identityKeys.Encryption).Open(detail);
+                text=json is null?null:ProfileAttributes.TextOf(json);
             }
             // D463 (#569): one photo's caption.
             else if(request.Field=="photo-caption")
@@ -185,7 +188,9 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
                 // D463: free-text details and photo captions (catalogue order; newest photos first).
                 var texts=ProfileAttributes.All.Where(a=>a.Kind==AttributeKind.Text).Select(a=>a.Id).ToList();
                 foreach(var v in (await db.ProfileAttributeValues.AsNoTracking().Where(v=>v.AccountId==subject&&texts.Contains(v.AttributeId)).ToListAsync(token)).OrderBy(v=>texts.IndexOf(v.AttributeId)))
-                    Add("profile-detail",null,null,ProfileAttributes.TextOf(v.Value),v.AttributeId,ProfileAttributes.Find(v.AttributeId)!.Label);
+                    // D473: a restricted detail is listed without its text or hash; staff open it with a recorded reason.
+                    if(v.SealedValue is not null){if(result.Count<50)result.Add(new(report.Id,"profile-detail",null,null,"","",v.AttributeId,ProfileAttributes.Find(v.AttributeId)!.Label,true));}
+                    else Add("profile-detail",null,null,ProfileAttributes.TextOf(v.Value),v.AttributeId,ProfileAttributes.Find(v.AttributeId)!.Label);
                 foreach(var c in await db.MediaItems.AsNoTracking().Where(i=>i.AccountId==subject&&i.RemovedAt==null&&i.Caption!=null).OrderByDescending(i=>i.CreatedAt).Select(i=>new{i.Id,i.Caption}).Take(20).ToListAsync(token))
                     Add("photo-caption",null,null,c.Caption,c.Id.ToString("D"),"Photo caption");
             }
@@ -226,6 +231,21 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         var review=await AuthorizeReadAsync(actor,id,subject,token);
         var row=await db.Set<ContentRemoval>().AsNoTracking().SingleOrDefaultAsync(r=>r.Id==removalId&&r.CaseId==id,token);
         if(row is null||row.SealedSnapshot is null||row.EvidenceDisposedAt!=null||review.EvidencePurgedAt!=null)throw Refuse(404,"content-evidence-expired");
+        // D473 (PR 706 review): a removed restricted detail keeps its restriction in the evidence. Reading it needs the same
+        // role (Trust & Safety, Legal or Admin) and live restricted-details-open grant as opening it on the account, and
+        // the read is recorded like that opening (ids only).
+        if(row.Field=="profile-detail"&&ProfileAttributes.Find(row.Target??"")?.Restricted==true)
+        {
+            var staffAccount=await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.Id==actor,token);
+            var roles=await db.RoleGrants.Where(g=>g.AccountId==actor).Select(g=>g.Role).ToListAsync(token);
+            if(staffAccount?.IsRootAdmin==true)roles.Add(AccountRole.Admin);
+            if(!StaffAccessPolicy.MayOpenRestrictedDetails(roles.Contains))throw Refuse(403,"content-removal-not-permitted");
+            var now=clock.GetUtcNow();
+            if(await StaffAccessEndpoints.GrantAsync(db,actor,StaffAccessPolicy.RestrictedDetailsOpen,now,token) is not { } grant)throw Refuse(403,"elevated-access-required");
+            db.IdentityAccesses.Add(new IdentityAccess{AccountId=subject,ActorAccountId=actor,Purpose=grant.Purpose,ReasonCode="restricted-details",At=now});
+            Audit.Record(db,now,actor,"account","restricted-details.opened","content-removal",row.Id.ToString());
+            await db.SaveChangesAsync(token);
+        }
         try
         {
             var snapshot=JsonSerializer.Deserialize<Snapshot>(Open(row))??throw Refuse(503,"evidence-not-configured");

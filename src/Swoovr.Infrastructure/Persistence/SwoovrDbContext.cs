@@ -92,6 +92,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<MemberIdentity> MemberIdentities => Set<MemberIdentity>();
     /// <summary>Issue 448 (D457): optional profile details, one row per member and detail, published per mode.</summary>
     public DbSet<ProfileAttributeValue> ProfileAttributeValues => Set<ProfileAttributeValue>();
+    /// <summary>D473: consent to sensitive identity and background details (no values; kept at most 24 months after it ends).</summary>
+    public DbSet<RestrictedDetailConsent> RestrictedDetailConsents => Set<RestrictedDetailConsent>();
     public DbSet<ModeFilter> ModeFilters => Set<ModeFilter>();
     public DbSet<DataExport> DataExports => Set<DataExport>();
     public DbSet<TerminatedEmailHold> TerminatedEmailHolds => Set<TerminatedEmailHold>();
@@ -129,6 +131,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<PhotoAlbumMode> PhotoAlbumModes => Set<PhotoAlbumMode>();
     public DbSet<AlbumShare> AlbumShares => Set<AlbumShare>();
     public DbSet<AlbumShareItem> AlbumShareItems => Set<AlbumShareItem>();
+    public DbSet<AlbumRequest> AlbumRequests => Set<AlbumRequest>();
     public DbSet<ExplicitMediaPreference> ExplicitMediaPreferences => Set<ExplicitMediaPreference>();
     public DbSet<SafetyCountry> SafetyCountries => Set<SafetyCountry>();
     public DbSet<SafetyResource> SafetyResources => Set<SafetyResource>();
@@ -492,6 +495,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             item.HasOne<AlbumShare>().WithMany().HasForeignKey(i => i.ShareId).OnDelete(DeleteBehavior.Cascade);
             item.HasIndex(i => new { i.ShareId, i.MediaId }).IsUnique();
             item.HasIndex(i => i.MediaId);
+        });
+        // D479 (#569): "Ask to see albums". The pair index serves the 30-day limit; gone with the chat or its card.
+        model.Entity<AlbumRequest>(request =>
+        {
+            request.Property(r => r.Answer).HasMaxLength(AlbumRequestPolicy.AnswerMax);
+            request.HasOne<Conversation>().WithMany().HasForeignKey(r => r.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            request.HasOne<Message>().WithMany().HasForeignKey(r => r.MessageId).OnDelete(DeleteBehavior.Cascade);
+            request.HasIndex(r => r.MessageId).IsUnique();
+            request.HasIndex(r => new { r.PairLow, r.PairHigh, r.CreatedAt });
         });
         model.Entity<ExplicitMediaPreference>(preference =>
         {
@@ -1182,6 +1194,18 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             value.HasOne<Account>().WithMany().HasForeignKey(v => v.AccountId).OnDelete(DeleteBehavior.Cascade);
             value.Property(v => v.AttributeId).HasMaxLength(32);
             value.Property(v => v.Value).HasColumnType("jsonb");
+            // D473: a restricted value is sealed; its plain column then holds only the JSON null.
+            value.ToTable(table => table.HasCheckConstraint("ck_profile_attribute_values_sealed", "sealed_value IS NULL OR value = 'null'::jsonb"));
+        });
+        model.Entity<RestrictedDetailConsent>(consent =>
+        {
+            // No foreign key: the minimal record outlives the account for up to 24 months (notice 0.23), never its values.
+            consent.Property(c => c.Category).HasMaxLength(32);
+            consent.Property(c => c.NoticeVersion).HasMaxLength(64);
+            consent.Property(c => c.WithdrawnReason).HasMaxLength(32);
+            consent.HasIndex(c => new { c.AccountId, c.Category }).IsUnique().HasFilter("withdrawn_at IS NULL");
+            consent.HasIndex(c => c.WithdrawnAt);
+            consent.ToTable(table => table.HasCheckConstraint("ck_restricted_detail_consents_withdrawal", "(withdrawn_at IS NULL) = (withdrawn_reason IS NULL)"));
         });
         model.Entity<MemberIdentity>(identity =>
         {

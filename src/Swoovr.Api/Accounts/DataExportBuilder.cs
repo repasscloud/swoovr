@@ -16,7 +16,7 @@ public static class DataExportBuilder
 
     public static async Task<object> BuildAsync(SwoovrDbContext db, Account account, DateTimeOffset now, CancellationToken cancellationToken,
         VerifiedIdentityFields? verifiedIdentity = null, IReadOnlyList<object>? photos = null, IReadOnlyList<object>? chatPhotos = null, object? meetingSafety = null,
-        IReadOnlyList<Swoovr.Contracts.DobHistoryView>? dateOfBirthHistory=null,IReadOnlyList<object>? contactChangeEvidence=null)
+        IReadOnlyList<Swoovr.Contracts.DobHistoryView>? dateOfBirthHistory=null,IReadOnlyList<object>? contactChangeEvidence=null,Swoovr.Api.Profiles.RestrictedDetails? restricted=null)
     {
         var id = account.Id;
         var adviceAcknowledgement = await AdviceAcknowledgements.ReadAsync(db,id,cancellationToken);
@@ -73,6 +73,12 @@ public static class DataExportBuilder
             meetups = meetups[c.Id].Select(m => new { proposedBy = m.ProposerAccountId == id ? "you" : "them", m.Category, Venue = Connections.MessagingEndpoints.VisibleVenue(m), m.StartsAt, m.DurationMinutes, status = m.Status.ToString().ToLowerInvariant(), m.CreatedAt }),
         });
 
+        // D479 (#569): "Ask to see albums", both ways. A request you made never says how it was answered (202.2 A).
+        var albumRequests = (await db.AlbumRequests.Where(r => r.AskerAccountId == id || r.OwnerAccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
+            .Select(r => r.AskerAccountId == id
+                ? new { direction = "sent", with = Name(r.OwnerAccountId), r.CreatedAt, answer = (string?)null, answeredAt = (DateTimeOffset?)null }
+                : new { direction = "received", with = Name(r.AskerAccountId), r.CreatedAt, answer = r.Answer, answeredAt = r.AnsweredAt });
+
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);
         var notices = await db.MemberNotices.Where(n => n.AccountId == id).OrderBy(n => n.CreatedAt).Select(n => new { n.Kind, n.CreatedAt, n.ReadAt }).ToListAsync(cancellationToken);
@@ -107,10 +113,19 @@ public static class DataExportBuilder
                 gender = identity.GenderId, identity.GenderDescription, pronouns = identity.PronounId, selfDescribedPronouns = identity.Pronouns, orientation = identity.OrientationId,
                 identity.ShowGender, identity.ShowPronouns, identity.ShowOrientation, identity.ShowAge, identity.DatingShowMe,
             },
-            // Issue 448 (D457): every saved profile detail, published or not, with the modes it's shown in.
+            // Issue 448 (D457): every saved profile detail, published or not, with the modes it's shown in. D473: restricted
+            // ones opened (whether or not the flag is on: they're the member's own), marked restricted; one that can't be
+            // opened with the configured keys says so instead of a value.
             profileDetails = (await db.ProfileAttributeValues.Where(v => v.AccountId == id).OrderBy(v => v.AttributeId).ToListAsync(cancellationToken))
-                .Select(v => new { detail = v.AttributeId, label = ProfileAttributes.Find(v.AttributeId)?.Label, value = System.Text.Json.JsonDocument.Parse(v.Value).RootElement.Clone(), shownIn = v.Modes, v.UpdatedAt }),
-            modes, filters, trips, requests, blocks, favourites, conversations = chats, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
+                .Select(v => (Value: v, Json: v.SealedValue is null ? v.Value : restricted?.Open(v)))
+                .Select(x => new { detail = x.Value.AttributeId, label = ProfileAttributes.Find(x.Value.AttributeId)?.Label,
+                    value = x.Json is null ? (System.Text.Json.JsonElement?)null : System.Text.Json.JsonDocument.Parse(x.Json).RootElement.Clone(),
+                    restricted = x.Value.SealedValue is not null ? true : (bool?)null, unreadable = x.Value.SealedValue is not null && x.Json is null ? true : (bool?)null,
+                    shownIn = x.Value.Modes, x.Value.UpdatedAt }),
+            // D473: consent to identity and background details, and its withdrawal (no values).
+            restrictedDetailConsents = await db.RestrictedDetailConsents.Where(c => c.AccountId == id).OrderBy(c => c.GrantedAt)
+                .Select(c => new { c.Category, c.GrantedAt, c.NoticeVersion, c.WithdrawnAt, c.WithdrawnReason }).ToListAsync(cancellationToken),
+            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.
             nearMe=(await db.MemberLocations.Where(l=>l.AccountId==id).Select(l=>(DateTimeOffset?)l.ObservedAt).SingleOrDefaultAsync(cancellationToken)) is {} storedAt?new{positionStoredAt=storedAt,usedUntil=storedAt+NearMePolicy.FreshFor,note="A rounded, encrypted position; it is never included here."}:null,

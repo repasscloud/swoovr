@@ -127,6 +127,9 @@
                         @if (AnyConnected)
                         {
                             <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Connect)" data-manage-connection="@MenuConnectState"><Icon Name="users" Size="16" />@MenuConnectLabel</button></li>
+                            @* D479 (Issue 569): connected in a mode an album could be shared in (any mode shown here). The API decides
+                               again, and never says whether they have albums. *@
+                            <li><button type="button" class="safety-menu-item" disabled="@busy" @onclick="AskAlbumsAsync" data-ask-albums><Icon Name="lock" Size="16" />Ask to see albums</button></li>
                         }
                     </ul>
                 }
@@ -433,6 +436,17 @@
             {
                 <dl class="person-prompts">@foreach (var d in items) { <div data-person-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd></div> }</dl>
             }
+            else if (section == "appearance" && items.GroupBy(d => d.Category).OrderBy(g => AppearanceOrder(g.Key)).ToList() is { Count: > 1 } groups)
+            {
+                @* D473 (Issue 663 §1): one Appearance card, its four groups under small headings (only those with something shown). *@
+                @foreach (var g in groups)
+                {
+                    <h3 class="person-subhead" data-person-group="@g.Key">@g.First().CategoryLabel</h3>
+                    <dl class="person-basics person-rows">
+                        @foreach (var d in g) { <div data-person-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd></div> }
+                    </dl>
+                }
+            }
             else if (items.Where(d => d.Id != "interests").ToList() is { Count: > 0 } rows)
             {
                 <dl class="person-basics person-rows">
@@ -450,6 +464,8 @@
                 <p class="person-shared person-trip" data-person-travel="@(trip.Visiting ? "visiting" : "upcoming")"><Icon Name="globe" Size="16" />@ProfileDetailText.Trip(trip)</p>
             }
         </text>;
+
+    private static int AppearanceOrder(string category) => ProfileDetailText.AppearanceGroups.TakeWhile(c => c != category).Count();
 
     /// <summary>Issue 447/568/638: one block per other shown mode: where the two stand, the name there, their own words and chips.</summary>
     private RenderFragment ModesBody(List<SharedModeView> modes) =>
@@ -537,6 +553,25 @@
             if (dialog == Dialogs.Connect) Close(); // the reason shows beside the page's button
             await ReloadAsync(); // the connection may have ended since the page loaded; the buttons follow
         }
+    }
+
+    // D479: one request per pair per 30 days; a refusal never says how an earlier one was answered.
+    private async Task AskAlbumsAsync()
+    {
+        safetyOpen = false;
+        busy = true;
+        var result = await Members.AskToSeeAlbumsAsync(Id);
+        busy = false;
+        (messageStatus, messageError) = result.Ok ? ("album-request-sent", "Request sent.") : (result.Code ?? "failed", result.Code switch
+        {
+            ProblemCodes.AlbumRequestLimit => "You can't ask to see albums again yet.",
+            ProblemCodes.UnansweredLimit => MessageText.AwaitingReply,
+            ProblemCodes.Restricted => "You can't send messages right now.",
+            ProblemCodes.TooManyRequests => "That's a lot of messages. Slow down a little.",
+            ProblemCodes.ArrivalRequired => "You can reply, or write first once you've confirmed you've arrived.",
+            _ => "You can ask people you're connected with.",
+        });
+        if (!result.Ok && result.Code == ProblemCodes.NotAvailable) await ReloadAsync();
     }
 
     private async Task BlockAsync()
