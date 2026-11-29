@@ -546,6 +546,9 @@ public static class ModerationEndpoints
                         return Problem(StatusCodes.Status409Conflict,ProblemCodes.InvalidRequest,"Review pending text candidates before closing this case.");
                     if (item.EscalatedAt is not null && item.AcknowledgedAt is null)
                         return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "Acknowledge the urgent report first.");
+                    // D465 (PR 650 review): a returning-member match added while this close was on its way is never closed unseen.
+                    if ((await ReturningMatch.AddedSinceAsync(db, id, item.MatchSignals, cancellationToken)).Count > 0)
+                        return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "A returning-member match was just added to this case. Review it before closing.");
                     (item.Status, item.ClosedAt, item.ClosedBy) = (CaseStatus.Closed, now, current.Account.Id);
                     break;
                 default: return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "That step doesn't apply to this case now.");
