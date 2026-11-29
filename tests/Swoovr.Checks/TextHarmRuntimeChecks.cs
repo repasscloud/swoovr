@@ -145,6 +145,40 @@ static class TextHarmRuntimeChecks
         var (removedPlace,removedIntent)=await Place("Fictional Bistro, send me money now");
         removedPlace.Venue="";await db.SaveChangesAsync();
         check("a removed meet-up place is skipped as stale",(await processor.ProcessAsync(removedIntent,default)).Result=="stale");
+        // D463 (#448): a free-text profile detail is inspected under its own source while the member still has that text.
+        var detailSubject=await Member();
+        async Task<Guid> Detail(string attribute,string text)
+        {
+            var value=await db.ProfileAttributeValues.SingleOrDefaultAsync(v=>v.AccountId==detailSubject&&v.AttributeId==attribute);
+            if(value is null)db.ProfileAttributeValues.Add(value=new(){AccountId=detailSubject,AttributeId=attribute,Modes=["friends"],UpdatedAt=clock.Now});
+            value.Value=System.Text.Json.JsonSerializer.Serialize(text);
+            value.TextRevision=queue.Enqueue(detailSubject,TextHarmSource.ProfileDetail,ProfileAttributes.TextSourceId(detailSubject,attribute),null,text,clock.Now);
+            await db.SaveChangesAsync();
+            return await db.Set<TextHarmIntent>().Where(i=>i.AccountId==detailSubject&&i.Revision==value.TextRevision).Select(i=>i.Id).SingleAsync();
+        }
+        var detailIntent=await Detail("occupation","Fictional job, send me money first");
+        var detailResult=await processor.ProcessAsync(detailIntent,default);
+        var detailReview=await db.Set<TextHarmReview>().AsNoTracking().SingleOrDefaultAsync(r=>r.SubjectAccountId==detailSubject&&r.Source==TextHarmSource.ProfileDetail);
+        check("a harmful free-text detail is inspected under its own source",detailResult.Result=="created"&&detailReview?.SourceId==ProfileAttributes.TextSourceId(detailSubject,"occupation")
+            &&detector.Inputs.Last(i=>i.AccountId==detailSubject).Source==TextHarmSource.ProfileDetail);
+        var replacedDetail=await Detail("favourite-music","Fictional bands, send me money");
+        await Detail("favourite-music","Fictional bands only");
+        check("replaced free text is skipped as stale",(await processor.ProcessAsync(replacedDetail,default)).Result=="stale");
+        // D463 (#569): a photo caption, while the photo is theirs and still carries it.
+        var captionSubject=await Member();
+        async Task<(MediaItem Photo,Guid Intent)> Caption(string text)
+        {
+            var photo=new MediaItem{Id=Guid.NewGuid(),AccountId=captionSubject,Status=MediaStatus.Passed,CreatedAt=clock.Now,Caption=text};
+            db.MediaItems.Add(photo);photo.CaptionRevision=queue.Enqueue(captionSubject,TextHarmSource.PhotoCaption,photo.Id,null,text,clock.Now);await db.SaveChangesAsync();
+            return (photo,await db.Set<TextHarmIntent>().Where(i=>i.SourceId==photo.Id&&i.Source==TextHarmSource.PhotoCaption).Select(i=>i.Id).SingleAsync());
+        }
+        var (captioned,captionIntent)=await Caption("Fictional sunset, send me money");
+        var captionResult=await processor.ProcessAsync(captionIntent,default);
+        check("a harmful caption is inspected under its own source",captionResult.Result=="created"
+            &&await db.Set<TextHarmReview>().AnyAsync(r=>r.SubjectAccountId==captionSubject&&r.Source==TextHarmSource.PhotoCaption&&r.SourceId==captioned.Id));
+        var (deleted,deletedIntent)=await Caption("Fictional beach, send me money");
+        deleted.RemovedAt=clock.Now;await db.SaveChangesAsync();
+        check("a deleted photo's caption is skipped as stale",(await processor.ProcessAsync(deletedIntent,default)).Result=="stale");
         // PR 583 review: earlier meet-up notes count in the repetition and recipient history; a card with no note doesn't.
         var noteSubject=await Member();var notePeers=new[]{await Member(),await Member(),await Member(),await Member()};
         var noteChats=new[]{await Conversation(noteSubject,notePeers[0]),await Conversation(noteSubject,notePeers[1]),await Conversation(noteSubject,notePeers[2]),await Conversation(noteSubject,notePeers[3])};

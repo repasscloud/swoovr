@@ -1936,7 +1936,7 @@ Builds [#530](https://github.com/repasscloud/swoovr/issues/530) on D424 and D427
 ### D453 — Privacy Notice 0.22 is published; Photo Verified is on in UAT (#609, #530, #544, 28 November 2026)
 
 Builds D427 and D431 (**CONFIRMED**) with the wording the owner approved on [#609](https://github.com/repasscloud/swoovr/issues/609) (28 November 2026). Version "0.22, 28 November 2026", label "approved 28 November 2026". `PrivacyNotice022Checks` compares both paragraphs word for word.
-- **Effective date (DEFAULT):** the day of approval, 28 November 2026, because #609's approval gave no other date. Say if it should be later; only the version string and label change.
+- **Effective date (CONFIRMED, owner 29 November 2026):** the day of approval, 28 November 2026, because #609's approval gave no other date.
 - **Where the wording goes:** the Photo Verified paragraph ends "Your photos", after the ID verification paragraph; the chat location paragraph ends "Messages, including ones you unsend". Nothing else changes.
 - **On with it:** `Verification:PhotoVerified:Enabled` is on in UAT. There is no production host yet; `HostingPolicy` now lets it be turned on there, because 0.22 is in force. #544 (sharing a location in chat) can be built.
 - **Telling members:** after deployment, an operator stages and publishes the policy-update notice for version "0.22, 28 November 2026" with the existing CLI (`PolicyNoticePublisher`, #121). Nothing is sent by this change alone.
@@ -1945,15 +1945,15 @@ Builds D427 and D431 (**CONFIRMED**) with the wording the owner approved on [#60
 
 Closes the gap D452 left ("no notification when a decision is made").
 - When Support or Admin approve or reject a Photo Verified request, the member gets one notification centre item, in the same commit as the decision: "There is an update to your Photo Verified request. Open Verification to see it." It opens `/me/verification`, which shows the outcome and, for a refusal, the reason. The item holds ids only (kind `photoVerified`, the request id, dedupe `photo-verified:{id}`).
-- **DEFAULT:** centre only, no push or email, like a photo decision (D203). Barred members don't see it.
+- **CONFIRMED** (owner, 29 November 2026): centre only, no push or email, like a photo decision (D203). Barred members don't see it.
 - The badge running out after 12 months, or ending because a verified photo changed, sends nothing; the verification page says so.
 
 ### D455 — Sharing a location in chat: built (#544, 28 November 2026)
 
-Builds D431 (**CONFIRMED**) with the Privacy Notice 0.22 wording (D453). **DEFAULT** (overnight plan F3, owner to confirm): how the place is chosen.
+Builds D431 (**CONFIRMED**) with the Privacy Notice 0.22 wording (D453). **CONFIRMED** (overnight plan F3, owner confirmed 29 November 2026): how the place is chosen.
 - **Choosing the place:** + → **Share a location**. The member taps **Use my current location** (one reading, only then; the browser asks for permission; never watched or tracked), or pastes coordinates or a link from Apple Maps, Google Maps or OpenStreetMap (read on the device; no provider is asked). An optional label, one line of up to 80 characters. A preview shows the label and coordinates (and the reading's accuracy) before **Share location**. Swoovr has no place search and loads no map tiles, here or in the chat.
 - **In the chat:** a card with the label (or "Shared location") and the coordinates, and links to Apple Maps, Google Maps and OpenStreetMap that open only when tapped and carry the coordinates only (never the label). No map image (D431). Notifications and previews say "Location", never the place; the audit names the action only (`message.location`).
-- **API:** `POST /api/conversations/{id}/locations` `{ latitude, longitude, label? }`, a `location` message (`MessageKind.Location`). Every send rule of a text message applies: connected and open chat, restrictions, the rate and unanswered limits (a location counts and resets the run), bots and travellers before arrival. Latitude −90…90, longitude −180…180, finite, not 0,0 (**DEFAULT**: what a failed reading produces), kept to 5 decimal places (about a metre: the exact place, D431). The label is screened like message text.
+- **API:** `POST /api/conversations/{id}/locations` `{ latitude, longitude, label? }`, a `location` message (`MessageKind.Location`). Every send rule of a text message applies: connected and open chat, restrictions, the rate and unanswered limits (a location counts and resets the run), bots and travellers before arrival. Latitude −90…90, longitude −180…180, finite, not 0,0 (**CONFIRMED**: what a failed reading produces), kept to 5 decimal places (about a metre: the exact place, D431). The label is screened like message text.
 - **Kept and removed like any message (D431, D165, D167):** the place is the message's own text (`geo:lat,lon`, then the label), so delete for both within five minutes hides it for both at once, the text stays 30 days for investigations and is then purged, holds keep it, a report keeps it as evidence, staff can remove it ("Removed by Swoovr."; migration `LocationMessageRemoval` lets the database guard accept it), and the export and account deletion treat it as text. No migration.
 - **Location privacy scan (D348):** the contract scan allows exactly `ChatLocationView` and `ShareLocation` latitude and longitude: a place the member chose to share with one other member (D431). Discovery, cards and profiles still carry no coordinates.
 - **Not in this slice:** the Flutter apps; staff screens show the raw `geo:` line in evidence.
@@ -1963,15 +1963,15 @@ Builds D431 (**CONFIRMED**) with the Privacy Notice 0.22 wording (D453). **DEFAU
 Builds the first part of [#543](https://github.com/repasscloud/swoovr/issues/543). Albums in chat (#431 §4–5) come next.
 - **The + menu:** Image from library, Send a photo, Take a photo, Plan a meet-up (D440), Share a location (D455).
 - **Image from library:** a dialog lists the member's own approved library photos and nothing else: never an album upload, an albums-only or explicit photo (those are shared from their album, #431), someone else's, or a removed one. `POST /api/conversations/{id}/photos/library` `{ photoId }` checks it again on the server.
-- **DEFAULT:** the chat gets **its own copy** through the same pipeline as a new chat photo (type check, re-encode, metadata strip, malware and known-content checks, screening), with every chat photo rule: connected and open, restrictions, the recipient's Photos in chat, the rate, unanswered and 20-a-day limits, and the D451 adult-photo gates. #543 allows reusing the earlier classification; re-checking keeps one path and means deleting the library photo never touches the chat photo, or the other way round.
+- **CONFIRMED** (owner, 29 November 2026): the chat gets **its own copy** through the same pipeline as a new chat photo (type check, re-encode, metadata strip, malware and known-content checks, screening), with every chat photo rule: connected and open, restrictions, the recipient's Photos in chat, the rate, unanswered and 20-a-day limits, and the D451 adult-photo gates. #543 allows reusing the earlier classification; re-checking keeps one path and means deleting the library photo never touches the chat photo, or the other way round.
 - **Take a photo:** the same upload with `capture="environment"`, which opens the camera on phones and tablets and the file picker elsewhere. No new path or permission prompt.
 
 ### D457 — Optional profile details: the attribute model (#448, 28 November 2026)
 
 Builds the owner's decision on [#448](https://github.com/repasscloud/swoovr/issues/448) (27 November 2026, **CONFIRMED**), slice 1: the model, storage, publication and server-side visibility. The editor on `/me/profile` and the public rendering come in the next PR.
 - **Catalogue in code** (`ProfileAttributes`, version 1): stable detail and option ids, English labels (localisation keys later), categories in display order, kinds (single choice, multiple choice with a limit, yes/no, whole-number measure with a canonical unit), the modes each may appear in, deprecated options kept readable but not newly chosen. Adding a detail or option needs no migration (values are JSON keyed by id).
-- **Initial set:** the owner's catalogue (§6), with the option lists drafted here (**DEFAULT**, inclusive, "Prefer not to say" where it fits). Free-text details (occupation, favourite music, films and TV, ideal first date, deal breakers, communication boundaries) wait for the next slice, because they need text screening.
-- **Sensitive categories unavailable** (§5): weight, ethnicity, nationality, religion, spirituality, political views, causes, romantic orientation and accessibility are listed so their ids are reserved, but they aren't offered, can't be saved and are never shown until their privacy review, consent and notice wording are done. **DEFAULT:** nationality and causes count as sensitive (they can reveal ethnic origin and political opinions), as does accessibility (health).
+- **Initial set:** the owner's catalogue (§6), with the option lists drafted here (**CONFIRMED**, inclusive, "Prefer not to say" where it fits). Free-text details (occupation, favourite music, films and TV, ideal first date, deal breakers, communication boundaries) wait for the next slice, because they need text screening.
+- **Sensitive categories unavailable** (§5): weight, ethnicity, nationality, religion, spirituality, political views, causes, romantic orientation and accessibility are listed so their ids are reserved, but they aren't offered, can't be saved and are never shown until their privacy review, consent and notice wording are done. **CONFIRMED** (owner, 29 November 2026): nationality and causes count as sensitive (they can reveal ethnic origin and political opinions), as does accessibility (health).
 - **Storage:** `profile_attribute_values` (account, detail id, canonical JSON value, published modes, catalogue version, updated at), migration `ProfileAttributes`. No row means unanswered; "Prefer not to say" is an answer.
 - **Publication** (§3–4): saved unpublished by default; the member publishes each detail to any of the modes it may appear in. Dating-only details (relationship status, style and intentions, wanting children, dating pace, affection, favourite dates, long distance) can only be published in Dating. Business only gets details meant for it (interests, languages, education, communication, availability).
 - **Shown:** `GET /api/profiles/{id}` adds each shown mode's published details (labels only, never option ids or unpublished values) in one query. Explore cards stay as D443 (fixed rows, #589): details belong on the profile. Nothing feeds discovery, filters, ranking or any score (§14).
@@ -1988,11 +1988,132 @@ Builds the editing and presentation parts of the owner's decision on [#448](http
 
 Builds [#452](https://github.com/repasscloud/swoovr/issues/452) as narrowed by the owner (27 November 2026) and #448 §9: factual shared interests only.
 - **What's compared:** the `interests` detail only (D457 option ids), the intersection of what both members chose. Never another detail, a sensitive attribute, an inferred interest, a score, a percentage, a ranking or any similarity model. Discovery is untouched.
-- **Opting in (DEFAULT):** publishing your own interests in a mode is opting in to the comparison there. The line shows in a mode only when **both** published interests in it, so it never reveals an interest someone hasn't shown in that mode, and a viewer who hasn't shown theirs sees nothing.
+- **Opting in (CONFIRMED, owner 29 November 2026):** publishing your own interests in a mode is opting in to the comparison there. The line shows in a mode only when **both** published interests in it, so it never reveals an interest someone hasn't shown in that mode, and a viewer who hasn't shown theirs sees nothing.
 - **Where:** `GET /api/profiles/{id}` adds `sharedInterests` (labels in catalogue order) to each shown mode where there's an overlap, never to your own profile. The person page shows "You both like hiking and travel" at the top of More about me. Hidden when there's no overlap.
 
 ### D460 — Travel on the member profile (#571, 28 November 2026)
 
 Builds the travel part of [#571](https://github.com/repasscloud/swoovr/issues/571). General availability is already a profile detail ("Usually free", D457/D458), as #448 §12 asked; trips stay in the travel subsystem.
 - **What shows:** the person's trip to **the viewer's own area**, picked by exactly the rule of the viewer's **Who's visiting** list (`VisitsToAsync`: visible, not cancelled, not over, the destination in the viewer's home market, the person's mode on and visible, D137/D352). It shows as "Visiting Adelaide until 10 Dec" or "Upcoming visit to Adelaide, 3–10 Dec": city and dates only, never an exact place or distance (#571).
-- **DEFAULT:** trips anywhere else are never shown, so a profile never becomes a list of someone's travel plans. A traveller viewing a local sees nothing new. Your own profile shows no Travel card. Hidden when there's nothing.
+- **CONFIRMED** (owner, 29 November 2026): trips anywhere else are never shown, so a profile never becomes a list of someone's travel plans. A traveller viewing a local sees nothing new. Your own profile shows no Travel card. Hidden when there's nothing.
+
+### D461 — Photo Verified is easy to find in Admin, and an empty queue explains itself (#643, 29 November 2026)
+
+From the owner's UAT feedback on [#643](https://github.com/repasscloud/swoovr/issues/643): a Photo Verified request sent as a test couldn't be found in Admin. The review page existed only as the fourth Media tab, named "Photo Identified", with no count. The queue also leaves out, without saying so, requests the reviewer has a conflict of interest with (D134/D146, including the reviewer's own member account) and requests whose photo is still in the automatic checks.
+- **Where (DEFAULT):** the page is `/photo-verified`; the old `/media/photo-identified` address still works. It has its own **Photo Verified** link in the Moderation sidebar, with the number the reviewer can decide, a **Photo Verified requests** tile on the Overview, and the renamed Media tab with the same count. Staff and members now see the same name.
+- **Counts (DEFAULT):** `GET /api/admin/photo-verification/summary` (Support and above) returns `waiting` (the queue's own rule: the photo passed the automatic checks, no conflict of interest), `checking` (the photo is still being screened) and `hidden` (a conflict of interest means another staff member must decide it). These are counts only: no names, photos or links, so no safety acknowledgement is needed, just like the media workload counts. The workspace carries `photoVerifiedWaiting` for the sidebar and Overview.
+- **The page** lists a line for each non-zero `checking` or `hidden` count above the queue, and the empty state says requests appear once their photo passes the automatic checks. Nothing about who is hidden is shown. The decision rules are unchanged (D424/D452): self-review and conflicts are still refused.
+
+### D462 — Member profile: balanced hero, four-slot gallery with "+N more", category cards (#638, 29 November 2026)
+
+**CONFIRMED** by the owner on [#638](https://github.com/repasscloud/swoovr/issues/638) (the layout, gallery and card brief, with the desktop/mobile reference image used for hierarchy only), and on 29 November 2026: the section headings use **Lucide outline icons** from the one icon set (1.5px stroke), **not emoji**; the icons are decorative and the heading text stays the accessible name. Amends D436 (header and status line) and replaces D458's single **More about me** card.
+- **Hero (CONFIRMED):** from 760px, the main photo on the left with previous/next on it and at most four equal slots in one row under it; on the right the name with the published age, the badges beside the name, the online dot, gender and pronouns, the distance band, the actions, **About me**, the key facts and the viewed mode's **Looking for** chips. Phone: one column, the actions stay fixed above the tab bar.
+- **No status line (CONFIRMED, amends D436):** "Connected in Dating" is gone; the action says where the two stand. Connected in any shown mode: **Message** is the only primary action and the connection (including a request in another mode) is in the ⋯ menu. Not connected: **Connect**, **Request sent** or **Respond to request**. Favourite star and ⋯ (Report, Block, Serious safety incident first) are unchanged.
+- **Gallery (CONFIRMED):** counts only the distinct photos the viewer may see (the gallery the API already authorises, D203/#445); nothing hidden is counted or hinted. 0: the text picture (D382), or nothing; 1: no row; 2–4: photos #2..#N; 5 or more: photos #2–#4, then photo #5 dimmed under "+(N−4) more" (accessible name "View N additional photos"), which opens the viewer at photo #5. Never a second row; the main photo appears once. `PhotoText.Thumbnails` holds the rule and is checked at 0, 1, 2, 4, 5, 6 and 10 photos.
+- **Cards (CONFIRMED):** under the hero, across the full width, one small card per populated category, each with an outline icon: Appearance, Relationships & dating, Family & home, Lifestyle, Personality & social, Interests (chips that wrap, with "You both like…" at the top, D459), Culture & languages, Education & work, Communication, Availability & travel (with the D460 trip line), More details (Astrology and anything not listed). Then a compact card for the other shown modes (their "Looking for", their own words, "Goes by … here", and where the two stand when more than one mode shows). Empty cards are hidden. **Profile updated** stays at the bottom. Phone: each card folds behind its heading (a button with `aria-expanded`), the first two open.
+- **DEFAULT** (implementation choices, open to change):
+  - The main photo's previous/next step it **in place**, wrapping, with "n of N" on the photo and a 40px swipe; selecting the photo opens the viewer at the photo it shows, and focus returns to it. Chosen over opening the viewer because it keeps the page in context and never disables a focused button.
+  - Crops: the main photo and every slot are square (`object-fit: cover`); the hero splits 2:3; the profile page widens to 1120px.
+  - **Key facts** in the hero are gender, Dating's orientation (when shown, D175) and **height** (moved out of Appearance); there is no separate Basics card, so nothing repeats.
+  - The viewed mode's **Looking for** joins the Dating "Looking for" detail (`relationship-intentions`), each label once. Shown under another mode, that detail stays in Relationships & dating as "Looking for in Dating".
+  - About me in the hero is the shared About (D175), or the viewed mode's own words when modes differ; other modes' words go in the modes card.
+  - Not connected anywhere: the button reads **Request sent** only when every mode still open to a request has one pending; otherwise **Connect**, with the pending mode shown in the modes card. Connected somewhere, the menu row reads **Respond to request**, **Connect in another mode** or **Manage connection**.
+  - Cards flow in CSS columns (about 300px wide) so they pack without gaps; reading order is column by column. No tabs: nothing is hidden on desktop.
+  - Interest chips are plain (shared ones are not highlighted); there is no score, ranking or percentage anywhere.
+
+### D463 — Free-text profile details and photo captions, screened like About me (#448, #569, #570, 29 November 2026)
+
+Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions, F5 CONFIRMED 29 November 2026) and #570 (boundaries) left for a slice with text screening.
+- **Free-text details (DEFAULT, from the #448 catalogue lists):** a new `Text` kind. Each detail is optional and published per mode like every other detail (D457), with these lengths:
+
+  | Detail | Category | Modes | Length |
+  |---|---|---|---|
+  | Occupation | Education and work | all | 60 |
+  | Favourite music, Favourite films, Favourite TV | Interests | social | 150 each |
+  | Ideal first date, Deal breakers | Relationships | Dating only | 200 each |
+  | Boundaries | Communication | all | 200 |
+
+  Boundaries inform people and never block a message (#570).
+- **Checks:** text is trimmed, keeps line breaks (at most one blank line) and may not contain control characters. Phone numbers, emails, links and handles are refused with `profile-text-contact`, using the same broad rule as the text picture (D382). Free text is shown exactly as written and is never used in discovery, filters, shared interests or any score.
+- **Captions (#569, F5):** one per profile photo, up to 150 characters on one line, the same contact rule. Not for chat photos or adult album photos. Members edit them in the photo viewer on /me/photos. Other members see them in the profile photo viewer only with a photo they can already see. `PUT /api/me/photos/{id}/caption`; blank removes it.
+- **Screening (DEFAULT):** two new text-review sources, `ProfileDetail` and `PhotoCaption`, are queued in the same transaction as the change.
+  - A detail's review source id is stable per member and detail (`ProfileAttributes.TextSourceId`), so a finding names exactly one detail.
+  - A caption's source is the photo.
+  - Changing the text creates a new revision; publishing alone doesn't. Replaced text, a removed detail or a deleted photo is skipped as stale.
+  - The audit records that something changed, never the text.
+- **Staff removal (DEFAULT):** the content-removal flow lists a reported member's free-text details and captions. A removal names its **target** (the detail id or the photo); the database guard accepts a target only on these two fields and keeps it immutable.
+  - Removing a detail deletes it from every mode. The member can write a new one, which is screened again.
+  - Removing a caption clears it.
+  - The member gets the usual "content removed" standing notice, and the original is kept as sealed evidence (D133).
+- **Data export:** includes free-text details (with the other details) and each photo's caption.
+- **Migration** `TextScreeningSources`: adds `profile_attribute_values.text_revision`, `media_items.caption` and `caption_revision`, and `content_removal.target`, and replaces `content_removal_guard()`. Down restores the LocationMessageRemoval guard.
+- **OPEN (owner, not blocking):** the Privacy Notice's "Your profile" list names abouts and interests but not optional profile details or photo captions. The D457 details already ship under that wording. Recommended: add "profile details and photo captions you choose to add" at the next notice revision.
+
+### D465 — A returning-member match is never dropped (#373, 29 November 2026)
+
+[#373](https://github.com/repasscloud/swoovr/issues/373) asks that suspected re-registration by banned members be flagged for manual review, never banned automatically. Signals: overnight F6, **CONFIRMED** 29 November 2026: the verified-identity HMAC match only. Most of this was already built:
+- A newly verified identity whose D191 match key equals a terminated member's opens a High case in the admin queue, `returning-terminated-identity` (D194). Verified mobile (#87) and email (D171) holds do the same.
+- Staff decide through the ordinary case workflow, which is audited and appealable (D133–D135). Nothing is blocked.
+
+**The gap fixed here.** There is one open case per member (`ix_moderation_cases_one_open`). So a member who already had an open case, for example from a report, had the match **silently dropped**.
+- **Now (DEFAULT):** the match joins that case instead.
+  - The case gains a `match_signals` entry (`identity`, `phone` or `email`), once per signal.
+  - It is raised to at least High (Urgent stays Urgent) and moved to the admin queue, where returning matches are decided.
+  - The join is audited, with the signal only, never the value.
+- The case page shows a notice for each added match: "a lead, never proof; nothing is blocked".
+- With no open case, behaviour is unchanged: a new case with the same flag, now also carrying its signal.
+- Migration `ReturningMatchSignals`: `moderation_cases.match_signals text[]`, default empty, backfilled from existing returning-member flags.
+- Still nothing automatic: no ban, block, score or hidden ranking. Weaker signals (similar names, device or network data) are not used.
+- **Racing a close (PR 650 review):** joining an open case is one conditional update that applies only while the case is still open, so a match arriving as staff close the case opens a new case instead of landing on the closed one. A close locks the case row in its transaction (waiting for a match still being added) and refuses with "A returning-member match was just added to this case. Review it before closing." while the row holds a signal it hadn't loaded. A staff action on the case (dismiss, warn, restrict, suspend or terminate, which marks it Reviewed) does the same and refuses with "… Review it before acting.", so a match is never moved out of the open queue unseen, nor acted on under the queue the case had before the match raised it to Admin.
+
+### D464 — Profile prompts (#450, 29 November 2026)
+
+[#450](https://github.com/repasscloud/swoovr/issues/450). Owner, 29 November 2026 (**CONFIRMED**): use a default list of about 12 prompts, up to 3 answers, 300 characters, screened. The list itself is **DEFAULT** for review.
+- **Model:** prompts are free-text profile details in a new first category, **Prompts** (D463 `Text` kind). They reuse its screening (`ProfileDetail` source), staff removal (`profile-detail` naming the prompt), per-mode publishing, export and display. No new tables.
+- **The prompts (DEFAULT):**
+
+  | Modes | Prompts |
+  |---|---|
+  | Dating only | "I'm looking for someone who…", "A green flag for me is…" |
+  | Dating, Friends and Activities | "A perfect weekend looks like…", "My simple pleasures…", "Let's do this together…", "My friends would describe me as…", "An opinion I'll happily debate…" |
+  | All modes | "Ask me about…", "The best advice I've been given…", "Right now I'm learning…" |
+  | Business only | "At work, I'm best at…", "I'd love to collaborate on…" |
+
+- **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The count and the save run under the member's lifecycle lease (PR 662 review), so two new answers sent at once from two devices can't pass the limit together. The editor says "Answer up to 3" and disables the rest once three are answered.
+- **On profiles:** prompts appear with the other details, question and answer, in catalogue order. They are never used for discovery, ranking or scores.
+- **Migration** `ProfilePromptRemoval` adds the prompt ids to `content_removal_guard()`'s list of free-text details. Down restores the D463 guard.
+
+### D468 — Metric or imperial measurements (#644, 29 November 2026)
+
+[#644](https://github.com/repasscloud/swoovr/issues/644), from the owner: a setting for metric or imperial, with metric (kg, cm) as the default. Each member records and reads in their own units, and the system converts.
+- **Setting:** **Measurements** in Account settings: *Metric (cm)* or *Imperial (ft and in)*. It is stored on the account (`member_profiles.units`, default `metric`), so every device agrees. `PUT /api/me/units`, audited as a change with the unit only.
+- **What it covers today:** height, the only measured detail members can publish. Weight is a sensitive detail and stays unavailable (D457); it will follow the same rule when it is reviewed.
+- **Storage:** values are always stored as whole centimetres and never change with the setting.
+  - Profiles show each viewer heights in their own units ("178 cm" or "5′10″").
+  - Moderation snapshots and the export keep both units.
+- **Entering it:** an imperial member enters feet and inches, rounded to the nearest whole centimetre. Every feet-and-inches value in the allowed range (120–230 cm) round-trips exactly. A metric member enters centimetres, with feet and inches shown alongside as before.
+- **Migration** `MemberUnits`.
+
+### D466 — Album photos in chat, explicit ones only to recipients who accept them (#543, #431 §4–5, #653, 29 November 2026)
+
+Builds [#431](https://github.com/repasscloud/swoovr/issues/431) §4–5 for single photos, the second part of [#543](https://github.com/repasscloud/swoovr/issues/543) and parts 1, 2 and 4 of [#653](https://github.com/repasscloud/swoovr/issues/653), on D338, D421, D423, D428 and D451.
+- **The + menu:** **From an album**, after Image from library (D456). The dialog lists the member's own albums that are shared in a mode the pair is connected in (`GET /api/conversations/{id}/albums`), each with its approved photos. Adult photos are listed with an Explicit tag and can be chosen only when this person may receive them now; otherwise the album says "Recipient does not allow adult content." (D423 wording, never which check failed). The server decides again on send.
+- **Sending:** `POST /api/conversations/{id}/photos/album` `{ albumId, photoId }`: the member's own approved, live photo, in that album, which is theirs. Every chat photo rule applies (connected and open, restrictions, the recipient's Photos in chat, the rate, unanswered and 20-a-day limits). A standard photo needs its album shared in a connected mode (409 `album-not-shared`); anything else not allowed is 404 `photo-not-found`.
+- **The explicit gate** (`ExplicitChat.AllowedAsync` with the album, 182.5 with D428): both ID Verified now, and one mode where the pair is connected, the recipient's Receive explicit media is on **and** the album is assigned. Every failing case is **409 `explicit-not-accepted`** before anything is created: no message, chat copy, notification, unread count or link for anyone. The same check runs at delivery and on every view (D451): the recipient's `explicit` link stops loading after an opt-out, an ID lapse, the album leaving that mode or being deleted, a disconnection in that mode, a block or the chat ending (182.4).
+- **The chat copy (DEFAULT):** a new attachment item with its own object (`photos/`), made from the album photo's stored bytes, which must hash to the approved photo's. It is **not screened again** (#431: an approved album photo appears at once; the bytes are exactly what passed malware, known-content and screening; where a known-content check is required and the photo never had one, it isn't sent). It is published at once, keeps the original's screening record, and records `media_items.source_media_id` and `source_album_id`. Like D456, deleting the album photo never touches the chat photo, and the copy follows chat photo retention, reporting, export and deletion.
+- **The rating invariant:** the copy inherits the album photo's rating (`AttachmentPolicy.InheritedRating`: explicit or albums-only → Explicit). It is created already **Passed**, so no screener or review approval ever sees it, and the database guard `media_inherited_rating_guard` (migration `AlbumChatPhotos`) refuses inserting a standard copy of an explicit album photo, lowering a copy's explicit rating, and changing its source. So an album-derived chat photo can never become standard and skip the per-view gate (D451, 182.4). A standard copy can still be raised to explicit.
+- **Final gate in the same save (PR 667 review):** because the copy is published at once, the explicit gate is checked again on the new message just before the copy and the message are saved (`ExplicitChat.RefuseUnlessAllowedAsync`, as `MarkUndeliverableAsync` does for an uploaded photo). A recipient who turns the switch off, loses ID Verified or has the album leave the mode while the copy is made never sees the message, an unread count or a notification, even for a moment; the sender sees it as not accepted.
+- **Not in this slice:** sharing a **whole album** (F4, 182.3; #653 part 3: the snapshot share record, the album page listing who it's shared with and **Stop sharing**). Mobile (Flutter).
+
+### D470 — Sharing a whole album in a chat, with Stop sharing (#653, F4, 29 November 2026)
+
+Builds part 3 of [#653](https://github.com/repasscloud/swoovr/issues/653) and the rest of 182.3 on D466. **CONFIRMED** (overnight plan F4, owner 29 November 2026): a share "covers the photos in the album at that moment. The sender can stop it. The gate is re-checked on every view."
+- **Sharing:** in the chat's **From an album** dialog, **Share this album** (`POST /api/conversations/{id}/albums/{album}/share`). It is an **album** message (`MessageKind.Album`) with every send rule of a message (connected and open, restrictions, the recipient's Photos in chat, the rate and unanswered limits; it counts and resets the run, and can be deleted for both within five minutes). The notification and previews say "Album", never its name or photos. Refused: someone else's album (404 `unknown-album`), an album not in a connected mode (409 `album-not-shared`), one already shared in this chat (409 `album-already-shared`, stop it first), one with no approved photos (409 `album-empty`), and one with only adult photos for someone who can't receive them (409 `explicit-not-accepted`, nothing created, as D466).
+- **The record** (`album_shares`, `album_share_items`, migration `AlbumShares`): album, owner, recipient, chat, card message, **mode**, the album's name, created and stopped times, and the snapshot of its approved photos in order. Photos added later aren't shared (F4).
+- **The mode (DEFAULT):** one the pair is connected in and the album is assigned to: the chat's own mode first, and for an album with adult photos, one where the recipient accepts them when there is one.
+- **Who sees what, now:** the share isn't stopped, its card isn't deleted or removed, the chat is open with no block, the pair is still connected **in that mode** and the album is still the owner's and assigned to it. Each photo must still be approved, live and in the album (taking it out of the album or deleting it takes it out of every share, **DEFAULT**). Adult photos also need both ID Verified and the recipient's switch on **for that mode** (D466); otherwise they are left out, never saying which or why. Checked when the album is opened (`GET /api/album-shares/{id}`) and on every photo served: the recipient's links are a new variant, `share`, that names the share item, so a link can't outlive its share.
+- **Ends at once on:** **Stop sharing**, deleting the card for both, the chat ending, a block, a disconnection in that mode (even while still connected in another), the album leaving that mode or being deleted (its shares go with it). Opting out or an ID lapse hides only the adult photos.
+- **Stop sharing:** from the card in the chat or on the album page, which lists **Shared with** (the person's name, linking to the chat, and the date). Owner only (`POST /api/album-shares/{id}/stop`), audited (`album.share-stopped`, ids only). The card then reads "No longer shared." for both.
+- **The recipient's view** (`/shared-albums/{id}`): the photos in a grid; adult ones open blurred with Show (182.6).
+- **Reports and replies (PR 672 review):** reporting an album card (or a conversation holding one) keeps the shared album in the case as one `album-share` item per share: its name, mode, when it was shared or stopped, and every photo in the share's snapshot (id, SHA-256, adult or not, and whether the reporter could see it then). Those photos join the case's retained media, so stopping the share, removing a photo or deleting the album loses nothing. A shared album counts as a reply in the open chat too, so a member waiting on the unanswered-message limit can write again at once.
+- **Not in this slice:** the data export doesn't list album shares (the card is listed as a message); Flutter.

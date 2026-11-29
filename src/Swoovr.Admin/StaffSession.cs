@@ -51,6 +51,16 @@ public sealed class TicketStore(IMemoryCache cache) : ITicketStore
 /// <summary>Short wording shared by the pages for API refusals.</summary>
 public static class AdminText
 {
+    /// <summary>D461 (#643): requests whose photo is still in the automatic checks.</summary>
+    public static string PhotoVerifiedChecking(int count) => count == 1
+        ? "1 request is still in the automatic photo checks. It appears here when they finish."
+        : $"{count} requests are still in the automatic photo checks. They appear here when they finish.";
+
+    /// <summary>D461 (#643): requests this staff member can't decide (a conflict of interest, D134/D146). A count only.</summary>
+    public static string PhotoVerifiedHidden(int count) => count == 1
+        ? "1 request is from a member you can't review (a conflict of interest, such as your own member account). Another staff member must decide it."
+        : $"{count} requests are from members you can't review (a conflict of interest, such as your own member account). Another staff member must decide them.";
+
     /// <summary>
     /// Refusals a fresh sign-in fixes, so pages offer "Sign in again". D366 (issue 336): a sign-in with MFA counts as MFA
     /// verification for 60 minutes, so an expired MFA check is one more sign-in, not a trip to Elevated access.

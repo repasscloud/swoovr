@@ -79,6 +79,12 @@ public sealed class ModerationCase
     public DateTimeOffset? EvidencePurgedAt { get; set; }
     /// <summary>A case Swoovr opened itself, without a report: "returning-terminated" (D171). Null for reported cases.</summary>
     public string? SystemFlag { get; set; }
+    /// <summary>
+    /// D465 (#373): returning-member matches seen on this case: "identity" (verified name and date of birth), "phone" or
+    /// "email" against a terminated member. A lead for staff, never proof and never a block. A match on a member who
+    /// already has an open case is added here (one open case per member), so it's never lost.
+    /// </summary>
+    public List<string> MatchSignals { get; set; } = [];
 }
 
 /// <summary>

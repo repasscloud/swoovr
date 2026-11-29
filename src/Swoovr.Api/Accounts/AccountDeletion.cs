@@ -355,14 +355,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         if (HoldKey() is not { } key) return;
         var hash = PhoneHoldHash(key, number);
         if (!await db.TerminatedPhoneHolds.AnyAsync(h => h.PhoneHash == hash && h.ExpiresAt > now, cancellationToken)) return;
-        if (await db.ModerationCases.AnyAsync(c => c.SubjectAccountId == accountId && (c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview), cancellationToken)) return;
-        var item = new ModerationCase
-        {
-            Id = Guid.NewGuid(), SubjectAccountId = accountId, Status = CaseStatus.Open, Queue = CaseQueue.Admin, Priority = ReportPriority.High,
-            CreatedAt = now, UpdatedAt = now, SystemFlag = "returning-terminated-phone",
-        };
-        db.ModerationCases.Add(item);
-        Audit.Record(db, now, null, "system", "account.returning-terminated", "moderation-case", item.Id.ToString(), "phone");
+        // D465 (#373): never dropped when the member already has an open case.
+        await Moderation.ReturningMatch.FlagAsync(db, accountId, "phone", now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -377,14 +371,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         if (email is null || HoldKey() is not { } key) return;
         var hash = HoldHash(key, email);
         if (!await db.TerminatedEmailHolds.AnyAsync(h => h.EmailHash == hash && h.ExpiresAt > now, cancellationToken)) return;
-        if (await db.ModerationCases.AnyAsync(c => c.SubjectAccountId == accountId && (c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview), cancellationToken)) return;
-        var item = new ModerationCase
-        {
-            Id = Guid.NewGuid(), SubjectAccountId = accountId, Status = CaseStatus.Open, Queue = CaseQueue.Admin, Priority = ReportPriority.High,
-            CreatedAt = now, UpdatedAt = now, SystemFlag = "returning-terminated",
-        };
-        db.ModerationCases.Add(item);
-        Audit.Record(db, now, null, "system", "account.returning-terminated", "moderation-case", item.Id.ToString());
+        // D465 (#373): never dropped when the member already has an open case.
+        await Moderation.ReturningMatch.FlagAsync(db, accountId, "email", now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
     }
 }

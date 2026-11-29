@@ -4,7 +4,9 @@ namespace Swoovr.Domain;
 
 /// <summary>ProfilePicture (issue 389, D382): the "What would you like your picture to say?" text.</summary>
 /// <summary>Issue 586 (D444): MeetupVenue is a meet-up's free-text place, apart from its note (a Message).</summary>
-public enum TextHarmSource { ProfileAbout, ModeAbout, Message, ProfilePicture, MeetupVenue }
+/// <summary>D463 (#448, #569): ProfileDetail is a free-text profile detail (SourceId: ProfileAttributes.TextSourceId of the
+/// account and detail); PhotoCaption is a photo's caption (SourceId: the photo). Values are stored as ints: append only.</summary>
+public enum TextHarmSource { ProfileAbout, ModeAbout, Message, ProfilePicture, MeetupVenue, ProfileDetail, PhotoCaption }
 /// <summary>Actual server history only, excluding the current write. Missing history must not imply zero.</summary>
 public sealed record TextHarmHistory(bool Complete, int SameTextMessagesLastHour, int DistinctRecipientsLastHour);
 public sealed record TextHarmInput(Guid AccountId, TextHarmSource Source, string Text, TextHarmHistory History);
