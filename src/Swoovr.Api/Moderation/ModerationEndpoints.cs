@@ -178,6 +178,7 @@ public static class ModerationEndpoints
         MemberProfile? subject = null;
         object? snapshot = null;
         List<object> meetupPlans = [];
+        List<(Guid[] Media, object Snapshot)> albumShares = [];
         var pairConversations = new List<Guid>();
         var retainedMedia = new List<Guid>();
         if (subjectType is ReportSubject.Profile or ReportSubject.Bot && Guid.TryParse(request.SubjectId, out var publicId))
@@ -244,6 +245,31 @@ public static class ModerationEndpoints
                     meetupPlans.AddRange(await db.Meetups.AsNoTracking().Where(x => meetupIds.Contains(x.Id)).OrderBy(x => x.CreatedAt)
                         .Select(x => new { Conversation = conversation.Id, x.MessageId, x.Category, x.Venue, x.StartsAt, x.DurationMinutes, Status = x.Status.ToString() })
                         .ToListAsync(cancellationToken));
+                // D470 (PR 672 review): an album card has no body or photo of its own, so the album the other member shared is
+                // kept as one `album-share` item per share: its name, mode and every photo in the share's snapshot (id, SHA-256,
+                // adult or not, and whether the reporter could see it when reporting). Its photos join the case's retained media,
+                // so stopping the share, removing a photo or deleting the album (which cascades the share rows) loses nothing.
+                var albumMessageIds = kept.Where(m => m.Kind == MessageKind.Album && m.SenderAccountId != me).Select(m => m.Id).ToList();
+                if (albumMessageIds.Count > 0)
+                    foreach (var share in await db.AlbumShares.AsNoTracking().Where(s => albumMessageIds.Contains(s.MessageId) && s.RecipientAccountId == me)
+                                 .OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken))
+                    {
+                        var seen = (await Connections.MessagingEndpoints.SharedPhotosAsync(db, share,
+                            await Connections.MessagingEndpoints.ShareAccessAsync(db, share, cancellationToken), cancellationToken)).Select(p => p.Media.Id).ToHashSet();
+                        var photos = await (from i in db.AlbumShareItems.AsNoTracking()
+                                            where i.ShareId == share.Id
+                                            join m in db.MediaItems.AsNoTracking() on i.MediaId equals m.Id
+                                            where m.AccountId == share.OwnerAccountId
+                                            orderby i.Position
+                                            select m).ToListAsync(cancellationToken);
+                        retainedMedia.AddRange(photos.Select(p => p.Id));
+                        albumShares.Add((photos.Select(p => p.Id).ToArray(), new
+                        {
+                            Conversation = conversation.Id, share.MessageId, Share = share.Id, share.AlbumName, share.ModeId, share.CreatedAt, share.StoppedAt,
+                            Photos = photos.Select(p => new { Photo = p.Id, PhotoSha256 = Convert.ToHexStringLower(p.Sha256),
+                                Explicit = AttachmentPolicy.InheritedRating(p) == ContentRating.Explicit, Seen = seen.Contains(p.Id) }).ToList(),
+                        }));
+                    }
                 snapshot = new
                 {
                     Conversation = conversation.Id, Reported = message?.Id, Chosen = chosen is not null, conversation.ClosedReason,
@@ -281,6 +307,9 @@ public static class ModerationEndpoints
         foreach (var plan in meetupPlans)
             db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = "meetup-plan", MediaIds = [], CapturedAt = now,
                 Snapshot = JsonSerializer.Serialize(plan, SnapshotJson) });
+        foreach (var (media, album) in albumShares)
+            db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = "album-share", MediaIds = media, CapturedAt = now,
+                Snapshot = JsonSerializer.Serialize(album, SnapshotJson) });
         if(meetingContext is{}meeting)
         {
             var checkIns=await db.MeetingSafetyCheckIns.AsNoTracking().Where(c=>c.SessionId==meeting.Id).OrderBy(c=>c.DueAt).Select(c=>new{c.DueAt,c.GraceEndsAt,c.RespondedAt,c.Response,c.EscalatedAt}).ToListAsync(cancellationToken);

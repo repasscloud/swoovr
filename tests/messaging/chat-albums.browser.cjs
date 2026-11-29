@@ -186,6 +186,15 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // The recipient turning the switch off hides the adult photo from the share; the standard one stays.
     await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: false } });
     assert.deepEqual([(await shareView('yes', yesShare)).body.photos.length, (await fetchLink(shareLink)).status], [1, 404]); pass();
+    // PR 672 review: reporting the album card keeps the shared album in the case: every photo in the share, which ones the
+    // reporter could see, and the photos among the case's retained media.
+    const reported = await call(tk.yes, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: yesShareMessage, category: 'harassment', text: null, block: false } });
+    assert.equal(reported.status, 201); pass();
+    const kept = JSON.parse(await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'album-share'`));
+    assert.deepEqual([kept.share, kept.messageId, kept.albumName, kept.photos.length, kept.photos.filter(p => p.seen).length, kept.photos.filter(p => p.explicit && !p.seen).length],
+      [yesShare, yesShareMessage, 'Weekend', 2, 1, 1], 'album kept: ' + JSON.stringify(kept)); pass();
+    assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'album-share'
+      AND media_ids @> ARRAY(SELECT media_id FROM album_share_items WHERE share_id = '${yesShare}')`), '1', 'its photos are retained with the case'); pass();
     await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: true } });
     // Screens: the recipient's shared-album view and the owner's album page, at 1280 and 390.
     const signIn = async who => {
