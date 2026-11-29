@@ -390,6 +390,11 @@ legend { padding: 0; margin-bottom: 4px; font: var(--type-section); font-size: 1
 .account-session dd, .standing-facts dd { margin: 0; text-align: right; font-weight: 600; }
 .account-session form { margin-top: 18px; }
 .account-section { margin-top: 16px; }
+/* Owner (UAT): fields never touch, anywhere. A form or fieldset marked .stack, and any .stack in a member dialog, is a
+   grid with room between its fields. No specificity, so a container's own spacing (.account-section, a dialog) wins. */
+:where(form.stack, fieldset.stack, .member-dialog .stack) { display: grid; gap: 12px; }
+:where(form.stack, fieldset.stack, .member-dialog .stack) > * { min-width: 0; }
+:where(form.stack, fieldset.stack, .member-dialog .stack) > [role=status]:empty { display: none; }
 .account-section .stack { display: grid; gap: 10px; margin-top: 14px; }
 .account-section [role=status]:empty { display: none; }
 .account-sign-out { margin-top: 16px; }
@@ -911,6 +916,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .report-in-dialog { margin: 0; }
 /* PR 471 review: the report form in a dialog spaces its fields like the page form (they touched: .stack is only a grid in .account-section). */
 .report-in-dialog .stack { display: grid; gap: 12px; margin-top: 8px; }
+/* In a dialog the grid gap is the spacing: no paragraph margins on top of it, and the actions sit a little further down. */
+.member-dialog .stack > p { margin: 0; }
+.member-dialog .stack > .dialog-actions { margin-top: 8px; }
 
 /* Issue 638 (D462): the member profile. A hero (the main photo with at most four equal slots under it, beside the name,
    actions, About me, key facts and "Looking for"), then the details as small cards across the full width. One column on
@@ -1293,11 +1301,13 @@ body:has(.public-layout) { padding-bottom: 0; }
 .meetup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .meetup-actions .meetup-button { width: auto; min-height: 38px; padding: 0 14px; font-size: .875rem; text-decoration: none; }
 .meetup-private { font: var(--type-small); }
-.meetup-form .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; padding: 0; }
-.meetup-categories { margin: 0; padding: 0; border: 0; }
-.meetup-categories legend { font-weight: 600; margin-bottom: 4px; }
-.meetup-chip { cursor: pointer; }
-.meetup-chip:has(input:focus-visible) { outline: 3px solid var(--text); outline-offset: 1px; }
+.meetup-categories { margin: 0; padding: 0; border: 0; min-width: 0; }
+.meetup-categories legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
+/* Owner (UAT): the categories are square tiles (.option, the Plan a date design), four across in the dialog, three on a phone. */
+.meetup-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.meetup-option { min-height: 76px; padding: 10px 4px; text-align: center; font-size: .8125rem; }
+.meetup-option span { overflow-wrap: anywhere; }
+@media (max-width: 559px) { .meetup-options { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .meetup-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: 10px; }
 .meetups-section { margin: 0 0 16px; }
 .meetups-list { list-style: none; margin: 0; padding: 0; }
