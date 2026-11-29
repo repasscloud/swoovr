@@ -145,9 +145,10 @@ let checks = 0; const pass = () => checks++;
    for (const [mode, width] of [['friends', 390], ['friends', 1280], ['dating', 390], ['dating', 1280]]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${web}/people/${id}?mode=${mode}`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    // Issue 568: age with the name; gender and pronouns under it.
+    // Issue 568/678: age with the name; pronouns under it; gender once, in the key facts.
     const facts = await page.locator('[data-person-facts]').innerText();
-    assert.ok(facts.includes('Woman') && facts.includes('xe/xem'), facts); pass();
+    assert.ok(facts.includes('xe/xem') && !facts.includes('Woman'), facts); pass();
+    assert.equal((await page.locator('[data-person-basics] [data-basic=gender] dd').innerText()).trim(), 'Woman'); pass();
     assert.match(await page.locator('[data-person-age]').innerText(), /^, 3\d$/); pass();
     // Issue 638: the viewed mode's "Looking for" sits in the hero, once.
     assert.deepEqual(await page.locator(`[data-person-looking-for=${mode}] .chip.is-on`).allInnerTexts(), chips(mode).map(c => c.label)); pass();

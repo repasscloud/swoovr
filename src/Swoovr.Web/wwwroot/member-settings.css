@@ -725,8 +725,13 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .profile-detail-choices legend { font-weight: 600; margin-bottom: 6px; }
 .profile-detail-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .profile-detail-where .check { margin: 0; }
-/* D468: the Measurements choice and the imperial height fields. */
-.units-choice { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 0; border: 0; }
+/* D468: the Measurements choice and the imperial height fields. Issue 684: the choice is a compact settings row. */
+.units-choice { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; border: 0; }
+.units-choice .check { gap: 8px; min-height: 40px; font: 500 .9375rem/1.4 var(--font); white-space: nowrap; }
+/* The two choices sit under the label at every width, so a narrow card never squeezes the label beside them. */
+.units-setting { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+.units-setting > .units-choice { grid-column: 1; justify-self: start; }
+.units-setting .settings-status { margin-top: 4px; }
 .profile-detail-imperial { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; }
 .profile-detail-imperial legend { margin-bottom: 6px; font-weight: 600; }
 /* Issue 451: private suggestions above More about you. */

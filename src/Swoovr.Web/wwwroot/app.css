@@ -1004,6 +1004,8 @@ body:has(.public-layout) { padding-bottom: 0; }
 .person-cat .person-shared { margin-bottom: 10px; }
 .person-cat .person-trip { margin: 10px 0 0; }
 .person-interests { margin: 0; }
+/* Issue 681: interest chips after the detail rows get the same breathing room as the other section items. */
+.person-rows + .person-interests { margin-top: 12px; }
 .person-basics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 12px 24px; margin: 0; }
 .person-basics dt { color: var(--muted); font: var(--type-small); }
 .person-basics dd { margin: 2px 0 0; font-weight: 600; }
