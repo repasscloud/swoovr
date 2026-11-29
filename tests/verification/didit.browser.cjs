@@ -123,7 +123,7 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     assert.deepEqual([r.body.idStatus, r.body.attemptState, r.body.url, r.body.canStart, r.body.refusal], ['verified', 'approved', null, false, 'alreadyVerified']); pass();
     assert.equal((await call(tokens.ana, '/api/me')).body.ageStatus, 'verified'); pass();
     // Q53 (D158) and Q58 (D166): the document's date differs, so the date of birth isn't verified and the member gets one
-    // correction; ID Verified stays.
+    // correction; ID Verified isn't shown until it's resolved (D480).
     let anaMe = (await call(tokens.ana, '/api/me')).body;
     assert.deepEqual([anaMe.dateOfBirthVerified, anaMe.dobCheck], [false, 'correctionNeeded']); pass();
     assert.equal(await sql(`SELECT date_of_birth_verified::text FROM member_profiles WHERE account_id = '${ids.ana}'`), 'false'); pass();
@@ -142,7 +142,9 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     const years = born => { const [y, m, d] = born.split('-').map(Number), t = new Date(); return t.getUTCFullYear() - y - ((t.getUTCMonth() + 1 < m || t.getUTCMonth() + 1 === m && t.getUTCDate() < d) ? 1 : 0); };
     assert.equal(await sql(`SELECT (presentation_changed_at IS NOT NULL)::text FROM member_identities WHERE account_id = '${ids.ana}'`),
       String(!anaBorn || years(anaBorn) !== years('1985-05-05')), `age ${anaBorn} -> 1985-05-05`); pass();
-    assert.ok((await call(tokens.ana, '/api/me')).body.badges.some(b => b.badge === 'idVerified')); pass(); // ID Verified kept
+    // D480 (Issue 693): while the review is open, ID Verified isn't shown (to her or anyone) until staff resolve it.
+    assert.ok(!(await call(tokens.ana, '/api/me')).body.badges.some(b => b.badge === 'idVerified')); pass();
+    assert.ok(!(await call(tokens.bel, `/api/profiles/${pid.ana}`)).body.badges.some(b => b.badge === 'idVerified')); pass();
     assert.deepEqual(code(await call(tokens.ana, '/api/me/verification/date-of-birth', { method: 'POST', body: { dateOfBirth: '1985-05-05' } })), [409, 'dob-correction-not-open']); pass(); // once
     assert.deepEqual(code(await call(tokens.ana, '/api/me/age', { method: 'PUT', body: { dateOfBirth: '1990-01-01' } })), [409, 'dob-under-review']); pass();
     // The admin queue: admins only, ids and reasons, never a date.

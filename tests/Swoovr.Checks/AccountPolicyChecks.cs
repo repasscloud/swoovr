@@ -44,6 +44,12 @@ static class AccountPolicyChecks
         // Badges (D55, D57, D58): one fact each; admin verified never shows or implies ID verified.
         var at = DateTimeOffset.Parse("2026-11-29T00:00:00Z");
         Check("no profile, no badges", BadgePolicy.For(null, at).Count == 0);
+        // D480 (#693): an approved ID under a name or date-of-birth review shows no ID Verified until it's resolved.
+        foreach (var (dob, name) in new[] { (DobCheck.CorrectionNeeded, NameCheck.None), (DobCheck.ManualReview, NameCheck.None), (DobCheck.None, NameCheck.CorrectionNeeded), (DobCheck.None, NameCheck.ManualReview) })
+            Check($"ID Verified hidden during review ({dob}, {name})", BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name }, at).Count == 0
+                && !IdVerificationPolicy.Current(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name })
+                && !ExplicitMediaPolicy.Allowed(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name }));
+        Check("ID Verified shows once no review is open", BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Verified }, at).Select(b => b.Badge).SequenceEqual([Badge.IdVerified]));
         Check("admin verified has no badge", BadgePolicy.For(new MemberProfile { AdminVerified = true }, at).Count == 0);
         foreach (var status in Enum.GetValues<VerificationStatus>().Where(s => s != VerificationStatus.Verified))
             Check($"ID {status} shows nothing", BadgePolicy.For(new MemberProfile { IdStatus = status, PhotoStatus = status }, at).Count == 0);

@@ -144,6 +144,10 @@ public static class VerificationEndpoints
             Audit.Record(db, now, profile.AccountId, "account", result == DobCorrectionResult.Verified ? "dob.verified" : "dob.review-opened", "account",
                 profile.AccountId.ToString(), "correction");
             if (result == DobCorrectionResult.ManualReview) await OpenReviewAsync(db, profile.AccountId, attempt.Id, DobCorrectionPolicy.CorrectionReason(decision), now, cancellationToken);
+            // D480 (PR 700 review): a matched correction closes the review, so ID Verified counts again and founding
+            // eligibility (D130) starts now, not at the next profile save or daily run. Uses this request's account status.
+            else if (FounderEligibility.Stamp(profile, current!.Account!.Status, now))
+                Audit.Record(db, now, null, "system", "founder.eligible", "account", profile.AccountId.ToString());
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             if(age.LocksAccount)return Problem(403,ProblemCodes.AccountLocked,"This account is locked.");
@@ -214,6 +218,8 @@ public static class VerificationEndpoints
                 account.RegisteredNamesMatchId = true;
                 (profile.NameCheck, profile.NameCheckAt) = (NameCheck.None, null);
                 Audit.Record(db, now, account.Id, "account", "name.corrected-to-id", "account", account.Id.ToString(), "revision:" + account.RegisteredNamesRevision);
+                // D480: ID Verified counts again once the review closes, so founding eligibility can start now.
+                await FounderEligibleAsync(db, profile, now, cancellationToken);
                 if (await provider.GetDecisionAsync(attempt.SessionId, cancellationToken) is { } decision && decision.SessionId == attempt.SessionId)
                     await identities.RecordAsync(account.Id, attempt, decision, now, cancellationToken);
             }
@@ -354,6 +360,8 @@ public static class VerificationEndpoints
             (review.ResolvedAt, review.ResolvedBy, review.Outcome, review.ResolutionNote) = (now, current!.Account!.Id, outcome, request.Reason.Trim());
             (profile.DateOfBirthVerified, profile.DateOfBirthVerifiedAt) = (outcome == DobReviewOutcome.Verified, outcome == DobReviewOutcome.Verified ? now : null);
             (profile.DobCheck, profile.DobCheckAt) = (DobCheck.None, now);
+            // D480: ID Verified counts again once the review closes, so founding eligibility can start now.
+            await FounderEligibleAsync(db, profile, now, cancellationToken);
             if (approvesId)
             {
                 review.IdApprovedAt = now;
@@ -414,6 +422,8 @@ public static class VerificationEndpoints
             {
                 (profile.NameCheck, profile.NameCheckAt) = (NameCheck.None, null);
                 account.RegisteredNamesMatchId = outcome == NameReviewOutcome.Matches;
+                // D480: ID Verified counts again once the review closes, so founding eligibility can start now.
+                await FounderEligibleAsync(db, profile, now, cancellationToken);
             }
             Audit.Record(db, now, current.Account.Id, "account", "verification.name-review-resolved", "account", review.AccountId.ToString(), NameWire(outcome.Value));
             await db.SaveChangesAsync(cancellationToken); await transaction.CommitAsync(cancellationToken);
@@ -637,5 +647,14 @@ public static class VerificationEndpoints
         return new(Wire(profile.IdStatus), profile.CanRequestIdVerification, Wire(profile.AgeStatus),
             attempts.Select(a => new IdAttemptAdminView(a.Id, Wire(a.State), a.ProviderStatus, a.Started, a.SelfService, a.Adult, a.CreatedAt, a.UpdatedAt, a.CompletedAt)).ToList(),
             await db.DobReviews.AnyAsync(r => r.AccountId == profile.AccountId && r.ResolvedAt == null, cancellationToken));
+    }
+
+    /// <summary>D480 (#693): records founding eligibility (D130) once a closed review lets ID Verified count again.</summary>
+    internal static async Task FounderEligibleAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (profile.FounderEligibleAt is not null) return;
+        var status = await db.Accounts.Where(a => a.Id == profile.AccountId).Select(a => a.Status).SingleAsync(cancellationToken);
+        if (FounderEligibility.Stamp(profile, status, now))
+            Audit.Record(db, now, null, "system", "founder.eligible", "account", profile.AccountId.ToString());
     }
 }

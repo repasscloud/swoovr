@@ -45,7 +45,7 @@ public static partial class MessagingEndpoints
                 && r.ModeId == share.ModeId, cancellationToken);
         if (!standard) return (false, false);
         var verified = await db.MemberProfiles.CountAsync(p => (p.AccountId == share.OwnerAccountId || p.AccountId == share.RecipientAccountId)
-            && p.IdStatus == VerificationStatus.Verified, cancellationToken) == 2;
+            && p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None, cancellationToken) == 2;
         var receives = verified && await db.ExplicitMediaPreferences.AnyAsync(p => p.AccountId == share.RecipientAccountId && p.ModeId == share.ModeId && p.Receive, cancellationToken);
         return (true, ExplicitChatPolicy.Allowed(verified, verified, receives));
     }

@@ -30,6 +30,17 @@ static class AppParityChecks
         var colours = Read("src/Swoovr.Mobile/Resources/Styles/Colors.xaml");
         foreach (var apiBadge in new[] { "founder", "photoVerified", "idVerified", "staff", "bot" })
             Expect(BadgeArtwork.Kinds.Contains(AccountText.BadgeKind(apiBadge)), $"API badge {apiBadge} has artwork");
+        // D475 (#658, #690): one name per badge; an unknown value is dropped, never drawn as the bot; the card's order on
+        // cards and profiles, and Photo, ID, Founding, Staff on the member's own verification page.
+        Expect(AccountText.BadgeLabel("founder") == "Founding member" && BadgeArtwork.Label("founding") == "Founding member", "one founding label");
+        {
+            var mixed = new[] { "founder", "staff", "mystery", "idVerified", "photoVerified" }.Select(b => new Swoovr.Contracts.BadgeView(b, null)).ToList();
+            Expect(!AccountText.KnownBadge("mystery") && !AccountText.KnownBadge("") && AccountText.KnownBadge("bot"), "only the five badges are known");
+            Expect(AccountText.CardBadges(mixed).Select(b => b.Badge).SequenceEqual(["idVerified", "photoVerified", "founder", "staff"]), "card and profile order, unknown dropped");
+            Expect(AccountText.OwnBadges(mixed).Select(b => b.Badge).SequenceEqual(["photoVerified", "idVerified", "founder", "staff"]), "own verification order, unknown dropped");
+            var threw = false; try { AccountText.BadgeKind("mystery"); } catch (ArgumentOutOfRangeException) { threw = true; }
+            Expect(threw, "an unknown badge never maps to the bot");
+        }
         foreach (var kind in BadgeArtwork.Kinds)
         {
             var shape = BadgeArtwork.Shape(kind);

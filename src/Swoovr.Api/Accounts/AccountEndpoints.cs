@@ -128,6 +128,7 @@ public static class AccountEndpoints
                 (profile.DateOfBirthVerified,profile.DateOfBirthVerifiedAt)=(matched,matched?now:null);
                 (profile.DobCheck,profile.DobCheckAt)=(matched?DobCheck.None:DobCheck.ManualReview,now);
                 Audit.Record(db,now,account.Id,"account",matched?"dob.verified":"dob.review-opened","account",account.Id.ToString(),"admin-authorised-correction");
+                if(matched)await Swoovr.Api.Verification.VerificationEndpoints.FounderEligibleAsync(db,profile,now,cancellationToken);
                 if(!matched&&!await db.DobReviews.AnyAsync(r=>r.AccountId==account.Id&&r.ResolvedAt==null,cancellationToken))
                 {
                     var attempt=await db.IdVerificationAttempts.Where(a=>a.AccountId==account.Id&&a.State==IdAttemptState.Approved).OrderByDescending(a=>a.CompletedAt).FirstOrDefaultAsync(cancellationToken);

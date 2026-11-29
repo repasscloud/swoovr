@@ -140,6 +140,11 @@ static class VerificationChecks
         var t0 = DateTimeOffset.Parse("2026-10-25T00:00:00Z");
         var stamp = new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified };
         Expect(FounderEligibility.Stamp(stamp, AccountStatus.Active, t0) && !FounderEligibility.Stamp(stamp, AccountStatus.Active, t0.AddDays(1)) && stamp.FounderEligibleAt == t0, "eligibility time never moves");
+        // D480 (PR 700 review): an open date-of-birth correction holds the stamp; the matched correction that closes it starts it.
+        var correcting = new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified, DobCheck = DobCheck.CorrectionNeeded };
+        Expect(!FounderEligibility.Stamp(correcting, AccountStatus.Active, t0) && correcting.FounderEligibleAt is null, "no eligibility during a DOB correction");
+        correcting.DobCheck = DobCheck.None;
+        Expect(FounderEligibility.Stamp(correcting, AccountStatus.Active, t0) && correcting.FounderEligibleAt == t0, "eligibility starts when the DOB correction closes");
         Guid G(int n) => new($"00000000-0000-0000-0000-{n:000000000000}");
         var queue = new[] { (G(3), t0.AddDays(2), true, false), (G(1), t0, true, false), (G(2), t0.AddDays(1), false, false), (G(4), t0, true, true), (G(5), t0.AddDays(3), true, false) };
         Expect(FounderEligibility.Allocate(queue, 0).SequenceEqual([G(1), G(3), G(5)]), "eligibility order, skipping founders and lapsed members");

@@ -19,7 +19,7 @@ public static class ExplicitChat
     public static async Task<bool> AllowedAsync(SwoovrDbContext db, Guid sender, Guid recipient, CancellationToken cancellationToken, Guid? album = null)
     {
         var verified = await db.MemberProfiles.AsNoTracking().Where(p => p.AccountId == sender || p.AccountId == recipient)
-            .Select(p => new { p.AccountId, Verified = p.IdStatus == VerificationStatus.Verified }).ToListAsync(cancellationToken);
+            .Select(p => new { p.AccountId, Verified = p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None }).ToListAsync(cancellationToken);
         bool Verified(Guid id) => verified.Any(v => v.AccountId == id && v.Verified);
         if (!Verified(sender) || !Verified(recipient)) return false;
         var (low, high) = ConnectionRequest.Pair(sender, recipient);

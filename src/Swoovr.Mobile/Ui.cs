@@ -70,7 +70,7 @@ internal static class Ui
 		new VerticalStackLayout { Spacing = 4, Children = { Text(label, "FieldLabel"), new Border { Style = Style("InputBorder"), Content = Detach(input) } } };
 
 	/// <summary>Badges as words in the API's order, for screen readers and the badge row's description.</summary>
-	public static string Badges(IReadOnlyList<BadgeView> badges) => string.Join(" · ", badges.Select(b => AccountText.BadgeLabel(b.Badge)));
+	public static string Badges(IReadOnlyList<BadgeView> badges) => string.Join(" · ", badges.Where(b => AccountText.KnownBadge(b.Badge)).Select(b => AccountText.BadgeLabel(b.Badge)));
 
 	/// <summary>
 	/// One badge drawn from the shared artwork (BadgeArtwork, D141), the same shapes as the web's Badge.razor, in the
@@ -114,6 +114,8 @@ internal static class Ui
 	/// <summary>The badges the API returned for one person, in its order (Q11), drawn as artwork.</summary>
 	public static View BadgeRow(IReadOnlyList<BadgeView> badges, string id, double size = 16, bool dated = false)
 	{
+		// D475 (#658): an unknown badge is dropped, never drawn as the bot.
+		badges = badges.Where(b => AccountText.KnownBadge(b.Badge)).ToList();
 		var row = new HorizontalStackLayout { Spacing = 4, AutomationId = id, IsVisible = badges.Count > 0 };
 		SemanticProperties.SetDescription(row, Badges(badges));
 		foreach (var badge in badges)

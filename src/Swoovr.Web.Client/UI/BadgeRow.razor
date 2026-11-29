@@ -1,9 +1,9 @@
 @* The public badges the API returned for one person, in the API's order (Q11 rules 57, 61). Clients never work a badge
    out themselves (D55). A profile page uses ProfileBadges. *@
-@if (Badges.Count > 0)
+@if (Badges.Any(b => AccountText.KnownBadge(b.Badge)))
 {
-    <span class="badge-row" data-badges="@string.Join(" ", Badges.Select(b => b.Badge))">
-        @foreach (var badge in Badges)
+    <span class="badge-row" data-badges="@string.Join(" ", Badges.Where(b => AccountText.KnownBadge(b.Badge)).Select(b => b.Badge))">
+        @foreach (var badge in Badges.Where(b => AccountText.KnownBadge(b.Badge)))
         {
             <Badge Kind="@AccountText.BadgeKind(badge.Badge)" Size="Size" />
         }
