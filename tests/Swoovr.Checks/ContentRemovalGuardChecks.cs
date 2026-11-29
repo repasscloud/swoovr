@@ -67,6 +67,14 @@ static class ContentRemovalGuardChecks
             db.MediaItems.Add(captioned);await db.SaveChangesAsync();
             check("a free-text detail removal is accepted",await Accepted(Copy("profile-detail","'occupation'",other.Id.ToString(),otherReport.Id.ToString())));
             check("a photo caption removal is accepted",await Accepted(Copy("photo-caption",$"'{captioned.Id}'",other.Id.ToString(),otherReport.Id.ToString())));
+            // PR 662 review: a report of the photo itself can remove that photo's caption (and only that photo's).
+            var photoReport=new Report{Id=Guid.NewGuid(),CaseId=other.Id,ReporterAccountId=reporter,SubjectAccountId=subject,SubjectType=ReportSubject.Photo,
+                SubjectRef=captioned.Id.ToString(),CategoryId=category,CreatedAt=now.AddMonths(-27)};
+            var otherPhoto=new MediaItem{Id=Guid.NewGuid(),AccountId=subject,Status=MediaStatus.Passed,CreatedAt=now.AddMonths(-28),Caption="Fictional other caption"};
+            db.Reports.Add(photoReport);db.MediaItems.Add(otherPhoto);await db.SaveChangesAsync();
+            check("a photo report can remove that photo's caption",await Accepted(Copy("photo-caption",$"'{captioned.Id}'",other.Id.ToString(),photoReport.Id.ToString())));
+            check("a photo report can't remove another photo's caption",await Refused(Copy("photo-caption",$"'{otherPhoto.Id}'",other.Id.ToString(),photoReport.Id.ToString())));
+            check("a photo report can't remove profile text",await Refused(Copy("profile-detail","'occupation'",other.Id.ToString(),photoReport.Id.ToString())));
             check("a detail that isn't free text is refused",await Refused(Copy("profile-detail","'smoking'",other.Id.ToString(),otherReport.Id.ToString())));
             check("a profile-detail removal needs its detail",await Refused(Copy("profile-detail","NULL",other.Id.ToString(),otherReport.Id.ToString())));
             check("a caption of someone else's or no photo is refused",await Refused(Copy("photo-caption",$"'{Guid.NewGuid()}'",other.Id.ToString(),otherReport.Id.ToString())));

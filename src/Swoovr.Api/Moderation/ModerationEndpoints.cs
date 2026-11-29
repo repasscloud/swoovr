@@ -209,7 +209,8 @@ public static class ModerationEndpoints
                 if (subject is not null)
                 {
                     retainedMedia.Add(photo.Id);
-                    snapshot = new { subject.DisplayName, Photo = photo.Id, PhotoSha256 = Convert.ToHexStringLower(photo.Sha256) };
+                    // D463 (PR 662 review): the caption the reporter saw, kept with the photo.
+                    snapshot = new { subject.DisplayName, Photo = photo.Id, PhotoSha256 = Convert.ToHexStringLower(photo.Sha256), photo.Caption };
                 }
             }
         }

@@ -8,7 +8,8 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
     /// <summary>
     /// D463 (#448, #569, #570): free-text profile details and photo captions are screened like About me and can be removed by
     /// staff. Adds each value's text-review revision, the caption, and the removal's target (the detail id or the photo). The
-    /// guard accepts "profile-detail" (a free-text detail id) and "photo-caption" (a photo of the reported member), keeps the
+    /// guard accepts "profile-detail" (a free-text detail id) and "photo-caption" (a photo of the reported member, from a
+    /// profile report or a report of that photo), keeps the
     /// target immutable, and refuses a target on every other field. Every other rule stays as in LocationMessageRemoval,
     /// which Down restores.
     /// </summary>
@@ -79,7 +80,8 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                 AND ((NEW.field='about' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
                   OR (NEW.field='profile-detail' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
                     AND NEW.target IN ('ideal-first-date','deal-breakers','favourite-music','favourite-films','favourite-tv','occupation','communication-boundaries'))
-                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
+                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL
+                    AND (r.subject_type IN ('Profile','Bot') OR (r.subject_type='Photo' AND lower(r.subject_ref)=NEW.target))
                     AND EXISTS(SELECT 1 FROM media_items i WHERE i.id::text=NEW.target AND i.account_id=NEW.subject_account_id))
                   OR (NEW.field='mode-about' AND NEW.mode_id IN ('dating','friends','activities','business') AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
                   OR (NEW.field='picture-text' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))

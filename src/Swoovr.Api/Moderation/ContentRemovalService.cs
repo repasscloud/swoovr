@@ -84,7 +84,9 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         }
         else
         {
-            if(report.SubjectType is not(ReportSubject.Profile or ReportSubject.Bot)||profile is null)throw Refuse(409,"profile-not-in-report");
+            // D463 (PR 662 review): a reported photo's caption can be removed from that photo report too.
+            var reportedPhoto=report.SubjectType==ReportSubject.Photo&&request.Field=="photo-caption"&&Guid.TryParse(report.SubjectRef,out var reportedId)&&reportedId.ToString("D")==request.Target;
+            if(report.SubjectType is not(ReportSubject.Profile or ReportSubject.Bot)&&!reportedPhoto||profile is null)throw Refuse(409,"profile-not-in-report");
             await db.Entry(profile).ReloadAsync(token);
             if(request.Field=="mode-about")
             {
@@ -187,6 +189,9 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
                 foreach(var c in await db.MediaItems.AsNoTracking().Where(i=>i.AccountId==subject&&i.RemovedAt==null&&i.Caption!=null).OrderByDescending(i=>i.CreatedAt).Select(i=>new{i.Id,i.Caption}).Take(20).ToListAsync(token))
                     Add("photo-caption",null,null,c.Caption,c.Id.ToString("D"),"Photo caption");
             }
+            // D463 (PR 662 review): a photo report offers that photo's caption.
+            else if(report.SubjectType==ReportSubject.Photo&&Guid.TryParse(report.SubjectRef,out var photoRef))
+                Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),"Photo caption");
             else if(report.SubjectType is ReportSubject.Message or ReportSubject.Conversation)
             {
                 var snapshots=await db.CaseEvidence.AsNoTracking().Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")).ToListAsync(token);
