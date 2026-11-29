@@ -47,6 +47,13 @@ public static class ProfileAttributeEndpoints
                     return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose where to show it from the modes this detail can appear in.");
                 default: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose one of the options for this detail.");
             }
+            // D464 (#450): at most three prompts answered; changing an answer you already have is always fine.
+            if (existing is null && ProfileAttributes.Find(id)!.Category == "prompts")
+            {
+                var prompts = ProfileAttributes.All.Where(a => a.Category == "prompts").Select(a => a.Id).ToList();
+                if (await db.ProfileAttributeValues.CountAsync(v => v.AccountId == me && prompts.Contains(v.AttributeId), cancellationToken) >= ProfileAttributes.MaxPrompts)
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.ProfilePromptLimit, $"Answer up to {ProfileAttributes.MaxPrompts} prompts. Remove one to answer another.");
+            }
             if (existing is null)
                 db.ProfileAttributeValues.Add(existing = new ProfileAttributeValue { AccountId = me, AttributeId = id });
             // D463: changed free text is screened like About me, in the same transaction (TextHarmQueue); publishing only isn't.

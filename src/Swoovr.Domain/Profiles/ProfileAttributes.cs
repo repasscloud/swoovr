@@ -51,6 +51,8 @@ public static class ProfileAttributes
     /// <summary>Raised when options or details change; stored with each value so older answers stay readable.</summary>
     public const int Version = 1;
     public const int MaxMulti = 12;
+    /// <summary>D464 (#450): at most this many prompts answered, each up to PromptMax characters.</summary>
+    public const int MaxPrompts = 3, PromptMax = 300;
     public static readonly IReadOnlyList<string> AllModes = ["dating", "friends", "activities", "business"];
     private static readonly IReadOnlyList<string> Social = ["dating", "friends", "activities"];
     private static readonly IReadOnlyList<string> DatingOnly = ["dating"];
@@ -74,7 +76,7 @@ public static class ProfileAttributes
     /// <summary>Categories in display order, with their headings.</summary>
     public static readonly IReadOnlyList<(string Id, string Label)> Categories =
     [
-        ("appearance", "Appearance"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
+        ("prompts", "Prompts"), ("appearance", "Appearance"), ("lifestyle", "Lifestyle"), ("family", "Family and home"), ("relationships", "Relationships and dating"),
         ("personality", "Personality"), ("interests", "Interests"), ("background", "Culture and languages"), ("work", "Education and work"),
         ("beliefs", "Beliefs and values"), ("astrology", "Astrology"), ("communication", "Communication"), ("availability", "Availability"),
         ("accessibility", "Accessibility"),
@@ -97,6 +99,19 @@ public static class ProfileAttributes
     /// <summary>The catalogue, in display order within each category.</summary>
     public static readonly IReadOnlyList<AttributeDefinition> All =
     [
+        // D464 (#450): prompts, free-text answers screened like About me; a member answers at most MaxPrompts of them.
+        FreeText("prompt-weekend", "prompts", "A perfect weekend looks like…", Social, PromptMax),
+        FreeText("prompt-looking-for", "prompts", "I'm looking for someone who…", DatingOnly, PromptMax),
+        FreeText("prompt-green-flag", "prompts", "A green flag for me is…", DatingOnly, PromptMax),
+        FreeText("prompt-ask-me", "prompts", "Ask me about…", AllModes, PromptMax),
+        FreeText("prompt-advice", "prompts", "The best advice I've been given…", AllModes, PromptMax),
+        FreeText("prompt-learning", "prompts", "Right now I'm learning…", AllModes, PromptMax),
+        FreeText("prompt-pleasures", "prompts", "My simple pleasures…", Social, PromptMax),
+        FreeText("prompt-together", "prompts", "Let's do this together…", Social, PromptMax),
+        FreeText("prompt-friends-say", "prompts", "My friends would describe me as…", Social, PromptMax),
+        FreeText("prompt-debate", "prompts", "An opinion I'll happily debate…", Social, PromptMax),
+        FreeText("prompt-best-at", "prompts", "At work, I'm best at…", ["business"], PromptMax),
+        FreeText("prompt-collaborate", "prompts", "I'd love to collaborate on…", ["business"], PromptMax),
         // Appearance (identity details — age, gender, pronouns, orientation — stay in their own model, D138).
         new("height", "appearance", "Height", AttributeKind.Measure, [], AllModes, Min: 120, Max: 230, Unit: "cm"),
         new("weight", "appearance", "Weight", AttributeKind.Measure, [], Social, Sensitive: true, Min: 30, Max: 300, Unit: "kg"),

@@ -242,6 +242,8 @@ public static class ProblemCodes
     public const string UnknownProfileDetail = "unknown-profile-detail", InvalidProfileDetail = "invalid-profile-detail";
     /// <summary>D463: free text (a profile detail or a photo caption) with a phone number, email address, link or handle.</summary>
     public const string ProfileTextContact = "profile-text-contact";
+    /// <summary>D464 (#450): a fourth prompt answer; remove one first.</summary>
+    public const string ProfilePromptLimit = "profile-prompt-limit";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>

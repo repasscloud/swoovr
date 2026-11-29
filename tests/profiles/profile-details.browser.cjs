@@ -91,6 +91,16 @@ const ADELAIDE = 2078025;
     assert.equal((await put('ben', 'occupation', 'Fictional paramedic', ['friends'])).status, 200);
     assert.notEqual(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'new text: a new revision'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
+    // D464 (#450): prompts are free-text details; three answers at most, and changing one you have is always fine.
+    for (const [prompt, text] of [['prompt-ask-me', 'Fictional bread baking'], ['prompt-advice', 'Fictional: be kind'], ['prompt-weekend', 'Fictional long walks']])
+      assert.equal((await put('ben', prompt, text, ['friends'])).status, 200);
+    assert.deepEqual(code(await put('ben', 'prompt-debate', 'Fictional pineapple pizza', ['friends'])), [409, 'profile-prompt-limit']); pass();
+    assert.equal((await put('ben', 'prompt-advice', 'Fictional: be kinder', ['friends'])).status, 200, 'editing one already answered'); pass();
+    const prompted = detailsIn((await call(tk.ana, `/api/profiles/${pid.ben}?mode=friends`)).body, 'friends').filter(d => d.category === 'prompts');
+    assert.deepEqual(prompted.map(d => [d.label, d.values[0]]), [['A perfect weekend looks like…', 'Fictional long walks'], ['Ask me about…', 'Fictional bread baking'],
+      ["The best advice I've been given…", 'Fictional: be kinder']], 'question and answer, in catalogue order'); pass();
+    assert.equal((await call(tk.ben, '/api/me/profile-attributes/prompt-weekend', { method: 'DELETE' })).status, 200);
+    assert.equal((await put('ben', 'prompt-debate', 'Fictional pineapple pizza', ['friends'])).status, 200, 'room again after removing one'); pass();
     // D463 (#569): captions are validated before anything else and only for the member's own photos.
     const caption = (photo, text) => call(tk.ben, `/api/me/photos/${photo}/caption`, { method: 'PUT', body: { caption: text } });
     assert.deepEqual(code(await caption(crypto.randomUUID(), 'see www.example.com')), [400, 'profile-text-contact']); pass();
