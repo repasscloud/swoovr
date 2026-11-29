@@ -144,6 +144,10 @@ public static class VerificationEndpoints
             Audit.Record(db, now, profile.AccountId, "account", result == DobCorrectionResult.Verified ? "dob.verified" : "dob.review-opened", "account",
                 profile.AccountId.ToString(), "correction");
             if (result == DobCorrectionResult.ManualReview) await OpenReviewAsync(db, profile.AccountId, attempt.Id, DobCorrectionPolicy.CorrectionReason(decision), now, cancellationToken);
+            // D480 (PR 700 review): a matched correction closes the review, so ID Verified counts again and founding
+            // eligibility (D130) starts now, not at the next profile save or daily run. Uses this request's account status.
+            else if (FounderEligibility.Stamp(profile, current!.Account!.Status, now))
+                Audit.Record(db, now, null, "system", "founder.eligible", "account", profile.AccountId.ToString());
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             if(age.LocksAccount)return Problem(403,ProblemCodes.AccountLocked,"This account is locked.");
