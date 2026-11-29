@@ -12,6 +12,14 @@
     @if (catalogue is null) { <p role="status">Loading…</p> }
     else
     {
+        @* Issue 451 (#448 §8): private, gentle suggestions for the member only. No score, no percentage, no pressure; they go
+           away once the member does it, and nothing here reaches anyone else or discovery. *@
+        @if (Suggestions() is { Count: > 0 } ideas)
+        {
+            <ul class="profile-suggestions" aria-label="Suggestions, only you see these" data-profile-suggestions="@ideas.Count">
+                @foreach (var idea in ideas) { <li data-profile-suggestion="@idea.Id"><Icon Name="sparkles" Size="16" /><span>@idea.Text</span></li> }
+            </ul>
+        }
         @foreach (var category in catalogue.Categories)
         {
             var details = catalogue.Details.Where(d => d.Category == category.Id).ToList();
@@ -140,6 +148,18 @@
     }
 
     private void Fold(string id) { if (!expanded.Remove(id)) expanded.Add(id); }
+    /// <summary>Issue 451: at most two private ideas, each gone once done.</summary>
+    private List<(string Id, string Text)> Suggestions()
+    {
+        if (catalogue is null) return [];
+        var ideas = new List<(string, string)>();
+        bool Answered(string category) => catalogue.Details.Any(d => d.Category == category && values.ContainsKey(d.Id));
+        if (catalogue.Categories.Any(c => c.Id == "prompts") && !Answered("prompts") && !Answered("interests"))
+            ideas.Add(("start", "If you'd like, answer a prompt or add your interests. They give people an easy way to start a conversation."));
+        if (values.Count > 0 && values.Values.All(v => v.Modes.Count == 0))
+            ideas.Add(("publish", "You've saved details that aren't shown to anyone yet. Choose where each one shows, or keep them private."));
+        return ideas;
+    }
     private string ModeLabel(string id) => AllModes.FirstOrDefault(m => m.Id == id).Label ?? id;
     private static string? Single(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.String ? v.Value.GetString() : null;
     private static List<string> Multi(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.Array ? v.Value.EnumerateArray().Select(e => e.GetString()!).ToList() : [];
