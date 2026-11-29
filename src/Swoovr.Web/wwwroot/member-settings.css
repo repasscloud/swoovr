@@ -131,6 +131,8 @@
 .me-stack { display: grid; gap: 8px; }
 .me-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .button.me-pill-button { display: inline-flex; width: auto; min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: .875rem; white-space: nowrap; }
+/* PR 647 review: a label that names a person can be long; let it wrap inside the button rather than overflow on a phone. */
+.button.me-pill-button.me-pill-wrap { white-space: normal; text-align: left; max-width: 100%; height: auto; padding-block: 8px; line-height: 1.3; border-radius: 20px; }
 .me-two-col { display: grid; gap: 16px; align-items: start; }
 /* Issue 416: Privacy & safety cards in a 2×2 grid; cards in a row stretch to the same height. */
 .me-safety-grid { display: grid; gap: 16px; align-items: stretch; }
@@ -144,6 +146,31 @@
   .me-explicit-modes > .ph-switch-row:nth-child(2) { border-top: 0; }
 }
 .me-col { display: grid; gap: 16px; min-width: 0; }
+/* Issue 641: I'm meeting someone. Trusted contacts beside the emergency country and tips, the new session wide below;
+   form fields keep their own spacing (.stack has no layout here) and pair up when the card is wide enough. */
+.me-meeting-grid { display: grid; gap: 16px; align-items: stretch; }
+.me-meeting-grid > .me-col { align-content: start; }
+.me-meeting-message { margin: 0; }
+.me-form { display: grid; gap: 14px; }
+.me-form h3, .me-meeting-after h3 { font: 700 1rem/1.3 var(--font); margin: 0; }
+.me-form fieldset { margin: 0; display: grid; gap: 4px; }
+.me-form-grid { display: grid; gap: 14px 16px; align-items: center; }
+.me-meeting-contacts .me-items { margin-bottom: 8px; }
+.me-meeting-contact-form { margin-top: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.me-meeting-tips { margin: 0 0 8px; padding-left: 20px; display: grid; gap: 6px; font: 400 .875rem/1.5 var(--font); }
+.me-meeting-after-field { margin-top: 10px; }
+.me-meeting-session { display: grid; gap: 12px; }
+.me-meeting-session > * { margin: 0; }
+.me-meeting-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font: 400 .9375rem/1.45 var(--font); }
+.me-meeting-emergency { display: grid; gap: 6px; justify-items: start; }
+.me-meeting-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.me-meeting-extra .field { flex: 1 1 240px; }
+.me-meeting-after { padding: 16px; border-radius: 14px; background: var(--soft); color: var(--softText); }
+@container me-card (min-width: 560px) { .me-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container me-page (min-width: 720px) {
+  .me-meeting-grid { grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr); gap: 20px; }
+  .me-meeting-new { grid-column: 1 / -1; }
+}
 @container me-page (min-width: 720px) {
   .me-two-col { grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 20px; }
   .me-safety-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "serious meeting" "resources privacy"; gap: 20px; }
@@ -205,6 +232,13 @@
 .me-links .icon { color: var(--muted); transition: transform .2s var(--ease); }
 .me-links a:hover .icon { color: var(--text); transform: translateX(3px); }
 .me-links a:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* Issue 642: Need help? rows on Account standing: a leading icon, the label over a one-line hint, then the chevron. */
+.me-help-links a { justify-content: flex-start; padding: 12px 0; }
+.me-help-links li:first-child a { padding-top: 4px; }
+.me-help-links a > .icon:first-child { flex: none; }
+.me-help-links a:hover > .icon:first-child { transform: none; }
+.me-help-text { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.me-help-text .me-meta { font-weight: 400; overflow-wrap: anywhere; }
 /* People you've dealt with */
 .me-toolbar { display: grid; gap: 12px; margin-bottom: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
 .me-toolbar-row { display: grid; gap: 12px; }

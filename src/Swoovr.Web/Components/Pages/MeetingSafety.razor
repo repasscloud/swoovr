@@ -1,7 +1,10 @@
 @page "/me/meeting-safety"
+@* Issue 641: I'm meeting someone sits inside the settings shell under Privacy & safety, laid out like /me/safety. *@
 <PageTitle>Meeting safety — Swoovr</PageTitle>
-<div class="column">
+<SettingsShell Current="privacy">
+<div class="reading-page me-page">
 @if(HttpContext.User.Identity?.IsAuthenticated==true){<Swoovr.Web.Client.Moderation.MeetingSafetyPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender:false)"/>}
-else{<div class="page-heading"><h1>Meeting safety</h1><p>@MeetingSafetyText.Disclaimer</p></div><a class="primary-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a><a class="link" href="/safety">Safety &amp; Support</a>}
+else{<div class="page-heading"><h1>Meeting safety</h1><p>@MeetingSafetyText.Disclaimer</p></div><p class="account-actions"><a class="primary-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a> <a class="link" href="/safety">Safety &amp; Support</a></p>}
 </div>
+</SettingsShell>
 @code{[CascadingParameter]private HttpContext HttpContext{get;set;}=default!;}

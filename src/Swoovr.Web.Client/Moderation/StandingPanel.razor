@@ -97,11 +97,12 @@
             <div class="me-col">
                 <section class="me-card" aria-labelledby="help-heading" data-standing-support>
                     <h2 class="me-card-title" id="help-heading">Need help?</h2>
-                    <div class="me-stack">
-                        <a class="button" href="@SupportTicketText.MemberPath" data-support-web>Contact support</a>
-                        <a class="button button-secondary" href="@("mailto:" + StandingText.SupportEmail)" data-support-email>Email @StandingText.SupportEmail</a>
-                        <a class="button button-secondary" href="/me/notices">Notices and reports</a>
-                    </div>
+                    @* Issue 642: compact link rows (icon, label, one-line hint, chevron) like Safety resources, not stacked buttons. *@
+                    <ul class="me-links me-help-links">
+                        <li><a href="@SupportTicketText.MemberPath" data-support-web><Icon Name="chat" Size="20" /><span class="me-help-text"><span class="me-help-label">Contact support</span><span class="me-meta">Send our team a message</span></span><Icon Name="arrow-right" Size="18" /></a></li>
+                        <li><a href="@("mailto:" + StandingText.SupportEmail)" data-support-email><Icon Name="mail" Size="20" /><span class="me-help-text"><span class="me-help-label">Email support</span><span class="me-meta">@StandingText.SupportEmail</span></span><Icon Name="arrow-right" Size="18" /></a></li>
+                        <li><a href="/me/notices" data-support-notices><Icon Name="bell" Size="20" /><span class="me-help-text"><span class="me-help-label">Notices and reports</span><span class="me-meta">Decisions and report updates</span></span><Icon Name="arrow-right" Size="18" /></a></li>
+                    </ul>
                 </section>
             </div>
         </div>
