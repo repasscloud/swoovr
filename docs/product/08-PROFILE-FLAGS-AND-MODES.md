@@ -2,6 +2,8 @@
 
 Status: **PLANNED**, owner direction 23 October 2026. Nothing here is implemented beyond the badge visuals listed under [Current state](#current-state). The profile itself is still being defined; this document records what is decided so far and what is open, so profile work starts from it. Update it on `main` as the profile and modes are settled.
 
+What each badge means, who earns it, what removes it and where it shows, as built: [Badges](BADGES.md) (#451 audit, 29 November 2026).
+
 ## Who versus what
 
 CONFIRMED, owner 23 October 2026 (D55):
