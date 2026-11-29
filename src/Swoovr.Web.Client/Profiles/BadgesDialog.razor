@@ -4,7 +4,7 @@
 <MemberDialog Kind="badges" Title="What badges mean" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus">
     <h3 class="person-subhead">@Name has</h3>
     <ul class="badge-list" data-badges-held>
-        @foreach (var badge in Badges) { @Row(badge.Badge, badge.CheckedAt) }
+        @foreach (var badge in AccountText.CardBadges(Badges)) { @Row(badge.Badge, badge.CheckedAt) }
     </ul>
     @if (AccountText.OtherBadges(Badges) is { Count: > 0 } others)
     {

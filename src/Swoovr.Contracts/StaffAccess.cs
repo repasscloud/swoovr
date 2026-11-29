@@ -26,6 +26,7 @@ public sealed record StaffRevokeRequest(string? Reason);
 public sealed record StaffRevokeResult(int RolesRemoved, int GrantsRevoked, bool KeycloakSignedOut);
 
 /// <summary>Live application permissions for the current staff workspace. No provider roles or credentials.</summary>
-/// <summary><c>AccountId</c> is the signed-in staff account, so Admin can link to "your staff account" (#347).</summary>
+/// <summary><c>AccountId</c> is the signed-in staff account, so Admin can link to "your staff account" (#347). NameReviewsWaiting
+/// (#689) counts the open name reviews an Admin can decide; members still to act on their name aren't in it.</summary>
 public sealed record StaffWorkspace(bool Business, bool MemberOperations, bool Administration, bool Legal, bool Root, Guid? AccountId = null, int? DobReviewsWaiting = null, int? EscalationsWaiting = null,
-    int? PhotoVerifiedWaiting = null);
+    int? PhotoVerifiedWaiting = null, int? NameReviewsWaiting = null);

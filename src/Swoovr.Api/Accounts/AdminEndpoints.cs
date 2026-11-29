@@ -32,9 +32,11 @@ public static class AdminEndpoints
             var escalations = administration ? await EscalationEndpoints.VisibleTo(accounts.Db!, current.Account.Id).CountAsync(e => e.ResolvedAt == null, token) : (int?)null;
             // D461 (#643): Photo Verified requests this staff member can decide, for the navigation and the overview.
             var photoVerified = administration || support ? (await PhotoVerificationEndpoints.SummaryAsync(accounts.Db!, current.Account.Id, token)).Waiting : (int?)null;
+            // Issue 689: the open name reviews an Admin can decide (the Name changes queue), like the date of birth count.
+            var nameReviews = administration ? await accounts.Db!.NameChangeReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified)) : Results.Forbid();
+                    photoVerified, nameReviews)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -308,7 +310,7 @@ public static class AdminEndpoints
         });
 
         // D40: support or an admin can confirm a member is an adult. This also lifts an
-        // under-18 lock, so it needs a sign-in within the last 15 minutes.
+        // under-18 lock, so it needs a recent sign-in (D481: 2 hours for Admin and Trust & Safety, 4 hours for Support).
         admin.MapPost("/accounts/{id:guid}/adult-override", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
@@ -332,14 +334,17 @@ public static class AdminEndpoints
         // Q11 (D108): official bots are classified by an admin, never self-declared, and appear only in the modes an
         // admin authorised for each bot. Staff affiliation is a revocable credential on an ordinary member account; it
         // grants no role. All three are audited with ids and machine values only.
+        // D483: each bot route also needs a recent sign-in for a change and no conflict of interest (BotEndpoints.GateAsync).
         admin.MapPut("/accounts/{id:guid}/bot", async (Guid id, BotClassificationRequest request, ClaimsPrincipal user, AccountResolver accounts,
             TimeProvider clock, CancellationToken cancellationToken) =>
         {
-            var (current, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            var (current, denied) = await BotEndpoints.GateAsync(user, accounts, id, true, clock, cancellationToken);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
             if (profile is null) return Results.NotFound();
+            if (profile.Bot && !request.Bot && await db.Accounts.FindAsync([id], cancellationToken) is { } created && BotProfiles.WithoutSignIn(created))
+                return Problem(StatusCodes.Status409Conflict, ProblemCodes.BotProfileWithoutSignIn, "A bot profile created without sign-in stays a bot.");
             if (profile.Bot != request.Bot)
             {
                 var now = clock.GetUtcNow();
@@ -361,9 +366,9 @@ public static class AdminEndpoints
             return Results.NoContent();
         });
 
-        admin.MapGet("/accounts/{id:guid}/bot-modes", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        admin.MapGet("/accounts/{id:guid}/bot-modes", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
-            var (_, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            var (_, denied) = await BotEndpoints.GateAsync(user, accounts, id, false, clock, cancellationToken);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             if (await db.MemberProfiles.FindAsync([id], cancellationToken) is not { Bot: true })
@@ -374,7 +379,7 @@ public static class AdminEndpoints
         admin.MapPut("/accounts/{id:guid}/bot-modes", async (Guid id, BotModesRequest request, ClaimsPrincipal user, AccountResolver accounts,
             TimeProvider clock, CancellationToken cancellationToken) =>
         {
-            var (current, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            var (current, denied) = await BotEndpoints.GateAsync(user, accounts, id, true, clock, cancellationToken);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             if (await db.MemberProfiles.FindAsync([id], cancellationToken) is not { Bot: true })
@@ -388,6 +393,8 @@ public static class AdminEndpoints
             db.BotModeAuthorisations.RemoveRange(existing.Where(b => !wanted.Contains(b.ModeId)));
             db.BotModeAuthorisations.AddRange(wanted.Where(m => existing.All(b => b.ModeId != m))
                 .Select(m => new BotModeAuthorisation { AccountId = id, ModeId = m, AuthorisedAt = now, AuthorisedBy = current!.Account!.Id }));
+            if (await db.Accounts.FindAsync([id], cancellationToken) is { } account && BotProfiles.WithoutSignIn(account))
+                await BotEndpoints.FollowAuthorisationAsync(db, id, wanted, now, cancellationToken);
             Audit.Record(db, now, current!.Account!.Id, "account", "bot.modes-authorised", "account", id.ToString(), string.Join(",", wanted.Order()));
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(new BotModesView(wanted.Order().ToList()));

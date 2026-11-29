@@ -16,7 +16,9 @@ static partial class PhotoGuardChecks
         {
             ("src/Swoovr.Web.Client/Profiles/PersonPanel.razor", 3),        // the main photo, the thumbnails and the +N slot's dimmed photo (issue 638)
             ("src/Swoovr.Web.Client/Profiles/PersonPhotoViewer.razor", 1),  // the viewer
-            ("src/Swoovr.Web.Client/Messaging/ConversationPanel.razor", 4), // chat photos, adult chat photos and the sender's own in its dialog (issue 546), and the header thumbnail (issue 542)
+            ("src/Swoovr.Web.Client/Messaging/ConversationPanel.razor", 5), // chat photos, adult chat photos (shown in the viewer's button or hidden, issue 685) and the sender's own in its dialog (issue 546), and the header thumbnail (issue 542)
+            ("src/Swoovr.Web.Client/Messaging/SharedAlbumPanel.razor", 2),  // a shared album's photo, shown (a viewer button, issue 676) or hidden
+            ("src/Swoovr.Web.Client/UI/PhotoLightbox.razor", 2),            // the viewer's photo and its thumbnails (issues 676, 685)
         })
         {
             var images = ImagePattern().Matches(File.ReadAllText(Path.Combine(root, file))).Select(m => m.Value).ToList();
@@ -38,7 +40,7 @@ static partial class PhotoGuardChecks
         var rule = Regex.Match(css, @"\[data-photo-guard\]\s*\{([^}]*)\}");
         if (!rule.Success || !rule.Groups[1].Value.Contains("user-select: none") || !rule.Groups[1].Value.Contains("-webkit-touch-callout: none"))
             throw new Exception("Photo guard CSS (user-select, -webkit-touch-callout) is missing.");
-        Console.WriteLine($"PASS photo save deterrent (issue 467): {count} photo images guarded (profile gallery, viewer, chat, Explore card) and the CSS rule; source-level, the person-profile browser suite checks behaviour.");
+        Console.WriteLine($"PASS photo save deterrent (issue 467): {count} photo images guarded (profile gallery, viewers, chat, shared albums, Explore card) and the CSS rule; source-level, the person-profile browser suite checks behaviour.");
     }
 
     [GeneratedRegex("<img\\b[^>]*>", RegexOptions.Singleline)] private static partial Regex ImagePattern();

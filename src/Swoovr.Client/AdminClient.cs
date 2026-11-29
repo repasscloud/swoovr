@@ -150,6 +150,28 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<bool>> StaffAffiliationAsync(Guid id, bool active, string? reasonCode = null, CancellationToken cancellationToken = default) =>
         ActionAsync(HttpMethod.Put, $"api/admin/accounts/{id}/staff-affiliation", new StaffAffiliationRequest(active, reasonCode), cancellationToken);
 
+    // Official bots (Q11, D108, D125) and D483 (#683): Admin → Bots and the account page's Bot section. Admin only; changes need a
+    // recent sign-in with MFA, and a conflict of interest refuses them.
+    public Task<ApiResult<List<BotProfileView>>> BotsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<BotProfileView>>(HttpMethod.Get, "api/admin/bots", null, cancellationToken);
+    public Task<ApiResult<BotProfileView>> CreateBotProfileAsync(BotProfileRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<BotProfileView>(HttpMethod.Post, "api/admin/bots", request, cancellationToken);
+    public Task<ApiResult<BotStateView>> BotStateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotStateView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot", null, cancellationToken);
+    public Task<ApiResult<bool>> ClassifyBotAsync(Guid id, bool bot, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Put, $"api/admin/accounts/{id}/bot", new BotClassificationRequest(bot), cancellationToken);
+    public Task<ApiResult<BotModesView>> BotModesAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotModesView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot-modes", null, cancellationToken);
+    public Task<ApiResult<BotModesView>> SetBotModesAsync(Guid id, IReadOnlyList<string> modes, CancellationToken cancellationToken = default) =>
+        SendAsync<BotModesView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-modes", new BotModesRequest(modes), cancellationToken);
+    public Task<ApiResult<BotMarketsView>> BotMarketsAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotMarketsView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot-markets", null, cancellationToken);
+    public Task<ApiResult<BotMarketsView>> SetBotMarketsAsync(Guid id, IReadOnlyList<string> markets, CancellationToken cancellationToken = default) =>
+        SendAsync<BotMarketsView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-markets", new BotMarketsRequest(markets), cancellationToken);
+    /// <summary>The market registry (D125, D146), for choosing a bot's markets. Admin only.</summary>
+    public Task<ApiResult<List<MarketAdminView>>> MarketsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<MarketAdminView>>(HttpMethod.Get, "api/admin/markets", null, cancellationToken);
+
     // #190 account detail (D322, D323).
     public Task<ApiResult<AccountPermissionsView>> AccountPermissionsAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<AccountPermissionsView>(HttpMethod.Get, $"api/admin/accounts/{id}/permissions", null, cancellationToken);
@@ -225,8 +247,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<SiteBannerView>(HttpMethod.Post, $"api/admin/site-banners/{id}/{(on ? "enable" : "disable")}", null, cancellationToken);
 
     /// <summary>Issue 456 (D403): the member's Didit decision, read live with a recorded purpose (Admin with didit-decision-open access).</summary>
-    public Task<ApiResult<StaffDiditDecision>> DiditDecisionAsync(Guid accountId, string? purpose, Guid? reviewId = null, string? reason = null, CancellationToken cancellationToken = default) =>
-        SendAsync<StaffDiditDecision>(HttpMethod.Post, $"api/admin/accounts/{accountId}/didit-decision", new DiditDecisionRequest(purpose, reviewId, reason), cancellationToken);
+    public Task<ApiResult<StaffDiditDecision>> DiditDecisionAsync(Guid accountId, string? purpose, Guid? reviewId = null, string? reason = null, CancellationToken cancellationToken = default,
+        Guid? nameReviewId = null) =>
+        SendAsync<StaffDiditDecision>(HttpMethod.Post, $"api/admin/accounts/{accountId}/didit-decision", new DiditDecisionRequest(purpose, reviewId, reason, nameReviewId), cancellationToken);
 
     /// <summary>Issue 488 (D413): the member's ID document for an open date of birth review (Admin with id-image-open access).</summary>
     public Task<ApiResult<StaffIdImages>> IdImagesAsync(Guid accountId, Guid reviewId, string? reason, string? detail, CancellationToken cancellationToken = default) =>
@@ -241,6 +264,9 @@ public sealed partial class AdminClient(HttpClient transport)
     /// <summary>Q125 A (D317): registered name changes by ID-verified members (open queue, or recent history).</summary>
     public Task<ApiResult<List<NameReviewView>>> NameReviewsAsync(bool open = true, CancellationToken cancellationToken = default) =>
         SendAsync<List<NameReviewView>>(HttpMethod.Get, open ? "api/admin/name-reviews" : "api/admin/name-reviews?open=false", null, cancellationToken);
+    /// <summary>Issue 689: members whose name differs from their approved ID and who haven't acted on it yet (Admin).</summary>
+    public Task<ApiResult<List<NameCorrectionWaitingView>>> NameCorrectionsWaitingAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<NameCorrectionWaitingView>>(HttpMethod.Get, "api/admin/name-reviews/waiting-for-member", null, cancellationToken);
     public Task<ApiResult<NameReviewView>> ResolveNameReviewAsync(Guid id, string outcome, string reason, CancellationToken cancellationToken = default) =>
         SendAsync<NameReviewView>(HttpMethod.Post, $"api/admin/name-reviews/{id}/resolve", new NameReviewDecision(outcome, reason), cancellationToken);
     public Task<ApiResult<DobReviewView>> ResolveDobReviewAsync(Guid id, string outcome, string reason, DateTimeOffset? changedAt = null, CancellationToken cancellationToken = default) =>

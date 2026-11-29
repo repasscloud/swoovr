@@ -24,5 +24,19 @@ public static class PolicyEndpoints
             var accepted=await policies.AcceptAsync(current!.Account!.Id,request,token);
             return accepted is null?AccountEndpoints.Problem(400,ProblemCodes.InvalidRequest,"Explicitly accept the exact currently required approved version."):Results.Ok(accepted);
         }).RequireAuthorization();
+        // D474 (#663): acknowledging the Privacy Notice in force (a setup step, after account setup).
+        app.MapGet("/api/me/privacy-notice",async(ClaimsPrincipal user,AccountResolver accounts,PrivacyNoticeService notice,HttpContext context,CancellationToken token)=>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            var(current,denied)=await AccountEndpoints.MemberAsync(user,accounts,token,ageGateExempt:true,phoneExempt:true,policyExempt:true,registeredNamesExempt:true);
+            return denied??Results.Ok(await notice.StateAsync(current!.Account!.Id,token));
+        }).RequireAuthorization();
+        app.MapPost("/api/me/privacy-notice/acknowledge",async(PrivacyNoticeAcknowledgement request,ClaimsPrincipal user,AccountResolver accounts,PrivacyNoticeService notice,HttpContext context,CancellationToken token)=>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            var(current,denied)=await AccountEndpoints.MemberAsync(user,accounts,token,ageGateExempt:true,phoneExempt:true,policyExempt:true,registeredNamesExempt:true);if(denied is not null)return denied;
+            var state=await notice.AcknowledgeAsync(current!.Account!.Id,request.Version,token);
+            return state is null?AccountEndpoints.Problem(400,ProblemCodes.InvalidRequest,"Acknowledge the Privacy Notice version in force."):Results.Ok(state);
+        }).RequireAuthorization();
     }
 }

@@ -33,7 +33,8 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
             if(user is null||!await MfaElevationService.HasAsync(current,user,Db,accounts.Services.GetRequiredService<IConfiguration>(),clock.GetUtcNow(),ct))return false;
         }
         var capability=group switch {TicketingPolicy.Legal=>StaffAccessPolicy.TicketLegal,"Privacy & Data Protection"=>StaffAccessPolicy.TicketPrivacy,"Security"=>StaffAccessPolicy.TicketSecurity,_=>StaffAccessPolicy.TicketRestricted};
-        return current.RecentlyAuthenticated(clock.GetUtcNow())&&await StaffAccessEndpoints.GrantAsync(Db,Me,capability,clock.GetUtcNow(),ct) is not null;
+        // D327 keeps 15 minutes here; D481's role windows don't widen it.
+        return current.RecentlyAuthenticatedWithin(clock.GetUtcNow(),RecentSignInPolicy.SensitiveQueue)&&await StaffAccessEndpoints.GrantAsync(Db,Me,capability,clock.GetUtcNow(),ct) is not null;
     }
     private async Task<(SupportActor Actor,SupportDirectory Directory)> FactsAsync(CancellationToken ct)
     {

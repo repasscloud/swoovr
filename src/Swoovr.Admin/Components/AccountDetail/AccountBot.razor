@@ -1,0 +1,116 @@
+@inject AdminClient Admin
+@* Issue 683 (D483): the official bot controls on one account, Admin only. Mark or unmark the account as a bot, and choose the
+   connection modes and markets it may be listed in. The API authorises every change: Admin, a recent sign-in with MFA, no
+   conflict of interest, audited. A bot profile created in Admin has no sign-in, so it stays a bot. *@
+<div class="ui-card ad-gap" data-bot-section="@(state?.Bot == true ? "on" : "off")">
+    <div class="ui-card-head"><h2>Official bot</h2>
+        @if (state is { Bot: true }) { <span class="ui-pill" data-tone="quiet" data-bot-sign-in="@(state.SignIn ? "yes" : "no")">@BotText.SignIn(state.SignIn)</span> }
+    </div>
+    @if (Permissions?.Bot != true)
+    {
+        <p class="ui-help">@(Account.Bot ? "This account is an official bot." : "This account isn't an official bot.")</p>
+        <RoleNote />
+    }
+    else if (state is null)
+    {
+        <p class="notice" data-bot-state="unavailable">Bot settings aren't available right now.</p>
+    }
+    else
+    {
+        <div class="ad-switch-row">
+            <button type="button" class="ad-switch" role="switch" aria-checked="@(state.Bot ? "true" : "false")" data-bot-switch="@(state.Bot ? "on" : "off")"
+                    data-dialog-open="bot-classify" disabled="@(state.Bot && !state.SignIn)" aria-describedby="bot-switch-help"><span class="ad-track" aria-hidden="true"></span>Official bot @(state.Bot ? "On" : "Off")</button>
+        </div>
+        <p class="ui-help" id="bot-switch-help">@(state.Bot && !state.SignIn
+            ? "Created in Admin with no sign-in, so it stays a bot. Choose no modes or markets to list it nowhere."
+            : "A bot shows only the bot badge (no staff, Photo, ID or founding badges) and is listed only where you authorise it.")</p>
+        @if (note is not null) { <p class="notice" role="status" data-bot-result="@noteCode">@note</p> }
+        @if (state.Bot)
+        {
+            <form method="post" @formname="bot-modes" @onsubmit="ModesAsync" class="ui-form ad-gap" data-bot-modes="@string.Join(",", state.Modes)">
+                <AntiforgeryToken />
+                <fieldset class="ui-group"><legend>Connection modes</legend>
+                    @foreach (var (id, label) in BotText.Modes)
+                    {
+                        <label class="beta-check"><input type="checkbox" name="modes" value="@id" checked="@state.Modes.Contains(id)" data-bot-mode="@id" /><span>@label</span></label>
+                    }
+                </fieldset>
+                @if (!state.SignIn) { <p class="ui-help">It appears in each mode you choose; it can't switch modes itself.</p> }
+                else { <p class="ui-help">It appears only in modes you choose that it has also switched on itself.</p> }
+                <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="bot-modes">Save modes</button></div>
+            </form>
+            <form method="post" @formname="bot-markets" @onsubmit="MarketsAsync" class="ui-form ad-gap" data-bot-markets="@string.Join(",", state.Markets)">
+                <AntiforgeryToken />
+                <fieldset class="ui-group"><legend>Markets</legend>
+                    <label class="beta-check"><input type="checkbox" name="markets" value="@BotText.Everywhere" checked="@state.Markets.Contains(BotText.Everywhere)" data-bot-market="@BotText.Everywhere" /><span>Every open market</span></label>
+                    @foreach (var market in markets)
+                    {
+                        <label class="beta-check"><input type="checkbox" name="markets" value="@market.Id" checked="@state.Markets.Contains(market.Id)" data-bot-market="@market.Id" /><span>@market.Name <span class="ui-sub">@AccountLabels.Status(market.Status)</span></span></label>
+                    }
+                </fieldset>
+                <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="bot-markets">Save markets</button></div>
+            </form>
+        }
+        <ConfirmDialog Id="bot-classify" FormName="bot-classify" Title="@(state.Bot ? "Unmark as official bot" : "Mark as official bot")" Confirm="@(state.Bot ? "Unmark" : "Mark as bot")" OnSubmit="ClassifyAsync">
+            @* The action shown when the dialog opened goes with the form, so a change made meanwhile never flips it. *@
+            <input type="hidden" name="bot" value="@(state.Bot ? "false" : "true")" />
+            <p class="ui-help">@(state.Bot
+                ? "The bot badge leaves the profile and every mode and market authorisation is removed."
+                : "The profile shows only the bot badge. A Staff badge is turned off. It is listed nowhere until you choose its modes and markets.")</p>
+        </ConfirmDialog>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public AccountAdminSummary Account { get; set; } = null!;
+    [Parameter] public AccountPermissionsView? Permissions { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public Action<(int Status, string? Code, string Done)>? Report { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private BotStateView? state;
+    private List<MarketAdminView> markets = [];
+    private string? note, noteCode;
+
+    // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (Permissions?.Bot != true) return;
+        state = (await Admin.BotStateAsync(Account.Id)).Value;
+        if (state is { Bot: true }) markets = (await Admin.MarketsAsync()).Value ?? [];
+    }
+
+    private List<string> Picked(string name) =>
+        Context?.Request.HasFormContentType == true ? Context.Request.Form[name].Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).Distinct().ToList() : [];
+
+    private async Task ClassifyAsync()
+    {
+        var value = Context?.Request.HasFormContentType == true ? Context.Request.Form["bot"].ToString() : "";
+        if (value is not ("true" or "false")) { await DoneAsync(400, "invalid-request", ""); return; }
+        var bot = value == "true";
+        var r = await Admin.ClassifyBotAsync(Account.Id, bot);
+        await DoneAsync(r.Status, r.Code, bot ? "Marked as an official bot." : "No longer an official bot.");
+    }
+
+    private async Task ModesAsync()
+    {
+        var r = await Admin.SetBotModesAsync(Account.Id, Picked("modes"));
+        await DoneAsync(r.Status, r.Code, "Bot modes saved.");
+    }
+
+    private async Task MarketsAsync()
+    {
+        var r = await Admin.SetBotMarketsAsync(Account.Id, Picked("markets"));
+        await DoneAsync(r.Status, r.Code, "Bot markets saved.");
+    }
+
+    /// <summary>Successes and refusals a sign-in fixes go to the page notice (with "Sign in again"); other refusals show here.</summary>
+    private async Task DoneAsync(int status, string? code, string done)
+    {
+        var ok = status is >= 200 and < 300;
+        if (ok || AdminText.NeedsSignIn(status, code)) Report?.Invoke((status, code, done));
+        else (note, noteCode) = (BotText.Refusal(status, code), code ?? status.ToString());
+        await Changed.InvokeAsync();
+        await LoadAsync();
+    }
+}

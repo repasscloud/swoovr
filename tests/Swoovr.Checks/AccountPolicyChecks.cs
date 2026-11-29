@@ -44,6 +44,12 @@ static class AccountPolicyChecks
         // Badges (D55, D57, D58): one fact each; admin verified never shows or implies ID verified.
         var at = DateTimeOffset.Parse("2026-11-29T00:00:00Z");
         Check("no profile, no badges", BadgePolicy.For(null, at).Count == 0);
+        // D480 (#693): an approved ID under a name or date-of-birth review shows no ID Verified until it's resolved.
+        foreach (var (dob, name) in new[] { (DobCheck.CorrectionNeeded, NameCheck.None), (DobCheck.ManualReview, NameCheck.None), (DobCheck.None, NameCheck.CorrectionNeeded), (DobCheck.None, NameCheck.ManualReview) })
+            Check($"ID Verified hidden during review ({dob}, {name})", BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name }, at).Count == 0
+                && !IdVerificationPolicy.Current(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name })
+                && !ExplicitMediaPolicy.Allowed(new MemberProfile { IdStatus = VerificationStatus.Verified, DobCheck = dob, NameCheck = name }));
+        Check("ID Verified shows once no review is open", BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Verified }, at).Select(b => b.Badge).SequenceEqual([Badge.IdVerified]));
         Check("admin verified has no badge", BadgePolicy.For(new MemberProfile { AdminVerified = true }, at).Count == 0);
         foreach (var status in Enum.GetValues<VerificationStatus>().Where(s => s != VerificationStatus.Verified))
             Check($"ID {status} shows nothing", BadgePolicy.For(new MemberProfile { IdStatus = status, PhotoStatus = status }, at).Count == 0);
@@ -79,10 +85,38 @@ static class AccountPolicyChecks
         Check("Photo verified is gone after its end, before retention runs", !ShowsPhoto(Photo(at), at.AddHours(1)));
         Check("an ended Photo verified leaves the other badges", BadgePolicy.For(new MemberProfile { FoundingMember = true, IdStatus = VerificationStatus.Verified,
             PhotoStatus = VerificationStatus.Verified, PhotoVerifiedUntil = at }, at).Select(b => b.Badge).SequenceEqual([Badge.Founder, Badge.IdVerified]));
+        // A record with no end still reads as current (D476's migration gives every standing manual award an end).
         Check("a manual Photo verified with no end date still shows", ShowsPhoto(Photo(null, manual: true), at.AddYears(5)));
         Check("a manual Photo verified with a past end date doesn't", !ShowsPhoto(Photo(at, manual: true), at));
         Check("PhotoVerificationPolicy.Current matches the badge", PhotoVerificationPolicy.Current(Photo(at), at.AddTicks(-1)) && !PhotoVerificationPolicy.Current(Photo(at), at)
             && !PhotoVerificationPolicy.Current(new MemberProfile { PhotoStatus = VerificationStatus.Expired, PhotoVerifiedUntil = at.AddDays(1) }, at));
+
+        // D476 (Q199, #656): a manual Photo Verified lasts 12 months like the photo check, and has its own reasons.
+        var manual = new MemberProfile { PhotoStatus = VerificationStatus.NotStarted };
+        PhotoVerificationPolicy.Override(manual, true, at);
+        Check("a manual Photo verified ends 12 months after it is given", manual is { PhotoStatus: VerificationStatus.Verified, PhotoManual: true }
+            && manual.PhotoCheckedAt == at && manual.PhotoVerifiedUntil == at.AddMonths(12));
+        Check("a manual Photo verified shows until its end", ShowsPhoto(manual, at.AddMonths(12).AddTicks(-1)) && !ShowsPhoto(manual, at.AddMonths(12))
+            && !PhotoVerificationPolicy.Current(manual, at.AddMonths(12)));
+        PhotoVerificationPolicy.Override(manual, false, at.AddDays(1));
+        Check("revoking a manual Photo verified clears its end", manual is { PhotoStatus: VerificationStatus.NotStarted, PhotoManual: false, PhotoVerifiedUntil: null }
+            && manual.PhotoCheckedAt == at.AddDays(1));
+        var reasons = Swoovr.Contracts.AccountReasons.ForOverride("photoVerified", true);
+        Check("the photo badge never offers an ID reason", reasons.Count > 0 && reasons.All(r => !Swoovr.Contracts.AccountReasons.Valid(Swoovr.Contracts.AccountReasons.VerifyApply, r.Code))
+            && !Swoovr.Contracts.AccountReasons.Valid(reasons, "staff-document-check") && !Swoovr.Contracts.AccountReasons.Valid(reasons, "staff-selfie-check"));
+        Check("the photo badge reasons talk about photos", reasons.All(r => r.Label.Contains("photo", StringComparison.OrdinalIgnoreCase)));
+        Check("ID Verified keeps its own reasons", Swoovr.Contracts.AccountReasons.ForOverride("idVerified", true) == Swoovr.Contracts.AccountReasons.VerifyApply
+            && Swoovr.Contracts.AccountReasons.ForOverride("idVerified", false) == Swoovr.Contracts.AccountReasons.VerifyRevoke
+            && !Swoovr.Contracts.AccountReasons.Valid(Swoovr.Contracts.AccountReasons.ForOverride("idVerified", true), "staff-live-photo-check"));
+        Check("an unknown badge has no reasons", Swoovr.Contracts.AccountReasons.ForOverride("founding", true).Count == 0 && Swoovr.Contracts.AccountReasons.ForOverride(null, false).Count == 0);
+        Check("photo reasons have labels", Swoovr.Contracts.AccountReasons.PhotoApply.Concat(Swoovr.Contracts.AccountReasons.PhotoRevoke)
+            .All(r => Swoovr.Contracts.AccountReasons.Label(r.Code) == r.Label));
+        // Issue 692: a manual award needs a note of what was checked (10 to 1,000 characters, trimmed); a revoke's is optional.
+        Check("a manual award needs a note", !Swoovr.Contracts.VerificationOverrideRequest.NoteValid(true, null) && !Swoovr.Contracts.VerificationOverrideRequest.NoteValid(true, "   ")
+            && !Swoovr.Contracts.VerificationOverrideRequest.NoteValid(true, "  " + new string('a', 9) + "  ") && Swoovr.Contracts.VerificationOverrideRequest.NoteValid(true, new string('a', 10))
+            && !Swoovr.Contracts.VerificationOverrideRequest.NoteValid(true, new string('a', 1001)));
+        Check("a revoke's note stays optional", Swoovr.Contracts.VerificationOverrideRequest.NoteValid(false, null) && Swoovr.Contracts.VerificationOverrideRequest.NoteValid(false, "x")
+            && !Swoovr.Contracts.VerificationOverrideRequest.NoteValid(false, new string('a', 1001)));
 
         // Invitations: matched once, in the invited realm, by that realm's own sign-in method.
         var now = DateTimeOffset.Parse("2026-10-23T00:00:00Z");

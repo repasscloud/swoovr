@@ -27,7 +27,7 @@ public static class RestrictionGate
 
     /// <summary>The setup steps that keep a member in onboarding; required policies keep their own page (/account/policies).
     /// Issue 389 (D382): the first-sign-in profile steps too, until the profile's onboarding flag is set.</summary>
-    public static bool Onboarding(string? setupStep) => setupStep is "names" or "phone" or "dateOfBirth" || SetupSteps.ProfileStep(setupStep);
+    public static bool Onboarding(string? setupStep) => setupStep is "names" or "phone" or "dateOfBirth" or SetupSteps.PrivacyNotice || SetupSteps.ProfileStep(setupStep);
 
     private static bool Matches(string path, IEnumerable<string> prefixes) =>
         prefixes.Any(o => path.Equals(o, StringComparison.OrdinalIgnoreCase) || path.StartsWith(o + "/", StringComparison.OrdinalIgnoreCase));

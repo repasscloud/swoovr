@@ -104,9 +104,10 @@ public static partial class MarketEndpoints
             return Results.Ok(await AdminViewAsync(db, market, cancellationToken));
         });
 
-        admin.MapGet("/accounts/{id:guid}/bot-markets", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        admin.MapGet("/accounts/{id:guid}/bot-markets", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
-            var (_, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            // D483: Admin, no conflict of interest; a change also needs a recent sign-in (BotEndpoints.GateAsync).
+            var (_, denied) = await BotEndpoints.GateAsync(user, accounts, id, false, clock, cancellationToken);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             if (await db.MemberProfiles.FindAsync([id], cancellationToken) is not { Bot: true })
@@ -118,7 +119,7 @@ public static partial class MarketEndpoints
         admin.MapPut("/accounts/{id:guid}/bot-markets", async (Guid id, BotMarketsRequest request, ClaimsPrincipal user, AccountResolver accounts,
             TimeProvider clock, CancellationToken cancellationToken) =>
         {
-            var (current, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
+            var (current, denied) = await BotEndpoints.GateAsync(user, accounts, id, true, clock, cancellationToken);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             if (await db.MemberProfiles.FindAsync([id], cancellationToken) is not { Bot: true })

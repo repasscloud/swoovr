@@ -25,13 +25,8 @@ public static class IntimateDetailPolicy
     /// </summary>
     public const string NotConsent = "Viewing these details is not consent to sexual contact, explicit messages or images.";
 
-    /// <summary>
-    /// D480 (#693): ID Verified now, the same rule as the badge: an approved check with no name or date-of-birth review open.
-    /// (PR 700 adds this rule as IdVerificationPolicy.Current; it is written out here so this change stands on its own, and
-    /// can call that helper once both are merged.)
-    /// </summary>
-    public static bool IdVerified(MemberProfile profile) =>
-        profile.IdStatus == VerificationStatus.Verified && profile.DobCheck == DobCheck.None && profile.NameCheck == NameCheck.None;
+    /// <summary>D480 (#693): ID Verified now, the same rule as the badge (IdVerificationPolicy.Current).</summary>
+    public static bool IdVerified(MemberProfile profile) => IdVerificationPolicy.Current(profile);
 
     /// <summary>
     /// The member's "Show me intimate details" (Dating) counts only while they are ID Verified, like Receive explicit media.

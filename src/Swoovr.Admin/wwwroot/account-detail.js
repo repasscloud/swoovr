@@ -51,6 +51,8 @@
     (dialog.querySelector('input') ?? ok).focus();
   });
   // After a fresh sign-in (stale-session), ?resume=<dialog id> reopens the dialog the action came from, then drops the parameter.
+  // Issue 692: only while that same action can still be started on the page (its enabled opener is there), so a dialog for
+  // another action (Apply after a Revoke) or one that no longer applies never pops up.
   const resume = () => {
     const url = new URL(location.href);
     const id = url.searchParams.get('resume');
@@ -58,7 +60,8 @@
     url.searchParams.delete('resume');
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
     const dialog = document.getElementById(id);
-    if (dialog instanceof HTMLDialogElement && !dialog.open) {
+    const opener = [...document.querySelectorAll('[data-dialog-open]')].find(o => o.dataset.dialogOpen === id && !o.disabled);
+    if (dialog instanceof HTMLDialogElement && opener && !dialog.open) {
       dialog.showModal();
       dialog.querySelector('select, input:not([type=hidden]), textarea, button[type=submit]')?.focus();
     }
