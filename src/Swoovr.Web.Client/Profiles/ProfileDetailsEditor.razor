@@ -157,12 +157,30 @@
         value is "true" or "false" ? SaveAsync(d, JsonSerializer.SerializeToElement(value == "true")) : RemoveAsync(d);
     /// <summary>D468: "metric" or "imperial", from the member's settings.</summary>
     [Parameter] public string Units { get; set; } = "metric";
+    /// <summary>PR 661 review: each field's draft is kept on its own, so feet then inches (or the reverse) both work.</summary>
+    private readonly Dictionary<string, (int? Feet, int? Inches)> imperialDrafts = [];
     private Task ImperialAsync(ProfileDetailDefinition d, string? feetText, string? inchText)
     {
-        var (feet, inch) = values.GetValueOrDefault(d.Id) is { } v && v.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(v.Value.GetInt32()) : (0, 0);
-        if (feetText is not null) { if (string.IsNullOrWhiteSpace(feetText)) return RemoveAsync(d); if (!int.TryParse(feetText, out feet)) return Fail("Use whole feet."); }
-        if (inchText is not null) { if (!int.TryParse(string.IsNullOrWhiteSpace(inchText) ? "0" : inchText, out inch) || inch is < 0 or > 11) return Fail("Use 0 to 11 inches."); }
-        return feet <= 0 ? Fail("Enter your height in feet first.") : SaveAsync(d, JsonSerializer.SerializeToElement(ProfileDetailText.Centimetres(feet, inch)));
+        var saved = values.GetValueOrDefault(d.Id) is { } v && v.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(v.Value.GetInt32()) : ((int, int)?)null;
+        var (feet, inch) = imperialDrafts.TryGetValue(d.Id, out var draft) ? draft : (saved?.Item1, saved?.Item2);
+        if (feetText is not null)
+        {
+            if (string.IsNullOrWhiteSpace(feetText)) { imperialDrafts.Remove(d.Id); return RemoveAsync(d); }
+            if (!int.TryParse(feetText, out var f) || f is < 3 or > 7) return Fail("Use 3 to 7 feet.");
+            feet = f;
+        }
+        if (inchText is not null)
+        {
+            if (!int.TryParse(string.IsNullOrWhiteSpace(inchText) ? "0" : inchText, out var i) || i is < 0 or > 11) return Fail("Use 0 to 11 inches.");
+            inch = i;
+        }
+        imperialDrafts[d.Id] = (feet, inch);
+        if (feet is not { } ft) return Task.CompletedTask;
+        var cm = ProfileDetailText.Centimetres(ft, inch ?? 0);
+        // Not saved until the two together are a height the detail allows; the member can keep typing.
+        if (cm < d.Min || cm > d.Max) return Fail($"{ft}′{inch ?? 0}″ is outside the heights you can choose. Check feet and inches.");
+        imperialDrafts.Remove(d.Id);
+        return SaveAsync(d, JsonSerializer.SerializeToElement(cm));
     }
     private Task MeasureAsync(ProfileDetailDefinition d, string? text) =>
         string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : int.TryParse(text, out var n) ? SaveAsync(d, JsonSerializer.SerializeToElement(n)) : Fail("Use a whole number.");

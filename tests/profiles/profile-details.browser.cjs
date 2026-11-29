@@ -134,7 +134,7 @@ const ADELAIDE = 2078025;
     await cli('beta', 'add', members.trv.email);
     tk.trv = await memberToken(browser, members.trv);
     const trvSaved = await call(tk.trv, '/api/me/profile', { method: 'PUT', body: { displayName: 'Fictional Pdet trv', homeCityId: MELBOURNE } });
-    assert.equal(trvSaved.status, 200); pid.trv = trvSaved.body.publicId;
+    assert.equal(trvSaved.status, 200); pid.trv = trvSaved.body.publicId; id.trv = await sql(`SELECT id FROM accounts WHERE subject = '${claims(tk.trv).sub}'`);
     await call(tk.trv, '/api/me/modes/dating', { method: 'PUT', body: { enabled: true, visible: true } });
     await matchReady(tk.trv);
     const plus = days => { const d = new Date(); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
@@ -155,6 +155,27 @@ const ADELAIDE = 2078025;
       await Promise.all([page.waitForURL(u => !u.href.includes('/realms/')), page.click('#kc-login')]);
       return { context, page };
     };
+    // D468 (PR 661 review): an imperial member types feet, then inches; each step keeps the other, and a height outside the
+    // range isn't saved.
+    {
+      assert.equal((await call(tk.trv, '/api/me/units', { method: 'PUT', body: { units: 'imperial' } })).status, 200);
+      const imperial = await signIn('trv', { width: 1280, height: 900 });
+      await imperial.page.goto(web + '/me/profile'); await imperial.page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
+      await imperial.page.click('[data-detail-toggle=appearance]');
+      const stored = () => sql(`SELECT coalesce((SELECT value::text FROM profile_attribute_values WHERE account_id = '${id.trv}' AND attribute_id = 'height'), 'none')`);
+      await imperial.page.fill('[data-detail-feet=height]', '3'); await imperial.page.press('[data-detail-feet=height]', 'Tab');
+      await imperial.page.waitForSelector('[data-details-status=failed]');
+      assert.equal(await stored(), 'none', "3'0\" isn't saved"); pass();
+      await imperial.page.fill('[data-detail-feet=height]', '5'); await imperial.page.press('[data-detail-feet=height]', 'Tab');
+      await imperial.page.waitForFunction(async () => true); await imperial.page.waitForSelector('[data-detail="height"][data-detail-saved=yes]');
+      await imperial.page.fill('[data-detail-inches=height]', '8'); await imperial.page.press('[data-detail-inches=height]', 'Tab');
+      await imperial.page.waitForFunction(() => document.querySelector('[data-detail-inches=height]')?.value === '8');
+      for (let i = 0; i < 20 && await stored() !== '173'; i++) await imperial.page.waitForTimeout(250);
+      assert.equal(await stored(), '173', "5'8\" is stored as 173 cm"); pass();
+      await imperial.context.close();
+      assert.equal((await call(tk.trv, '/api/me/profile-attributes/height', { method: 'DELETE' })).status, 200);
+      assert.equal((await call(tk.trv, '/api/me/units', { method: 'PUT', body: { units: 'metric' } })).status, 200);
+    }
     let { context, page } = await signIn('ana', { width: 1280, height: 900 });
     await page.goto(web + '/me/profile');
     await page.waitForSelector('[data-profile-details=ready]', { timeout: 20000 });
