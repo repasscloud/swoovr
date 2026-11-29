@@ -821,7 +821,9 @@ public static class ProfileEndpoints
                      && !db.Sanctions.Any(s => s.AccountId == profile.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
                          && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination
                              || s.Kind == SanctionKind.Restriction && (s.HideFromDiscovery || !s.NoNewRequests && !s.NoMessages && !s.NoPhotoUploads)))
-               let beta = authority.Any(p=>p.PublicEnabled || !p.BetaEnabled) || db.BetaEnrolments.Any(e => e.AccountId == account.Id && e.RevokedAt == null)
+               // D483 (DEFAULT): beta enrolment admits people who sign up; an official bot is admitted by an Admin instead and
+               // is still listed only in the modes and markets that Admin authorised.
+               let beta = authority.Any(p=>p.PublicEnabled || !p.BetaEnabled) || profile.Bot || db.BetaEnrolments.Any(e => e.AccountId == account.Id && e.RevokedAt == null)
                where authority.Any() && beta
                select new Row { Profile = profile, Status = account.Status, BetaActive = beta };
     }

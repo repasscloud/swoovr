@@ -63,6 +63,7 @@ MfaChecks.Run();
 await IdentityDirectoryChecks.Run();
 AccountPolicyChecks.Run();
 AccountSearchChecks.Run();
+await BotProfileChecks.Run();
 RegistrationPolicyChecks.Run();
 RegisteredNameChecks.Run();
 ProfileShownChangeChecks.Run();

@@ -32,7 +32,8 @@ public static class AccountControlEndpoints
                 Suspend: ModerationPolicy.MayApply(role, SanctionKind.Suspension), Terminate: ModerationPolicy.MayApply(role, SanctionKind.Termination),
                 Verify: role == AccountRole.Admin, Membership: role == AccountRole.Admin, StaffBadge: role == AccountRole.Admin,
                 Lock: AccountLockPolicy.MayLock(role, "administrative"), LegalLock: AccountLockPolicy.MayLock(role, "legal-restriction"),
-                InspectMedia: current.Allows(AccountRole.Admin), Conversations: r >= 1 || role == AccountRole.Legal, EditLocation: role == AccountRole.Admin));
+                InspectMedia: current.Allows(AccountRole.Admin), Conversations: r >= 1 || role == AccountRole.Legal, EditLocation: role == AccountRole.Admin,
+                Bot: role == AccountRole.Admin));
         });
 
         admin.MapGet("/accounts/{id:guid}/locks", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>

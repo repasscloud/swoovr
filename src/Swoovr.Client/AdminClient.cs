@@ -148,6 +148,28 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<bool>> StaffAffiliationAsync(Guid id, bool active, string? reasonCode = null, CancellationToken cancellationToken = default) =>
         ActionAsync(HttpMethod.Put, $"api/admin/accounts/{id}/staff-affiliation", new StaffAffiliationRequest(active, reasonCode), cancellationToken);
 
+    // Official bots (Q11, D108, D125) and D483 (#683): Admin → Bots and the account page's Bot section. Admin only; changes need a
+    // recent sign-in with MFA, and a conflict of interest refuses them.
+    public Task<ApiResult<List<BotProfileView>>> BotsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<BotProfileView>>(HttpMethod.Get, "api/admin/bots", null, cancellationToken);
+    public Task<ApiResult<BotProfileView>> CreateBotProfileAsync(BotProfileRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<BotProfileView>(HttpMethod.Post, "api/admin/bots", request, cancellationToken);
+    public Task<ApiResult<BotStateView>> BotStateAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotStateView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot", null, cancellationToken);
+    public Task<ApiResult<bool>> ClassifyBotAsync(Guid id, bool bot, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Put, $"api/admin/accounts/{id}/bot", new BotClassificationRequest(bot), cancellationToken);
+    public Task<ApiResult<BotModesView>> BotModesAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotModesView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot-modes", null, cancellationToken);
+    public Task<ApiResult<BotModesView>> SetBotModesAsync(Guid id, IReadOnlyList<string> modes, CancellationToken cancellationToken = default) =>
+        SendAsync<BotModesView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-modes", new BotModesRequest(modes), cancellationToken);
+    public Task<ApiResult<BotMarketsView>> BotMarketsAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotMarketsView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot-markets", null, cancellationToken);
+    public Task<ApiResult<BotMarketsView>> SetBotMarketsAsync(Guid id, IReadOnlyList<string> markets, CancellationToken cancellationToken = default) =>
+        SendAsync<BotMarketsView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-markets", new BotMarketsRequest(markets), cancellationToken);
+    /// <summary>The market registry (D125, D146), for choosing a bot's markets. Admin only.</summary>
+    public Task<ApiResult<List<MarketAdminView>>> MarketsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<MarketAdminView>>(HttpMethod.Get, "api/admin/markets", null, cancellationToken);
+
     // #190 account detail (D322, D323).
     public Task<ApiResult<AccountPermissionsView>> AccountPermissionsAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<AccountPermissionsView>(HttpMethod.Get, $"api/admin/accounts/{id}/permissions", null, cancellationToken);

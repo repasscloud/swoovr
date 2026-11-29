@@ -1,7 +1,8 @@
 @inject AdminClient Admin
 @* issue 190 §3, §6: badge states with their source, staff overrides with set reasons (Admin), Didit attempts, age assurance and
    the Staff badge as one switch. A manual override is recorded as a staff override, never as a provider result.
-   Issue 665 (D471): Founding member, granted or removed by an Admin with a written reason; the badge still comes from the API. *@
+   Issue 665 (D471): Founding member, granted or removed by an Admin with a written reason; the badge still comes from the API.
+   Issue 683 (D483): the official bot controls (AccountBot). *@
 <div class="ui-table table-scroll" role="region" aria-label="Verification badges" tabindex="0">
     <table data-verification-badges>
         <thead><tr><th scope="col">Badge</th><th scope="col">State</th><th scope="col">Source</th><th scope="col">Since</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -59,6 +60,7 @@
         <p class="ui-help">Separate from Admin Verified and the ID and Photo badges.</p>
     </div>
 </div>
+<AccountBot Account="Account" Permissions="Permissions" Changed="Changed" Report="Report" />
 <h2 class="ad-h2">History</h2>
 @if (Verification is { History.Count: > 0 } v)
 {
