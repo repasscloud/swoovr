@@ -14,8 +14,12 @@
         }
         <div class="me-explicit-modes">
             <label class="ph-switch-row"><span>Show me intimate details</span>
-                <input type="checkbox" class="ph-switch" checked="@s.ShowToMe" disabled="@(busy || !s.IdVerified && !s.ShowToMe)" @onchange="e => SetAsync(e.Value is true)" data-intimate-viewing-switch /></label>
+                <input type="checkbox" class="ph-switch" checked="@s.ShowSaved" disabled="@(busy || !s.IdVerified && !s.ShowSaved)" @onchange="e => SetAsync(e.Value is true)" data-intimate-viewing-switch /></label>
         </div>
+        @if (!s.IdVerified && s.ShowSaved)
+        {
+            <p class="field-help" data-intimate-saved-paused>Your choice is saved, but it doesn't count until you're ID Verified again. You can turn it off now.</p>
+        }
         <p role="status" aria-live="polite" class="ph-status">@message</p>
     </section>
 }

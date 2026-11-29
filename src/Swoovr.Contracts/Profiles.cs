@@ -125,9 +125,10 @@ public sealed record StaffRestrictedDetails(IReadOnlyList<StaffRestrictedDetail>
 /// D473 part 2 (#663 §2, notice 0.23): intimate details for the member. Available: the server's intimate flag. IdVerified:
 /// ID Verified now (D480), which adding, publishing and viewing them all need. Consent: their own separate consent to adding
 /// intimate details (kept, and withdrawable, while they aren't offered). ShowToMe: their "Show me intimate details" switch
-/// as it counts now (on only while ID Verified); a viewing preference, never consent to anything else.
+/// as it counts now (on only while ID Verified); a viewing preference, never consent to anything else. ShowSaved: the switch as
+/// the member saved it (PR 708 review), so they can always see and turn off a saved preference while it doesn't count.
 /// </summary>
-public sealed record IntimateDetailState(bool Available, bool IdVerified, bool Consent, DateTimeOffset? ConsentAt, string? NoticeVersion, bool ShowToMe);
+public sealed record IntimateDetailState(bool Available, bool IdVerified, bool Consent, DateTimeOffset? ConsentAt, string? NoticeVersion, bool ShowToMe, bool ShowSaved = false);
 /// <summary>D473 part 2: "Show me intimate details" (Dating) on or off. On needs ID Verified; off always works.</summary>
 public sealed record IntimateViewingUpdate(bool Show);
 

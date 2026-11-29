@@ -19,10 +19,10 @@ static class ContentRemovalPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options,Action<string,bool> check)
     {
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
-        { ["Evidence:Keys:1"]=Convert.ToBase64String(Enumerable.Repeat((byte)37,32).ToArray()) }).Build();
+        { ["Evidence:Keys:1"]=Convert.ToBase64String(Enumerable.Repeat((byte)37,32).ToArray()),["IdentityStore:Keys:1"]=Convert.ToBase64String(Enumerable.Repeat((byte)53,32).ToArray()) }).Build();
         var services=new ServiceCollection();services.AddLogging();services.AddSingleton<IHostEnvironment>(new Development());services.AddSingleton<TimeProvider>(TimeProvider.System);services.AddScoped<Swoovr.Api.Retention.SafetyRetention>();services.AddSingleton<IConfiguration>(config);
         services.AddSingleton<IEmailSender>(new Sink());services.AddScoped(_=>new SwoovrDbContext(options));
-        services.AddScoped<Founders>();services.AddScoped<ContactHistoryKeys>();services.AddScoped<EvidenceKeys>();
+        services.AddScoped<Founders>();services.AddScoped<ContactHistoryKeys>();services.AddScoped<EvidenceKeys>();services.AddScoped<Swoovr.Api.Verification.IdentityKeys>();
         services.AddScoped<EvidencePreservation>();services.AddScoped<ContentRemovalService>();services.AddScoped<ModerationTransparencyRecorder>();
         await using var provider=services.BuildServiceProvider();await using var scope=provider.CreateAsyncScope();
         var db=scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();var service=scope.ServiceProvider.GetRequiredService<ContentRemovalService>();
@@ -67,6 +67,25 @@ static class ContentRemovalPersistenceChecks
             &&!await db.CaseEvidence.AnyAsync(e=>e.CaseId==review&&e.Kind=="content-removal"&&e.Snapshot.Contains("Fictional original profile text")));
         check("command cannot be reused for another field",await Refused(actor,command with{Field="mode-about",ModeId="friends"},409));
         check("case-scoped retained evidence opens independently",(await service.EvidenceAsync(actor,review,command.CommandId,default)).Text=="Fictional original profile text");
+        // D473 (PR 706 review): evidence of a removed restricted detail keeps its restriction: a role that may open restricted
+        // details and a live restricted-details-open grant, with the read recorded (ids only).
+        {
+            var identityKeys=scope.ServiceProvider.GetRequiredService<Swoovr.Api.Verification.IdentityKeys>();
+            const string restrictedText="Fictional restricted words";
+            var json=System.Text.Json.JsonSerializer.Serialize(restrictedText);
+            db.ProfileAttributeValues.Add(new(){AccountId=subject,AttributeId="cultural-background",Value="null",Modes=[],CatalogueVersion=ProfileAttributes.Version,UpdatedAt=now,
+                SealedValue=new Swoovr.Api.Profiles.RestrictedDetails(true,identityKeys.Encryption).Seal(subject,"cultural-background",json)});
+            await db.SaveChangesAsync();
+            var restricted=new ContentRemovalRequest(Guid.NewGuid(),report,"profile-detail",null,null,ContentRemovalPolicy.Hash(restrictedText),"Fictional policy review explanation",Target:"cultural-background");
+            await service.RemoveAsync(actor,review,restricted,now,default);
+            async Task<int?> EvidenceRefusal(){try{await service.EvidenceAsync(actor,review,restricted.CommandId,default);return null;}catch(ContentRemovalRefusal error){return error.Status;}}
+            check("restricted removal evidence needs the restricted-details grant",await EvidenceRefusal()==403);
+            db.AccessGrants.Add(new(){Id=Guid.NewGuid(),AccountId=actor,Capability=StaffAccessPolicy.RestrictedDetailsOpen,Purpose="Fictional restricted evidence review",GrantedAt=DateTimeOffset.UtcNow,ExpiresAt=DateTimeOffset.UtcNow.AddMinutes(60)});await db.SaveChangesAsync();
+            check("restricted removal evidence opens with the grant and records the read",(await service.EvidenceAsync(actor,review,restricted.CommandId,default)).Text==restrictedText
+                &&await db.IdentityAccesses.AnyAsync(a=>a.AccountId==subject&&a.ActorAccountId==actor&&a.ReasonCode=="restricted-details")
+                &&await db.AuditEntries.AnyAsync(e=>e.Action=="restricted-details.opened"&&e.TargetId==restricted.CommandId.ToString()));
+            await db.AccessGrants.Where(g=>g.AccountId==actor).ExecuteDeleteAsync();
+        }
         var mode=new MemberMode{AccountId=subject,ModeId="friends",Enabled=true,Visible=true,About="Fictional mode text",ShareCoreAbout=true,UpdatedAt=now};db.MemberModes.Add(mode);await db.SaveChangesAsync();
         var modeRequest=new ContentRemovalRequest(Guid.NewGuid(),report,"mode-about","friends",null,ContentRemovalPolicy.Hash(mode.About!),"Fictional mode review");
         await service.RemoveAsync(actor,review,modeRequest,now,default);
@@ -125,8 +144,8 @@ static class ContentRemovalPersistenceChecks
         hold.Status=LegalHoldStatus.Released;hold.ReleasedAt=DateTimeOffset.UtcNow.AddMonths(-13);hold.ReleasedBy=actor;hold.ReleaseReason="Fictional lawful release";hold.NoReviewRetentionConfirmedAt=hold.ReleasedAt;hold.NoReviewRetentionConfirmedBy=actor;await db.SaveChangesAsync();
         await retention.PurgeAsync(DateTimeOffset.UtcNow,default,onlyCase:review);
         check("actual retention erases expired encrypted content and its fingerprint atomically",await db.Set<ContentRemoval>().AsNoTracking().AllAsync(r=>r.CaseId!=review||r.SealedSnapshot==null&&r.SnapshotHash.Length==0&&r.EvidenceDisposedAt!=null));
-        // Four removals: about, mode about, the message and (PR 632 review) the location.
-        check("content disposal keeps minimal decision records on their later clock",await db.Set<ContentRemoval>().CountAsync(r=>r.CaseId==review)==4&&await db.ModerationCases.AnyAsync(c=>c.Id==review));
+        // Five removals: about, the restricted detail (D473), mode about, the message and (PR 632 review) the location.
+        check("content disposal keeps minimal decision records on their later clock",await db.Set<ContentRemoval>().CountAsync(r=>r.CaseId==review)==5&&await db.ModerationCases.AnyAsync(c=>c.Id==review));
 
     }
     private sealed class Development:IHostEnvironment

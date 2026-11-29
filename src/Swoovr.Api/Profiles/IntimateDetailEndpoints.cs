@@ -84,7 +84,7 @@ public static class IntimateDetailEndpoints
         var consent = await RestrictedDetailEndpoints.ActiveAsync(db, profile.AccountId, cancellationToken, RestrictedDetailConsents.Intimate);
         var show = await db.MemberProfiles.AsNoTracking().Where(p => p.AccountId == profile.AccountId).Select(p => p.ShowIntimateDetails).SingleAsync(cancellationToken);
         return new(restricted.IntimateEnabled, IntimateDetailPolicy.IdVerified(profile), consent is not null, consent?.GrantedAt, consent?.NoticeVersion,
-            restricted.IntimateEnabled && show && IntimateDetailPolicy.IdVerified(profile));
+            restricted.IntimateEnabled && show && IntimateDetailPolicy.IdVerified(profile), show);
     }
 
     /// <summary>
