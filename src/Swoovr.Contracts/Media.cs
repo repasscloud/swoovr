@@ -21,7 +21,11 @@ public sealed record MyPhotosView(IReadOnlyList<MyPhotoView> Photos, Guid? Main,
 
 /// <summary>#231: a private album. Photos are library photo ids in order; Modes are the profiles it may be shared in.</summary>
 /// <param name="ContainsExplicit">Issue 431 (D389): the album holds at least one live explicit photo. Derived each time; shown to its owner.</param>
-public sealed record PhotoAlbumView(Guid Id, string Name, IReadOnlyList<Guid> Photos, IReadOnlyList<string> Modes, DateTimeOffset CreatedAt, bool ContainsExplicit = false);
+public sealed record PhotoAlbumView(Guid Id, string Name, IReadOnlyList<Guid> Photos, IReadOnlyList<string> Modes, DateTimeOffset CreatedAt, bool ContainsExplicit = false,
+    IReadOnlyList<AlbumShareView>? Shares = null);
+
+/// <summary>D470 (#653): one chat the album is shared in now (not stopped): the person's display name and when.</summary>
+public sealed record AlbumShareView(Guid Id, string Person, DateTimeOffset SharedAt, Guid ConversationId);
 
 /// <summary>#231: create an album (name 1–40 characters) allowed in the given modes.</summary>
 public sealed record PhotoAlbumCreate(string? Name, IReadOnlyList<string>? Modes);

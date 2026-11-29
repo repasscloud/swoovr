@@ -127,6 +127,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<PhotoAlbum> PhotoAlbums => Set<PhotoAlbum>();
     public DbSet<PhotoAlbumItem> PhotoAlbumItems => Set<PhotoAlbumItem>();
     public DbSet<PhotoAlbumMode> PhotoAlbumModes => Set<PhotoAlbumMode>();
+    public DbSet<AlbumShare> AlbumShares => Set<AlbumShare>();
+    public DbSet<AlbumShareItem> AlbumShareItems => Set<AlbumShareItem>();
     public DbSet<ExplicitMediaPreference> ExplicitMediaPreferences => Set<ExplicitMediaPreference>();
     public DbSet<SafetyCountry> SafetyCountries => Set<SafetyCountry>();
     public DbSet<SafetyResource> SafetyResources => Set<SafetyResource>();
@@ -472,6 +474,24 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             mode.HasKey(m => new { m.AlbumId, m.ModeId });
             mode.Property(m => m.ModeId).HasMaxLength(32);
             mode.HasOne<PhotoAlbum>().WithMany().HasForeignKey(m => m.AlbumId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // D470 (#653, F4): a whole album shared in a chat, with the snapshot of its photos. Gone with the album, the chat or its card.
+        model.Entity<AlbumShare>(share =>
+        {
+            share.Property(s => s.ModeId).HasMaxLength(32);
+            share.Property(s => s.AlbumName).HasMaxLength(PhotoAlbumPolicy.NameMax);
+            share.HasOne<PhotoAlbum>().WithMany().HasForeignKey(s => s.AlbumId).OnDelete(DeleteBehavior.Cascade);
+            share.HasOne<Conversation>().WithMany().HasForeignKey(s => s.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            share.HasOne<Message>().WithMany().HasForeignKey(s => s.MessageId).OnDelete(DeleteBehavior.Cascade);
+            share.HasIndex(s => s.MessageId).IsUnique();
+            share.HasIndex(s => new { s.AlbumId, s.StoppedAt });
+            share.HasIndex(s => s.ConversationId);
+        });
+        model.Entity<AlbumShareItem>(item =>
+        {
+            item.HasOne<AlbumShare>().WithMany().HasForeignKey(i => i.ShareId).OnDelete(DeleteBehavior.Cascade);
+            item.HasIndex(i => new { i.ShareId, i.MediaId }).IsUnique();
+            item.HasIndex(i => i.MediaId);
         });
         model.Entity<ExplicitMediaPreference>(preference =>
         {

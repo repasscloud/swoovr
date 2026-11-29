@@ -139,10 +139,97 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal((await fetchLink(link)).status, 404, 'album out of the mode: refused'); pass();
     assert.equal((await call(tk.snd, `/api/me/photos/albums/${weekend}`, { method: 'PUT', body: { name: 'Weekend', modes: ['friends'], photos: [standard, adult] } })).status, 200);
     assert.equal((await fetchLink(link)).status, 200); pass();
+    // ---- D470 (issue 653, F4): sharing the whole album. A snapshot of its approved photos, an "album" card, Stop sharing.
+    const share = (who, conversation, albumId) => call(tk[who], `/api/conversations/${conversation}/albums/${albumId}/share`, { method: 'POST' });
+    const shareView = (who, shareId) => call(tk[who], `/api/album-shares/${shareId}`);
+    r = await share('snd', chat.yes, weekend);
+    assert.deepEqual([r.status, r.body.kind, r.body.album?.name, r.body.album?.photos, r.body.album?.open], [201, 'album', 'Weekend', 2, true], JSON.stringify(r.body)); pass();
+    const yesShare = r.body.album.shareId, yesShareMessage = r.body.id;
+    assert.equal(await sql(`SELECT mode_id || '|' || count(i.*) FROM album_shares s JOIN album_share_items i ON i.share_id = s.id WHERE s.id = '${yesShare}' GROUP BY s.mode_id`), 'friends|2', 'the approved photos in it now, for the mode they share'); pass();
+    seen = (await list('yes', chat.yes)).find(m => m.id === yesShareMessage);
+    assert.deepEqual([seen?.kind, seen?.album?.open, seen?.album?.photos], ['album', true, 2], 'the recipient gets the card'); pass();
+    let opened = await shareView('yes', yesShare);
+    assert.equal(opened.status, 200); pass();
+    assert.deepEqual(opened.body.photos.map(p => p.explicit).sort(), [false, true], 'both photos, the adult one marked'); pass();
+    assert.ok(opened.body.photos.every(p => /\.share\./.test(p.link)), 'recipient links name the share'); pass();
+    const shareLink = opened.body.photos.find(p => p.explicit).link;
+    let served = await fetchLink(shareLink);
+    assert.deepEqual([served.status, served.headers.get('cache-control')], [200, 'no-store']); pass();
+    assert.equal((await shareView('off', yesShare)).status, 404, 'nobody else can open it'); pass();
+    assert.deepEqual(code(await share('snd', chat.yes, weekend)), [409, 'album-already-shared']); pass();
+    assert.deepEqual(code(await share('snd', chat.yes, hiking)), [409, 'album-not-shared'], 'an album not in a connected mode'); pass();
+    assert.deepEqual(code(await share('yes', chat.yes, weekend)), [404, 'unknown-album'], "someone else's album"); pass();
+    assert.equal((await call(tk.snd, `/api/conversations/${chat.yes}/albums`)).body.find(o => o.id === weekend)?.sharedHere, yesShare, 'the picker knows it is shared here'); pass();
+    // Adult photos only, to someone who can't receive them: refused, nothing for them.
+    const adultOnly = await album('Late nights', ['friends']); await fixture(id.snd, adultOnly, { adult: true });
+    assert.deepEqual(code(await share('snd', chat.off, adultOnly)), [409, 'explicit-not-accepted']); pass();
+    assert.equal((await list('off', chat.off)).filter(m => m.kind === 'album').length, 0, 'nothing in their thread'); pass();
+    // A mixed album to them: only the standard photo is shown, never which ones are hidden.
+    r = await share('snd', chat.off, weekend);
+    assert.equal(r.status, 201); pass();
+    const offShare = r.body.album.shareId;
+    opened = await shareView('off', offShare);
+    assert.deepEqual([opened.status, opened.body.photos.length, opened.body.photos[0].explicit], [200, 1, false]); pass();
+    assert.equal((await list('off', chat.off)).find(m => m.kind === 'album')?.album?.photos, 1); pass();
+    // The album page lists who it's shared with.
+    const albumView = async () => (await call(tk.snd, '/api/me/photos')).body.albums.find(a => a.id === weekend);
+    assert.deepEqual((await albumView()).shares.map(x => x.person).sort(), ['Fictional Calb off', 'Fictional Calb yes']); pass();
+    // Stop sharing: their access ends at once (view, link and card).
+    const offLink = opened.body.photos[0].link;
+    assert.equal((await fetchLink(offLink)).status, 200);
+    assert.equal((await call(tk.off, `/api/album-shares/${offShare}/stop`, { method: 'POST' })).status, 404, 'only the owner can stop it'); pass();
+    assert.equal((await call(tk.snd, `/api/album-shares/${offShare}/stop`, { method: 'POST' })).status, 204); pass();
+    assert.equal((await shareView('off', offShare)).status, 404); pass();
+    assert.equal((await fetchLink(offLink)).status, 404, 'an earlier link stops loading'); pass();
+    assert.deepEqual(Object.values((await list('off', chat.off)).find(m => m.kind === 'album')?.album ?? {}).slice(3), [false, true], 'the card says it is no longer shared'); pass();
+    assert.deepEqual((await albumView()).shares.map(x => x.person), ['Fictional Calb yes']); pass();
+    // The recipient turning the switch off hides the adult photo from the share; the standard one stays.
+    await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: false } });
+    assert.deepEqual([(await shareView('yes', yesShare)).body.photos.length, (await fetchLink(shareLink)).status], [1, 404]); pass();
+    await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: true } });
+    // Screens: the recipient's shared-album view and the owner's album page, at 1280 and 390.
+    const signIn = async who => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 900 } }), page = await context.newPage();
+      await page.goto(web + '/account/sign-in?intro=done'); await page.fill('#username', members[who].email); await page.fill('#password', members[who].password);
+      await Promise.all([page.waitForURL(u => !u.pathname.startsWith('/account/sign-in')), page.click('#kc-login')]);
+      return { context, page };
+    };
+    {
+      const { context, page } = await signIn('yes');
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+        await page.goto(`${web}/chats/${chat.yes}`);
+        await page.locator(`[data-message="${yesShareMessage}"] [data-album-share-view]`).click();
+        await page.waitForSelector('[data-shared-album=ready] [data-shared-photo]');
+        assert.equal(await page.locator('[data-shared-photo]').count(), 2); pass();
+        assert.equal(await page.locator('[data-shared-photo-explicit=true] [data-chat-explicit=hidden]').count(), 1, 'the adult photo opens blurred'); pass();
+        const plainImg = page.locator('[data-shared-photo-explicit=false] img');
+        await plainImg.evaluate(img => img.complete ? null : new Promise(done => { img.onload = img.onerror = done; }));
+        assert.ok(await plainImg.evaluate(img => img.naturalWidth > 0), 'the photo loads through the web app'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/shared-album-${width}.png` });
+      }
+      await context.close();
+    }
+    {
+      const { context, page } = await signIn('snd');
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+        await page.goto(`${web}/me/photos/albums/${weekend}`);
+        await page.waitForSelector(`[data-album-share-row="${yesShare}"]`);
+        assert.equal((await page.locator(`[data-album-share-row="${yesShare}"] a`).innerText()).trim(), 'Fictional Calb yes'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/album-shared-with-${width}.png`, fullPage: true });
+      }
+      await context.close();
+    }
+
     // A disconnection ends it at once.
     const connection = await sql(`SELECT id FROM connection_requests WHERE status = 'Accepted' AND mode_id = 'friends' AND (from_account_id = '${id.yes}' OR to_account_id = '${id.yes}') LIMIT 1`);
     assert.ok((await call(tk.yes, `/api/requests/${connection}/disconnect`, { method: 'POST' })).status < 300);
     assert.equal((await fetchLink(link)).status, 404, 'disconnected: refused'); pass();
+    assert.deepEqual([(await shareView('yes', yesShare)).status, (await fetchLink(shareLink)).status], [404, 404], 'disconnected: the shared album closes too'); pass();
+    assert.equal((await list('yes', chat.yes)).find(m => m.id === yesShareMessage)?.album?.open ?? false, false); pass();
 
     // Web: the + menu's "From an album" and the album picker (at 1280 and 390), as the sender in the switched-off chat.
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -158,13 +245,21 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       assert.equal((await page.locator('[data-attach-album]').innerText()).trim(), 'From an album'); pass();
       await page.click('[data-attach-album]');
       await page.waitForSelector(`[data-album-option="${weekend}"] [data-album-photo]`);
-      assert.deepEqual(await page.locator('[data-album-option]').evaluateAll(es => es.map(e => e.dataset.albumOption)), [weekend], 'only the album shared in a connected mode'); pass();
-      assert.deepEqual((await page.locator('[data-album-photo]').evaluateAll(es => es.map(e => e.dataset.albumPhoto))).sort(), [standard, adult].sort(), 'approved photos only'); pass();
+      assert.deepEqual(await page.locator('[data-album-option]').evaluateAll(es => es.map(e => e.dataset.albumOption)), [weekend, adultOnly], 'only albums shared in a connected mode'); pass();
+      assert.deepEqual((await page.locator(`[data-album-option="${weekend}"] [data-album-photo]`).evaluateAll(es => es.map(e => e.dataset.albumPhoto))).sort(), [standard, adult].sort(), 'approved photos only'); pass();
       assert.ok(await page.isDisabled(`[data-album-photo="${adult}"] input`), 'the adult photo can\'t be chosen here'); pass();
-      assert.ok((await page.locator('[data-album-explicit-off]').innerText()).includes('Recipient does not allow adult content.')); pass();
+      assert.ok((await page.locator(`[data-album-option="${weekend}"] [data-album-explicit-off]`).innerText()).includes('Recipient does not allow adult content.')); pass();
       await page.click(`[data-album-photo="${standard}"]`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
       if (output) await page.screenshot({ path: `${output}/chat-album-picker-${width}.png` });
+      if (width === 1280) {
+        // D470: share the whole album from the picker; its card appears in the thread.
+        const [shared] = await Promise.all([page.waitForResponse(q => q.url().includes(`/conversations/${chat.off}/albums/${weekend}/share`)), page.click(`[data-album-share-button="${weekend}"]`)]);
+        assert.equal(shared.status(), 201); pass();
+        await page.waitForSelector('[data-album-picker]', { state: 'detached' });
+        await page.waitForSelector('[data-album-share-open=true] [data-album-share-stop]'); pass();
+        continue;
+      }
       if (width === 390) {
         const [posted] = await Promise.all([page.waitForRequest(q => q.url().includes(`/conversations/${chat.off}/photos/album`) && q.method() === 'POST'), page.click('[data-album-send]')]);
         assert.deepEqual(JSON.parse(posted.postData()), { albumId: weekend, photoId: standard }); pass();

@@ -1,0 +1,42 @@
+@* D470 (issue 653, F4): an album someone shared in a chat, as this member may see it now. The API checks the share again for
+   every photo; once it's stopped, the chat ends, the pair disconnects in its mode or someone blocks, it no longer opens.
+   Adult photos open blurred with Show, as in the chat (182.6). *@
+@inject MemberClient Members
+<div class="stack shared-album" data-shared-album="@(loaded ? (view is null ? "gone" : "ready") : "loading")">
+    @if (!loaded) { <p role="status">Loading…</p> }
+    else if (view is null) { <h1>Shared album</h1><p role="status" data-shared-album-gone>This album isn't shared with you any more.</p> }
+    else
+    {
+        <h1 data-shared-album-name>@view.Name</h1>
+        <p class="field-help">@(view.Mine ? "You shared this album. People you share it with see the photos that were in it when you shared it, while you keep sharing it." : "Shared with you in a chat. Saving or passing on photos isn't allowed.")</p>
+        @if (view.Photos.Count == 0) { <p class="field-help">There are no photos to show.</p> }
+        <ul class="shared-album-grid">
+            @foreach (var photo in view.Photos)
+            {
+                var shown = !photo.Explicit || revealed.Contains(photo.Id);
+                <li data-shared-photo="@photo.Id" data-shared-photo-explicit="@(photo.Explicit ? "true" : "false")">
+                    <span class="chat-explicit @(shown ? null : "is-blurred")" data-chat-explicit="@(photo.Explicit ? (shown ? "shown" : "hidden") : "none")">
+                        <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="@(shown ? "Photo in " + view.Name : "Adult photo, hidden")" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
+                        @if (!shown)
+                        {
+                            <button type="button" class="chat-explicit-show" @onclick="() => revealed.Add(photo.Id)" data-explicit-show><span class="chat-explicit-label">Adult content</span><span class="chat-explicit-action">Show</span></button>
+                        }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public Guid ShareId { get; set; }
+    private SharedAlbumView? view;
+    private bool loaded;
+    private readonly HashSet<Guid> revealed = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        loaded = false;
+        view = (await Members.SharedAlbumAsync(ShareId)).Value;
+        loaded = true;
+    }
+}

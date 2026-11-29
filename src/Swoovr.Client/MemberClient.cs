@@ -297,6 +297,18 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MessageView>> SendAlbumPhotoAsync(Guid conversationId, Guid albumId, Guid photoId, CancellationToken token = default) =>
         SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/photos/album") { Content = JsonContent.Create(new AlbumPhoto(albumId, photoId)) }, token);
 
+    /// <summary>D470 (#653): share a whole album (the photos in it now) in this chat.</summary>
+    public Task<ApiResult<MessageView>> ShareAlbumAsync(Guid conversationId, Guid albumId, CancellationToken token = default) =>
+        SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/albums/{albumId}/share"), token);
+
+    /// <summary>D470: a shared album, as I may see it now.</summary>
+    public Task<ApiResult<SharedAlbumView>> SharedAlbumAsync(Guid shareId, CancellationToken token = default) =>
+        SendAsync<SharedAlbumView>(new HttpRequestMessage(HttpMethod.Get, $"api/album-shares/{shareId}"), token);
+
+    /// <summary>D470: stop sharing one of my albums in a chat (only the owner can).</summary>
+    public Task<int> StopAlbumShareAsync(Guid shareId, CancellationToken token = default) =>
+        StatusAsync(new HttpRequestMessage(HttpMethod.Post, $"api/album-shares/{shareId}/stop"), token);
+
     /// <summary>D466: my albums I may send from in this chat.</summary>
     public Task<ApiResult<List<ChatAlbumOption>>> ChatAlbumsAsync(Guid conversationId, CancellationToken token = default) =>
         SendAsync<List<ChatAlbumOption>>(new HttpRequestMessage(HttpMethod.Get, $"api/conversations/{conversationId}/albums"), token);
