@@ -38,6 +38,24 @@ if(process.env.Media__Screening__Simulate!=='blocked')throw Error('Photo workflo
    assert.ok(await fs.stat(path.join(process.env.Media__Local__Path,'quarantine',ids[0].replaceAll('-',''))),'rejection retains source privately');
    assert.equal((await h.call(token,'/api/me/photos')).body.photos.find(p=>p.id===ids[0]).link,null);
    let decisions=(await h.call(token,'/api/me/photos/decisions')).body;let decision=decisions.find(d=>d.mediaId===ids[0]);assert.equal(decision.canAppeal,true);assert.ok(!JSON.stringify(decision).includes('Private fictional'));
+   // Owner (UAT, issue 637): on Photos the appeal box spans the decision row under the photo, with Send appeal and Cancel
+   // underneath it, never beside it, and no field touches another. Desktop and phone.
+   assert.equal((await h.call(token,'/api/me/profile',{method:'PUT',body:{displayName:'Fictional Appeal',homeCityId:2078025}})).status,200);await h.matchReady(token);
+   const mine=await (await edge.browser.newContext()).newPage();
+   await mine.goto(h.web+'/account/sign-in?intro=done');await mine.fill('#username',member.email);await mine.fill('#password',member.password);
+   await Promise.all([mine.waitForURL(u=>!u.pathname.startsWith('/account/sign-in')&&!u.href.includes('/realms/')),mine.click('#kc-login')]);
+   for(const width of [1440,390]){
+    await mine.setViewportSize({width,height:900});await mine.goto(h.web+'/me/photos');await mine.waitForSelector('[data-photos-panel=ready]');
+    await mine.click(`[data-photo-appeal="${decision.id}"]`);await mine.waitForSelector('[data-photo-appeal-form]');
+    const [row,text,send,cancel]=await Promise.all([`[data-photo-decision="${decision.id}"]`,'[data-photo-appeal-text]','[data-photo-appeal-send]','[data-photo-appeal-cancel]'].map(s=>mine.locator(s).boundingBox()));
+    assert.ok(text.width>=row.width*0.9,`appeal box spans the row at ${width}px (${Math.round(text.width)} of ${Math.round(row.width)})`);
+    assert.ok(send.y>=text.y+text.height+8&&cancel.y>=text.y+text.height+8,`appeal actions sit under the box at ${width}px`);
+    assert.ok(send.width<row.width*0.6,'content-width Send appeal');
+    assert.deepEqual(await mine.evaluate(require('../accessibility/field-gaps.cjs'),['[data-photo-appeal-form]']),[],`appeal fields keep their space at ${width}px`);
+    if(process.env.SWOOVR_SCREENSHOTS)await mine.locator('section:has([data-photo-appeal-form])').screenshot({path:`${process.env.SWOOVR_SCREENSHOTS}/photo-appeal-${width}.png`});
+    await mine.click('[data-photo-appeal-cancel]');
+   }
+   await mine.context().close();
    const appeal=await h.call(token,`/api/me/photos/decisions/${decision.id}/appeal`,{method:'POST',body:{text:'Fictional appeal explanation'}});assert.equal(appeal.status,201);
    assert.equal((await h.call(token,`/api/me/photos/decisions/${decision.id}/appeal`,{method:'POST',body:{text:'Duplicate'}})).status,409);
    assert.equal((await h.call(tokens.support,'/api/admin/media/appeals')).status,403,'Support cannot decide appeals');
