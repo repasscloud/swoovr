@@ -256,6 +256,21 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await cli('retention', 'purge');
     assert.equal(await sql(`SELECT photo_status || '|' || count(m.media_id) FROM member_profiles p LEFT JOIN photo_verification_matches m ON m.account_id = p.account_id WHERE p.account_id = '${id.rex}' GROUP BY p.photo_status`), 'Expired|0', 'due: ended'); pass();
 
+    // ---- D476 (Q199, issue 656): a manual Photo Verified needs a photo reason and a note, and ends after 12 months too.
+    const override = body => call(elevated, `/api/admin/accounts/${id.rex}/verification-override`, { method: 'POST', body: { badge: 'photoVerified', apply: true, ...body } });
+    const note = 'Fictional: compared his profile photos with him on a video call.';
+    assert.deepEqual([(r = await override({ reasonCode: 'staff-document-check', note })).status, r.body?.code], [400, 'invalid-request'], 'an ID reason is refused for the photo badge'); pass();
+    assert.deepEqual([(r = await override({ reasonCode: 'staff-live-photo-check' })).status, r.body?.code], [400, 'note-required'], 'a manual award needs a note'); pass();
+    assert.deepEqual([(r = await override({ reasonCode: 'staff-live-photo-check', note: '   short   ' })).status, r.body?.code], [400, 'note-required']); pass();
+    assert.equal((await override({ reasonCode: 'staff-live-photo-check', note })).status, 204); pass();
+    assert.equal(await sql(`SELECT photo_status || '|' || photo_manual || '|' || (photo_verified_until BETWEEN photo_checked_at + interval '12 months' - interval '1 minute' AND photo_checked_at + interval '12 months' + interval '1 minute') FROM member_profiles WHERE account_id = '${id.rex}'`),
+      'Verified|true|true', 'a manual award ends 12 months after it was given'); pass();
+    assert.equal(await sql(`SELECT reason_code || '|' || note FROM verification_overrides WHERE account_id = '${id.rex}' AND badge = 'PhotoVerified' AND applied ORDER BY at DESC LIMIT 1`), `staff-live-photo-check|${note}`); pass();
+    await sql(`UPDATE member_profiles SET photo_verified_until = now() - interval '1 minute' WHERE account_id = '${id.rex}'`);
+    assert.ok(!(await call(tk.pia, `/api/profiles/${pid.rex}?mode=friends`)).body.badges.some(b => b.badge === 'photoVerified'), 'an ended manual award shows nothing'); pass();
+    await cli('retention', 'purge');
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${id.rex}'`), 'Expired', 'the retention run ends a manual award too'); pass();
+
     // ---- Retention: evidence 30 days after the decision is deleted; the decision record stays.
     await sql(`UPDATE photo_verification_attempts SET decided_at = now() - interval '31 days' WHERE account_id = '${id.pia}' AND decided_at IS NOT NULL`);
     await cli('retention', 'purge');
@@ -332,7 +347,10 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const card = adminPage.locator('[data-photo-identified-item]').filter({ hasText: 'Fictional Pv ned' });
     await card.waitFor({ timeout: 20000 });
     assert.equal((await card.locator('[data-photo-identified-code]').innerText()).trim(), shownCode); pass();
-    assert.ok(await card.locator('[data-photo-identified-evidence]').evaluate(img => img.complete && img.naturalWidth > 0), 'the evidence loads for the reviewer'); pass();
+    // The image may still be loading when the card appears: wait for it (it fails on a timeout, never on a slow load).
+    const evidenceImage = await card.locator('[data-photo-identified-evidence]').elementHandle({ timeout: 20000 });
+    await adminPage.waitForFunction(img => img.complete && img.naturalWidth > 0, evidenceImage, { timeout: 20000 }).catch(() => {});
+    assert.ok(await evidenceImage.evaluate(img => img.complete && img.naturalWidth > 0), 'the evidence loads for the reviewer'); pass();
     assert.equal(await card.locator('[data-photo-identified-profile]').count(), 1); pass();
     if (output) await adminPage.screenshot({ path: `${output}/photo-identified-1440.png`, fullPage: true });
     await card.locator('[data-photo-identified-approve]').check();

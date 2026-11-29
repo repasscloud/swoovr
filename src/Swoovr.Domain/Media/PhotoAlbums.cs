@@ -72,7 +72,7 @@ public static class ExplicitMediaPolicy
     /// CONFIRMED (owner, 6 November 2026; supersedes D178): explicit media needs ID Verified status. A preference stored
     /// while verified stops counting if verification lapses.
     /// </summary>
-    public static bool Allowed(MemberProfile profile) => profile.IdStatus == VerificationStatus.Verified;
+    public static bool Allowed(MemberProfile profile) => IdVerificationPolicy.Current(profile);
 
     public static bool Effective(MemberProfile profile, bool stored) => stored && Allowed(profile);
 

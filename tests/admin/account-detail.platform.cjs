@@ -88,16 +88,19 @@ async function confirm(p) { const d = p.locator('dialog.ad-dialog[open]'); await
   // Each badge is revoked first when an earlier run left it on, so the suite can run again (issue 199: ID Verified too).
   await admin.goto(`${A}/accounts/${test}/verification`);
   const revokeReason = async d => { await d.locator('select[name=reasonCode]').selectOption('applied-in-error'); };
-  for (const [badge, reason, label] of [['photoVerified', 'staff-selfie-check', 'Photo Verified'], ['idVerified', 'staff-document-check', 'ID Verified']]) {
-    if (await admin.locator(`[data-op=revoke-${badge}]`).count()) await dialog(admin, `override-${badge}`, revokeReason);
+  // Issue 692: Apply and Revoke are separate dialogs; applying needs a note. D476: Photo Verified has its own reasons.
+  for (const [badge, reason, label] of [['photoVerified', 'staff-live-photo-check', 'Photo Verified'], ['idVerified', 'staff-document-check', 'ID Verified']]) {
+    if (await admin.locator(`[data-op=revoke-${badge}]`).count()) await dialog(admin, `override-${badge}-revoke`, revokeReason);
     ok(await admin.locator(`[data-op=apply-${badge}]`).textContent() === 'Apply badge', `${label} button reads "Apply badge"`);
-    await dialog(admin, `override-${badge}`, async d => { const s = d.locator('select[name=reasonCode]'); await s.selectOption(reason); });
+    ok(await admin.locator(`dialog#override-${badge}-apply option[value=staff-document-check]`).count() === (badge === 'idVerified' ? 1 : 0), `${label}: ID reasons only for ID Verified`);
+    await dialog(admin, `override-${badge}-apply`, async d => { await d.locator('select[name=reasonCode]').selectOption(reason); await d.locator('textarea[name=note]').fill('Fictional: checked by staff for the platform test.'); });
     ok((await admin.locator('[data-result]').getAttribute('data-result')) === 'ok', `${label} applied (` + await admin.locator('.notice').first().textContent() + ')');
     ok(await admin.locator(`[data-op=revoke-${badge}]`).count() === 1, `${label} shows On straight away`);
   }
   ok(await admin.locator('[data-badge=idVerified] .ad-tag').count() === 1, 'ID Verified source reads Staff override (Manual)');
   ok((await admin.locator('[data-verification-history] tbody tr').count()) >= 2, 'override history rows');
-  await dialog(admin, 'override-idVerified', revokeReason);
+  await dialog(admin, 'override-idVerified-revoke', revokeReason);
+  ok(await admin.locator('dialog#override-idVerified-apply[open]').count() === 0, 'no Apply dialog opens after the revoke (issue 692)');
   ok(await admin.locator('[data-op=apply-idVerified]').count() === 1, 'ID Verified revoked again (test data restored)');
   // No account-detail control reads as cut off (issue 199)
   for (const tab of ['overview', 'verification', 'membership', 'enforcement', 'access']) {

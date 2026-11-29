@@ -1,6 +1,7 @@
 @inject AdminClient Admin
 @* Issue 456 (D403): the member's Didit result, read live and never stored, after a recorded purpose. It also takes the
-   60-minute "didit-decision-open" access in the same step, as opening a date of birth does (issue 190). *@
+   60-minute "didit-decision-open" access in the same step, as opening a date of birth does (issue 190). Issue 689: a name
+   review (NameReviewId) reads the member's latest approved check the same way, to show the name on the ID. *@
 <section class="didit-decision" data-didit-decision="@(decision?.Result ?? "closed")" aria-label="Didit result">
     @if (decision is { Result: "available" } d)
     {
@@ -26,7 +27,7 @@
             <summary>Show Didit's result</summary>
             <form method="post" @formname="@FormName" @onsubmit="OpenAsync" class="didit-form">
                 <AntiforgeryToken />
-                @if (ReviewId is null)
+                @if (!InReview)
                 {
                     <label class="ui-field"><span>Purpose</span><select name="purpose" required>@foreach (var p in Purposes) { <option>@p</option> }</select></label>
                     <label class="ui-field"><span>Details</span><textarea name="detail" rows="2" maxlength="300" required placeholder="No dates"></textarea></label>
@@ -45,6 +46,9 @@
 @code {
     [Parameter, EditorRequired] public Guid AccountId { get; set; }
     [Parameter] public Guid? ReviewId { get; set; }
+    /// <summary>Issue 689: an open name review instead of a date of birth review.</summary>
+    [Parameter] public Guid? NameReviewId { get; set; }
+    private bool InReview => ReviewId is not null || NameReviewId is not null;
     /// <summary>Issue 506 (D416): why the review is open after this read.</summary>
     [Parameter] public EventCallback<string> ReasonRead { get; set; }
     [CascadingParameter] private HttpContext? Context { get; set; }
@@ -52,7 +56,7 @@
     private static readonly string[] Purposes = ["Date of birth review", "Age or identity review", "Member support request", "Investigate a report"];
     private StaffDiditDecision? decision;
     private string? message, resultCode;
-    private string FormName => $"didit-{ReviewId ?? AccountId}";
+    private string FormName => $"didit-{ReviewId ?? NameReviewId ?? AccountId}";
     private static string Tone(string? status) => string.Equals(status, "approved", StringComparison.OrdinalIgnoreCase) ? "approve" : "quiet";
     /// <summary>Owner wording (issue 506): "Mismatch" in colour; "Approved" as above when it matches an Approved document.</summary>
     private static RenderFragment Match(StaffDiditDocument doc, bool? same) => same switch
@@ -67,7 +71,7 @@
     {
         if (Context is not null && !Context.Response.HasStarted) Context.Response.Headers.CacheControl = "no-store";
         var detail = Field("detail").Trim();
-        var reasonCode = ReviewId is null ? null : IdentityAccessReasons.DiscrepancyReview;
+        var reasonCode = InReview ? IdentityAccessReasons.DiscrepancyReview : null;
         var purpose = reasonCode is null ? (detail.Length == 0 ? null : $"{Field("purpose")}: {detail}") : IdentityAccessReasons.Purpose(reasonCode, detail, IdentityAccessReasons.DiditResult);
         if (purpose is null) { Refuse(400, "purpose-required"); return; }
         var grants = (await Admin.GrantsAsync()).Value ?? [];
@@ -78,7 +82,7 @@
         }
         try
         {
-            var result = await Admin.DiditDecisionAsync(AccountId, reasonCode is null ? purpose : detail, ReviewId, reasonCode);
+            var result = await Admin.DiditDecisionAsync(AccountId, reasonCode is null ? purpose : detail, ReviewId, reasonCode, nameReviewId: NameReviewId);
             decision = result.Value;
             if (!result.Ok) Refuse(result.Status, result.Code);
             if (decision?.ReviewReason is { } reason) await ReasonRead.InvokeAsync(reason);
@@ -90,5 +94,7 @@
         }
     }
     private void Refuse(int status, string? why) => (resultCode, message) = (why ?? status.ToString(),
-        why == "purpose-required" ? "Add the details of why you need this." : status == 404 ? "There's no open date of birth review for this account." : AdminText.Refusal(status, why));
+        why == "purpose-required" ? "Add the details of why you need this."
+        : status == 404 ? (NameReviewId is null ? "There's no open date of birth review for this account." : "There's no open name review with an approved ID check for this account.")
+        : AdminText.Refusal(status, why));
 }

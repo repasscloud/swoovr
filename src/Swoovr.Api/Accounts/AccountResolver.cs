@@ -59,9 +59,26 @@ public sealed record CurrentAccount(
     public bool Allows(AccountRole area) => new AccountAccessPolicy(LocalPasswordStaff).Allows(SessionFor(area), area)
         && (area != AccountRole.Member || BetaAccessPolicy.Allows(Beta));
 
-    /// <summary>DEFAULT (Keycloak design): sensitive actions need a sign-in within the last 15 minutes.</summary>
-    public bool RecentlyAuthenticated(DateTimeOffset now) =>
-        now - Facts.AuthenticatedAt is var age && age >= TimeSpan.FromSeconds(-5) && age <= TimeSpan.FromMinutes(15);
+    /// <summary>The session evidence limit (<see cref="SessionEvidenceOptions.MaxAge"/>); the resolver sets the configured one.</summary>
+    public TimeSpan SessionMaxAge { get; init; } = TimeSpan.FromHours(12);
+
+    /// <summary>
+    /// The staff roles this account holds in the staff realm (grants, plus Admin for the root admin). Held, not only
+    /// usable in this session, so the recent sign-in window is the strictest that applies to the account (D481).
+    /// </summary>
+    public IReadOnlyList<AccountRole> HeldStaffRoles => Facts.Realm != AccountRealm.Staff ? []
+        : Roles.Select(r => r.Role).Append(IsRootAdmin ? AccountRole.Admin : AccountRole.Unknown)
+            .Where(r => RecentSignInPolicy.RoleWindow(r) is not null).Distinct().ToList();
+
+    /// <summary>D481 (#691): 2 hours for Admin, Legal and Trust &amp; Safety, 4 hours for Support; the shortest of the roles held.</summary>
+    public TimeSpan RecentSignInWindow => RecentSignInPolicy.Window(HeldStaffRoles, SessionMaxAge);
+
+    /// <summary>Sensitive staff actions need a sign-in within <see cref="RecentSignInWindow"/> (D481; 15 minutes without a staff role).</summary>
+    public bool RecentlyAuthenticated(DateTimeOffset now) => RecentSignInPolicy.Recent(Facts.AuthenticatedAt, now, RecentSignInWindow);
+
+    /// <summary>A narrower window set by a separate decision (D327 sensitive queues): never longer than the role window.</summary>
+    public bool RecentlyAuthenticatedWithin(DateTimeOffset now, TimeSpan narrower) =>
+        RecentSignInPolicy.Recent(Facts.AuthenticatedAt, now, narrower < RecentSignInWindow ? narrower : RecentSignInWindow);
 }
 
 public sealed class AccountResolver(IServiceProvider services, KeycloakOptions keycloak, SessionEvidencePolicy evidence,
@@ -88,7 +105,7 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
         var email = facts.EmailVerified ? EmailAddress.Normalise(user.FindFirstValue("email")) : null;
         if (Db is null)
             return new(facts, result, email, null, [], null,
-                BetaAccessPolicy.Evaluate(true, persistence: false, facts.Realm, Guid.Empty, facts.EmailVerified, email, []));
+                BetaAccessPolicy.Evaluate(true, persistence: false, facts.Realm, Guid.Empty, facts.EmailVerified, email, [])) { SessionMaxAge = evidence.MaxAge };
 
         var issuer = user.FindFirstValue("iss")!;
         var emailAcceptedClock = EmailClaimPolicy.AcceptanceClock(user.FindFirstValue("iat"),now);
@@ -106,7 +123,7 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
         // D170: a deleted account stays deleted. A token issued just before final deletion is still valid for a few
         // minutes; it gets the tombstone (refused everywhere), never a new profile, and the email isn't written back.
         if (account.Status == AccountStatus.Deleted)
-            return new(facts, result, null, account, [], null, BetaAccess.NotRequired) { LocalPasswordStaff = LocalPasswordStaff };
+            return new(facts, result, null, account, [], null, BetaAccess.NotRequired) { LocalPasswordStaff = LocalPasswordStaff, SessionMaxAge = evidence.MaxAge };
         // A durable retirement intent precedes remote effects. Never adopt old claims after its binding is retired.
         if (account.EmailRetiredAt is not null)
         {
@@ -210,7 +227,7 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
         }
         var roles = await Db.RoleGrants.Where(r => r.AccountId == account.Id).ToListAsync(cancellationToken);
         var beta = await BetaAsync(account, facts, email, now, cancellationToken);
-        return new(facts, result, email, account, roles, profile, beta) { LocalPasswordStaff = LocalPasswordStaff, EmailChangeProblem = emailChangeProblem };
+        return new(facts, result, email, account, roles, profile, beta) { LocalPasswordStaff = LocalPasswordStaff, EmailChangeProblem = emailChangeProblem, SessionMaxAge = evidence.MaxAge };
     }
 
     private async Task<Account> CreateMemberAsync(string issuer,ValidatedSessionFacts facts,string? email,DateTimeOffset now,DateTimeOffset emailAcceptedClock,CancellationToken token)

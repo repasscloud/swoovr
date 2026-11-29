@@ -1,18 +1,20 @@
 @* Issue 568 (D436): the badges beside the name, each with its meaning on hover. Issue 509 (D417): the badges of a profile.
    Selecting them opens BadgesDialog, which explains every badge. Nothing here awards a badge (D55). *@
-@if (Badges.Count > 0)
+@if (Shown.Count > 0)
 {
-    <button type="button" class="person-badges badge-row" @ref="button" aria-haspopup="dialog" data-badges="@string.Join(" ", Badges.Select(b => b.Badge))" data-open-badges
-            aria-label="@("Badges: " + string.Join(", ", Badges.Select(b => BadgeArtwork.Label(AccountText.BadgeKind(b.Badge)))) + ". What they mean")" @onclick="OpenAsync">
-        @foreach (var badge in Badges) { <span class="person-badge" title="@BadgeArtwork.Label(AccountText.BadgeKind(badge.Badge))"><Badge Kind="@AccountText.BadgeKind(badge.Badge)" Size="22" /></span> }
+    <button type="button" class="person-badges badge-row" @ref="button" aria-haspopup="dialog" data-badges="@string.Join(" ", Shown.Select(b => b.Badge))" data-open-badges
+            aria-label="@("Badges: " + string.Join(", ", Shown.Select(b => BadgeArtwork.Label(AccountText.BadgeKind(b.Badge)))) + ". What they mean")" @onclick="OpenAsync">
+        @foreach (var badge in Shown) { <span class="person-badge" title="@BadgeArtwork.Label(AccountText.BadgeKind(badge.Badge))"><Badge Kind="@AccountText.BadgeKind(badge.Badge)" Size="22" /></span> }
     </button>
-    <BadgesDialog Badges="Badges" Name="@Name" Open="open" Closed="() => open = false" ReturnFocus="button" />
+    <BadgesDialog Badges="Shown" Name="@Name" Open="open" Closed="() => open = false" ReturnFocus="button" />
 }
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<BadgeView> Badges { get; set; } = [];
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     /// <summary>Raised before the dialog opens, so anything else open on the page can close.</summary>
     [Parameter] public EventCallback Opening { get; set; }
+    /// <summary>Issue 690 (D475): the card's order on the profile too; unknown badges are dropped (Issue 658).</summary>
+    private IReadOnlyList<BadgeView> Shown => AccountText.CardBadges(Badges);
     private ElementReference button;
     private bool open;
     private async Task OpenAsync() { await Opening.InvokeAsync(); open = true; }

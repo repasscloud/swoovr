@@ -202,7 +202,7 @@ public static class MediaEndpoints
             var counts = await db.Set<MediaDecisionRecord>().Where(d => d.At >= since && ids.Contains(d.MediaId) && d.Decision != "escalate").GroupBy(d => d.Code).Select(g => new { Code = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Code, g => g.Count, cancellationToken);
             // #231: whether each photo went straight into an album it is still in, and whether its owner is ID Verified.
             var owners = items.Select(i => i.AccountId).Distinct().ToList();
-            var verified = (await db.MemberProfiles.Where(m => owners.Contains(m.AccountId) && m.IdStatus == VerificationStatus.Verified).Select(m => m.AccountId).ToListAsync(cancellationToken)).ToHashSet();
+            var verified = (await db.MemberProfiles.Where(m => owners.Contains(m.AccountId) && m.IdStatus == VerificationStatus.Verified && m.DobCheck == DobCheck.None && m.NameCheck == NameCheck.None).Select(m => m.AccountId).ToListAsync(cancellationToken)).ToHashSet();
             var itemIds = items.Select(i => i.Id).ToList();
             var inAlbums = (await db.PhotoAlbumItems.Where(e => itemIds.Contains(e.MediaId)).Select(e => new { e.AlbumId, e.MediaId }).ToListAsync(cancellationToken))
                 .Select(e => (e.AlbumId, e.MediaId)).ToHashSet();

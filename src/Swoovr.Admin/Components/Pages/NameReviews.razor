@@ -37,6 +37,23 @@
         }
         </tbody></table></div>
     }
+    @* Issue 689: members whose approved ID has a different name and who haven't taken it or asked for a check. Nothing to
+       decide yet, so they aren't in the navigation count; listed so staff know they're waiting on the member. *@
+    <h2 class="ad-h2">Waiting for the member</h2>
+    <p class="ui-help" data-name-waiting-member="@memberWaiting.Count">@(memberWaiting.Count == 1 ? "1 member hasn't" : $"{memberWaiting.Count} members haven't") yet taken the name on their ID or asked for a check. A review appears above when they ask.</p>
+    @if (memberWaiting.Count > 0)
+    {
+        <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Waiting for the member">
+        <table data-name-waiting-list="@memberWaiting.Count"><thead><tr><th scope="col">Member</th><th scope="col">Since</th></tr></thead><tbody>
+        @foreach (var m in memberWaiting)
+        {
+            <tr data-name-waiting="@m.AccountId">
+                <td><strong>@(m.DisplayName ?? "Member")</strong><span class="ui-sub"><a href="/accounts/@m.AccountId">Account</a> · <code>@m.AccountId.ToString()[..8]</code></span></td>
+                <td>@(m.Since is { } since ? $"{since.ToUniversalTime():d MMM HH:mm} UTC" : "—")</td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
 }
 else
 {
@@ -59,11 +76,16 @@ else
 }
 @if (Selected is { } selected)
 {
+    @* Issue 689: a centred modal like the date of birth review (photo-review.js opens it with showModal). *@
     <dialog open class="media-dialog dob-dialog" data-name-review-dialog aria-labelledby="name-heading">
         <header class="media-dialog-head">
             <div><h2 id="name-heading">@Name(selected)</h2><p class="ui-sub">@ReasonLabel(selected.Reason) · revision @selected.Revision</p></div>
-            <nav class="media-dialog-nav" aria-label="Review navigation"><a class="ui-button-ghost" href="/name-reviews" aria-label="Close review">Close</a></nav>
+            <nav class="media-dialog-nav" aria-label="Review navigation"><a class="ui-button-ghost" href="/name-reviews" data-photo-close aria-label="Close review">Close</a></nav>
         </header>
+        <div class="dob-scroll">
+        @* Issue 689: what Didit read from the ID, and whether it matches the registered name, through the same restricted,
+           logged access as a date of birth review. *@
+        <DiditDecision AccountId="selected.AccountId" NameReviewId="selected.Id" />
         <form method="post" @formname="@($"name-resolve-{selected.Id}")" @onsubmit="() => ResolveAsync(selected.Id)" class="media-side dob-form" data-enhance="true" data-name-form>
             <AntiforgeryToken />
             <dl class="media-meta">
@@ -82,6 +104,7 @@ else
             @if (message is not null) { <p class="media-error" role="status" data-result="@resultCode">@message</p> }
             <div class="media-side-actions"><span></span><button type="submit" data-name-save>Save decision</button></div>
         </form>
+        </div>
     </dialog>
 }
 @code {
@@ -89,6 +112,7 @@ else
     [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
     [SupplyParameterFromQuery(Name = "review")] public Guid? Focus { get; set; }
     private List<NameReviewView> waiting = [], resolved = [];
+    private List<NameCorrectionWaitingView> memberWaiting = [];
     private string? message, resultCode;
     private bool Resolved => View == "resolved";
     private NameReviewView? Selected => Resolved ? null : waiting.FirstOrDefault(r => r.Id == Focus);
@@ -108,6 +132,7 @@ else
         var open = await Admin.NameReviewsAsync(open: true);
         waiting = open.Value ?? [];
         resolved = (await Admin.NameReviewsAsync(open: false)).Value?.Where(r => r.ResolvedAt is not null).OrderByDescending(r => r.ResolvedAt).ToList() ?? [];
+        memberWaiting = (await Admin.NameCorrectionsWaitingAsync()).Value ?? [];
         if (!open.Ok) message = AdminText.Refusal(open.Status, open.Code);
     }
 

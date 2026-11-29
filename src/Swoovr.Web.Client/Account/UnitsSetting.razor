@@ -1,18 +1,18 @@
-@* D468: metric or imperial, for reading and entering measurements everywhere. Stored on the account, so every device agrees. *@
+@* D468: metric or imperial, for reading and entering measurements everywhere. Stored on the account, so every device agrees.
+   Issue 684: a compact row inside Personal information (like the other settings rows), not a card of its own. *@
 @inject MemberClient Members
-<section class="settings-card" aria-labelledby="units-title" id="units" data-units-setting="@units">
-    <div class="settings-card-head"><h2 id="units-title">Measurements</h2>
-        <p>How you see and enter heights, on your profile and everyone else's.</p></div>
+<div class="settings-row units-setting" id="units" data-units-setting="@units">
+    <div class="settings-row-text"><p class="settings-row-label" id="units-title">Measurements</p>
+        <p class="settings-row-help">How you see and enter heights, on your profile and everyone else's.</p>
+        <p role="status" aria-live="polite" class="settings-status" data-units-status="@status">@message</p></div>
     @if (units is not null)
     {
-        <fieldset class="units-choice" disabled="@busy">
-            <legend class="visually-hidden">Measurements</legend>
+        <fieldset class="units-choice" disabled="@busy" aria-labelledby="units-title">
             <label class="check"><input type="radio" name="units" value="metric" checked="@(units == "metric")" @onchange='() => SaveAsync("metric")' data-units="metric" /> Metric (cm)</label>
             <label class="check"><input type="radio" name="units" value="imperial" checked="@(units == "imperial")" @onchange='() => SaveAsync("imperial")' data-units="imperial" /> Imperial (ft and in)</label>
         </fieldset>
     }
-    <p role="status" aria-live="polite" class="field-help" data-units-status="@status">@message</p>
-</section>
+</div>
 @code {
     private string? units, status, message;
     private bool busy;

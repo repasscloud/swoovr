@@ -82,6 +82,8 @@ public static class AdminText
         (403, "moderation-not-permitted") => "Your role can't do this here (staff-affiliated case, your own account, or a higher role's action).",
         (403, "media-safety-ack-required") => "Acknowledge the current media safety notice under Media first, then open the photo again.",
         (409, "id-not-viewed") => "Open the ID document first, after the member's latest update.",
+        (409, "attempt-already-allowed") => "Another attempt is already allowed.",
+        (400, "note-required") => "Add a note of at least 10 characters saying what was checked.",
         (409, "id-badge-removed") => "This member isn't ID Verified any more, so the ID can't be approved here.",
         (403, "account-locked") => "This account is locked.",
         (403, _) => "Your role can't do this.",

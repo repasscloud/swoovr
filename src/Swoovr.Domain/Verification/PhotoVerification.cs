@@ -59,10 +59,20 @@ public static class PhotoVerificationPolicy
     /// <summary>
     /// D469 (#656): Photo Verified stands only while it is verified and before its end. The retention run still records the
     /// expiry; this read-time check means nothing shows it, or counts it, once <see cref="MemberProfile.PhotoVerifiedUntil"/>
-    /// has passed. A manual award has no end date and is unchanged. Keep the EF queries that inline this rule in step.
+    /// has passed. D476 (Q199): a manual award ends after 12 months too; an empty end (no award records one any more) still
+    /// reads as current. Keep the EF queries that inline this rule in step.
     /// </summary>
     public static bool Current(MemberProfile profile, DateTimeOffset now) =>
         profile.PhotoStatus == VerificationStatus.Verified && (profile.PhotoVerifiedUntil is null || profile.PhotoVerifiedUntil > now);
+
+    /// <summary>
+    /// A staff override of Photo Verified (#190 §3). D476 (Q199, #656): a manual award lasts 12 months like the photo check
+    /// (D427) and the retention run ends it the same way; a revoke clears the end. Either replaces any photo-check award, so
+    /// the caller also removes its matched photos (PR 608/610 review).
+    /// </summary>
+    public static void Override(MemberProfile profile, bool apply, DateTimeOffset now) =>
+        (profile.PhotoStatus, profile.PhotoCheckedAt, profile.PhotoManual, profile.PhotoVerifiedUntil) =
+            (apply ? VerificationStatus.Verified : VerificationStatus.NotStarted, now, apply, apply ? Until(now) : null);
 
     public static string NewCode() => string.Create(CodeLength, 0, (chars, _) =>
     {

@@ -854,7 +854,7 @@ public static class ModerationEndpoints
         if (request.ReasonCode is not null && !AccountReasons.Valid(AccountReasons.ForAction(request.Action), request.ReasonCode)
             || request.Note is { Length: > ModerationPolicy.ReasonMax })
             return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Choose a listed reason; notes are up to 1,000 characters.");
-        // DEFAULT: suspension and termination need a sign-in within the last 15 minutes, like other sensitive admin actions.
+        // DEFAULT: suspension and termination need a recent sign-in (D481 role window), like other sensitive admin actions.
         if (action is ModerationAction.Suspend or ModerationAction.Terminate && !current.RecentlyAuthenticated(now))
             return Problem(StatusCodes.Status403Forbidden, ProblemCodes.StaleSession, "Sign in again to do this.");
         // #88 (policy §11, §15): termination needs live time-limited access; a declared conflict of interest refuses any action.

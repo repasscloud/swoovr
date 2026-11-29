@@ -49,14 +49,14 @@
     @* issue 180: badges sit with verification (moved from Account settings). *@
     <section class="card account-section" aria-labelledby="badges-heading">
         <h2 id="badges-heading">Your badges</h2>
-        @if (account.Badges.Count == 0)
+        @if (AccountText.OwnBadges(account.Badges).Count == 0)
         {
             <p class="field-help" data-badges="none">No badges yet. Each badge shows one check, such as a photo or ID check.</p>
         }
         else
         {
-            <ul class="badge-list" data-badges="@string.Join(" ", account.Badges.Select(b => b.Badge))">
-                @foreach (var badge in account.Badges)
+            <ul class="badge-list" data-badges="@string.Join(" ", AccountText.OwnBadges(account.Badges).Select(b => b.Badge))">
+                @foreach (var badge in AccountText.OwnBadges(account.Badges))
                 {
                     <li><Badge Kind="@AccountText.BadgeKind(badge.Badge)" Size="20" /> @AccountText.BadgeLabel(badge.Badge)@if (badge.CheckedAt is { } at) { <span class="badge-checked" data-badge-checked>· checked @at.ToString("d MMM yyyy")</span> }</li>
                 }

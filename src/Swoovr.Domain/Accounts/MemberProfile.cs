@@ -163,7 +163,8 @@ public static class BadgePolicy
         if (profile.FoundingMember) badges.Add(new(Badge.Founder, null));
         if (PhotoVerificationPolicy.Current(profile, now)) badges.Add(new(Badge.PhotoVerified, profile.PhotoCheckedAt));
         // Admin verified never stands in for ID verified (D58).
-        if (profile.IdStatus == VerificationStatus.Verified) badges.Add(new(Badge.IdVerified, profile.IdCheckedAt));
+        // D480 (#693): not while a name or date-of-birth review is open.
+        if (IdVerificationPolicy.Current(profile)) badges.Add(new(Badge.IdVerified, profile.IdCheckedAt));
         if (profile.Employee) badges.Add(new(Badge.Staff, null));
         int Rank(Badge badge) => order.IndexOf(badge) is >= 0 and var i ? i : order.Count + (int)badge;
         return badges.OrderBy(b => Rank(b.Badge)).ToList();

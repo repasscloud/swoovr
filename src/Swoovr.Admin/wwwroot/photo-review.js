@@ -1,7 +1,9 @@
 (() => {
+  // Issue 689: the name change review opens as the same centred modal (it has no photo or keyboard decisions).
+  const reviews = '[data-photo-dialog],[data-review-dialog],[data-name-review-dialog]';
   let returnId;
   function openReview() {
-    const dialog = document.querySelector('[data-photo-dialog],[data-review-dialog]');
+    const dialog = document.querySelector(reviews);
     if (!dialog) { if (returnId) document.querySelector(`[data-review-open="${returnId}"]`)?.focus(); returnId = undefined; return; }
     if (typeof dialog.showModal === 'function' && !dialog.matches(':modal')) { dialog.removeAttribute('open'); dialog.showModal(); }
     // Issue 405: land on the photo control (Reveal/Conceal), not the first header link (the Next chevron), so after V
@@ -13,7 +15,7 @@
     dialog.addEventListener('cancel', event => { event.preventDefault(); dialog.querySelector('[data-photo-close]')?.click(); });
   }
   document.addEventListener('click', event => {
-    const dialog = event.target.closest?.('[data-photo-dialog],[data-review-dialog]');
+    const dialog = event.target.closest?.(reviews);
     if (dialog && event.target.closest('a[href]')) { returnId = dialog.querySelector('[data-reveal]')?.dataset.reveal; dialog.close(); }
   }, true);
   // Issue 488: an ID document leaves the page with it, so going back can't bring it up again.

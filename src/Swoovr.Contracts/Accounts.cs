@@ -38,6 +38,8 @@ public sealed record ContactView(string? Email, string? Mobile, bool Revealed);
 public static class SetupSteps
 {
     public const string Names = "names", Phone = "phone", Policies = "policies", DateOfBirth = "dateOfBirth";
+    /// <summary>D474 (#663): acknowledging the Privacy Notice in force, after account setup and before the profile steps.</summary>
+    public const string PrivacyNotice = "privacyNotice";
     /// <summary>Issue 389 (D382): the profile steps that follow, until the profile's onboarding flag is set.</summary>
     public const string Profile = "profile", About = "about", Photos = "photos", Modes = "modes", Identity = "identity", DatingShowMe = "datingShowMe";
 
@@ -166,6 +168,8 @@ public static class ProblemCodes
     public const string TooManyIntentions = "too-many-intentions";
     public const string BotModeNotAuthorised = "bot-mode-not-authorised";
     public const string NotABot = "not-a-bot";
+    /// <summary>D483: a bot profile created without sign-in stays a bot; there is no person to hand the account to.</summary>
+    public const string BotProfileWithoutSignIn = "bot-profile-without-sign-in";
     public const string NotAvailable = "not-available";
     public const string BotCannotInitiate = "bot-cannot-initiate";
     public const string AlreadyConnected = "already-connected";
@@ -234,6 +238,10 @@ public static class ProblemCodes
     /// <summary>D166: there's no date-of-birth correction open for this member (none was needed, or it was used).</summary>
     public const string DobCorrectionNotOpen = "dob-correction-not-open";
     public const string NameCorrectionNotOpen = "name-correction-not-open";
+    /// <summary>Issue 688: the member already has an ID verification attempt they can start.</summary>
+    public const string AttemptAlreadyAllowed = "attempt-already-allowed";
+    /// <summary>Issue 692: a manual ID or Photo Verified needs a note of what was checked.</summary>
+    public const string NoteRequired = "note-required";
     public const string NameCheckOpen = "name-check-open";
     public const string InvalidMeetup = "invalid-meetup";
     /// <summary>Issue 544 (D455): a shared location with no valid point, or a label that is too long.</summary>
@@ -392,6 +400,16 @@ public sealed record AccountSearchResult(string Kind, IReadOnlyList<AccountSearc
 public sealed record BotClassificationRequest(bool Bot);
 public sealed record BotModesRequest(IReadOnlyList<string>? Modes);
 public sealed record BotModesView(IReadOnlyList<string> Modes);
+/// <summary>
+/// D483 (#683): Admin → Bots. SignIn is false for a bot profile created in Admin, which has no sign-in credentials and never
+/// will; true for a member account an Admin reclassified as a bot. Modes and Markets are where it may be listed.
+/// </summary>
+public sealed record BotProfileView(Guid Id, string? DisplayName, string Status, bool SignIn, IReadOnlyList<string> Modes, IReadOnlyList<string> Markets,
+    DateTimeOffset CreatedAt);
+/// <summary>D483: "Create bot profile": a display name (up to 40 characters) and the modes and markets (`*` every open market) it is listed in.</summary>
+public sealed record BotProfileRequest(string? DisplayName, IReadOnlyList<string>? Modes, IReadOnlyList<string>? Markets);
+/// <summary>D483: the account page's Bot section.</summary>
+public sealed record BotStateView(bool Bot, bool SignIn, IReadOnlyList<string> Modes, IReadOnlyList<string> Markets);
 public sealed record StaffAffiliationRequest(bool Active, string? ReasonCode = null);
 
 /// <summary>Admin view and replacement of one market (D125, D146): status planned, beta, active or suspended; one or more

@@ -153,6 +153,8 @@ async function mailCount(to) {
       await page.waitForFunction(name => document.querySelector('[data-onboarding-step]')?.getAttribute('data-onboarding-step') !== name, at, { timeout: 20000 });
     }
     assert.ok(seen.includes('dob'), `set-up asked for the date of birth (${seen.join(', ')})`);
+    // D474 (Issue 663): a new member acknowledges the Privacy Notice in force, after the account steps.
+    assert.ok(seen.includes('privacy') && seen.indexOf('privacy') > seen.indexOf('dob'), `set-up asked to read the Privacy Notice after the date of birth (${seen.join(', ')})`);
     pass();
     await page.waitForURL(url => new URL(url).pathname !== '/welcome', { timeout: 20000 }); pass();
     await page.goto(web+'/account');await accountReady(page);

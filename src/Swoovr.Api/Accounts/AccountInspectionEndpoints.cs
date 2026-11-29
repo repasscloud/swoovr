@@ -42,7 +42,7 @@ public static class AccountInspectionEndpoints
             await db.SaveChangesAsync(token);return Results.Ok(new StaffDateOfBirth(profile.DateOfBirth,profile.DateOfBirthVerified));
         });
         // Issue 456 (D403, amends D166): the Didit decision, read live and never stored. The access is recorded before Didit is asked.
-        group.MapPost("/didit-decision",async(Guid id,DiditDecisionRequest request,ClaimsPrincipal user,AccountResolver accounts,IIdVerificationProvider provider,TimeProvider clock,CancellationToken token)=>
+        group.MapPost("/didit-decision",async(Guid id,DiditDecisionRequest request,ClaimsPrincipal user,AccountResolver accounts,IIdVerificationProvider provider,TimeProvider clock,IConfiguration configuration,CancellationToken token)=>
         {
             var(current,denied)=await StaffAsync(user,accounts,id,false,token);if(denied is not null)return denied;
             if(!current!.Allows(AccountRole.Admin))return Results.Forbid();
@@ -52,10 +52,17 @@ public static class AccountInspectionEndpoints
             var db=accounts.Db!;var now=clock.GetUtcNow();
             if(await StaffAccessEndpoints.GrantAsync(db,current.Account!.Id,StaffAccessPolicy.DiditDecisionOpen,now,token)is null)return StaffAccessEndpoints.NeedsGrant(StaffAccessPolicy.DiditDecisionOpen);
             // Issue 488 (D413): only the check behind an open date of birth review, as the privacy notice wording says.
-            var open=await(from r in db.DobReviews join a in db.IdVerificationAttempts on r.AttemptId equals a.Id
+            // Issue 689: or, for an open name review (D429), the member's latest approved check, to compare the name on the ID.
+            var open=request.NameReviewId is not null?null:await(from r in db.DobReviews join a in db.IdVerificationAttempts on r.AttemptId equals a.Id
                 where r.AccountId==id&&a.AccountId==id&&r.ResolvedAt==null&&(request.ReviewId==null||r.Id==request.ReviewId) select new{r.Id,r.Reason,a.SessionId}).SingleOrDefaultAsync(token);
             var session=open?.SessionId;
-            if(string.IsNullOrEmpty(session))return Problem(404,ProblemCodes.NotAvailable,"There's no open date of birth review for this account.");
+            // Q203 (#689): the privacy notice covers staff viewing an ID check only for a date of birth that doesn't match. Reading it
+            // for a name-only review waits for the owner's notice wording; until then it is off (Verification:NameReviewIdCheck:Enabled).
+            if(request.NameReviewId is not null&&!configuration.GetValue<bool>("Verification:NameReviewIdCheck:Enabled"))
+                return Problem(404,ProblemCodes.NotAvailable,"Viewing the ID check for a name review isn't available yet.");
+            if(request.NameReviewId is { } nameReview&&request.ReviewId is null&&await db.NameChangeReviews.AnyAsync(r=>r.Id==nameReview&&r.AccountId==id&&r.ResolvedAt==null,token))
+                session=await db.IdVerificationAttempts.Where(a=>a.AccountId==id&&a.State==IdAttemptState.Approved).OrderByDescending(a=>a.CompletedAt).Select(a=>a.SessionId).FirstOrDefaultAsync(token);
+            if(string.IsNullOrEmpty(session))return Problem(404,ProblemCodes.NotAvailable,request.NameReviewId is null?"There's no open date of birth review for this account.":"There's no open name review with an approved ID check for this account.");
             db.IdentityAccesses.Add(new IdentityAccess{AccountId=id,ActorAccountId=current.Account.Id,Purpose=purpose,ReasonCode=request.Reason,At=now});
             Audit.Record(db,now,current.Account.Id,"account","didit-decision.opened","account",id.ToString());
             await db.SaveChangesAsync(token);
@@ -67,8 +74,9 @@ public static class AccountInspectionEndpoints
             var born=await db.MemberProfiles.Where(p=>p.AccountId==id).Select(p=>p.DateOfBirth).SingleOrDefaultAsync(token);
             var names=RegisteredNamePolicy.Complete(account)?new RegisteredNames(account.RegisteredFirstName!,account.RegisteredLastName,account.RegisteredMononym):null;
             // Issue 506 (D416): a review saved as "no date from Didit" follows what Didit answers now. The reason only, never a date.
-            var reason=DobCorrectionPolicy.AfterLiveRead(open!.Reason,born,decision.Documents??[]);
-            if(reason!=open.Reason)
+            // A name review (issue 689) has no date of birth reason to follow.
+            var reason=open is null?null:DobCorrectionPolicy.AfterLiveRead(open.Reason,born,decision.Documents??[]);
+            if(open is not null&&reason!=open.Reason)
             {
                 await using var transaction=await db.Database.BeginTransactionAsync(token);
                 if(await db.DobReviews.Where(r=>r.Id==open.Id&&r.ResolvedAt==null&&r.Reason==open.Reason).ExecuteUpdateAsync(u=>u.SetProperty(r=>r.Reason,reason),token)==1)

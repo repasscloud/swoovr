@@ -36,7 +36,7 @@
                         <ul class="cx-rows">
                             @foreach (var request in received)
                             {
-                                <li class="cx-row" data-request="@request.Id" data-request-mode="@request.Mode">
+                                <li class="cx-row cx-row-link" data-request="@request.Id" data-request-mode="@request.Mode">
                                     @Person(request)
                                     <span class="cx-actions">
                                         <button type="button" class="button cx-button" disabled="@busy" @onclick='() => AnswerAsync(request, "accept")'>Accept</button>
@@ -56,7 +56,7 @@
                         <ul class="cx-rows">
                             @foreach (var request in sent)
                             {
-                                <li class="cx-row" data-request="@request.Id" data-request-mode="@request.Mode">
+                                <li class="cx-row cx-row-link" data-request="@request.Id" data-request-mode="@request.Mode">
                                     @Person(request)
                                     <span class="cx-actions"><button type="button" class="button button-secondary cx-button" disabled="@busy" @onclick='() => AnswerAsync(request, "withdraw")'>Withdraw</button></span>
                                 </li>
@@ -73,7 +73,7 @@
                         <ul class="cx-rows">
                             @foreach (var request in connected)
                             {
-                                <li class="cx-row" data-request="@request.Id" data-request-mode="@request.Mode">
+                                <li class="cx-row cx-row-link" data-request="@request.Id" data-request-mode="@request.Mode">
                                     @Person(request)
                                     @if (confirmDisconnect == request.Id)
                                     {
@@ -240,7 +240,8 @@
 
     private static string Initial(string? name) => string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
 
-    /// <summary>Issue 539: thumbnail, name and age, the mode, and badges; the name opens their profile in that mode.</summary>
+    /// <summary>Issue 539: thumbnail, name and age, the mode, and badges; the name opens their profile in that mode.
+    /// Issue 686: the name link is stretched over the whole row (one link, one tab stop), with the row's buttons above it.</summary>
     private RenderFragment Person(ConnectionRequestView request) =>
         @<span class="cx-person">
             @if (request.Person.Photo is { } photo) { <img class="cx-thumb" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" data-row-photo /> }

@@ -208,15 +208,43 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
         await page.goto(`${web}/chats/${chat.yes}`);
+        // Issue 676: Open album opens it in a dialog over the chat (the page stays the chat).
         await page.locator(`[data-message="${yesShareMessage}"] [data-album-share-view]`).click();
-        await page.waitForSelector('[data-shared-album=ready] [data-shared-photo]');
-        assert.equal(await page.locator('[data-shared-photo]').count(), 2); pass();
-        assert.equal(await page.locator('[data-shared-photo-explicit=true] [data-chat-explicit=hidden]').count(), 1, 'the adult photo opens blurred'); pass();
-        const plainImg = page.locator('[data-shared-photo-explicit=false] img');
+        const dialog = page.locator('[data-member-dialog=shared-album]');
+        await dialog.locator('[data-shared-album=ready] [data-shared-photo]').first().waitFor();
+        assert.equal(new URL(page.url()).pathname, `/chats/${chat.yes}`, 'the album opens over the chat'); pass();
+        assert.equal(await dialog.locator('[data-shared-photo]').count(), 2); pass();
+        assert.equal(await dialog.locator('[data-shared-photo-explicit=true] [data-chat-explicit=hidden]').count(), 1, 'the adult photo opens blurred'); pass();
+        assert.equal(await dialog.locator('[data-shared-photo-explicit=true] [data-shared-photo-open]').count(), 0, 'a hidden adult photo is not a button'); pass();
+        const plainImg = dialog.locator('[data-shared-photo-explicit=false] img');
         await plainImg.evaluate(img => img.complete ? null : new Promise(done => { img.onload = img.onerror = done; }));
         assert.ok(await plainImg.evaluate(img => img.naturalWidth > 0), 'the photo loads through the web app'); pass();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
         if (output) await page.screenshot({ path: `${output}/shared-album-${width}.png` });
+        // Each photo opens large, with the thumbnail strip; the adult one stays blurred there until Show.
+        const adultTile = await dialog.locator('[data-shared-photo-explicit=true]').getAttribute('data-shared-photo');
+        await dialog.locator('[data-shared-photo-explicit=false] [data-shared-photo-open]').click();
+        const viewer = page.locator('[data-lightbox=shared-album]');
+        await viewer.locator('[data-lightbox-image]').waitFor();
+        assert.equal(await viewer.locator('[data-lightbox-thumb]').count(), 2, 'a thumbnail per photo'); pass();
+        assert.equal(await viewer.locator('[data-lightbox-explicit=none]').count(), 1); pass();
+        await viewer.locator(`[data-lightbox-thumb="${adultTile}"]`).click();
+        await viewer.locator('[data-lightbox-explicit=hidden] [data-lightbox-show]').waitFor();
+        assert.ok(await viewer.locator('.lightbox-photo').evaluate(e => getComputedStyle(e).filter.includes('blur')), 'blurred in the viewer'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `viewer: no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/shared-album-viewer-hidden-${width}.png` });
+        await viewer.locator('[data-lightbox-show]').click();
+        await viewer.locator('[data-lightbox-explicit=shown]').waitFor(); pass();
+        const adultAt = (await viewer.locator('[data-lightbox-thumb]').evaluateAll(es => es.map(e => e.dataset.lightboxThumb))).indexOf(adultTile);
+        await page.keyboard.press(adultAt === 0 ? 'ArrowRight' : 'ArrowLeft');
+        await viewer.locator('[data-lightbox-explicit=none]').waitFor(); pass();
+        if (output) await page.screenshot({ path: `${output}/shared-album-viewer-${width}.png` });
+        await page.keyboard.press('Escape');
+        await viewer.waitFor({ state: 'detached' });
+        assert.equal(await dialog.count(), 1, 'Escape closes the viewer only'); pass();
+        assert.equal(await dialog.locator('[data-shared-photo-explicit=true] [data-chat-explicit=shown]').count(), 1, 'shown in the viewer, shown in the grid'); pass();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'detached' }); pass();
       }
       await context.close();
     }
@@ -225,10 +253,18 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
         await page.goto(`${web}/me/photos/albums/${weekend}`);
-        await page.waitForSelector(`[data-album-share-row="${yesShare}"]`);
-        assert.equal((await page.locator(`[data-album-share-row="${yesShare}"] a`).innerText()).trim(), 'Fictional Calb yes'); pass();
+        // Issue 677: a summary on the page; Manage opens the people as a table in a dialog.
+        await page.waitForSelector('[data-album-shares-summary]');
+        assert.equal((await page.locator('[data-album-shares-summary]').innerText()).trim(), 'Shared with 1 person'); pass();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
         if (output) await page.screenshot({ path: `${output}/album-shared-with-${width}.png`, fullPage: true });
+        await page.click('[data-album-shares-manage]');
+        await page.waitForSelector(`[data-member-dialog=album-shares] [data-album-share-row="${yesShare}"] [data-album-stop-share="${yesShare}"]`);
+        assert.equal((await page.locator(`[data-album-share-row="${yesShare}"] a`).innerText()).trim(), 'Fictional Calb yes'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `dialog: no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/album-shared-with-dialog-${width}.png` });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-member-dialog=album-shares]', { state: 'detached' }); pass();
       }
       await context.close();
     }
@@ -275,6 +311,14 @@ const output = process.env.SWOOVR_SCREENSHOTS;
         assert.equal((await posted.response()).status(), 201); pass();
         await page.waitForSelector('[data-album-picker]', { state: 'detached' });
         await page.waitForSelector('[data-message] img.chat-photo'); pass();
+        // Issue 685: a photo in the chat opens large in the viewer.
+        await page.locator('[data-chat-photo-open]').last().click();
+        await page.waitForSelector('[data-lightbox=chat] [data-lightbox-image]'); pass();
+        assert.equal(await page.locator('[data-lightbox=chat] [data-lightbox-thumb]').count(), 0, 'one photo: no strip'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `chat viewer: no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/chat-photo-viewer-${width}.png` });
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('[data-lightbox=chat]', { state: 'detached' }); pass();
       } else await page.keyboard.press('Escape');
     }
     await context.close();

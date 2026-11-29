@@ -124,9 +124,10 @@ public partial class MainPage : ContentPage
 		if (account.PhoneRequired && Navigation.NavigationStack.LastOrDefault() is not PhonePage)
 			MainThread.BeginInvokeOnMainThread(async () => await Ui.PushAsync(new PhonePage()));
 		BadgeList.Children.Clear();
-		if (account.Badges.Count == 0)
+		var badges = AccountText.OwnBadges(account.Badges); // D475: known badges only, in the verification order
+		if (badges.Count == 0)
 			BadgeList.Children.Add(new Label { Text = "No badges yet. Each badge shows one check, such as a photo or ID check, once it's done.", Style = Ui.Style("FooterClaims") });
-		foreach (var badge in account.Badges)
+		foreach (var badge in badges)
 			BadgeList.Children.Add(new HorizontalStackLayout
 			{
 				Spacing = 8,

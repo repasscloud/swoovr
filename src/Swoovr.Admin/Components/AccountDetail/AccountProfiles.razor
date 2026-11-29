@@ -38,7 +38,7 @@ else
                     @if (card.Age is { } age) {<div><dt>Age</dt><dd>@age</dd><dd></dd></div>}
                     <div><dt>Gender</dt><dd>@card.Gender @card.Pronouns</dd><dd></dd></div>
                     <div><dt>Intentions</dt><dd>@string.Join(" · ", card.Intentions)</dd><dd></dd></div>
-                    <div><dt>Badges</dt><dd>@string.Join(" · ", card.Badges.Select(b => AccountText.BadgeLabel(b.Badge)))</dd><dd></dd></div>
+                    <div><dt>Badges</dt><dd>@string.Join(" · ", card.Badges.Where(b => AccountText.KnownBadge(b.Badge)).Select(b => AccountText.BadgeLabel(b.Badge)))</dd><dd></dd></div>
                     <div><dt>About</dt><dd>@card.About</dd><dd></dd></div>
                 </dl>
             </div>
