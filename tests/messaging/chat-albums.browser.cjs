@@ -278,6 +278,83 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       } else await page.keyboard.press('Escape');
     }
     await context.close();
+
+    // ---- D479 (issue 569): Ask to see albums. off asks snd from the profile's menu; snd gets Share an album and Not now; the
+    // asker is never told how it was answered; one request per pair per 30 days, either way round.
+    const ask = (who, whom) => call(tk[who], `/api/people/${pid[whom]}/album-request`, { method: 'POST' });
+    const requestCard = async (who, conversation) => (await list(who, conversation)).filter(m => m.kind === 'albumRequest').at(-1);
+    const sndNotes = await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id.snd}' AND kind = 'Message'`), sndUnread = await unread('snd', chat.off);
+    {
+      const { context, page } = await signIn('off');
+      await page.goto(`${web}/people/${pid.snd}`);
+      await page.waitForSelector('[data-person=ready]');
+      await page.click('[data-safety-menu]');
+      assert.equal((await page.locator('[data-ask-albums]').innerText()).trim(), 'Ask to see albums'); pass();
+      const [asked] = await Promise.all([page.waitForResponse(q => q.url().includes(`/people/${pid.snd}/album-request`)), page.click('[data-ask-albums]')]);
+      assert.equal(asked.status(), 201); pass();
+      assert.equal((await page.locator('[data-message-status=album-request-sent]').innerText()).trim(), 'Request sent.'); pass();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.click('[data-safety-menu]');
+      await page.click('[data-ask-albums]');
+      await page.waitForSelector('[data-message-status=album-request-limit]');
+      assert.equal((await page.locator('[data-message-status=album-request-limit]').innerText()).trim(), "You can't ask to see albums again yet."); pass();
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll on the profile at 390 px'); pass();
+      await page.goto(`${web}/chats/${chat.off}`);
+      await page.waitForSelector('[data-album-request-text=asked]');
+      assert.equal((await page.locator('[data-album-request-text=asked]').last().innerText()).trim(), 'You asked to see their albums.'); pass();
+      assert.equal(await page.locator('[data-album-request-share], [data-album-request-not-now]').count(), 0, 'the asker has no buttons'); pass();
+      if (output) await page.screenshot({ path: `${output}/album-request-asker-390.png` });
+      await context.close();
+    }
+    let asked = await requestCard('off', chat.off);
+    assert.deepEqual([asked?.mine, asked?.albumRequest?.pending, asked?.text], [true, false, ''], 'the asker\'s card'); pass();
+    const offAsked = await requestCard('snd', chat.off);
+    assert.deepEqual([offAsked?.mine, offAsked?.albumRequest?.pending, offAsked?.albumRequest?.id], [false, true, asked.albumRequest.id], 'the owner\'s card has the buttons'); pass();
+    assert.equal(Number(await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id.snd}' AND kind = 'Message'`)), Number(sndNotes) + 1, 'the owner is notified'); pass();
+    assert.equal(await unread('snd', chat.off), sndUnread + 1, 'and it counts as unread for them'); pass();
+    assert.deepEqual(code(await ask('off', 'snd')), [409, 'album-request-limit'], 'once per pair per 30 days'); pass();
+    assert.deepEqual(code(await ask('snd', 'off')), [409, 'album-request-limit'], 'either way round'); pass();
+    assert.deepEqual(code(await ask('yes', 'snd')), [404, 'not-available'], 'disconnected: refused'); pass();
+    assert.deepEqual(code(await ask('yes', 'off')), [404, 'not-available'], 'never connected: refused'); pass();
+    assert.deepEqual(code(await ask('off', 'off')), [404, 'not-available'], 'not yourself'); pass();
+    // Not now (noid asks snd): only the owner's card changes; the asker's is exactly as it was.
+    r = await ask('noid', 'snd');
+    assert.equal(r.status, 201); pass();
+    const noidBefore = JSON.stringify(await requestCard('noid', chat.noid));
+    const noidRequest = r.body.albumRequest.id;
+    assert.equal((await call(tk.noid, `/api/album-requests/${noidRequest}/not-now`, { method: 'POST' })).status, 404, 'only the owner answers'); pass();
+    r = await call(tk.snd, `/api/album-requests/${noidRequest}/not-now`, { method: 'POST' });
+    assert.deepEqual([r.status, r.body.albumRequest?.pending], [200, false]); pass();
+    assert.equal((await call(tk.snd, `/api/album-requests/${noidRequest}/not-now`, { method: 'POST' })).status, 200, 'answering twice is harmless'); pass();
+    assert.equal(JSON.stringify(await requestCard('noid', chat.noid)), noidBefore, 'the asker isn\'t told'); pass();
+    assert.equal((await requestCard('snd', chat.noid))?.albumRequest?.pending, false); pass();
+    assert.deepEqual(code(await ask('noid', 'snd')), [409, 'album-request-limit'], 'still one per 30 days, never saying why'); pass();
+    assert.equal(await sql(`SELECT answer FROM album_requests WHERE id = '${noidRequest}'`), 'not-now'); pass();
+    // Share an album (snd, in the chat with off): the D470 dialog; sharing answers the request.
+    const asks = await album('Asked', ['friends']); const askedPhoto = await fixture(id.snd, asks);
+    {
+      const { context, page } = await signIn('snd');
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+        await page.goto(`${web}/chats/${chat.off}`);
+        await page.waitForSelector(`[data-album-request="${offAsked.albumRequest.id}"][data-album-request-pending=true]`);
+        assert.equal((await page.locator('[data-album-request-text=received]').last().innerText()).trim(), 'Asked to see your albums'); pass();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
+        if (output) await page.screenshot({ path: `${output}/album-request-owner-${width}.png` });
+        await page.click('[data-album-request-share]');
+        await page.waitForSelector(`[data-album-option="${asks}"] [data-album-photo="${askedPhoto}"]`); pass();
+        if (width === 390) { await page.keyboard.press('Escape'); continue; }
+        const [shared] = await Promise.all([page.waitForResponse(q => q.url().includes(`/conversations/${chat.off}/albums/${asks}/share`)), page.click(`[data-album-share-button="${asks}"]`)]);
+        assert.equal(shared.status(), 201); pass();
+        await page.waitForSelector(`[data-album-request="${offAsked.albumRequest.id}"][data-album-request-pending=false]`); pass();
+        assert.equal(await page.locator(`[data-album-request="${offAsked.albumRequest.id}"] [data-album-request-share]`).count(), 0); pass();
+      }
+      await context.close();
+    }
+    assert.equal(await sql(`SELECT answer FROM album_requests WHERE id = '${offAsked.albumRequest.id}'`), 'shared', 'sharing answered it'); pass();
+    assert.equal((await requestCard('snd', chat.off))?.albumRequest?.pending, false); pass();
+    asked = await requestCard('off', chat.off);
+    assert.deepEqual([asked?.albumRequest?.pending, asked?.text], [false, ''], 'the asker\'s card is unchanged'); pass();
     console.log(`PASS: chat-albums (${passed} checks).`);
   } finally {
     await browser.close();

@@ -354,6 +354,8 @@ public static class ProblemCodes
     /// <summary>D470 (#653): the album is already shared in this chat (stop it first), or has no approved photos to share.</summary>
     public const string AlbumAlreadyShared = "album-already-shared";
     public const string AlbumEmpty = "album-empty";
+    /// <summary>D479 (#569): the pair already has an album request from the last 30 days (either way round; never how it was answered).</summary>
+    public const string AlbumRequestLimit = "album-request-limit";
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";

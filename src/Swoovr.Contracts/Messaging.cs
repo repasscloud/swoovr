@@ -21,7 +21,14 @@ public sealed record ConversationView(Guid Id, PersonSummary Person, DateTimeOff
 /// not-accepted when it couldn't be delivered; the recipient then never sees the message at all.
 /// </summary>
 public sealed record MessageView(Guid Id, Guid ConversationId, bool Mine, string Kind, string Text, DateTimeOffset SentAt, bool CanDelete, bool Deleted = false,
-    PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null, SharedAlbumCard? Album = null);
+    PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null, SharedAlbumCard? Album = null,
+    AlbumRequestCard? AlbumRequest = null);
+
+/// <summary>
+/// D479 (#569): an "albumRequest" message's card. Pending is true only for the album owner while it can still be answered
+/// (Share an album or Not now). The asker's card is always the same, so it never says how it was answered.
+/// </summary>
+public sealed record AlbumRequestCard(Guid Id, bool Pending);
 
 /// <summary>
 /// D470 (#653, F4): an "album" message's card. Open is whether it can be opened now (for the recipient: shared, not stopped and

@@ -129,6 +129,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<PhotoAlbumMode> PhotoAlbumModes => Set<PhotoAlbumMode>();
     public DbSet<AlbumShare> AlbumShares => Set<AlbumShare>();
     public DbSet<AlbumShareItem> AlbumShareItems => Set<AlbumShareItem>();
+    public DbSet<AlbumRequest> AlbumRequests => Set<AlbumRequest>();
     public DbSet<ExplicitMediaPreference> ExplicitMediaPreferences => Set<ExplicitMediaPreference>();
     public DbSet<SafetyCountry> SafetyCountries => Set<SafetyCountry>();
     public DbSet<SafetyResource> SafetyResources => Set<SafetyResource>();
@@ -492,6 +493,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             item.HasOne<AlbumShare>().WithMany().HasForeignKey(i => i.ShareId).OnDelete(DeleteBehavior.Cascade);
             item.HasIndex(i => new { i.ShareId, i.MediaId }).IsUnique();
             item.HasIndex(i => i.MediaId);
+        });
+        // D479 (#569): "Ask to see albums". The pair index serves the 30-day limit; gone with the chat or its card.
+        model.Entity<AlbumRequest>(request =>
+        {
+            request.Property(r => r.Answer).HasMaxLength(AlbumRequestPolicy.AnswerMax);
+            request.HasOne<Conversation>().WithMany().HasForeignKey(r => r.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            request.HasOne<Message>().WithMany().HasForeignKey(r => r.MessageId).OnDelete(DeleteBehavior.Cascade);
+            request.HasIndex(r => r.MessageId).IsUnique();
+            request.HasIndex(r => new { r.PairLow, r.PairHigh, r.CreatedAt });
         });
         model.Entity<ExplicitMediaPreference>(preference =>
         {

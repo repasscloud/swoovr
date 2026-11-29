@@ -124,3 +124,44 @@ public static class AlbumSharePolicy
         standardAccess && stillInAlbum && item is { Purpose: null, Status: MediaStatus.Passed, RemovedAt: null, ObjectDeletedAt: null } && item.ObjectKey is not null
         && (AttachmentPolicy.InheritedRating(item) == ContentRating.Standard || explicitAccess);
 }
+
+/// <summary>
+/// D479 (#569, Q202, CONFIRMED by the owner 29 November 2026): a connected member asked to see the other's albums. It is a
+/// chat card ("albumRequest" message) for both; only the album owner sees it as a request, with Share an album (the D470
+/// flow) and Not now. The asker is never told how it was answered. One request per pair per 30 days, either way round.
+/// </summary>
+public sealed class AlbumRequest
+{
+    public Guid Id { get; set; }
+    public Guid PairLow { get; set; }
+    public Guid PairHigh { get; set; }
+    public Guid AskerAccountId { get; set; }
+    /// <summary>The member asked: whose albums.</summary>
+    public Guid OwnerAccountId { get; set; }
+    public Guid ConversationId { get; set; }
+    /// <summary>The chat card ("albumRequest" message).</summary>
+    public Guid MessageId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>When the owner answered it (shared an album in the chat, or Not now). Never shown to the asker.</summary>
+    public DateTimeOffset? AnsweredAt { get; set; }
+    /// <summary><see cref="AlbumRequestPolicy.Shared"/> or <see cref="AlbumRequestPolicy.NotNow"/>.</summary>
+    public string? Answer { get; set; }
+}
+
+public static class AlbumRequestPolicy
+{
+    /// <summary>CONFIRMED (D479): one request per pair per 30 days. DEFAULT: whichever of the two asked, however it was answered.</summary>
+    public static readonly TimeSpan Window = TimeSpan.FromDays(30);
+    public const string Shared = "shared", NotNow = "not-now";
+    public const int AnswerMax = 16;
+
+    /// <summary>D479: the pair's last request (either way round) is under 30 days old.</summary>
+    public static bool Limited(DateTimeOffset? lastAsked, DateTimeOffset now) => lastAsked is { } at && now - at < Window;
+
+    /// <summary>
+    /// D479 (202.2 A): the card offers Share an album and Not now to the owner only, while it isn't answered and the chat is
+    /// open (ending the chat or a block closes it). The asker's card never changes, so a Not now is never shown to them.
+    /// </summary>
+    public static bool Pending(AlbumRequest request, Guid viewer, bool chatOpen) =>
+        chatOpen && viewer == request.OwnerAccountId && request.AnsweredAt is null;
+}
