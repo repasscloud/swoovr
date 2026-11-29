@@ -131,6 +131,7 @@ await RegistryClientChecks.Run();
 await StaffSessionRenewalChecks.Run();
 StaffNameChecks.Run();
 MediaDestinationChecks.Run();
+JsonReadableChecks.Run();
 SupportPrefillChecks.Run();
 await PersistenceChecks.Run();
 

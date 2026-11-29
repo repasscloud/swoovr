@@ -964,3 +964,19 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .photo-identified-decide { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .photo-identified-decide label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
 .photo-identified-decide input { width: 18px; height: 18px; margin: 0; accent-color: var(--text); }
+
+/* Issue 666: case evidence and profile versions as a readable page, with the raw JSON behind "Show JSON". */
+.json-readable { margin: 8px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: .8125rem; line-height: 1.5; overflow-wrap: anywhere; }
+.json-fields { display: grid; gap: 6px; margin: 0; }
+.json-field { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr); gap: 4px 16px; }
+.json-field > dt { color: var(--muted); font-weight: 600; }
+.json-field > dd { margin: 0; min-width: 0; }
+.json-value { white-space: pre-wrap; }
+.json-field .json-fields { padding-left: 12px; border-left: 2px solid var(--line); }
+.json-list { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.json-table { overflow-x: auto; }
+.json-table table { font-size: .8125rem; }
+.json-table th, .json-table td { padding: 6px 10px; min-width: 0; }
+.json-raw { margin-top: 4px; }
+.json-raw > summary { cursor: pointer; font-size: .8125rem; font-weight: 600; padding: 6px 0; }
+@media (max-width: 640px) { .json-field { grid-template-columns: minmax(0, 1fr); gap: 0; } }
