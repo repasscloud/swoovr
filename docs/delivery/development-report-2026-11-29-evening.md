@@ -54,9 +54,9 @@ All PRs have base `main`. "Suites" are owned browser suites (Release, run one at
 | #697 chat photo viewer | #676, #677, #685 | — | `chat-albums` (133), `explicit-chat` (58), `chat-library` (20), `chats-web` (70); screenshots checked |
 | #703 Ask to see albums | #569 | D479 | 993 cases; `chat-albums` (137), `person-profile` (180), `chats-web` (70) |
 | #701 relationship options | #679, #680 | D482 | 971 cases; `profile-details` (71), `person-profile` (180) |
-| #706 appearance, identity, education, work, income | #663 part 1 | D473 | 1,020 cases; suites in the final batch. Codex P1 fixed: removal evidence keeps the restriction |
-| #708 intimate characteristics | #663 part 2 | D473 | 1,065 cases; suites in the final batch. Codex P2 fixed: saved viewing choice |
-| #707 Explore detail filters | #682 | D472 | final batch |
+| #706 appearance, identity, education, work, income | #663 part 1 | D473 | 1,020 cases; `profile-details` (134), `person-profile` (182), `deletion` (126). Codex P1 fixed: removal evidence keeps the restriction |
+| #708 intimate characteristics | #663 part 2 | D473 | 1,065 cases; `intimate-details` (67), `profile-details` (134), `person-profile` (182). Codex P2 fixed: saved viewing choice |
+| #707 Explore detail filters | #682 | D472 | 1,078 cases; `matching` (121), `profile-details` (138), `explore-cards` (104) |
 | swoovrcom-web #1 site banner | #595 | — | `npm test` 36/36, build passes; **off by default** until the production API origin is set |
 
 ### Merge order
@@ -218,3 +218,13 @@ New issues also get the `uat` label, an issue type, Priority and Effort, and a p
   - recent sign-in lasts 2 h (Admin, Legal, Trust & Safety) or 4 h (Support);
   - bot profiles.
 - UI fixes: gender shown once, interest spacing, compact Measurements, connection rows and the connected dialog.
+
+## End of session (30 November 2026)
+
+- **Start:** 0 open PRs, 95 open issues, v1.3.16 on UAT.
+- **End:** 15 open PRs in this repository plus swoovrcom-web #1, all base `main`, none merged. Every PR has `check.sh` exit 0 and its owned suites passing. Every Codex finding is fixed and replied to.
+- **Issues:**
+  - closed with evidence: #643, #543, #570, #448;
+  - #657 closes with #694;
+  - all 18 new issues triaged.
+- **Asked:** Q203 (#705).
