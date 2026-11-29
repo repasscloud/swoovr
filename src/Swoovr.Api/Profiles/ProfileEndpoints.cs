@@ -640,7 +640,7 @@ public static class ProfileEndpoints
                               where accounts.Contains(p.AccountId)
                               join c in db.GeoCities on p.HomeGeoNameId equals (int?)c.GeoNameId into cities
                               from city in cities.DefaultIfEmpty()
-                              select new { p.AccountId, p.DateOfBirth, p.IdStatus, p.Bot, Lat = (double?)city.Latitude, Lon = (double?)city.Longitude }).ToListAsync(cancellationToken);
+                              select new { p.AccountId, p.DateOfBirth, p.IdStatus, p.DobCheck, p.NameCheck, p.Bot, Lat = (double?)city.Latitude, Lon = (double?)city.Longitude }).ToListAsync(cancellationToken);
         var chips = (await db.MemberModeIntentions.Where(i => accounts.Contains(i.AccountId) && i.ModeId == modeId).ToListAsync(cancellationToken))
             .GroupBy(i => i.AccountId).ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.Select(i => i.IntentionId).ToHashSet());
         var excluded = (await db.ModeFilters.Where(f => accounts.Contains(f.AccountId) && f.ModeId == modeId).ToListAsync(cancellationToken))
@@ -651,7 +651,7 @@ public static class ProfileEndpoints
         {
             var identity = identities.GetValueOrDefault(p.AccountId);
             return new MatchFacts(p.DateOfBirth is { } dob ? AgePolicy.YearsOn(dob, today) : null, chips.GetValueOrDefault(p.AccountId, none),
-                excluded.GetValueOrDefault(p.AccountId, none), p.IdStatus == VerificationStatus.Verified, identity?.GenderId,
+                excluded.GetValueOrDefault(p.AccountId, none), p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None, identity?.GenderId,
                 (IReadOnlyCollection<string>?)identity?.DatingShowMe ?? [], p.Lat, p.Lon, p.Bot);
         });
     }

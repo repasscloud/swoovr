@@ -17,7 +17,7 @@ CONFIRMED, owner 23 October 2026 (D55):
 
 | Flag | Meaning (working) | Set by | Badge (UI-STYLE.md, brand-colours.json) | Status |
 | --- | --- | --- | --- | --- |
-| Founding member | One of the first 1,000 founding members, activated after onboarding and Photo and/or ID verification; permanent even without a paid subscription (Q08, D63) | The application, from the founding programme | Gold bird `#D4AF37` ("Swoovr Founder") | CONFIRMED (D63) |
+| Founding member | One of the first 1,000 founding members, activated after onboarding and Photo and/or ID verification; permanent even without a paid subscription (Q08, D63) | The application, from the founding programme | Gold bird `#D4AF37` ("Founding member", D475) | CONFIRMED (D63) |
 | Photo verified | Profile photos matched to a verification photo; does not prove age | The application, after a photo check; process OPEN | Blue `#087CFA` portrait with tick | Badge drawn; check OPEN |
 | ID verified | Government ID and age checked | The application, from Didit's outcome (D126; Stripe Identity in D40 is superseded) | Teal `#00AAA0` card with tick | Built in test mode (slice P, D155); revocable by an admin (D128) |
 | Admin verified | Backend only. A Swoovr admin confirms something in person, for example an employee account or someone met in person whose age was checked (CONFIRMED, D58) | A Swoovr admin, recorded and audited in the application | **No badge.** Never shows or implies ID verified, because no identity provider checked and stored ID | CONFIRMED (Q11, 24 October 2026: internal trust review, valid until revoked, never public) |

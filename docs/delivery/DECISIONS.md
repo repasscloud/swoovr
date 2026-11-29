@@ -2189,7 +2189,7 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 **CONFIRMED** (owner, 29 November 2026, #658): "Text 'Founding member' should be used everywhere. Update this globally. Supersedes any previous use of the language." Supersedes Q11 rule 15's "Swoovr Founder". Colours (CONFIRMED, as built): Founding member gold, Swoovr staff red/crimson, Swoovr bot silver/grey bird.
 - **Unknown badges:** an unrecognised badge value is never drawn as the bot; it is dropped (#658 part 2).
 - **Order (CONFIRMED, #690):** on the profile the founding bird comes after ID verified and before staff, "like the order on the card" (ID verified, Photo verified, Founding member, Swoovr staff). On the member's Account verification page, top to bottom: Photo verified, ID verified, Founding member, Swoovr staff. Founding member and Swoovr staff show no "checked" date.
-- **Build (DEFAULT):** filled in by the build PR.
+- **Build (DEFAULT):** `AccountText.BadgeLabel` reads `BadgeArtwork.Label`, so every surface says "Founding member" (the member's own Your badges and the admin profile tab included). `AccountText.KnownBadge` lists the five wire badges; every web and admin renderer drops anything else, and `BadgeKind`/`BadgeMeaning` refuse an unknown value instead of returning the bot. The profile header and the badges dialog use the card's order (`AccountText.CardBadges`: ID verified, Photo verified, Founding member, Swoovr staff, then bot); the member's own Account verification list uses `AccountText.OwnBadges` (Photo verified, ID verified, Founding member, Swoovr staff). The API order (`badge_definitions`) is unchanged and still used by API clients; no migration. Founding member and Swoovr staff already carry no check date (`BadgePolicy`), so nothing shows one.
 
 ### D476 — Manual Photo Verified expires after 12 months and needs a photo reason (Q199, #656, 29 November 2026)
 
@@ -2216,7 +2216,7 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 ### D480 — ID Verified isn't shown while its name or date of birth is under review (#693, 29 November 2026)
 
 **CONFIRMED** (owner, 29 November 2026, #693): "the badge should NOT appear until it's resolved. This is for both name and DOB." Amends D439 and D402 where they say "ID Verified stays" while a name or date-of-birth review is open: the Didit approval is kept, but the member is not treated or shown as ID Verified until staff resolve the review.
-- **Build (DEFAULT):** filled in by the build PR.
+- **Build (DEFAULT):** `IdVerificationPolicy.Current` (`IdStatus` Verified **and** `DobCheck` None **and** `NameCheck` None) decides wherever ID Verified is a trust signal: the badge on every surface (`BadgePolicy`), explicit media (`ExplicitMediaPolicy.Allowed`, `ExplicitChat`, album shares, the media review's owner check), founding eligibility (`FounderEligibility`, the daily stamp and the staff grant) and the "ID Verified people only" filter (`MatchFacts`). Both a pending correction and a staff review count as open. Workflow checks still read `IdStatus` (whether another attempt is needed, the admin's override state, the stored identity), so the approval, the review queues and the resolution flow are unchanged; resolving the review brings the badge back at once. No migration.
 
 ### D481 — Recent sign-in window by staff role (#691, 29 November 2026)
 
