@@ -207,15 +207,17 @@ const { web, createMember, createStaff, staffToken, memberToken, rootAdminToken,
     let daveToken = await memberToken(browser, dave); const erinToken = await memberToken(browser, erin);
     assert.equal((await call(daveToken, '/api/me')).status, 200); assert.equal((await call(erinToken, '/api/me')).status, 200);
     const daveId = (await call(rootToken, '/api/admin/accounts?email=' + encodeURIComponent(dave.email))).body[0].id;
-    assert.equal((await call(aliceToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST' })).status, 403, 'members cannot grant'); pass();
+    assert.equal((await call(aliceToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } })).status, 403, 'members cannot grant'); pass();
     // D130: an admin exception still needs ID or Photo verification. Dave's ID status is set directly (simulated for
     // this local test only; tests/verification/didit.browser.cjs covers the real path).
-    assert.equal((await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST' })).body.code, 'founder-not-eligible'); pass();
+    assert.equal((await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } })).body.code, 'founder-not-eligible'); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Verified', id_checked_at = now() WHERE account_id = '${daveId}'`);
     const placesBefore = Number(await sql('SELECT count(*) FROM founder_places'));
-    const grant =await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST' });
+    const grant =await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } });
     assert.equal(grant.status, 201); assert.equal(grant.body.emailSent, true); assert.equal(grant.body.place, placesBefore + 1); pass();
-    assert.equal((await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST' })).body.code, 'already-founder'); pass();
+    // #665 (D471): granting again is a no-op; a reason is required and bounded.
+    { const again = await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } }); assert.deepEqual([again.status, again.body.changed, again.body.place], [200, false, grant.body.place]); } pass();
+    assert.equal((await call(rootToken, `/api/admin/accounts/${daveId}/founder`, { method: 'POST', body: { grant: false, reason: '  short  ' } })).status, 400); pass();
     let mail = []; for (let i = 0; i < 20 && !mail.length; i++) { mail = await mailTo(dave.email); if (!mail.length) await sleep(250); }
     const firstCode = mail[0].match(/FOUNDER-V1-[0-9A-F]{64}/)?.[0];
     assert.ok(firstCode, 'founder code emailed through the local mail sink'); pass();

@@ -11,16 +11,16 @@ const {call,createMember,memberToken,rootAdminToken,cli,sql,claims,mailTo}=requi
   const ids=[];
   for(const member of members){const token=await memberToken(edge.browser,member);assert.equal((await call(token,'/api/me/profile',{method:'PUT',body:{displayName:'Fictional Founder',homeCityId:2078025}})).status,200);ids.push(await sql(`SELECT id FROM accounts WHERE subject='${claims(token).sub}'`));}
   assert.equal(await sql('SELECT count(*) FROM founder_places'),'0');checks++;
-  assert.equal((await call(root,`/api/admin/accounts/${ids[0]}/founder`,{method:'POST'})).status,409);checks++;
+  assert.equal((await call(root,`/api/admin/accounts/${ids[0]}/founder`,{method:'POST',body:{grant:true,reason:'Fictional founder grant for this local test'}})).status,409);checks++;
   await sql(`UPDATE member_profiles SET id_status='Verified' WHERE account_id IN (${ids.map(id=>`'${id}'`).join(',')})`);
-  const results=await Promise.all(ids.slice(0,2).map(id=>call(root,`/api/admin/accounts/${id}/founder`,{method:'POST'})));
+  const results=await Promise.all(ids.slice(0,2).map(id=>call(root,`/api/admin/accounts/${id}/founder`,{method:'POST',body:{grant:true,reason:'Fictional founder grant for this local test'}})));
   assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);checks++;
   const winner=results.findIndex(r=>r.status===201),loser=1-winner;
   assert.equal(results[loser].body.code,'founder-places-full');assert.equal(results[winner].body.place,1);checks++;
   assert.equal(await sql('SELECT count(*) FROM founder_places'),'1');assert.equal(await sql('SELECT count(*) FROM founder_tokens'), '1');checks++;
   assert.equal(await sql('SELECT count(*) FROM member_profiles WHERE founding_member=true'),'1');checks++;
-  const full=await call(root,`/api/admin/accounts/${ids[2]}/founder`,{method:'POST'});assert.deepEqual([full.status,full.body.code],[409,'founder-places-full']);checks++;
-  const duplicate=await call(root,`/api/admin/accounts/${ids[winner]}/founder`,{method:'POST'});assert.deepEqual([duplicate.status,duplicate.body.code],[409,'already-founder']);checks++;
+  const full=await call(root,`/api/admin/accounts/${ids[2]}/founder`,{method:'POST',body:{grant:true,reason:'Fictional founder grant for this local test'}});assert.deepEqual([full.status,full.body.code],[409,'founder-places-full']);checks++;
+  const duplicate=await call(root,`/api/admin/accounts/${ids[winner]}/founder`,{method:'POST',body:{grant:true,reason:'Fictional founder grant for this local test'}});assert.deepEqual([duplicate.status,duplicate.body.changed],[200,false]);checks++;
   const before=await sql(`SELECT founding_since::text||'|'||founder_entitlement_from::text FROM member_profiles WHERE account_id='${ids[winner]}'`);
   assert.equal((await mailTo(members[winner].email)).length,1);assert.equal((await mailTo(members[loser].email)).length,0);checks++;
   assert.equal((await call(root,`/api/admin/accounts/${ids[winner]}/founder/resend`,{method:'POST'})).status,200);checks++;

@@ -40,7 +40,20 @@ public static class AccountLockPolicy
         && (l.CreatedByRole != AccountRole.Legal || role is AccountRole.Legal or AccountRole.Admin);
 }
 
-public enum VerificationBadge { PhotoVerified, IdVerified }
+/// <summary>Founding (#665, D471) is a staff grant or removal of founding membership, recorded beside the badge overrides.</summary>
+public enum VerificationBadge { PhotoVerified, IdVerified, Founding }
+
+/// <summary>
+/// #665 (D471): the written reason an Admin gives for granting or removing founding membership. Required, trimmed, 10 to 500
+/// characters (DEFAULT). It is kept on the staff override row, never in the audit log or any member-facing view.
+/// </summary>
+public static class FoundingReason
+{
+    public const int Min = 10, Max = 500;
+    /// <summary>The reason code stored on the override row for a founding change; the written reason goes in its note.</summary>
+    public const string Code = "written-reason";
+    public static string? Normalise(string? reason) => reason?.Trim() is { Length: >= Min and <= Max } trimmed ? trimmed : null;
+}
 
 /// <summary>
 /// One staff override of Photo Verified or ID Verified (#190 §3, D323): append-only history with the set reason. Applying

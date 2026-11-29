@@ -258,7 +258,7 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     assert.deepEqual(code(await start('bot')), [403, 'not-available']); pass();
 
     // Founders (D130): admin exceptions still need verification; the job allocates in eligibility order, never twice.
-    assert.deepEqual(code(await call(root, `/api/admin/accounts/${ids.cat}/founder`, { method: 'POST' })), [409, 'founder-not-eligible']); pass();
+    assert.deepEqual(code(await call(root, `/api/admin/accounts/${ids.cat}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } })), [409, 'founder-not-eligible']); pass();
     const restored = await fakeAttempt('dee'); // a second, admin-allowed attempt for dee ends approved
     await sql(`UPDATE id_verification_attempts SET self_service = false WHERE session_id = '${restored}'`);
     await sql(`UPDATE id_verification_attempts SET state = 'Abandoned' WHERE account_id = '${ids.dee}' AND session_id <> '${restored}'`);

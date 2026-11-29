@@ -137,6 +137,7 @@ static class PersistenceChecks
             await FallbackKeyPersistenceChecks.Run(options, Check);
             await ReturningMatchPersistenceChecks.Run(options, Check);
             await StaffConflictPersistenceChecks.Run(options, Check);
+            await FoundingMemberPersistenceChecks.Run(options, Check);
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);
             await EmailRetirementPersistenceChecks.Run(options, Check);
