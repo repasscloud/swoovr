@@ -69,6 +69,10 @@ public sealed class MediaItem
     public Guid? ConversationId { get; set; }
     /// <summary>#231: the private album this photo was uploaded straight into (null for a library upload).</summary>
     public Guid? AlbumId { get; set; }
+    /// <summary>D463 (#569): the member's caption for a profile photo (PhotoCaptionPolicy), shown in the viewer to people who
+    /// can already see the photo; screened like About me. CaptionRevision is its text-review revision.</summary>
+    public string? Caption { get; set; }
+    public Guid? CaptionRevision { get; set; }
     /// <summary>
     /// #231: a reviewer approved this adult photo for private albums only (owner ID Verified). It is never placed in a mode
     /// or added to another album; removing it from its album isn't possible, only deleting it.

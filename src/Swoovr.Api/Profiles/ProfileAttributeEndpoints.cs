@@ -41,12 +41,18 @@ public static class ProfileAttributeEndpoints
                 case AttributeRefusal.None: break;
                 case AttributeRefusal.Unknown or AttributeRefusal.Unavailable:
                     return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownProfileDetail, "That profile detail isn't available.");
+                case AttributeRefusal.ContactDetails:
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.ProfileTextContact, "Remove phone numbers, email addresses, links and handles, then try again.");
                 case AttributeRefusal.InvalidModes:
                     return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose where to show it from the modes this detail can appear in.");
                 default: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose one of the options for this detail.");
             }
             if (existing is null)
                 db.ProfileAttributeValues.Add(existing = new ProfileAttributeValue { AccountId = me, AttributeId = id });
+            // D463: changed free text is screened like About me, in the same transaction (TextHarmQueue); publishing only isn't.
+            if (ProfileAttributes.Find(id)!.Kind == AttributeKind.Text && existing.Value != canonical)
+                existing.TextRevision = accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>()
+                    .Enqueue(me, TextHarmSource.ProfileDetail, ProfileAttributes.TextSourceId(me, id), null, ProfileAttributes.TextOf(canonical), now);
             (existing.Value, existing.Modes, existing.CatalogueVersion, existing.UpdatedAt) = (canonical, modes, ProfileAttributes.Version, now);
             Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
             await db.SaveChangesAsync(cancellationToken);
@@ -72,6 +78,7 @@ public static class ProfileAttributeEndpoints
         ProfileAttributes.Categories.Where(c => ProfileAttributes.All.Any(a => a.Category == c.Id && a.Available)).Select(c => new ProfileDetailCategory(c.Id, c.Label)).ToList(),
         ProfileAttributes.All.Where(a => a.Available).Select(a => new ProfileDetailDefinition(a.Id, a.Category, a.Label, a.Kind.ToString().ToLowerInvariant(),
             a.Options.Where(o => !o.Deprecated).Select(o => new ProfileDetailOption(o.Id, o.Label)).ToList(), a.Modes, a.MaxChoices, a.Min, a.Max, a.Unit)).ToList());
+    // D463: for a "text" detail, Max is its length in characters.
 
     /// <summary>The member's own saved details (only ones still in the catalogue and available).</summary>
     public static async Task<List<ProfileDetailValue>> MineAsync(SwoovrDbContext db, Guid me, CancellationToken cancellationToken) =>

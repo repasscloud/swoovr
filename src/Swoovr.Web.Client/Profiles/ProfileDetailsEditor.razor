@@ -66,6 +66,15 @@
                                         </select>
                                     </div>
                                     break;
+                                case "text":
+                                    @* D463: a short free-text answer, saved when the field loses focus; screened like About me. *@
+                                    var written = current?.Value.ValueKind == JsonValueKind.String ? current.Value.GetString() : null;
+                                    <div class="field">
+                                        <label for="@($"detail-{d.Id}")">@d.Label <span class="rd-count" data-detail-count-text="@d.Id">· @(drafts.GetValueOrDefault(d.Id, written)?.Length ?? 0)/@d.Max</span></label>
+                                        <textarea id="@($"detail-{d.Id}")" rows="2" maxlength="@d.Max" placeholder="Optional" disabled="@busy"
+                                                  @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
+                                    </div>
+                                    break;
                                 default:
                                     <div class="field">
                                         <label for="@($"detail-{d.Id}")">@d.Label (@d.Unit)</label>
@@ -122,6 +131,12 @@
     private static List<string> Multi(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.Array ? v.Value.EnumerateArray().Select(e => e.GetString()!).ToList() : [];
     private static List<string> Toggle(IReadOnlyList<string> list, string item, bool on) => on ? [.. list.Where(x => x != item), item] : list.Where(x => x != item).ToList();
 
+    private readonly Dictionary<string, string?> drafts = [];
+    private Task TextAsync(ProfileDetailDefinition d, string? text)
+    {
+        drafts.Remove(d.Id);
+        return string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(text.Trim()));
+    }
     private Task ChooseAsync(ProfileDetailDefinition d, string? option) =>
         string.IsNullOrEmpty(option) ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(option));
     private Task BooleanAsync(ProfileDetailDefinition d, string? value) =>
@@ -142,7 +157,12 @@
         var result = await Members.SaveProfileDetailAsync(d.Id, new ProfileDetailUpdate(value, modes ?? values.GetValueOrDefault(d.Id)?.Modes ?? []));
         busy = false;
         if (result.Value is { } mine) { values = mine.ToDictionary(v => v.Id); (status, message) = ("saved", $"{d.Label} saved."); }
-        else (status, message) = ("failed", result.Code == ProblemCodes.InvalidProfileDetail ? $"Check {d.Label}." : "That couldn't be saved. Try again.");
+        else (status, message) = ("failed", result.Code switch
+        {
+            ProblemCodes.ProfileTextContact => $"Remove phone numbers, email addresses, links and handles from {d.Label}, then try again.",
+            ProblemCodes.InvalidProfileDetail => $"Check {d.Label}.",
+            _ => "That couldn't be saved. Try again.",
+        });
     }
 
     private async Task RemoveAsync(ProfileDetailDefinition d)

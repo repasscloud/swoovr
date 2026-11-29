@@ -1521,6 +1521,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("subject_account_id");
 
+                    b.Property<string>("Target")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("target");
+
                     b.HasKey("Id")
                         .HasName("pk_content_removal");
 
@@ -3977,6 +3982,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<int>("Bytes")
                         .HasColumnType("integer")
                         .HasColumnName("bytes");
+
+                    b.Property<string>("Caption")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("caption");
+
+                    b.Property<Guid?>("CaptionRevision")
+                        .HasColumnType("uuid")
+                        .HasColumnName("caption_revision");
 
                     b.Property<Guid?>("CaseId")
                         .HasColumnType("uuid")
@@ -6893,6 +6907,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("modes");
+
+                    b.Property<Guid?>("TextRevision")
+                        .HasColumnType("uuid")
+                        .HasColumnName("text_revision");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
