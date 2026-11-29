@@ -293,6 +293,14 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MessageView>> SendLibraryPhotoAsync(Guid conversationId, Guid photoId, CancellationToken token = default) =>
         SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/photos/library") { Content = JsonContent.Create(new LibraryPhoto(photoId)) }, token);
 
+    /// <summary>D466 (#543, #431 §4): send one photo from one of my albums (an approved one appears at once).</summary>
+    public Task<ApiResult<MessageView>> SendAlbumPhotoAsync(Guid conversationId, Guid albumId, Guid photoId, CancellationToken token = default) =>
+        SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/photos/album") { Content = JsonContent.Create(new AlbumPhoto(albumId, photoId)) }, token);
+
+    /// <summary>D466: my albums I may send from in this chat.</summary>
+    public Task<ApiResult<List<ChatAlbumOption>>> ChatAlbumsAsync(Guid conversationId, CancellationToken token = default) =>
+        SendAsync<List<ChatAlbumOption>>(new HttpRequestMessage(HttpMethod.Get, $"api/conversations/{conversationId}/albums"), token);
+
     public Task<ApiResult<MessageView>> SendChatPhotoAsync(Guid conversationId, byte[] data, string fileName, string contentType, CancellationToken cancellationToken = default)
     {
         var form = new MultipartFormDataContent();

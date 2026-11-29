@@ -1,0 +1,181 @@
+// D466 (issue 543, issue 431 sections 4-5): photos from a member's own albums in chat. An approved album photo isn't screened
+// again and appears at once, as a chat copy that keeps its rating. An explicit album photo goes only when sender and recipient
+// are both ID Verified, the recipient's Receive explicit media is on for a mode they're connected in and the album is assigned
+// to that mode; otherwise 409 explicit-not-accepted and nothing exists for the recipient (no message, count or notification).
+// The recipient's link is checked again on every view: turning the switch off stops it loading. Owned stack; synthetic images
+// and fictional adults only. ID Verified is set directly in the owned database (simulated for this local test).
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
+if (!process.env.SWOOVR_TEST_APP_DATABASE || !process.env.Media__Local__Path || !process.env.SWOOVR_OWNED_RUN_MANIFEST) throw Error('Chat album photos require the owned runner.');
+const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
+const { web, createMember, memberToken, cli, sql, call, claims, matchReady } = require('../auth/local-tokens.cjs');
+const { synthetic } = require('../media/synthetic-images.cjs');
+const output = process.env.SWOOVR_SCREENSHOTS;
+
+(async () => {
+  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const canvas = await browser.newPage();
+  let passed = 0; const pass = () => passed++;
+  const code = r => [r.status, r.body?.code];
+  try {
+    // snd sends; yes: ID Verified and opted in; off: ID Verified, switch off; noid: opted in once, then not ID Verified.
+    const names = ['snd', 'yes', 'off', 'noid'];
+    const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('calb-' + n)])));
+    await cli('beta', 'add', ...Object.values(members).map(m => m.email));
+    const tk = {}, id = {}, pid = {};
+    for (const n of names) {
+      tk[n] = await memberToken(browser, members[n]);
+      const saved = await call(tk[n], '/api/me/profile', { method: 'PUT', body: { displayName: 'Fictional Calb ' + n, homeCityId: 2078025 } });
+      assert.equal(saved.status, 200); pid[n] = saved.body.publicId;
+      id[n] = await sql(`SELECT id FROM accounts WHERE subject = '${claims(tk[n]).sub}'`);
+      for (const mode of ['friends', 'activities']) await call(tk[n], `/api/me/modes/${mode}`, { method: 'PUT', body: { enabled: true, visible: true } });
+      await matchReady(tk[n]);
+    }
+    for (const n of names) await sql(`UPDATE member_profiles SET id_status = 'Verified', id_checked_at = now() WHERE account_id = '${id[n]}'`); // simulated for this local test
+    const chat = {};
+    for (const other of ['yes', 'off', 'noid']) {
+      const ask = await call(tk.snd, '/api/requests', { method: 'POST', body: { to: pid[other], mode: 'friends' } });
+      assert.equal((await call(tk[other], `/api/requests/${ask.body.id}/accept`, { method: 'POST' })).status, 200);
+      chat[other] = (await call(tk.snd, '/api/conversations', { method: 'POST', body: { to: pid[other], mode: 'friends' } })).body.id;
+    }
+    assert.equal((await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: true } })).status, 200);
+    assert.equal((await call(tk.noid, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: true } })).status, 200);
+    await sql(`UPDATE member_profiles SET id_status = 'Expired', id_checked_at = NULL WHERE account_id = '${id.noid}'`); // a lapse: the stored choice stops counting
+
+    // Albums: "Weekend" is shared in Friends (they're connected there); "Hiking" only in Activities (they aren't).
+    const album = async (name, modes) => {
+      const r = await call(tk.snd, '/api/me/photos/albums', { method: 'POST', body: { name, modes } });
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body.albums.find(a => a.name === name).id;
+    };
+    const weekend = await album('Weekend', ['friends']), hiking = await album('Hiking', ['activities']);
+    const theirAlbum = (await call(tk.yes, '/api/me/photos/albums', { method: 'POST', body: { name: 'Theirs', modes: ['friends'] } })).body.albums[0].id;
+    let seed = 466;
+    const fixture = async (account, albumId, { adult = false, removed = false } = {}) => {
+      const jpeg = await synthetic(canvas, { kind: 'gradient', type: 'image/jpeg', seed: seed++, width: 640, height: 480 }), hash = crypto.createHash('sha256').update(jpeg).digest('hex');
+      const media = crypto.randomUUID(), key = media.replaceAll('-', '');
+      await fs.mkdir(path.join(process.env.Media__Local__Path, 'photos'), { recursive: true });
+      await fs.writeFile(path.join(process.env.Media__Local__Path, 'photos', key), jpeg, { mode: 0o600 });
+      await sql(`INSERT INTO media_items(id,account_id,status,object_key,sha256,upload_sha256,content_type,width,height,bytes,created_at,screen_attempts,known_content_checked,screener,screened_at,album_id,album_only,content_rating,removed_at)
+        VALUES('${media}','${account}','${removed ? 'Removed' : 'Passed'}','photos/${key}',decode('${hash}','hex'),decode('${hash}','hex'),'image/jpeg',640,480,${jpeg.length},now()-interval '2 hours',1,true,'synthetic-fixture',now(),
+        ${adult ? `'${albumId}'` : 'NULL'},${adult},'${adult ? 'Explicit' : 'Standard'}',${removed ? 'now()' : 'NULL'})`);
+      await sql(`INSERT INTO photo_album_items(album_id,media_id,position) VALUES('${albumId}','${media}',(SELECT coalesce(max(position),-1)+1 FROM photo_album_items WHERE album_id='${albumId}'))`);
+      return media;
+    };
+    const standard = await fixture(id.snd, weekend), adult = await fixture(id.snd, weekend, { adult: true });
+    const removed = await fixture(id.snd, weekend, { removed: true }), elsewhere = await fixture(id.snd, hiking, { adult: true });
+    const hikingStandard = await fixture(id.snd, hiking), theirs = await fixture(id.yes, theirAlbum);
+    const send = (who, conversation, albumId, photoId) => call(tk[who], `/api/conversations/${conversation}/photos/album`, { method: 'POST', body: { albumId, photoId } });
+    const list = async (who, conversation) => (await call(tk[who], `/api/conversations/${conversation}/messages`)).body?.items ?? [];
+    const unread = async (who, conversation) => (await call(tk[who], '/api/conversations')).body.find(x => x.id === conversation)?.unread ?? 0;
+    const copies = () => sql(`SELECT count(*) FROM media_items WHERE account_id = '${id.snd}' AND purpose = 'attachment'`);
+
+    // Which albums the picker offers in each chat: only those shared in a connected mode, with the gate's single answer.
+    let options = (await call(tk.snd, `/api/conversations/${chat.yes}/albums`)).body;
+    assert.deepEqual(options.map(o => [o.id, o.explicitAccepted]), [[weekend, true]], 'only the album in a connected mode, explicit accepted'); pass();
+    options = (await call(tk.snd, `/api/conversations/${chat.off}/albums`)).body;
+    assert.deepEqual(options.map(o => [o.id, o.explicitAccepted]), [[weekend, false]], 'switch off: listed, explicit not accepted'); pass();
+    assert.equal((await call(tk.off, `/api/conversations/${chat.yes}/albums`)).status, 404, 'not their chat'); pass();
+
+    // Refused without creating anything: not in that album, removed, someone else's, nothing chosen, album not shared.
+    const before = await copies();
+    assert.deepEqual(code(await send('snd', chat.yes, weekend, elsewhere)), [404, 'photo-not-found'], 'a photo from another album'); pass();
+    assert.deepEqual(code(await send('snd', chat.yes, weekend, removed)), [404, 'photo-not-found'], 'a removed photo'); pass();
+    assert.deepEqual(code(await send('snd', chat.yes, theirAlbum, theirs)), [404, 'photo-not-found'], "someone else's album"); pass();
+    assert.deepEqual(code(await send('snd', chat.yes, null, null)), [404, 'photo-not-found'], 'nothing chosen'); pass();
+    assert.deepEqual(code(await send('snd', chat.yes, hiking, hikingStandard)), [409, 'album-not-shared'], 'a standard photo from an album not in a connected mode'); pass();
+
+    // The explicit gate, each failing case: the same neutral 409, and nothing for the recipient.
+    for (const [what, conversation, albumId, photo, other] of [['switch off', chat.off, weekend, adult, 'off'], ['recipient not ID Verified', chat.noid, weekend, adult, 'noid'], ['album not in that mode', chat.yes, hiking, elsewhere, 'yes']]) {
+      const unreadBefore = await unread(other, conversation), notes = await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id[other]}' AND kind = 'Message'`);
+      assert.deepEqual(code(await send('snd', conversation, albumId, photo)), [409, 'explicit-not-accepted'], what); pass();
+      assert.equal((await list(other, conversation)).filter(m => m.kind === 'photo').length, 0, `${what}: nothing in their conversation`); pass();
+      assert.equal(await unread(other, conversation), unreadBefore, `${what}: no unread count`); pass();
+      assert.equal(await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id[other]}' AND kind = 'Message'`), notes, `${what}: no notification`); pass();
+    }
+    await sql(`UPDATE member_profiles SET id_status = 'Expired', id_checked_at = NULL WHERE account_id = '${id.snd}'`);
+    assert.deepEqual(code(await send('snd', chat.yes, weekend, adult)), [409, 'explicit-not-accepted'], 'sender not ID Verified'); pass();
+    await sql(`UPDATE member_profiles SET id_status = 'Verified', id_checked_at = now() WHERE account_id = '${id.snd}'`);
+    assert.equal(await copies(), before, 'no chat copy was made for any refusal'); pass();
+    assert.equal((await list('snd', chat.off)).filter(m => m.kind === 'photo').length, 0, 'and nothing in the sender\'s thread either'); pass();
+
+    // A standard album photo: appears at once for both, not screened again, its own copy.
+    let r = await send('snd', chat.yes, weekend, standard);
+    assert.deepEqual([r.status, r.body.kind, r.body.photoState, r.body.explicit ?? null], [201, 'photo', 'approved', null]); pass();
+    const plainCopy = await sql(`SELECT media_id FROM messages WHERE id = '${r.body.id}'`);
+    assert.equal(await sql(`SELECT status || '|' || content_rating || '|' || purpose || '|' || source_media_id || '|' || source_album_id FROM media_items WHERE id = '${plainCopy}'`),
+      `Passed|Standard|attachment|${standard}|${weekend}`); pass();
+    let seen = (await list('yes', chat.yes)).find(m => m.id === r.body.id);
+    assert.deepEqual([!!seen?.photo?.link, seen?.explicit ?? null], [true, null], 'the recipient sees it at once'); pass();
+    assert.match(seen.photo.link, /\.member\./); pass();
+
+    // An explicit album photo to an eligible recipient: delivered at once, explicit (blurred with Show), on its own link variant.
+    r = await send('snd', chat.yes, weekend, adult);
+    assert.deepEqual([r.status, r.body.photoState, r.body.explicit], [201, 'approved', true]); pass();
+    const adultMessage = r.body.id, adultCopy = await sql(`SELECT media_id FROM messages WHERE id = '${adultMessage}'`);
+    assert.equal(await sql(`SELECT status || '|' || content_rating || '|' || source_media_id FROM media_items WHERE id = '${adultCopy}'`), `Passed|Explicit|${adult}`); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id = '${adultCopy}' AND action = 'media.passed' AND detail = 'album-copy-explicit'`), '1'); pass();
+    seen = (await list('yes', chat.yes)).find(m => m.id === adultMessage);
+    assert.deepEqual([seen?.explicit, !!seen?.photo?.link], [true, true]); pass();
+    assert.match(seen.photo.link, /\.explicit\./); pass();
+    assert.ok(Number(await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id.yes}' AND kind = 'Message'`)) >= 1, 'notified'); pass();
+    // The rating invariant holds in the database too.
+    let refused = false;
+    try { await sql(`UPDATE media_items SET content_rating = 'Standard' WHERE id = '${adultCopy}'`); } catch { refused = true; }
+    assert.ok(refused && await sql(`SELECT content_rating FROM media_items WHERE id = '${adultCopy}'`) === 'Explicit', 'never lowered'); pass();
+    // Per-view gate: the recipient turns the switch off, the earlier link stops loading; back on, it loads again.
+    const fetchLink = link => fetch(`${process.env.SWOOVR_TEST_API_BASE}/${link}`);
+    const link = seen.photo.link;
+    assert.equal((await fetchLink(link)).status, 200); pass();
+    await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: false } });
+    assert.equal((await fetchLink(link)).status, 404, 'switch off: refused'); pass();
+    seen = (await list('yes', chat.yes)).find(m => m.id === adultMessage);
+    assert.deepEqual([seen?.explicit, seen?.photo ?? null], [true, null], 'no new link either'); pass();
+    assert.ok((await list('snd', chat.yes)).find(m => m.id === adultMessage)?.photo, 'the sender still sees their own'); pass();
+    await call(tk.yes, '/api/me/explicit-media', { method: 'PUT', body: { mode: 'friends', receive: true } });
+    assert.equal((await fetchLink(link)).status, 200); pass();
+    // The album leaving the mode stops it loading too.
+    assert.equal((await call(tk.snd, `/api/me/photos/albums/${weekend}`, { method: 'PUT', body: { name: 'Weekend', modes: ['activities'], photos: [standard, adult] } })).status, 200);
+    assert.equal((await fetchLink(link)).status, 404, 'album out of the mode: refused'); pass();
+    assert.equal((await call(tk.snd, `/api/me/photos/albums/${weekend}`, { method: 'PUT', body: { name: 'Weekend', modes: ['friends'], photos: [standard, adult] } })).status, 200);
+    assert.equal((await fetchLink(link)).status, 200); pass();
+    // A disconnection ends it at once.
+    const connection = await sql(`SELECT id FROM connection_requests WHERE status = 'Accepted' AND mode_id = 'friends' AND (from_account_id = '${id.yes}' OR to_account_id = '${id.yes}') LIMIT 1`);
+    assert.ok((await call(tk.yes, `/api/requests/${connection}/disconnect`, { method: 'POST' })).status < 300);
+    assert.equal((await fetchLink(link)).status, 404, 'disconnected: refused'); pass();
+
+    // Web: the + menu's "From an album" and the album picker (at 1280 and 390), as the sender in the switched-off chat.
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(web + '/account/sign-in?intro=done');
+    await page.fill('#username', members.snd.email); await page.fill('#password', members.snd.password);
+    await Promise.all([page.waitForURL(url => !url.pathname.startsWith('/account/sign-in')), page.click('#kc-login')]);
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+      await page.goto(web + `/chats/${chat.off}`);
+      await page.waitForSelector('[data-conversation=ready]');
+      await page.click('[data-attach]');
+      assert.equal((await page.locator('[data-attach-album]').innerText()).trim(), 'From an album'); pass();
+      await page.click('[data-attach-album]');
+      await page.waitForSelector(`[data-album-option="${weekend}"] [data-album-photo]`);
+      assert.deepEqual(await page.locator('[data-album-option]').evaluateAll(es => es.map(e => e.dataset.albumOption)), [weekend], 'only the album shared in a connected mode'); pass();
+      assert.deepEqual((await page.locator('[data-album-photo]').evaluateAll(es => es.map(e => e.dataset.albumPhoto))).sort(), [standard, adult].sort(), 'approved photos only'); pass();
+      assert.ok(await page.isDisabled(`[data-album-photo="${adult}"] input`), 'the adult photo can\'t be chosen here'); pass();
+      assert.ok((await page.locator('[data-album-explicit-off]').innerText()).includes('Recipient does not allow adult content.')); pass();
+      await page.click(`[data-album-photo="${standard}"]`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `no sideways scroll at ${width} px`); pass();
+      if (output) await page.screenshot({ path: `${output}/chat-album-picker-${width}.png` });
+      if (width === 390) {
+        const [posted] = await Promise.all([page.waitForRequest(q => q.url().includes(`/conversations/${chat.off}/photos/album`) && q.method() === 'POST'), page.click('[data-album-send]')]);
+        assert.deepEqual(JSON.parse(posted.postData()), { albumId: weekend, photoId: standard }); pass();
+        assert.equal((await posted.response()).status(), 201); pass();
+        await page.waitForSelector('[data-album-picker]', { state: 'detached' });
+        await page.waitForSelector('[data-message] img.chat-photo'); pass();
+      } else await page.keyboard.press('Escape');
+    }
+    await context.close();
+    console.log(`PASS: chat-albums (${passed} checks).`);
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exit(1); });
