@@ -89,7 +89,14 @@ public sealed record MediaSafetyAck(string Version, bool Confirmed);
 /// </summary>
 public sealed record ImageProcessingStatus(string State, bool? ScreeningReady, bool MalwareScannerReady, int Pending, int PendingOverHour,
     int Stalled, DateTimeOffset? OldestPendingAt, IReadOnlyList<ImageProcessingReason> Reasons, int Passed, int Review, int? Blocked,
-    DateTimeOffset Since, DateTimeOffset CheckedAt, int Paused = 0);
+    DateTimeOffset Since, DateTimeOffset CheckedAt, int Paused = 0, SignatureFreshness? Signatures = null);
+/// <summary>
+/// D467 (#376, D379): when the malware scanner's signature updater last checked successfully. `State` is `fresh` (under
+/// 24 h), `stale` (24 h, the alert point), `expired` (96 h, the future fail-closed point; reported only) or `unknown`.
+/// `Configured` is false when the API has no marker path. Observe-only: uploads and scans never depend on it.
+/// </summary>
+public sealed record SignatureFreshness(string State, DateTimeOffset? LastCheckAt, string? DailyVersion, DateTimeOffset? LastErrorAt,
+    string? LastErrorCode, bool Configured);
 /// <summary>Why photos are waiting: the last screening attempt's machine code (for example `http-404` or `unreachable`).</summary>
 public sealed record ImageProcessingReason(string Code, int Count, int Stalled);
 public sealed record PhotoWorkload(int ManualReview, int PendingScreening, int Specialist, int Appeals, int Rejected, int AwaitingOtherAdmin = 0);

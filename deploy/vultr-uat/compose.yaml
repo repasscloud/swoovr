@@ -241,6 +241,8 @@ services:
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"
+      # D467 (#376): when freshclam last checked for signatures, written by the clamav service. Observe-only.
+      Attachments__Scanning__FreshnessMarkerPath: /var/lib/swoovr-freshness/.swoovr-last-check
       Location__HomeCityCheck__AdminBaseUrl: https://admin-uat.swoovr.app/
     depends_on:
       swoovr-postgres: { condition: service_healthy }
@@ -248,6 +250,10 @@ services:
       mailpit: { condition: service_started }
       # Started, not healthy: model loading takes a minute and photos simply wait (Pending) until it is ready.
       image-moderation: { condition: service_started }
+    # Listed in full: a service's own volumes replace the x-swoovr-app list. The freshness marker is read-only.
+    volumes:
+      - ./tls/trust:/etc/swoovr/tls:ro
+      - clamav-freshness:/var/lib/swoovr-freshness:ro
     # Bash explicitly: the Ubuntu runtime's /bin/sh is dash (no /dev/tcp). The Host header must be the service's
     # AllowedHosts value, or ASP.NET Core host filtering answers 400. The connection itself stays on loopback.
     healthcheck: &dotnet-health
@@ -354,8 +360,13 @@ services:
       CLAMD_CONF_MaxThreads: "4"
       # Signatures need about 1.5 GB per loaded copy; a concurrent reload would hold two. Reloads pause scanning briefly.
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
+    # D467 (#376): containers/clamav/swoovr-clamav.sh runs freshclam every 24 h / FRESHCLAM_CHECKS and records each
+    # successful check (updated or already up to date) in the clamav-freshness volume, then hands over to the image's /init.
+    entrypoint: ["/bin/sh", "/opt/swoovr/swoovr-clamav.sh"]
     volumes:
       - clamav-db:/var/lib/clamav
+      - clamav-freshness:/var/lib/swoovr-freshness
+      - ./clamav/swoovr-clamav.sh:/opt/swoovr/swoovr-clamav.sh:ro
     mem_limit: 4g
     networks: [ticketing, egress]
 
@@ -637,6 +648,7 @@ volumes:
   web-dataprotection:
   admin-dataprotection:
   clamav-db:
+  clamav-freshness:
   image-moderation-models:
   zammad-pgdata:
   zammad-redis:

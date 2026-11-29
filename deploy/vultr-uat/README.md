@@ -19,7 +19,7 @@ Step-by-step owner procedures (maintenance actions, the break-glass admin, staff
 | `web`, `api`, `admin` | `ghcr.io/repasscloud/swoovr-{web,api,admin}@sha256:…` | Through Caddy only |
 | `keycloak` | `ghcr.io/repasscloud/swoovr-keycloak@sha256:…` | Through Caddy. `/admin` and the master realm only from the edge network (and optional Tailscale devices) |
 | `swoovr-postgres` | `postgres:17.11-trixie` | No. TLS-only; the `swoovr` and `keycloak` databases |
-| `clamav` | pinned ClamAV | No. The one malware scanner: support attachments and photo uploads (scanned by the API before decoding) |
+| `clamav` | pinned ClamAV | No. The one malware scanner: support attachments and photo uploads (scanned by the API before decoding). Started by `clamav/swoovr-clamav.sh`, which records each successful signature check for the API (D467) |
 | `image-moderation` | `ghcr.io/repasscloud/swoovr-screening@sha256:…` (built from `services/image-moderation`) | No. Internal `screening` network with the API only; outbound HTTPS to Project Arachnid Shield. [IMAGE-MODERATION-UAT.md](../../docs/delivery/IMAGE-MODERATION-UAT.md) |
 | `zammad-*` (init, railsserver, scheduler, websocket, nginx) | Zammad 7.2.2 | nginx through Caddy (`helpdesk-uat`) |
 | `zammad-postgresql`, `-redis`, `-memcached`, `-elasticsearch` | pinned upstream | No |
