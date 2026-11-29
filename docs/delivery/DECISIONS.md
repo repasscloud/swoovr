@@ -2048,3 +2048,19 @@ Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions
 - **Data export:** includes free-text details (with the other details) and each photo's caption.
 - **Migration** `TextScreeningSources`: adds `profile_attribute_values.text_revision`, `media_items.caption` and `caption_revision`, and `content_removal.target`, and replaces `content_removal_guard()`. Down restores the LocationMessageRemoval guard.
 - **OPEN (owner, not blocking):** the Privacy Notice's "Your profile" list names abouts and interests but not optional profile details or photo captions. The D457 details already ship under that wording. Recommended: add "profile details and photo captions you choose to add" at the next notice revision.
+
+### D465 — A returning-member match is never dropped (#373, 29 November 2026)
+
+[#373](https://github.com/repasscloud/swoovr/issues/373) asks that suspected re-registration by banned members be flagged for manual review, never banned automatically. Signals: overnight F6, **CONFIRMED** 29 November 2026: the verified-identity HMAC match only. Most of this was already built:
+- A newly verified identity whose D191 match key equals a terminated member's opens a High case in the admin queue, `returning-terminated-identity` (D194). Verified mobile (#87) and email (D171) holds do the same.
+- Staff decide through the ordinary case workflow, which is audited and appealable (D133–D135). Nothing is blocked.
+
+**The gap fixed here.** There is one open case per member (`ix_moderation_cases_one_open`). So a member who already had an open case, for example from a report, had the match **silently dropped**.
+- **Now (DEFAULT):** the match joins that case instead.
+  - The case gains a `match_signals` entry (`identity`, `phone` or `email`), once per signal.
+  - It is raised to at least High (Urgent stays Urgent) and moved to the admin queue, where returning matches are decided.
+  - The join is audited, with the signal only, never the value.
+- The case page shows a notice for each added match: "a lead, never proof; nothing is blocked".
+- With no open case, behaviour is unchanged: a new case with the same flag, now also carrying its signal.
+- Migration `ReturningMatchSignals`: `moderation_cases.match_signals text[]`, default empty, backfilled from existing returning-member flags.
+- Still nothing automatic: no ban, block, score or hidden ranking. Weaker signals (similar names, device or network data) are not used.

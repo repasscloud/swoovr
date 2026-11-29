@@ -1037,6 +1037,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         model.Entity<ModerationCase>(item =>
         {
             item.HasOne<Account>().WithMany().HasForeignKey(c => c.SubjectAccountId).OnDelete(DeleteBehavior.Cascade);
+            // D465: an empty list on existing cases; the migration backfills the returning-member cases from their flag.
+            item.Property(c => c.MatchSignals).HasDefaultValueSql("'{}'::text[]");
             // One open case per subject account: new reports join it (D131: duplicates consolidated).
             item.HasIndex(c => c.SubjectAccountId, "ix_moderation_cases_one_open").IsUnique().HasFilter("status IN ('Open', 'UnderReview')");
             item.HasIndex(c => new { c.Queue, c.Status, c.Priority });
