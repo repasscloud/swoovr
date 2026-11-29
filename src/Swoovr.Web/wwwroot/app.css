@@ -1329,15 +1329,56 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* D470: who an album is shared with, on the album page. */
 .ph-shares { display: grid; gap: 8px; }
 .ph-shares h3 { margin: 0; font-size: 1rem; }
-.ph-share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ph-share-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.ph-share-row .button { width: auto; }
+/* Issue 677: a one-line summary with Manage; the people are a table in a dialog that scrolls inside itself. */
+.ph-share-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ph-share-summary p { margin: 0; }
+.member-dialog:has(.ph-share-table) { max-width: 560px; }
+.ph-share-table-wrap { max-height: min(55vh, 420px); overflow: auto; border: 1px solid var(--border); border-radius: 12px; }
+.ph-share-table { width: 100%; border-collapse: collapse; font: var(--type-small); }
+.ph-share-table th { position: sticky; top: 0; z-index: 1; padding: 8px 12px; background: var(--surface); color: var(--muted); font: var(--type-label); letter-spacing: .3px; text-align: left; text-transform: uppercase; }
+.ph-share-table td { padding: 8px 12px; border-top: 1px solid var(--border); vertical-align: middle; overflow-wrap: anywhere; }
+.ph-share-table td:last-child { width: 1%; text-align: right; white-space: nowrap; }
+.ph-share-table .button { width: auto; min-height: 40px; padding: 0 14px; font-size: .8125rem; }
+@media (max-width: 479px) { .ph-share-table th, .ph-share-table td { padding: 8px; } .ph-share-table .button { padding: 0 10px; } }
 .shared-album-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 10px; }
 .shared-album-grid li { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
 .shared-album-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shared-album-grid .chat-explicit { width: 100%; height: 100%; max-width: none; }
 .shared-album { max-width: 960px; margin: 0 auto; padding: 16px; }
 .shared-album-back { font-weight: 600; }
+/* Issue 676: the album in a dialog over the chat (wider than other member dialogs); each shown photo is a button. */
+.shared-album.is-in-dialog { max-width: none; margin: 0; padding: 0; }
+.shared-album.is-in-dialog p { max-width: none; }
+.member-dialog:has(.shared-album) { max-width: 760px; }
+.shared-album-open { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.shared-album-open:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
+/* Issue 685: a chat photo is a button that opens it large. */
+.chat-photo-open { display: block; max-width: min(240px, 100%); margin: 0; padding: 0; border: 0; border-radius: 12px; background: none; cursor: zoom-in; }
+.chat-photo-open .chat-photo { max-width: 100%; }
+.chat-photo-open:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+.chat-explicit .chat-photo-open:focus-visible { outline-offset: -3px; }
+/* Issues 676 and 685: the photo viewer (PhotoLightbox), on the issue 231 ph-viewer: a header, the photo with ‹ › at its
+   edges, the thumbnails under it (they scroll sideways inside the viewer, never the page) and optional actions. An adult
+   photo not shown yet stays blurred, in the stage and the strip. */
+.lightbox .ph-viewer-panel { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.lightbox-head { padding: 8px 8px 8px 20px; }
+.lightbox-head h2:focus { outline: none; }
+.lightbox .ph-viewer-stage { min-height: min(50vh, 420px); overflow: hidden; }
+.lightbox-frame { position: relative; display: block; max-width: 100%; overflow: hidden; }
+.lightbox-photo { display: block; max-width: 100%; max-height: min(68vh, 720px); object-fit: contain; }
+.lightbox-frame.is-blurred .lightbox-photo { filter: blur(32px) saturate(.6); transform: scale(1.15); }
+.lightbox-frame .chat-explicit-show { font-size: 1rem; }
+.lightbox-thumbs { list-style: none; display: flex; gap: 8px; margin: 0; padding: 10px 12px; overflow-x: auto; border-top: 1px solid var(--border); }
+.lightbox-thumbs li { flex: none; }
+.lightbox-thumb { display: block; width: 56px; height: 56px; padding: 0; border: 2px solid transparent; border-radius: 10px; background: var(--soft); overflow: hidden; cursor: pointer; }
+.lightbox-thumb.is-current { border-color: var(--text); }
+.lightbox-thumb:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
+.lightbox-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lightbox-thumb img.is-blurred { filter: blur(10px) saturate(.6); transform: scale(1.2); }
+.lightbox-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid var(--border); }
+.lightbox-actions .button { width: auto; min-height: 44px; padding: 0 18px; font-size: .875rem; }
+.lightbox-actions:empty { display: none; }
+@media (max-width: 899px) { .lightbox-photo { max-height: 60vh; } .lightbox .ph-viewer-stage { min-height: 40vh; } }
 .album-pick-share .button { width: auto; }
 .library-choice .library-tag { position: absolute; left: 6px; bottom: 6px; }
 .library-choice.is-off { cursor: not-allowed; opacity: 0.45; }

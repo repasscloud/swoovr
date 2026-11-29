@@ -49,19 +49,17 @@
                 <h2 id="album-settings-title">Album settings</h2>
                 <form class="field" @onsubmit="RenameAsync"><label for="album-rename">Name</label>
                     <div class="ph-row"><input id="album-rename" maxlength="40" required @bind="name" data-album-rename /><button type="submit" class="button button-secondary button-small" disabled="@(busy || name.Trim() == album.Name)">Save</button></div></form>
-                @* D470 (issue 653): the chats this album is shared in now, each with Stop sharing (ends the person's access at once). *@
+                @* D470 (issue 653): the chats this album is shared in now. Issue 677: a short summary here; Manage opens the list in a
+                   dialog (a table that scrolls), each row with Stop sharing (ends the person's access at once). *@
                 <div class="ph-shares" data-album-shares="@(album.Shares?.Count ?? 0)">
                     <h3>Shared with</h3>
                     @if (album.Shares is not { Count: > 0 } shares) { <p class="field-help" data-album-shares-none>Not shared in any chat. Share it from a chat's + menu.</p> }
                     else
                     {
-                        <ul class="ph-share-list">
-                            @foreach (var share in shares)
-                            {
-                                <li class="ph-share-row" data-album-share-row="@share.Id"><span><a href="/chats/@share.ConversationId">@share.Person</a> <span class="field-help">since @share.SharedAt.ToLocalTime().ToString("d MMM")</span></span>
-                                    <button type="button" class="button button-secondary button-small" disabled="@busy" @onclick="() => StopShareAsync(share.Id)" data-album-stop-share="@share.Id">Stop sharing</button></li>
-                            }
-                        </ul>
+                        <div class="ph-share-summary">
+                            <p data-album-shares-summary>@(shares.Count == 1 ? "Shared with 1 person" : $"Shared with {shares.Count} people")</p>
+                            <button type="button" class="button button-secondary button-small" @ref="manageButton" @onclick="() => (managingShares, shareMessage, shareStatus) = (true, null, null)" data-album-shares-manage>Manage</button>
+                        </div>
                     }
                 </div>
                 <fieldset><legend>Share in modes</legend>
@@ -78,6 +76,36 @@
         </div>
     }
 </div>
+
+@if (album is not null)
+{
+    @* Issue 677: who the album is shared with, as a table in a dialog (it stays usable with many people). *@
+    <MemberDialog Kind="album-shares" Title="@($"{album.Name} is shared with")" Open="managingShares" Closed="() => managingShares = false" ReturnFocus="@(album.Shares is { Count: > 0 } ? manageButton : null)" FocusRequest="sharesFocus">
+        <div class="stack" data-album-shares-dialog="@(album.Shares?.Count ?? 0)">
+            <p role="status" aria-live="polite" class="field-help" data-album-shares-status="@shareStatus">@shareMessage</p>
+            @if (album.Shares is not { Count: > 0 } shares) { <p class="field-help" data-album-shares-none>Not shared in any chat any more.</p> }
+            else
+            {
+                <div class="ph-share-table-wrap">
+                    <table class="ph-share-table">
+                        <thead><tr><th scope="col">Person</th><th scope="col">Shared</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+                        <tbody>
+                            @foreach (var share in shares)
+                            {
+                                <tr data-album-share-row="@share.Id">
+                                    <td><a href="/chats/@share.ConversationId">@share.Person</a></td>
+                                    <td><time datetime="@share.SharedAt.ToString("O")">@share.SharedAt.ToLocalTime().ToString("d MMM yyyy")</time></td>
+                                    <td><button type="button" class="button button-secondary button-small" disabled="@busy" @onclick="() => StopShareAsync(share.Id)" aria-label="@($"Stop sharing with {share.Person}")" data-album-stop-share="@share.Id">Stop sharing</button></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <div class="dialog-actions"><button type="button" class="button button-secondary" @onclick="() => managingShares = false" data-album-shares-done>Done</button></div>
+        </div>
+    </MemberDialog>
+}
 
 @if (photos is not null && album is not null && viewing is { } open && Entries.FirstOrDefault(p => p.Id == open) is { } shown)
 {
@@ -139,6 +167,11 @@
     private readonly HashSet<Guid> revealed = [];
     private Guid? viewing, deleting;
     private bool loaded, busy, picking, confirmAlbumDelete;
+    // Issue 677: the Shared with dialog, its Manage button (focus returns there) and its own status line.
+    private bool managingShares;
+    private ElementReference manageButton;
+    private int sharesFocus;
+    private string? shareMessage, shareStatus;
     private string name = string.Empty;
     private string? message, status;
 
@@ -172,6 +205,8 @@
         busy = false;
         if (code is >= 200 and < 300) { Apply((await Members.PhotosAsync()).Value); (status, message) = ("saved", "Stopped sharing. They can't open this album any more."); }
         else (status, message) = ("error", PhotoText.Refusal(null));
+        (shareStatus, shareMessage) = (status, message);
+        sharesFocus++;
     }
 
     private void Apply(MyPhotosView? view)

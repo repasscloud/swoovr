@@ -83,16 +83,29 @@
                            photo that couldn't be delivered stays blurred for its sender, who can look at it in a dialog. *@
                         var shown = revealed.Contains(m.Id) && m.PhotoState != "not-accepted";
                         <span class="chat-explicit @(shown ? null : "is-blurred")" data-chat-explicit="@(shown ? "shown" : "hidden")">
-                            <img class="chat-photo" src="@PhotoText.Web(adult.Link)" alt="@(shown ? $"Photo from {(m.Mine ? "you" : conversation.Person.DisplayName)}" : "Adult photo, hidden")" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-chat-photo="@adult.Id" />
-                            @if (!shown)
+                            @* Issue 685: once Show has revealed it, the photo opens large in the viewer. *@
+                            @if (shown)
                             {
+                                <button type="button" class="chat-photo-open" @ref="photoButtons[m.Id]" @onclick="() => OpenPhoto(m)" aria-label="@($"View photo from {PhotoFrom(m)}")" data-chat-photo-open="@m.Id">
+                                    <img class="chat-photo" src="@PhotoText.Web(adult.Link)" alt="@($"Photo from {PhotoFrom(m)}")" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-chat-photo="@adult.Id" />
+                                </button>
+                            }
+                            else
+                            {
+                                <img class="chat-photo" src="@PhotoText.Web(adult.Link)" alt="Adult photo, hidden" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-chat-photo="@adult.Id" />
                                 <button type="button" class="chat-explicit-show" @onclick="() => Reveal(m)" data-explicit-show>
                                     <span class="chat-explicit-label">Adult content</span><span class="chat-explicit-action">@(m.PhotoState == "not-accepted" ? "View your photo" : "Show")</span>
                                 </button>
                             }
                         </span>
                     }
-                    else if (m.Photo is { } photo) { <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="Photo from @(m.Mine ? "you" : conversation.Person.DisplayName)" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-chat-photo="@photo.Id" /> }
+                    else if (m.Photo is { } photo)
+                    {
+                        @* Issue 685: a photo in the chat opens large in the viewer. *@
+                        <button type="button" class="chat-photo-open" @ref="photoButtons[m.Id]" @onclick="() => OpenPhoto(m)" aria-label="@($"View photo from {PhotoFrom(m)}")" data-chat-photo-open="@m.Id">
+                            <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="@($"Photo from {PhotoFrom(m)}")" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-chat-photo="@photo.Id" />
+                        </button>
+                    }
                     else if (m.Explicit == true && !m.Mine) { <p class="field-help" data-explicit-unavailable>This adult photo isn't available.</p> }
                     @if (m.Mine && m.PhotoState is { } state && state != "approved") { <p class="field-help" data-photo-state="@state">@PhotoText.ChatState(state)</p> }
                 }
@@ -114,7 +127,7 @@
                 else if (m.Kind == "album")
                 {
                     @* D470: a shared album's card. *@
-                    @if (m.Album is { } shared) { <AlbumShareCard Card="shared" Mine="m.Mine" Busy="busy" Stop="() => StopShareAsync(m, shared)" /> }
+                    @if (m.Album is { } shared) { <AlbumShareCard Card="shared" Mine="m.Mine" Busy="busy" Stop="() => StopShareAsync(m, shared)" View="from => OpenAlbum(shared, from)" /> }
                 }
                 else { <p>@m.Text</p> }
                 @if (m.Kind != "system")
@@ -209,6 +222,16 @@
             <p class="field-help">@PhotoText.ChatState("not-accepted"). It wasn't delivered, and they weren't told.</p>
         }
     </MemberDialog>
+    @* Issue 676: a shared album opens over the chat, not as a new page; it closes by itself once the share stops. *@
+    <MemberDialog Kind="shared-album" Title="@(OpenShare?.Name ?? "Shared album")" Open="OpenShare is not null" Closed="() => viewingShare = null" ReturnFocus="shareOpener">
+        @if (OpenShare is { } share) { <SharedAlbumPanel ShareId="share.ShareId" InDialog="true" /> }
+    </MemberDialog>
+    @* Issue 685 (DEFAULT: one photo, the one tapped): a chat photo large. An adult one only opens once Show revealed it. *@
+    @if (ViewedPhoto is { } viewed && viewed.Photo is { } large)
+    {
+        <PhotoLightbox Kind="chat" Photos="ViewedItems(viewed, large)" Name="@($"Photo from {PhotoFrom(viewed)}")"
+                       Revealed="RevealedPhotos" OnClose="ClosePhoto" Actions="PhotoActions(viewed)" />
+    }
     <MemberDialog Kind="library" Title="Send a photo from your library" Open="picking" Closed="() => picking = false">
         @if (picking)
         {
@@ -262,6 +285,25 @@
     private readonly HashSet<Guid> revealed = [];
     private MessageView? ownPhoto;
     private void Reveal(MessageView m) { if (m.PhotoState == "not-accepted") ownPhoto = m; else revealed.Add(m.Id); }
+    // Issue 685: the photo open in the viewer (by message), the buttons focus returns to, and the revealed adult photos by
+    // photo id (the viewer's own Revealed set): it opens only from a revealed photo, so it never shows one unblurred early.
+    private Guid? viewingPhoto, focusPhoto;
+    private readonly Dictionary<Guid, ElementReference> photoButtons = [];
+    private MessageView? ViewedPhoto => viewingPhoto is { } id ? messages.FirstOrDefault(m => m.Id == id && !m.Deleted && m.Kind == "photo" && m.Photo is not null
+        && (m.Explicit != true || (revealed.Contains(m.Id) && m.PhotoState != "not-accepted"))) : null;
+    private HashSet<Guid> RevealedPhotos => ViewedPhoto is { Photo: { } p } v && v.Explicit == true ? [p.Id] : [];
+    private List<PhotoLightbox.Item> ViewedItems(MessageView m, PhotoView photo) => [new(photo.Id, photo.Link, m.Explicit == true, $"Photo from {PhotoFrom(m)}")];
+    private string PhotoFrom(MessageView m) => m.Mine ? "you" : conversation?.Person.DisplayName ?? "them";
+    /// <summary>Report on a photo someone else sent: it closes the viewer and opens the message's report form.</summary>
+    private RenderFragment<PhotoLightbox.Item>? PhotoActions(MessageView m) => m.Mine ? null : _ =>
+        @<button type="button" class="button button-secondary" @onclick="() => { viewingPhoto = null; ReportMessage(m); }" data-lightbox-report="@m.Id"><Icon Name="flag" Size="16" />Report</button>;
+    private void OpenPhoto(MessageView m) => (viewingPhoto, menuFor, chatMenu, attachMenu) = (m.Id, null, false, false);
+    private void ClosePhoto() => (focusPhoto, viewingPhoto) = (viewingPhoto, null);
+    // Issue 676: the shared album open in its dialog (by share), while its card in the thread is still open.
+    private Guid? viewingShare;
+    private ElementReference? shareOpener;
+    private SharedAlbumCard? OpenShare => viewingShare is { } id ? messages.Select(m => m.Album).FirstOrDefault(a => a is { Open: true } && a.ShareId == id) : null;
+    private void OpenAlbum(SharedAlbumCard card, ElementReference from) => (viewingShare, shareOpener, menuFor, chatMenu, attachMenu) = (card.ShareId, from, null, false, false);
     private int? keepFrom;
     private string? firstUnread;
     // PR 579 review: Report and End conversation add their form below the thread; scroll it into view and focus it.
@@ -323,6 +365,7 @@
             if (!started && loaded) { started = true; await JS.InvokeVoidAsync("SwoovrChat.start", thread, firstUnread); }
             else if (keepFrom is { } height) { keepFrom = null; await JS.InvokeVoidAsync("SwoovrChat.keep", thread, height); }
             else if (followNew) { followNew = false; await JS.InvokeVoidAsync("SwoovrChat.toEnd", thread); }
+            if (focusPhoto is { } back) { focusPhoto = null; if (photoButtons.TryGetValue(back, out var button)) await button.FocusAsync(); }
             if (reveal is { } selector) { reveal = null; await JS.InvokeVoidAsync("SwoovrChat.reveal", thread, selector); }
         }
         catch (Exception error) when (error is JSException or InvalidOperationException or TaskCanceledException) { }

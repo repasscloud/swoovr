@@ -186,6 +186,12 @@ const waitFor = async (predicate, ms = 60000) => { for (let i = 0; i < ms / 500;
       await bubble.locator('.chat-photo').evaluate(img => img.complete ? null : new Promise(done => { img.onload = img.onerror = done; }));
       assert.ok(await bubble.locator('.chat-photo').evaluate(img => img.naturalWidth > 0), 'the photo loads'); pass();
       if (output) await page.screenshot({ path: `${output}/explicit-chat-shown-${theme}-${width}.png` });
+      // Issue 685: once shown, it opens large (shown there too); before Show it isn't a button.
+      await bubble.locator('[data-chat-photo-open]').click();
+      await page.locator('[data-lightbox=chat] [data-lightbox-explicit=shown]').waitFor({ timeout: 10000 }); pass();
+      if (output) await page.screenshot({ path: `${output}/explicit-chat-viewer-${theme}-${width}.png` });
+      await page.keyboard.press('Escape');
+      await page.locator('[data-lightbox=chat]').waitFor({ state: 'detached', timeout: 10000 }); pass();
     }
     await context.close();
     ({ context, page } = await signIn('snd'));
@@ -197,6 +203,7 @@ const waitFor = async (predicate, ms = 60000) => { for (let i = 0; i < ms / 500;
     await mineBubble.locator('[data-explicit-show]').click();
     await page.locator('[data-member-dialog=own-photo] [data-own-photo]').waitFor({ timeout: 10000 }); pass();
     assert.equal(await mineBubble.locator('[data-chat-explicit=hidden]').count(), 1, 'still blurred in the thread'); pass();
+    assert.equal(await mineBubble.locator('[data-chat-photo-open]').count(), 0, 'an undelivered photo never opens the viewer'); pass();
     if (output) await page.screenshot({ path: `${output}/explicit-chat-own-1280.png` });
     await page.keyboard.press('Escape');
     await page.locator('[data-member-dialog=own-photo]').waitFor({ state: 'detached', timeout: 10000 }); pass();
