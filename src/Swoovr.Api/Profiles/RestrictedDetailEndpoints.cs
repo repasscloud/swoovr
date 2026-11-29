@@ -17,15 +17,24 @@ namespace Swoovr.Api.Profiles;
 /// D457 §5 gate; saved values are kept until the member removes them, withdraws consent or deletes the account. Values are
 /// sealed with the identity store keys (RestrictedDetailSeal) and never logged, audited or sent to analytics.
 /// </summary>
-public sealed class RestrictedDetails(bool enabled, IReadOnlyDictionary<byte, byte[]> keys)
+public sealed class RestrictedDetails(bool enabled, IReadOnlyDictionary<byte, byte[]> keys, bool intimateEnabled = false)
 {
     public const string Switch = "Profiles:RestrictedDetails:Enabled";
+    /// <summary>
+    /// D473 part 2 (#663 §2): intimate details have their own release flag (default false; on in local and UAT; HostingPolicy
+    /// refuses it outside UAT before notice 0.23 is in force). Sealing, consent records and staff access are shared.
+    /// </summary>
+    public const string IntimateSwitch = "Profiles:IntimateDetails:Enabled";
     public bool Enabled { get; } = enabled;
+    public bool IntimateEnabled { get; } = intimateEnabled;
     /// <summary>Whether a value can be sealed here (an identity store key is configured).</summary>
     public bool Sealable => keys.Count > 0;
 
-    public static RestrictedDetails From(IServiceProvider services) =>
-        new(services.GetRequiredService<IConfiguration>().GetValue<bool>(Switch), services.GetRequiredService<Verification.IdentityKeys>().Encryption);
+    public static RestrictedDetails From(IServiceProvider services)
+    {
+        var configuration = services.GetRequiredService<IConfiguration>();
+        return new(configuration.GetValue<bool>(Switch), services.GetRequiredService<Verification.IdentityKeys>().Encryption, configuration.GetValue<bool>(IntimateSwitch));
+    }
 
     public byte[] Seal(Guid account, string detail, string canonicalJson)
     {
@@ -113,17 +122,18 @@ public static class RestrictedDetailEndpoints
         return new(restricted.Enabled, consent is not null, consent?.GrantedAt, consent?.NoticeVersion);
     }
 
-    public static Task<RestrictedDetailConsent?> ActiveAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken) =>
-        db.RestrictedDetailConsents.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == account && c.Category == RestrictedDetailConsents.SensitiveIdentity && c.WithdrawnAt == null, cancellationToken);
+    /// <summary>The member's active consent in one scope (part 2: sensitive identity by default, or intimate).</summary>
+    public static Task<RestrictedDetailConsent?> ActiveAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken, string category = RestrictedDetailConsents.SensitiveIdentity) =>
+        db.RestrictedDetailConsents.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == account && c.Category == category && c.WithdrawnAt == null, cancellationToken);
 
-    /// <summary>Records consent once (a second agreement keeps the first), under the member's lifecycle lease.</summary>
-    public static async Task GrantAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>Records consent once (a second agreement keeps the first), under the member's lifecycle lease. Part 2: per scope.</summary>
+    public static async Task GrantAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken, string category = RestrictedDetailConsents.SensitiveIdentity)
     {
         await using var lease = await AccountLifecycleLease.AcquireAsync(db, account, cancellationToken);
-        if (await ActiveAsync(db, account, cancellationToken) is not null) return;
-        db.RestrictedDetailConsents.Add(new RestrictedDetailConsent { Id = Guid.NewGuid(), AccountId = account, Category = RestrictedDetailConsents.SensitiveIdentity,
+        if (await ActiveAsync(db, account, cancellationToken, category) is not null) return;
+        db.RestrictedDetailConsents.Add(new RestrictedDetailConsent { Id = Guid.NewGuid(), AccountId = account, Category = category,
             GrantedAt = now, NoticeVersion = PrivacyNoticeVersion.Current });
-        Audit.Record(db, now, account, "account", "profile.restricted-consent.granted", "account", account.ToString());
+        Audit.Record(db, now, account, "account", category == RestrictedDetailConsents.Intimate ? "profile.intimate-consent.granted" : "profile.restricted-consent.granted", "account", account.ToString());
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -132,15 +142,16 @@ public static class RestrictedDetailEndpoints
     /// screening goes stale), the consent is marked withdrawn, and a new profile version is captured. Under the member's
     /// lifecycle lease, so a save racing it can't put a detail back without consent.
     /// </summary>
-    public static async Task WithdrawAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <remarks>Part 2: per scope. Withdrawing intimate consent removes every intimate detail and leaves identity ones alone, and the reverse.</remarks>
+    public static async Task WithdrawAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken, string category = RestrictedDetailConsents.SensitiveIdentity)
     {
         await using var lease = await AccountLifecycleLease.AcquireAsync(db, account, cancellationToken);
-        var identity = ProfileAttributes.All.Where(RestrictedDetailConsents.NeedsConsent).Select(a => a.Id).ToList();
-        var removed = await db.ProfileAttributeValues.Where(v => v.AccountId == account && identity.Contains(v.AttributeId)).ExecuteDeleteAsync(cancellationToken);
-        var ended = await db.RestrictedDetailConsents.Where(c => c.AccountId == account && c.WithdrawnAt == null)
+        var covered = RestrictedDetailConsents.Covered(category);
+        var removed = await db.ProfileAttributeValues.Where(v => v.AccountId == account && covered.Contains(v.AttributeId)).ExecuteDeleteAsync(cancellationToken);
+        var ended = await db.RestrictedDetailConsents.Where(c => c.AccountId == account && c.Category == category && c.WithdrawnAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.WithdrawnAt, now).SetProperty(c => c.WithdrawnReason, RestrictedDetailConsents.Withdrawn), cancellationToken);
         if (removed == 0 && ended == 0) return;
-        Audit.Record(db, now, account, "account", "profile.restricted-consent.withdrawn", "account", account.ToString());
+        Audit.Record(db, now, account, "account", category == RestrictedDetailConsents.Intimate ? "profile.intimate-consent.withdrawn" : "profile.restricted-consent.withdrawn", "account", account.ToString());
         await db.SaveChangesAsync(cancellationToken);
         await ProfilePrivacy.CaptureAsync(db, account, now, cancellationToken);
     }
@@ -158,10 +169,11 @@ public static class RestrictedDetailEndpoints
             var text = definition.Kind == AttributeKind.Text && json is not null ? ProfileAttributes.TextOf(json) : null;
             return new StaffRestrictedDetail(definition.Id, definition.Category, definition.Label,
                 json is null ? ["(can't be opened with the configured keys)"] : ProfileAttributes.AllLabels(definition, ProfileAttributes.Normalised(definition, json)), v.Modes,
-                text is null ? null : ContentRemovalPolicy.Hash(text));
+                text is null ? null : ContentRemovalPolicy.Hash(text), definition.Intimate ? v.ConnectionsOnly : null);
         }).ToList();
         var consent = await ActiveAsync(db, account, cancellationToken);
-        return new(details, consent is not null, consent?.GrantedAt);
+        var intimate = await ActiveAsync(db, account, cancellationToken, RestrictedDetailConsents.Intimate);
+        return new(details, consent is not null, consent?.GrantedAt, intimate is not null, intimate?.GrantedAt);
     }
 }
 

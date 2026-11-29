@@ -1,0 +1,41 @@
+@* D473 part 2 (Issue 663 §2, notice 0.23): "Show me intimate details" in Dating. Off by default; turning it on needs ID Verified,
+   and it counts only while the member is ID Verified. It is a viewing preference: separate from consenting to add your own
+   intimate details, from Receive explicit media and from the Privacy Notice. Shown only while intimate details are offered. *@
+@inject MemberClient Members
+@if (state is { Available: true } s)
+{
+    <section class="me-card" aria-labelledby="intimate-viewing-heading" data-intimate-viewing="@(s.IdVerified ? s.ShowToMe ? "on" : "off" : "unverified")">
+        <h2 class="me-card-title" id="intimate-viewing-heading"><Icon Name="lock" Size="20" />Intimate details in Dating</h2>
+        <p class="me-card-lede">Some members add intimate details to their Dating profile. You see them only if you turn this on, you're ID Verified and they chose to show them to you.</p>
+        <p class="me-card-lede" data-intimate-not-consent><strong>@ProfileDetailText.IntimateNotConsent</strong></p>
+        @if (!s.IdVerified)
+        {
+            <p class="ph-banner" data-intimate-needs-id>Only ID Verified members can see intimate details. <a class="button button-small" href="/me/verification">Verify your ID</a></p>
+        }
+        <div class="me-explicit-modes">
+            <label class="ph-switch-row"><span>Show me intimate details</span>
+                <input type="checkbox" class="ph-switch" checked="@s.ShowSaved" disabled="@(busy || !s.IdVerified && !s.ShowSaved)" @onchange="e => SetAsync(e.Value is true)" data-intimate-viewing-switch /></label>
+        </div>
+        @if (!s.IdVerified && s.ShowSaved)
+        {
+            <p class="field-help" data-intimate-saved-paused>Your choice is saved, but it doesn't count until you're ID Verified again. You can turn it off now.</p>
+        }
+        <p role="status" aria-live="polite" class="ph-status">@message</p>
+    </section>
+}
+@code {
+    private IntimateDetailState? state;
+    private bool busy;
+    private string? message;
+
+    protected override async Task OnInitializedAsync() => state = (await Members.IntimateDetailsAsync()).Value;
+
+    private async Task SetAsync(bool on)
+    {
+        busy = true;
+        var result = await Members.SetIntimateViewingAsync(on);
+        busy = false;
+        if (result.Ok) { state = result.Value; message = on ? "You'll see intimate details people chose to show you in Dating." : "Intimate details are hidden from you."; }
+        else message = result.Code == ProblemCodes.IdVerificationRequired ? "Only ID Verified members can see intimate details." : "That couldn't be saved. Try again.";
+    }
+}

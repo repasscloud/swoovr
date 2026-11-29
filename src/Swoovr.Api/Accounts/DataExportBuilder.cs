@@ -121,8 +121,10 @@ public static class DataExportBuilder
                 .Select(x => new { detail = x.Value.AttributeId, label = ProfileAttributes.Find(x.Value.AttributeId)?.Label,
                     value = x.Json is null ? (System.Text.Json.JsonElement?)null : System.Text.Json.JsonDocument.Parse(x.Json).RootElement.Clone(),
                     restricted = x.Value.SealedValue is not null ? true : (bool?)null, unreadable = x.Value.SealedValue is not null && x.Json is null ? true : (bool?)null,
-                    shownIn = x.Value.Modes, x.Value.UpdatedAt }),
-            // D473: consent to identity and background details, and its withdrawal (no values).
+                    shownIn = x.Value.Modes, connectionsOnly = ProfileAttributes.Find(x.Value.AttributeId)?.Intimate == true ? x.Value.ConnectionsOnly : (bool?)null, x.Value.UpdatedAt }),
+            // D473 part 2: "Show me intimate details" (Dating), as saved.
+            showIntimateDetails = await db.MemberProfiles.Where(p => p.AccountId == id).Select(p => p.ShowIntimateDetails).SingleOrDefaultAsync(cancellationToken),
+            // D473: consent to identity and background details (part 2: and to intimate details), and its withdrawal (no values).
             restrictedDetailConsents = await db.RestrictedDetailConsents.Where(c => c.AccountId == id).OrderBy(c => c.GrantedAt)
                 .Select(c => new { c.Category, c.GrantedAt, c.NoticeVersion, c.WithdrawnAt, c.WithdrawnReason }).ToListAsync(cancellationToken),
             modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,

@@ -85,6 +85,7 @@ ChatLocationChecks.Run();
 AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 RestrictedDetailChecks.Run();
+IntimateDetailChecks.Run();
 SessionRetirementChecks.Run();
 DobCorrectionChecks.Run();
 AccountInspectionChecks.Run();

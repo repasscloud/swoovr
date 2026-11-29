@@ -157,6 +157,16 @@ public sealed partial class MemberClient(HttpClient transport)
     /// <summary>D473: withdraw consent; every identity and background detail is removed at once.</summary>
     public Task<ApiResult<RestrictedDetailState>> WithdrawRestrictedConsentAsync(CancellationToken token = default) =>
         SendAsync<RestrictedDetailState>(new HttpRequestMessage(HttpMethod.Delete, "api/me/restricted-details/consent"), token);
+    /// <summary>D473 part 2 (#663 §2): intimate details: the flag, ID Verified now, the separate consent and Show me intimate details.</summary>
+    public Task<ApiResult<IntimateDetailState>> IntimateDetailsAsync(CancellationToken token = default) =>
+        SendAsync<IntimateDetailState>(new HttpRequestMessage(HttpMethod.Get, "api/me/intimate-details"), token);
+    public Task<ApiResult<IntimateDetailState>> GiveIntimateConsentAsync(CancellationToken token = default) =>
+        SendAsync<IntimateDetailState>(new HttpRequestMessage(HttpMethod.Put, "api/me/intimate-details/consent") { Content = JsonContent.Create(new RestrictedConsentRequest(true)) }, token);
+    /// <summary>D473 part 2: withdraws the intimate consent and removes every intimate detail at once.</summary>
+    public Task<ApiResult<IntimateDetailState>> WithdrawIntimateConsentAsync(CancellationToken token = default) =>
+        SendAsync<IntimateDetailState>(new HttpRequestMessage(HttpMethod.Delete, "api/me/intimate-details/consent"), token);
+    public Task<ApiResult<IntimateDetailState>> SetIntimateViewingAsync(bool show, CancellationToken token = default) =>
+        SendAsync<IntimateDetailState>(new HttpRequestMessage(HttpMethod.Put, "api/me/intimate-details/viewing") { Content = JsonContent.Create(new IntimateViewingUpdate(show)) }, token);
 
     public Task<ApiResult<ProfileOptionsView>> ProfileOptionsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<ProfileOptionsView>(new HttpRequestMessage(HttpMethod.Get, "api/profile-options"), cancellationToken);

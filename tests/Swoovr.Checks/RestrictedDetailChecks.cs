@@ -68,11 +68,13 @@ static class RestrictedDetailChecks
         Expect(ProfileAttributes.Find("spirituality") is { Label: "Spiritual beliefs" } && ProfileAttributes.Find("spirituality")!.Options.Count >= 6, "spiritual beliefs");
 
         // Restricted: exactly the identity and background details (not languages) and income.
-        var restricted = all.Where(a => a.Restricted).Select(a => a.Id).ToList();
+        // (Part 2's intimate details are restricted too, with their own checks: IntimateDetailChecks.)
+        var restricted = all.Where(a => a.Restricted && !a.Intimate).Select(a => a.Id).ToList();
         Expect(restricted.SequenceEqual(["ethnicity", "ethnicity-own-words", "nationality", "country-of-birth", "cultural-background", "cultural-traditions", "religion", "religion-own-words",
             "spirituality", "spirituality-own-words", "income"]), "the restricted details: " + string.Join(",", restricted));
         Expect(all.Where(a => a.Restricted).All(a => !a.Filterable && !a.Sensitive && a.Available), "restricted: never filterable");
-        Expect(all.Where(RestrictedDetailConsents.NeedsConsent).Select(a => a.Id).SequenceEqual(restricted.Where(r => r != "income")), "consent for sensitive identity only");
+        Expect(all.Where(a => RestrictedDetailConsents.CategoryOf(a) == RestrictedDetailConsents.SensitiveIdentity).Select(a => a.Id).SequenceEqual(restricted.Where(r => r != "income"))
+            && RestrictedDetailConsents.Covered(RestrictedDetailConsents.SensitiveIdentity).SequenceEqual(restricted.Where(r => r != "income")), "identity consent for sensitive identity only");
         Expect(all.Where(a => a.Restricted && a.Kind == AttributeKind.Text).All(a => a.Max is >= 60 and <= 150), "self-descriptions are short");
         // The flag: off hides them from the catalogue and saving; on offers them.
         var off = ProfileAttributeEndpoints.Catalogue(false); var on = ProfileAttributeEndpoints.Catalogue(true);
@@ -132,7 +134,8 @@ static class RestrictedDetailChecks
             && !Swoovr.Contracts.PrivacyNoticeVersion.CoversRestrictedDetails("0.23, 29 November 2026", new(2026, 11, 28)), "notice 0.23 gate");
 
         // The content-removal guard (RestrictedDetails migration) lists exactly the catalogue's free-text details.
-        var migration = File.ReadAllText("src/Swoovr.Infrastructure/Persistence/Migrations/20261129120000_RestrictedDetails.cs");
+        // Part 2 (IntimateDetails) regenerates it with the intimate free-text detail; the newest migration is the one in force.
+        var migration = File.ReadAllText("src/Swoovr.Infrastructure/Persistence/Migrations/20261129130000_IntimateDetails.cs");
         var up = migration[..migration.IndexOf("protected override void Down", StringComparison.Ordinal)];
         var list = Regex.Match(up, @"NEW\.target IN \(([^)]*)\)\)").Groups[1].Value;
         var guarded = Regex.Matches(list, "'([a-z-]+)'").Select(m => m.Groups[1].Value).Order().ToList();

@@ -158,6 +158,7 @@ Swoovr.Api.Connections.MessagingEndpoints.MapAlbumShares(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumRequests(app);
 Swoovr.Api.Profiles.ProfileAttributeEndpoints.Map(app);
 Swoovr.Api.Profiles.RestrictedDetailEndpoints.Map(app);
+Swoovr.Api.Profiles.IntimateDetailEndpoints.Map(app);
 Swoovr.Api.Verification.VerificationEndpoints.Map(app);
 Swoovr.Api.Moderation.ModerationEndpoints.Map(app);
 if(persistence){Swoovr.Api.Policies.PolicyEndpoints.Map(app);Swoovr.Api.Moderation.ContentRemovalEndpoints.Map(app);Swoovr.Api.Moderation.TextHarmEndpoints.Map(app);Swoovr.Api.Moderation.ModerationTransparencyEndpoints.Map(app);}

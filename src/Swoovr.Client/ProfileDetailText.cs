@@ -27,7 +27,8 @@ public static class ProfileDetailText
     public static readonly IReadOnlyList<Section> Sections =
     [
         // D464 (#450): prompts first, question above answer.
-        new("prompts", "Prompts", "chat"), new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
+        // D473 part 2 (Issue 663 §2): Intimate characteristics, its own card with a lock, only ever sent to an eligible Dating viewer.
+        new("prompts", "Prompts", "chat"), new("appearance", "Appearance", "shirt"), new("intimate", "Intimate characteristics", "lock"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
         new("lifestyle", "Lifestyle", "leaf"), new("personality", "Personality & social", "smile"), new("interests", "Interests", "zap"),
         new("background", "Identity & background", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
         new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
@@ -42,6 +43,16 @@ public static class ProfileDetailText
     /// <summary>Issue 638: the card a detail's category belongs in.</summary>
     public static string SectionFor(string category) => AppearanceGroups.Contains(category) ? "appearance"
         : category != "more" && Sections.Any(s => s.Id == category) ? category : "more";
+
+    /// <summary>
+    /// D473 part 2 (notice 0.23): shown where a member turns on Show me intimate details and on every intimate card
+    /// (the same words as IntimateDetailPolicy.NotConsent on the server).
+    /// </summary>
+    public const string IntimateNotConsent = "Viewing these details is not consent to sexual contact, explicit messages or images.";
+
+    /// <summary>D473 part 2: the stored whole centimetres of an intimate measurement as inches (one decimal), and an imperial entry back.</summary>
+    public static double Inches(int centimetres) => Math.Round(centimetres / 2.54, 1);
+    public static int CentimetresFromInches(double inches) => (int)Math.Round(inches * 2.54);
 
     /// <summary>Issue 638: height shows as a key fact beside the name, not in Appearance.</summary>
     public const string HeightId = "height";

@@ -92,13 +92,18 @@ public sealed record ProfileDetailCategory(string Id, string Label);
 /// member's consent first, RestrictedDetailState) or "income"; null for ordinary details. Restricted details are private
 /// by default and each is published on its own.
 /// </summary>
+/// <remarks>D473 part 2: Restricted "intimate" for the Intimate characteristics; Help is a short definition (how a measure is taken).</remarks>
 public sealed record ProfileDetailDefinition(string Id, string Category, string Label, string Kind, IReadOnlyList<ProfileDetailOption> Options, IReadOnlyList<string> Modes,
-    int MaxChoices, int? Min, int? Max, string? Unit, bool Filterable = false, string? Restricted = null);
+    int MaxChoices, int? Min, int? Max, string? Unit, bool Filterable = false, string? Restricted = null, string? Help = null);
 public sealed record ProfileDetailOption(string Id, string Label);
 /// <summary>Issue 448: a member's own saved detail: the value as JSON (an option id, a list of them, true/false or a number) and where it's shown.</summary>
-public sealed record ProfileDetailValue(string Id, System.Text.Json.JsonElement Value, IReadOnlyList<string> Modes);
-/// <summary>Issue 448: save a detail. Modes empty: saved but not shown to anyone.</summary>
-public sealed record ProfileDetailUpdate(System.Text.Json.JsonElement Value, IReadOnlyList<string>? Modes);
+/// <remarks>D473 part 2: ConnectionsOnly is true for an intimate detail shown only to Dating connections (false for every other detail).</remarks>
+public sealed record ProfileDetailValue(string Id, System.Text.Json.JsonElement Value, IReadOnlyList<string> Modes, bool ConnectionsOnly = false);
+/// <summary>
+/// Issue 448: save a detail. Modes empty: saved but not shown to anyone. D473 part 2: ConnectionsOnly applies to intimate
+/// details only; null keeps what's saved, and the first save of one is always connections only (and unpublished).
+/// </summary>
+public sealed record ProfileDetailUpdate(System.Text.Json.JsonElement Value, IReadOnlyList<string>? Modes, bool? ConnectionsOnly = null);
 
 /// <summary>
 /// D473 (#663, notice 0.23): whether restricted details are offered (the server's release flag) and the member's consent to
@@ -111,8 +116,21 @@ public sealed record RestrictedConsentRequest(bool Agree);
 /// <summary>D473: a staff request to open a member's restricted details, with its recorded purpose (1–500 characters).</summary>
 public sealed record RestrictedDetailsRequest(string? Purpose);
 /// <summary>D473: one restricted detail as staff read it after recording a reason. Sha256 is a free-text value's source hash, for content removal.</summary>
-public sealed record StaffRestrictedDetail(string Id, string Category, string Label, IReadOnlyList<string> Values, IReadOnlyList<string> ShownIn, string? Sha256 = null);
-public sealed record StaffRestrictedDetails(IReadOnlyList<StaffRestrictedDetail> Details, bool IdentityConsent, DateTimeOffset? IdentityConsentAt);
+/// <remarks>D473 part 2: ConnectionsOnly for an intimate detail (null otherwise).</remarks>
+public sealed record StaffRestrictedDetail(string Id, string Category, string Label, IReadOnlyList<string> Values, IReadOnlyList<string> ShownIn, string? Sha256 = null, bool? ConnectionsOnly = null);
+/// <remarks>D473 part 2: the intimate consent beside the identity one; one opening shows both kinds (Trust &amp; Safety, Legal or Admin).</remarks>
+public sealed record StaffRestrictedDetails(IReadOnlyList<StaffRestrictedDetail> Details, bool IdentityConsent, DateTimeOffset? IdentityConsentAt, bool IntimateConsent = false, DateTimeOffset? IntimateConsentAt = null);
+
+/// <summary>
+/// D473 part 2 (#663 §2, notice 0.23): intimate details for the member. Available: the server's intimate flag. IdVerified:
+/// ID Verified now (D480), which adding, publishing and viewing them all need. Consent: their own separate consent to adding
+/// intimate details (kept, and withdrawable, while they aren't offered). ShowToMe: their "Show me intimate details" switch
+/// as it counts now (on only while ID Verified); a viewing preference, never consent to anything else. ShowSaved: the switch as
+/// the member saved it (PR 708 review), so they can always see and turn off a saved preference while it doesn't count.
+/// </summary>
+public sealed record IntimateDetailState(bool Available, bool IdVerified, bool Consent, DateTimeOffset? ConsentAt, string? NoticeVersion, bool ShowToMe, bool ShowSaved = false);
+/// <summary>D473 part 2: "Show me intimate details" (Dating) on or off. On needs ID Verified; off always works.</summary>
+public sealed record IntimateViewingUpdate(bool Show);
 
 /// <summary>#91: one captured version of what others could see (Mode "core" or a mode id), as JSON.</summary>
 public sealed record ProfileVersionView(string Mode, DateTimeOffset CapturedAt, string ContentJson, string Sha256);

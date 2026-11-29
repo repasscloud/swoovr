@@ -447,6 +447,15 @@
                     </dl>
                 }
             }
+            else if (section == "intimate")
+            {
+                @* D473 part 2 (Issue 663 §2): only here when the server decided this viewer may see them (Dating, both ID Verified,
+                   the viewer opted in, no block or restriction; connections-only details only for a Dating connection). *@
+                <p class="person-intimate-note field-help" data-person-intimate-note><Icon Name="lock" Size="16" /><span>Shared only with ID Verified members in Dating who chose to see them. @ProfileDetailText.IntimateNotConsent</span></p>
+                <dl class="person-basics person-rows">
+                    @foreach (var d in items) { <div data-person-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd></div> }
+                </dl>
+            }
             else if (items.Where(d => d.Id != "interests").ToList() is { Count: > 0 } rows)
             {
                 <dl class="person-basics person-rows">
