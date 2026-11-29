@@ -36,7 +36,8 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (Open && (!wasOpen || FocusRequest != focused)) { focused = FocusRequest; try { await heading.FocusAsync(); } catch (InvalidOperationException) { } }
-        else if (!Open && wasOpen && ReturnFocus is { } back) { try { await back.FocusAsync(); } catch (InvalidOperationException) { } }
+        // Issue 676: the button that opened it may be gone by now (a shared album stopped while open); focus then stays put.
+        else if (!Open && wasOpen && ReturnFocus is { } back) { try { await back.FocusAsync(); } catch (InvalidOperationException) { } catch (JSException) { } }
         wasOpen = Open;
     }
 

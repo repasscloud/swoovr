@@ -1,42 +1,89 @@
 @* D470 (issue 653, F4): an album someone shared in a chat, as this member may see it now. The API checks the share again for
    every photo; once it's stopped, the chat ends, the pair disconnects in its mode or someone blocks, it no longer opens.
-   Adult photos open blurred with Show, as in the chat (182.6). *@
+   Adult photos open blurred with Show, as in the chat (182.6).
+   Issue 676: the chat opens this inside a MemberDialog (InDialog: no page heading, the dialog names the album); the
+   /shared-albums page still hosts it for links. Each photo it shows opens large in the PhotoLightbox, which steps through
+   the whole album; an adult photo is only a button once Show has revealed it. *@
 @inject MemberClient Members
-<div class="stack shared-album" data-shared-album="@(loaded ? (view is null ? "gone" : "ready") : "loading")">
+<div class="stack shared-album @(InDialog ? "is-in-dialog" : null)" data-shared-album="@(loaded ? (view is null ? "gone" : "ready") : "loading")">
     @if (!loaded) { <p role="status">Loading…</p> }
-    else if (view is null) { <h1>Shared album</h1><p role="status" data-shared-album-gone>This album isn't shared with you any more.</p> }
+    else if (view is null)
+    {
+        @if (!InDialog) { <h1>Shared album</h1> }
+        <p role="status" data-shared-album-gone>This album isn't shared with you any more.</p>
+    }
     else
     {
-        <h1 data-shared-album-name>@view.Name</h1>
+        @if (!InDialog) { <h1 data-shared-album-name>@view.Name</h1> }
         <p class="field-help">@(view.Mine ? "You shared this album. People you share it with see the photos that were in it when you shared it, while you keep sharing it." : "Shared with you in a chat. Saving or passing on photos isn't allowed.")</p>
         @if (view.Photos.Count == 0) { <p class="field-help">There are no photos to show.</p> }
         <ul class="shared-album-grid">
-            @foreach (var photo in view.Photos)
+            @for (var i = 0; i < view.Photos.Count; i++)
             {
+                var at = i; var photo = view.Photos[i];
                 var shown = !photo.Explicit || revealed.Contains(photo.Id);
                 <li data-shared-photo="@photo.Id" data-shared-photo-explicit="@(photo.Explicit ? "true" : "false")">
                     <span class="chat-explicit @(shown ? null : "is-blurred")" data-chat-explicit="@(photo.Explicit ? (shown ? "shown" : "hidden") : "none")">
-                        <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="@(shown ? "Photo in " + view.Name : "Adult photo, hidden")" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
-                        @if (!shown)
+                        @if (shown)
                         {
-                            <button type="button" class="chat-explicit-show" @onclick="() => revealed.Add(photo.Id)" data-explicit-show><span class="chat-explicit-label">Adult content</span><span class="chat-explicit-action">Show</span></button>
+                            <button type="button" class="shared-album-open" @ref="tiles[photo.Id]" @onclick="() => viewing = at" aria-label="@($"View photo {at + 1} of {view.Photos.Count}")" data-shared-photo-open="@photo.Id">
+                                <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="@("Photo in " + view.Name)" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
+                            </button>
+                        }
+                        else
+                        {
+                            <img class="chat-photo" src="@PhotoText.Web(photo.Link)" alt="Adult photo, hidden" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
+                            <button type="button" class="chat-explicit-show" @onclick="() => Reveal(photo.Id, focusTile: true)" data-explicit-show><span class="chat-explicit-label">Adult content</span><span class="chat-explicit-action">Show</span></button>
                         }
                     </span>
                 </li>
             }
         </ul>
+        @if (viewing is { } open && open < view.Photos.Count)
+        {
+            <PhotoLightbox Kind="shared-album" Photos="Items" Index="open" IndexChanged="i => viewing = i" Name="@view.Name" Revealed="revealed"
+                           OnReveal="id => Reveal(id, focusTile: false)" OnClose="CloseViewer" />
+        }
     }
 </div>
 @code {
     [Parameter, EditorRequired] public Guid ShareId { get; set; }
+    /// <summary>Issue 676: shown inside a MemberDialog, which carries the album's name as its heading.</summary>
+    [Parameter] public bool InDialog { get; set; }
     private SharedAlbumView? view;
     private bool loaded;
     private readonly HashSet<Guid> revealed = [];
+    private readonly Dictionary<Guid, ElementReference> tiles = [];
+    private int? viewing;
+    /// <summary>The tile focus goes to after this render: the one the viewer opened from, or a photo just revealed.</summary>
+    private Guid? focusTile;
+
+    private List<PhotoLightbox.Item> Items => view?.Photos.Select(p => new PhotoLightbox.Item(p.Id, p.Link, p.Explicit, "Photo in " + view.Name)).ToList() ?? [];
 
     protected override async Task OnParametersSetAsync()
     {
         loaded = false;
+        viewing = null;
         view = (await Members.SharedAlbumAsync(ShareId)).Value;
         loaded = true;
+    }
+
+    private void Reveal(Guid id, bool focusTile)
+    {
+        revealed.Add(id);
+        if (focusTile) this.focusTile = id;
+    }
+
+    private void CloseViewer()
+    {
+        if (viewing is { } open && view is not null && open < view.Photos.Count) focusTile = view.Photos[open].Id;
+        viewing = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusTile is not { } id) return;
+        focusTile = null;
+        if (tiles.TryGetValue(id, out var tile)) { try { await tile.FocusAsync(); } catch (InvalidOperationException) { } catch (JSException) { } }
     }
 }
