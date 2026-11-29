@@ -25,6 +25,9 @@ cp -R "$root/deploy/vultr-uat/." "$bundle/"
 python3 "$root/deploy/vultr-uat/bin/manifest-json.py" "$bundle/release.env" --release > /dev/null
 cp "$manifest_json" "$bundle/release-manifest.json"
 cp "$root/containers/zammad/provision.rb" "$bundle/zammad/provision.rb"
+# D467 (#376): the ClamAV freshness wrapper, mounted read-only into the clamav service.
+mkdir -p "$bundle/clamav"
+cp "$root/containers/clamav/swoovr-clamav.sh" "$bundle/clamav/swoovr-clamav.sh"
 cp "$realms"/swoovr-{members,venues,staff}.json "$realms/manifest.json" "$bundle/realms/"
 # Never ship filled private files or host state even if someone created them in the checkout.
 find "$bundle/env" -type f ! -name '*.example' -delete
