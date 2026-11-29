@@ -308,7 +308,7 @@ public static class AdminEndpoints
         });
 
         // D40: support or an admin can confirm a member is an adult. This also lifts an
-        // under-18 lock, so it needs a sign-in within the last 15 minutes.
+        // under-18 lock, so it needs a recent sign-in (D481: 2 hours for Admin and Trust & Safety, 4 hours for Support).
         admin.MapPost("/accounts/{id:guid}/adult-override", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, cancellationToken);

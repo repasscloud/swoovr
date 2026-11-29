@@ -49,7 +49,8 @@ auth.AddCookie(options =>
     options.Cookie.HttpOnly = true;
     options.Cookie.SameSite = SameSiteMode.Lax;
     options.Cookie.SecurePolicy = cookieSecurity;
-    // DEFAULT: staff sessions last at most 8 hours; sensitive actions still need a sign-in within 15 minutes (API).
+    // DEFAULT: staff sessions last at most 8 hours; sensitive actions still need a recent sign-in (API, D481: 2 hours for
+    // Admin, Legal and Trust & Safety, 4 hours for Support; 15 minutes for the sensitive helpdesk queues, D327).
     options.ExpireTimeSpan = TimeSpan.FromHours(8);
     options.SlidingExpiration = false;
     options.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<StaffSessionRenewal>().ValidateAsync(context);

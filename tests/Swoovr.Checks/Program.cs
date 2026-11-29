@@ -57,6 +57,7 @@ BannedIdentifierChecks.Run();
 FallbackKeyChecks.Run();
 ApiContractChecks.Run();
 AccessPolicyChecks.Run();
+RecentSignInChecks.Run();
 StaffManagementChecks.Run();
 EntraRoleSyncChecks.Run();
 MfaChecks.Run();
