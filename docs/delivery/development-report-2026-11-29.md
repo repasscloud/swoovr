@@ -92,13 +92,31 @@ Independent of the stack (any order):
 | #651 `feature/376-clamav-freshness` | #376 (D467) | open | `check.sh` 0; scanner freshness checks (35); real ClamAV container run. **Needs owner OK**: freshclam loop instead of a hook |
 | #659 `docs/451-badge-audit` | #451 (part) | open | docs; opened #656 and #658 |
 | #660 `fix/654-fresh-photo-links` | #654 | open | `mode-photos` passes (new expired-link checks) |
-| PR-A `feature/543-albums-in-chat` | #543, #431 §4–5, #653 (D466) | in progress | — |
-| #656 fix `fix/656-photo-verified-expiry` | #656 (D469) | in progress | — |
+| #662 `feature/451-profile-suggestions` | #451 | open | `profile-details` (69) |
+| #667 `feature/543-albums-in-chat` | #543, #431 §4–5, #653 parts 1, 2, 4 (D466) | open | `check.sh` 0 (906 persistence cases). Suites: `chat-albums` (57), `chat-library` (20), `explicit-chat` (53). DB trigger guards the inherited rating |
+| #672 `feature/653-album-share` | #653 part 3 (D470) | open | `check.sh` 0 (932 persistence cases); `chat-albums` (98). Screenshots checked |
+| #671 `fix/656-photo-verified-expiry` | #656 (D469) | open | `check.sh` 0; `photo-verified` (79); `badges` new checks pass (its pre-D436 layout lines are fixed by #652) |
+| PR `fix/664-666-…` | #664, #666 | in progress | — |
+| PR `feature/665-grant-founding-member` | #665 (D471) | in progress | — |
+
+**Stack top verification** (#667, containing #648 → #652 → #649 → #650 → #655 → #661):
+- `check.sh` exit 0, 909 persistence cases.
+- Suites pass: `person-profile` (180), `chat-library` (20), `chat-albums` (57), `explicit-chat` (53), `profile-details` (65).
+- `photo-verified` failed once on "the evidence loads for the reviewer" when run alongside many suites, and passed (87) alone. It's a known timing flake: the assertion reads the image without waiting for it to load. The line predates today.
+
+**Review findings addressed** (Codex, all replied to):
+- #647: SMS button wrap.
+- #649: captions in profile versions, and photo-report caption snapshot and removal (guard SQL changed; the prompts migration was regenerated).
+- #651: the installer copies `clamav/` (P1).
+- #661: imperial feet and inches drafts.
+- Duplicates on #650, #655, #661 and #662 answered.
+
+**Questions for you:** Q196–Q201 are recorded in QUESTIONS.md and linked from #657, #663, #658, #656, #376 and #653.
 
 ### Merge order
 1. #645 (docs)
-2. #648 → #652 → #649 → #650 → #655 → #661, then the album PR (D466). Each is built on the one before; all have base `main`.
-3. #651 (D467) and the #656 fix (D469) also append to DECISIONS.md. They may need a trivial rebase.
+2. #648 → #652 → #649 → #650 → #655 → #661 → #667 → #672. Each is built on the one before; all have base `main`. #662 sits on #661.
+3. #651 (D467), #671 (D469) and #665 (D471) also append to DECISIONS.md. They may need a trivial rebase.
 4. Independent, any order: #646, #647, #659, #660.
 
 **Migrations (in stack order):**
@@ -106,7 +124,8 @@ Independent of the stack (any order):
 2. `ReturningMatchSignals` (#650)
 3. `ProfilePromptRemoval` (#655)
 4. `MemberUnits` (#661)
-5. The album PR's migration, if any, at `20261129080000`
+5. `AlbumChatPhotos` (#667, `20261129080000`)
+6. `AlbumShares` (#672, `20261129090000`)
 
 ### Triage done later in the day
 - **#644** (units): M8, built.
