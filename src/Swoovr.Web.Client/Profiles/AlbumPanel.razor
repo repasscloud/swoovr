@@ -49,6 +49,21 @@
                 <h2 id="album-settings-title">Album settings</h2>
                 <form class="field" @onsubmit="RenameAsync"><label for="album-rename">Name</label>
                     <div class="ph-row"><input id="album-rename" maxlength="40" required @bind="name" data-album-rename /><button type="submit" class="button button-secondary button-small" disabled="@(busy || name.Trim() == album.Name)">Save</button></div></form>
+                @* D470 (issue 653): the chats this album is shared in now, each with Stop sharing (ends the person's access at once). *@
+                <div class="ph-shares" data-album-shares="@(album.Shares?.Count ?? 0)">
+                    <h3>Shared with</h3>
+                    @if (album.Shares is not { Count: > 0 } shares) { <p class="field-help" data-album-shares-none>Not shared in any chat. Share it from a chat's + menu.</p> }
+                    else
+                    {
+                        <ul class="ph-share-list">
+                            @foreach (var share in shares)
+                            {
+                                <li class="ph-share-row" data-album-share-row="@share.Id"><span><a href="/chats/@share.ConversationId">@share.Person</a> <span class="field-help">since @share.SharedAt.ToLocalTime().ToString("d MMM")</span></span>
+                                    <button type="button" class="button button-secondary button-small" disabled="@busy" @onclick="() => StopShareAsync(share.Id)" data-album-stop-share="@share.Id">Stop sharing</button></li>
+                            }
+                        </ul>
+                    }
+                </div>
                 <fieldset><legend>Share in modes</legend>
                     <p class="field-help">Only chats in these modes will be able to see this album, and only once you share it with someone.</p>
                     @foreach (var mode in modes)
@@ -136,6 +151,15 @@
         if (await Members.ModesAsync() is { Ok: true } catalogue) modes = catalogue.Value!.ToList();
         Apply((await Members.PhotosAsync()).Value);
         loaded = true;
+    }
+
+    private async Task StopShareAsync(Guid share)
+    {
+        busy = true;
+        var code = await Members.StopAlbumShareAsync(share);
+        busy = false;
+        if (code is >= 200 and < 300) { Apply((await Members.PhotosAsync()).Value); (status, message) = ("saved", "Stopped sharing. They can't open this album any more."); }
+        else (status, message) = ("error", PhotoText.Refusal(null));
     }
 
     private void Apply(MyPhotosView? view)

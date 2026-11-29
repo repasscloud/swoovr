@@ -17,10 +17,49 @@ public static class ProfileDetailText
         return "You both like " + (lower.Count == 1 ? lower[0] : string.Join(", ", lower.Take(lower.Count - 1)) + " and " + lower[^1]);
     }
 
-    /// <summary>"5′10″" from centimetres, shown beside the height field (the profile itself shows both units from the API).</summary>
+    /// <summary>Issue 638 (D462): one card on the person page, with its heading and its Lucide outline icon (decorative).</summary>
+    public sealed record Section(string Id, string Label, string Icon);
+
+    /// <summary>
+    /// Issue 638 (D462): the person page's cards, in order. Each D457 category maps to one card; Astrology and anything
+    /// not listed (a category added later) goes to More details. Height is a key fact beside the name, not here.
+    /// </summary>
+    public static readonly IReadOnlyList<Section> Sections =
+    [
+        // D464 (#450): prompts first, question above answer.
+        new("prompts", "Prompts", "chat"), new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
+        new("lifestyle", "Lifestyle", "leaf"), new("personality", "Personality & social", "smile"), new("interests", "Interests", "zap"),
+        new("background", "Culture & languages", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
+        new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
+    ];
+
+    /// <summary>Issue 638: the card a detail's category belongs in.</summary>
+    public static string SectionFor(string category) => category != "more" && Sections.Any(s => s.Id == category) ? category : "more";
+
+    /// <summary>Issue 638: height shows as a key fact beside the name, not in Appearance.</summary>
+    public const string HeightId = "height";
+
+    /// <summary>Issue 638: the Dating "Looking for" detail joins the viewed mode's "Looking for" chips near the top.</summary>
+    public const string IntentionsId = "relationship-intentions";
+
+    /// <summary>Issue 638: the mode's "Looking for" chips, then the person's Dating "Looking for" detail, each label once.</summary>
+    public static IReadOnlyList<string> LookingFor(IReadOnlyList<string> intentions, IEnumerable<string>? detail) =>
+        intentions.Concat(detail ?? []).DistinctBy(l => l.Trim().ToLowerInvariant()).ToList();
+
+    /// <summary>"5′10″" from centimetres, shown beside the metric height field (the profile shows the viewer's units, D468).</summary>
     public static string Height(int centimetres)
     {
         var inches = (int)Math.Round(centimetres / 2.54);
         return $"About {inches / 12}′{inches % 12}″";
     }
+
+    /// <summary>D468 (#644): stored centimetres as feet and inches, for the imperial height fields.</summary>
+    public static (int Feet, int Inches) FeetInches(int centimetres)
+    {
+        var inches = (int)Math.Round(centimetres / 2.54);
+        return (inches / 12, inches % 12);
+    }
+
+    /// <summary>D468: feet and inches as the whole centimetres the API stores (the same rounding as the server).</summary>
+    public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);
 }

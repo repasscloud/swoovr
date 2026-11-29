@@ -22,6 +22,20 @@ public static class AttachmentPolicy
     public static bool FromLibrary(MediaItem item) =>
         item is { Purpose: null, AlbumId: null, AlbumOnly: false, ContentRating: ContentRating.Standard, Status: MediaStatus.Passed, RemovedAt: null, ObjectDeletedAt: null };
 
+    /// <summary>
+    /// D466 (#543, #431 §4): an album photo the member may send in a chat: their own approved photo, live, with its object, in
+    /// the album they chose. Explicit ones are allowed here (and only here); the explicit gate decides who may receive them.
+    /// </summary>
+    public static bool FromAlbum(MediaItem item, Guid owner, bool inAlbum) =>
+        inAlbum && item is { Purpose: null, Status: MediaStatus.Passed, RemovedAt: null, ObjectDeletedAt: null } && item.AccountId == owner && item.ObjectKey is not null;
+
+    /// <summary>
+    /// D466 (D451, 182.4): the rating a chat copy of an album photo carries. An explicit or albums-only photo is always explicit
+    /// in chat, whatever any screener or reviewer says later, so it can never become standard and skip the per-view gate.
+    /// </summary>
+    public static ContentRating InheritedRating(MediaItem source) =>
+        source.ContentRating == ContentRating.Explicit || source.AlbumOnly ? ContentRating.Explicit : ContentRating.Standard;
+
     /// <summary>Whether the recipient may see a photo message: it passed and wasn't removed (a deleted message shows as deleted to both).</summary>
     public static bool RecipientSees(MediaStatus status, bool removed) => status == MediaStatus.Passed && !removed;
 

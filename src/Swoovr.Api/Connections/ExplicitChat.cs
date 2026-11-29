@@ -9,10 +9,14 @@ namespace Swoovr.Api.Connections;
 /// D423 and D428 (#546): whether an explicit chat photo from <c>sender</c> may reach <c>recipient</c> now. Both ID
 /// Verified, and the recipient's Receive explicit media on (effective) for at least one mode the pair is connected in.
 /// The same answer for delivery and for every view, so an opt-out, a lapse or a disconnection stops it loading (182.4).
+/// D466 (#431 §4–5): a photo sent from an album also needs that album assigned to the mode the switch is on for, at send
+/// and at every view, so taking the album out of the mode (or deleting it) stops its explicit photos loading too.
 /// </summary>
 public static class ExplicitChat
 {
-    public static async Task<bool> AllowedAsync(SwoovrDbContext db, Guid sender, Guid recipient, CancellationToken cancellationToken)
+    /// <param name="album">D466 (#431 §4, 182.5): for a photo sent from an album, that album. It must be the sender's and be
+    /// assigned to the same connected mode the recipient's switch is on for.</param>
+    public static async Task<bool> AllowedAsync(SwoovrDbContext db, Guid sender, Guid recipient, CancellationToken cancellationToken, Guid? album = null)
     {
         var verified = await db.MemberProfiles.AsNoTracking().Where(p => p.AccountId == sender || p.AccountId == recipient)
             .Select(p => new { p.AccountId, Verified = p.IdStatus == VerificationStatus.Verified }).ToListAsync(cancellationToken);
@@ -20,8 +24,17 @@ public static class ExplicitChat
         if (!Verified(sender) || !Verified(recipient)) return false;
         var (low, high) = ConnectionRequest.Pair(sender, recipient);
         var receives = await db.ExplicitMediaPreferences.AnyAsync(p => p.AccountId == recipient && p.Receive
-            && db.ConnectionRequests.Any(r => r.PairLow == low && r.PairHigh == high && r.Status == ConnectionRequestStatus.Accepted && r.EndedAt == null && r.ModeId == p.ModeId), cancellationToken);
+            && db.ConnectionRequests.Any(r => r.PairLow == low && r.PairHigh == high && r.Status == ConnectionRequestStatus.Accepted && r.EndedAt == null && r.ModeId == p.ModeId)
+            && (album == null || db.PhotoAlbums.Any(a => a.Id == album && a.AccountId == sender) && db.PhotoAlbumModes.Any(m => m.AlbumId == album && m.ModeId == p.ModeId)), cancellationToken);
         return ExplicitChatPolicy.Allowed(true, true, receives);
+    }
+
+    /// <summary>D466 (#431 §4): the sender's album is shared in at least one mode the pair is connected in now.</summary>
+    public static async Task<bool> AlbumSharedAsync(SwoovrDbContext db, Guid sender, Guid recipient, Guid album, CancellationToken cancellationToken)
+    {
+        var (low, high) = ConnectionRequest.Pair(sender, recipient);
+        return await db.PhotoAlbumModes.AnyAsync(m => m.AlbumId == album && db.PhotoAlbums.Any(a => a.Id == album && a.AccountId == sender)
+            && db.ConnectionRequests.Any(r => r.PairLow == low && r.PairHigh == high && r.Status == ConnectionRequestStatus.Accepted && r.EndedAt == null && r.ModeId == m.ModeId), cancellationToken);
     }
 
     /// <summary>
@@ -36,7 +49,22 @@ public static class ExplicitChat
         if (message is null || message.ExplicitRefusedAt is not null || message.DeletedAt is not null) return;
         var conversation = await MessagingEndpoints.OpenAsync(db, message.ConversationId, message.SenderAccountId, cancellationToken);
         var recipient = conversation is null ? Guid.Empty : conversation.PairLow == message.SenderAccountId ? conversation.PairHigh : conversation.PairLow;
-        if (conversation is not null && await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken)) return;
+        if (conversation is not null && await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken, item.SourceAlbumId)) return;
+        message.ExplicitRefusedAt = now;
+        Audit.Record(db, now, null, "system", "message.explicit-refused", "message", message.Id.ToString());
+    }
+
+    /// <summary>
+    /// PR 667 review: the final gate for an album photo sent in chat, applied to its message before the copy and the message
+    /// are saved (as <see cref="MarkUndeliverableAsync"/> does in the save that publishes an uploaded photo). A recipient who
+    /// turned the switch off, lost ID Verified or had the album leave the mode while the copy was being made never sees the
+    /// message, an unread count or a notification, even for a moment. A standard photo isn't gated here.
+    /// </summary>
+    public static async Task RefuseUnlessAllowedAsync(SwoovrDbContext db, Message message, Guid recipient, MediaItem item, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (item.ContentRating != ContentRating.Explicit || message.ExplicitRefusedAt is not null) return;
+        if (await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken, item.SourceAlbumId)) return;
         message.ExplicitRefusedAt = now;
         Audit.Record(db, now, null, "system", "message.explicit-refused", "message", message.Id.ToString());
     }
@@ -54,6 +82,6 @@ public static class ExplicitChat
         var conversation = await MessagingEndpoints.OpenAsync(db, message.ConversationId, message.SenderAccountId, cancellationToken);
         if (conversation is null) return false;
         var recipient = conversation.PairLow == message.SenderAccountId ? conversation.PairHigh : conversation.PairLow;
-        return await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken);
+        return await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken, item.SourceAlbumId);
     }
 }

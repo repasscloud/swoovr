@@ -69,6 +69,10 @@ public sealed class MediaItem
     public Guid? ConversationId { get; set; }
     /// <summary>#231: the private album this photo was uploaded straight into (null for a library upload).</summary>
     public Guid? AlbumId { get; set; }
+    /// <summary>D463 (#569): the member's caption for a profile photo (PhotoCaptionPolicy), shown in the viewer to people who
+    /// can already see the photo; screened like About me. CaptionRevision is its text-review revision.</summary>
+    public string? Caption { get; set; }
+    public Guid? CaptionRevision { get; set; }
     /// <summary>
     /// #231: a reviewer approved this adult photo for private albums only (owner ID Verified). It is never placed in a mode
     /// or added to another album; removing it from its album isn't possible, only deleting it.
@@ -79,6 +83,13 @@ public sealed class MediaItem
     /// (D205: the automatic check only flags). Today that is the albums-only approval, so every <see cref="AlbumOnly"/> photo is explicit.
     /// </summary>
     public ContentRating ContentRating { get; set; }
+    /// <summary>
+    /// D466 (#543, #431 §4): for a chat photo sent from one of the sender's albums, the album photo it was copied from and the
+    /// album it was sent from. Set once when the copy is made. The copy inherits the album photo's rating
+    /// (<see cref="AttachmentPolicy.InheritedRating"/>) and a database guard keeps an explicit one explicit for good.
+    /// </summary>
+    public Guid? SourceMediaId { get; set; }
+    public Guid? SourceAlbumId { get; set; }
     public DateTimeOffset? PreservationPendingAt { get; set; }
     public DateTimeOffset? PreservationCompletedAt { get; set; }
     public DateTimeOffset? NextPreservationAt { get; set; }
@@ -222,7 +233,7 @@ public static class MediaPolicy
     public static (Guid Media, string Variant)? ReadLink(byte[] key, string token, DateTimeOffset now)
     {
         var parts = token.Split('.');
-        if (parts.Length != 4 || !Guid.TryParseExact(parts[0], "N", out var media) || parts[1] is not ("member" or "review" or "case" or "inspection" or "appeal" or "own" or "explicit" or "verification")
+        if (parts.Length != 4 || !Guid.TryParseExact(parts[0], "N", out var media) || parts[1] is not ("member" or "review" or "case" or "inspection" or "appeal" or "own" or "explicit" or "verification" or "share")
             || !long.TryParse(parts[2], out var seconds)) return null;
         var expected = HMACSHA256.HashData(key, Encoding.ASCII.GetBytes($"{parts[0]}.{parts[1]}.{parts[2]}"));
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Base64Url(expected)), Encoding.ASCII.GetBytes(parts[3]))) return null;

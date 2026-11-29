@@ -27,12 +27,12 @@ else
         <ul class="list" data-content-sources>
             @foreach (var source in sources)
             {
-                <li><a href="@SourceUrl(source)">@Label(source.Field, source.ModeId, source.MessageId)</a> · report @source.ReportId</li>
+                <li><a href="@SourceUrl(source)">@Label(source.Field, source.ModeId, source.MessageId, source.Label)</a> · report @source.ReportId</li>
             }
         </ul>
         @if (selected is not null)
         {
-            <h2>@Label(selected.Field, selected.ModeId, selected.MessageId)</h2>
+            <h2>@Label(selected.Field, selected.ModeId, selected.MessageId, selected.Label)</h2>
             <p>Review the exact current text before confirming. If it changes, reload and review it again.</p>
             <pre data-content-source>@selected.Text</pre>
             <form method="post" @formname="remove-content" @onsubmit="RemoveAsync" class="stack" data-content-removal-form data-enhance="true">
@@ -42,6 +42,7 @@ else
                 <input type="hidden" name="RemovalForm.Field" value="@RemovalForm.Field" />
                 <input type="hidden" name="RemovalForm.ModeId" value="@RemovalForm.ModeId" />
                 <input type="hidden" name="RemovalForm.MessageId" value="@RemovalForm.MessageId" />
+                <input type="hidden" name="RemovalForm.Target" value="@RemovalForm.Target" />
                 <input type="hidden" name="RemovalForm.Sha256" value="@RemovalForm.Sha256" />
                 <label>Staff reason (retained with restricted evidence)
                     <textarea name="RemovalForm.Reason" rows="4" maxlength="1000" required></textarea>
@@ -76,6 +77,7 @@ else
     [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
     [SupplyParameterFromQuery(Name = "message")] public Guid? MessageId { get; set; }
     [SupplyParameterFromQuery(Name = "removal")] public Guid? Removal { get; set; }
+    [SupplyParameterFromQuery(Name = "target")] public string? Target { get; set; }
     [SupplyParameterFromForm(FormName = "remove-content")] public RemovalModel? RemovalForm { get; set; }
     public sealed class RemovalModel
     {
@@ -84,6 +86,7 @@ else
         public string? Field { get; set; }
         public string? ModeId { get; set; }
         public Guid? MessageId { get; set; }
+        public string? Target { get; set; }
         public string? Sha256 { get; set; }
         public string? Reason { get; set; }
         public string? PolicyBasis { get; set; }
@@ -100,10 +103,10 @@ else
     {
         await LoadAsync();
         if (detail is null) return;
-        selected = sources.FirstOrDefault(s => s.ReportId == Report && s.Field == Field && s.ModeId == Mode && s.MessageId == MessageId);
+        selected = sources.FirstOrDefault(s => s.ReportId == Report && s.Field == Field && s.ModeId == Mode && s.MessageId == MessageId && s.Target == Target);
         if (selected is not null && RemovalForm is null)
             RemovalForm = new() { CommandId = Guid.NewGuid(), ReportId = selected.ReportId, Field = selected.Field,
-                ModeId = selected.ModeId, MessageId = selected.MessageId, Sha256 = selected.Sha256 };
+                ModeId = selected.ModeId, MessageId = selected.MessageId, Target = selected.Target, Sha256 = selected.Sha256 };
         if (Removal is { } removal)
         {
             var result = await Admin.ContentEvidenceAsync(Id, removal);
@@ -128,14 +131,15 @@ else
         await LoadAsync();
         var f = RemovalForm;
         if(f is not null&&string.IsNullOrWhiteSpace(f.ModeId))f.ModeId=null;
+        if(f is not null&&string.IsNullOrWhiteSpace(f.Target))f.Target=null;
         if (detail is null) { Show(403, null, ""); return; }
         if (detail.Case.Status == "closed" || detail.EvidencePurgedAt is not null) { Show(409, null, ""); return; }
         if (f is null || !f.Confirmed || f.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(f.Reason))
         { message = "Enter a staff reason and confirm the individual removal."; resultCode = "confirmation-required"; return; }
-        var current = sources.FirstOrDefault(s => s.ReportId == f.ReportId && s.Field == f.Field && s.ModeId == f.ModeId && s.MessageId == f.MessageId);
+        var current = sources.FirstOrDefault(s => s.ReportId == f.ReportId && s.Field == f.Field && s.ModeId == f.ModeId && s.MessageId == f.MessageId && s.Target == f.Target);
         if (current is null || current.Sha256 != f.Sha256)
         { message = "The source is no longer available or has changed. Reload and review the current text before removing it."; resultCode = "source-changed"; selected = null; return; }
-        var result = await Admin.RemoveContentAsync(Id, new(f.CommandId, f.ReportId, f.Field!, f.ModeId, f.MessageId, f.Sha256!, f.Reason,new(f.PolicyBasis,"member-report",f.ReportId)));
+        var result = await Admin.RemoveContentAsync(Id, new(f.CommandId, f.ReportId, f.Field!, f.ModeId, f.MessageId, f.Sha256!, f.Reason,new(f.PolicyBasis,"member-report",f.ReportId), f.Target));
         receipt = result.Value;
         Show(result.Status, result.Code, "Content removal recorded. The member has a standing notice and the original is retained as evidence.");
         selected = null;
@@ -143,9 +147,12 @@ else
         await LoadAsync();
     }
     private string SourceUrl(ContentRemovalSource s) => $"/cases/{Id}/content?report={s.ReportId}&field={Uri.EscapeDataString(s.Field)}"
-        + (s.ModeId is null ? "" : "&mode=" + Uri.EscapeDataString(s.ModeId)) + (s.MessageId is null ? "" : "&message=" + s.MessageId);
-    private static string Label(string field, string? mode, Guid? messageId) => field switch
+        + (s.ModeId is null ? "" : "&mode=" + Uri.EscapeDataString(s.ModeId)) + (s.MessageId is null ? "" : "&message=" + s.MessageId)
+        + (s.Target is null ? "" : "&target=" + Uri.EscapeDataString(s.Target));
+    private static string Label(string field, string? mode, Guid? messageId, string? label = null) => field switch
     {
+        // D463: a free-text detail by its name; a photo caption.
+        "profile-detail" => $"Profile detail: {label ?? "free text"}", "photo-caption" => "Photo caption",
         "about" => "Core profile about", "picture-text" => "Profile text picture", "mode-about" => $"Profile about for {mode}", "message" => $"Reported message {messageId}", "meetup-venue" => $"Meet-up place in message {messageId}", _ => "Content"
     };
     private void Show(int status, string? code, string success)

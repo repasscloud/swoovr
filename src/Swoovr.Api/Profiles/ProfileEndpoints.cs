@@ -200,6 +200,21 @@ public static class ProfileEndpoints
             }
             return Results.Ok(await OwnAsync(db, profile, cancellationToken));
         });
+        // D468 (#644): metric or imperial, for reading and entering measurements on every device.
+        api.MapPut("/me/units", async (UnitsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            if (!MeasurementUnits.Valid(update.Units)) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfile, "Choose metric or imperial.");
+            var (profile, db) = (current!.Profile!, accounts.Db!);
+            if (profile.Units != update.Units)
+            {
+                profile.Units = update.Units!;
+                Audit.Record(db, clock.GetUtcNow(), profile.AccountId, "account", "units.changed", "account", profile.AccountId.ToString(), profile.Units);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+        });
         // Issue 566: closing the Explore notice is for good, on every device. Setting it again keeps the first time.
         api.MapPost("/me/explore-notice/dismiss", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
@@ -278,7 +293,8 @@ public static class ProfileEndpoints
             var photos = await Media.MediaEndpoints.PhotosAsync(db, accounts.Services.GetRequiredService<Media.MediaLinks>(), [person.Profile.AccountId], shownIds,
                 clock.GetUtcNow(), cancellationToken);
             // Issue 448 (D457): each shown mode's published details only.
-            var details = await ProfileAttributeEndpoints.PublishedAsync(db, person.Profile.AccountId, shownIds, cancellationToken);
+            // D468 (#644): measurements in the viewer's own units.
+            var details = await ProfileAttributeEndpoints.PublishedAsync(db, person.Profile.AccountId, shownIds, cancellationToken, current.Profile!.Units);
             // Issue 571 (D460): their trip to the viewer's own area, by the same rule as the viewer's Who's visiting list, in the
             // first shown mode that has one. Nothing about trips anywhere else.
             ProfileTravelView? trip = null;
@@ -851,7 +867,7 @@ public static class ProfileEndpoints
             ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName)
             : new MyModeView(m.Id, false, false, [])).ToList(), home is null ? null : Swoovr.Api.Travel.TravelEndpoints.Place(home),
             await db.MarketInterests.AnyAsync(i => i.AccountId == profile.AccountId, cancellationToken), profile.PictureText,
-            profile.ExploreNoticeDismissedAt is not null);
+            profile.ExploreNoticeDismissedAt is not null, profile.Units);
     }
 
     /// <summary>Labels of the available intentions each person chose, by (account, mode).</summary>
