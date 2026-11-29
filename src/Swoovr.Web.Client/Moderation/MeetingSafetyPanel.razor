@@ -1,63 +1,109 @@
 @implements IAsyncDisposable
 @inject MemberClient Members
 @inject IJSRuntime JS
-<div class="page-heading"><p class="breadcrumb"><a href="/me/safety">Privacy &amp; safety</a> / Meeting safety</p><h1>I'm meeting someone</h1></div>
-<section class="card account-section notice"><p>@MeetingSafetyText.Disclaimer</p><p>No other participant's profile, photos or messages are shared. Your private note and feedback are shown only to you in member features. Never enter another person's identity or a private address in a shared venue/area.</p></section>
-<section class="card account-section stack" aria-labelledby="meeting-advice-heading"><h2 id="meeting-advice-heading">Before meeting</h2><ul>@foreach(var advice in SafetyAdvice.BeforeMeeting){<li>@advice</li>}</ul><p><a class="link" href="@SafetyAdvice.Link">More connection and meeting advice</a></p></section>
-@if(message is not null){<p role="status" data-meeting-message>@message</p>}
-@if(data is null){<p data-meeting-loading>Meeting safety is loading or unavailable. <a href="/safety">Safety &amp; Support</a> remains available.</p>}
+@* Me → Privacy & safety → I'm meeting someone (issue 641). Laid out like Privacy & safety: a title row, then cards. Open
+   sessions come first, full width; trusted contacts sit beside the emergency country and the before-meeting tips; the
+   new session form is a wide card whose fields pair up in two columns on desktop. One column on a phone. *@
+<div class="me-page-head" data-meeting-page>
+    <a class="me-back" href="/me/safety"><Icon Name="back" Size="18" />Privacy &amp; safety</a>
+    <div class="me-title-row"><h1>I'm meeting someone</h1></div>
+    <p class="me-card-lede">@MeetingSafetyText.Disclaimer</p>
+    <p class="me-meta">No other participant's profile, photos or messages are shared. Your private note and feedback are shown only to you in member features. Never enter another person's identity or a private address in a shared venue/area.</p>
+</div>
+@if(message is not null){<p role="status" class="notice me-meeting-message" data-meeting-message>@message</p>}
+@if(data is null){<section class="me-card"><p class="me-empty" data-meeting-loading>Meeting safety is loading or unavailable. <a class="link" href="/safety">Safety &amp; Support</a> remains available.</p></section>}
 else
 {
-    <section class="card account-section stack"><h2>Trusted contacts</h2><p>Keep up to three. Each contact must agree before receiving meeting updates. Changing a destination means removing that contact and adding a fresh invitation. Contacts are never used for marketing.</p>
-        <form class="stack" @onsubmit="AddContactAsync" @onsubmit:preventDefault data-trusted-contact-form>
-            <div class="field"><label for="contact-owner-name">Your first name</label><input id="contact-owner-name" @bind="firstName" maxlength="50" required/></div>
-            <div class="field"><label for="contact-name">Contact name</label><input id="contact-name" @bind="contactName" maxlength="80" required/></div>
-            <div class="field"><label for="contact-channel">Channel</label><select id="contact-channel" @bind="channel"><option value="email">Email</option><option value="sms">SMS</option></select></div>
-            <div class="field"><label for="contact-destination">@(channel=="sms"?"International mobile (+ country code)":"Email address")</label><input id="contact-destination" @bind="destination" maxlength="254" required autocomplete="off"/></div>
-            <button class="button" disabled="@busy" type="submit">Invite trusted contact</button>
-        </form>
-        <ul class="request-list" data-trusted-contacts>
-            @foreach(var contact in data.Contacts)
-            {<li data-contact="@contact.Id"><strong>@contact.DisplayName</strong> · @contact.DestinationHint · @contact.Consent<br/><span class="field-help">@MeetingSafetyText.Delivery(contact.InvitationStatus)</span><div class="account-actions">@if(contact.Consent=="pending"){<button type="button" class="button button-secondary" disabled="@busy" @onclick="()=>ResendAsync(contact.Id)">Resend invitation</button>}<button type="button" class="button button-secondary" disabled="@busy" @onclick="()=>RemoveAsync(contact.Id)">Remove contact</button></div></li>}
-        </ul>
-    </section>
-    <section class="card account-section stack"><h2>Emergency assistance country</h2><div class="field"><label for="meeting-country">Country for emergency assistance</label><select id="meeting-country" value="@(country??string.Empty)" @onchange="ChooseCountryAsync"><option value="">Choose your country</option>@foreach(var item in pack?.Countries??[]){<option value="@item.Code">@item.Name</option>}</select></div><p>Select the country you are in. The emergency button opens a dialler only; nothing calls automatically.</p></section>
-    <section class="card account-section stack"><h2>New meeting safety session</h2><p>This works independently of Swoovr meeting plans or QR confirmation. Times use the time zone you select, regardless of a contact's device zone.</p>
-        <form class="stack" @onsubmit="StartAsync" @onsubmit:preventDefault data-meeting-plan-form>
-            <div class="field"><label for="meeting-name">Your preferred first name</label><input id="meeting-name" @bind="firstName" maxlength="50" required/></div>
-            <div class="field"><label for="meeting-zone">Meeting time zone</label><select id="meeting-zone" @bind="zone">@foreach(var item in TimeZoneInfo.GetSystemTimeZones().OrderBy(t=>t.BaseUtcOffset)){<option value="@item.Id">@item.Id</option>}</select></div>
-            <div class="field"><label for="meeting-start">Start in the selected time zone</label><input id="meeting-start" type="datetime-local" value="@start" @onchange="e=>start=e.Value?.ToString()??string.Empty" required/></div>
-            <div class="field"><label for="meeting-end">Final check-in / expected end</label><input id="meeting-end" type="datetime-local" value="@end" @onchange="e=>end=e.Value?.ToString()??string.Empty" required/></div>
-            <p class="field-help">Each scheduled check-in has a 30-minute grace period. Missed check-ins alert selected confirmed contacts only; no police or other participant is notified automatically.</p>
-            @for(var i=0;i<extra.Count;i++){var at=i;<div class="field"><label for="@($"meeting-extra-{at}")">Additional check-in @(at+1)</label><input id="@($"meeting-extra-{at}")" type="datetime-local" value="@extra[at]" @onchange="e=>extra[at]=e.Value?.ToString()??string.Empty"/><button type="button" class="button button-secondary" @onclick="()=>extra.RemoveAt(at)">Remove additional check-in</button></div>}
-            <button type="button" class="button button-secondary" disabled="@(extra.Count>=10)" @onclick="()=>extra.Add(end)">Add optional check-in</button>
-            <div class="field"><label for="meeting-place">Public venue / area</label><input id="meeting-place" @bind="place" maxlength="160"/></div>
-            <label class="check"><input type="checkbox" @bind="sharePlace"/><span class="box" aria-hidden="true"></span>Share this public venue or general area with selected contacts</label>
-            <div class="field"><label for="meeting-note">Private note (not shared with contacts)</label><textarea id="meeting-note" @bind="note" maxlength="500"></textarea></div>
-            <fieldset><legend>Choose confirmed contacts</legend>@foreach(var contact in data.Contacts.Where(c=>c.Consent=="confirmed")){<label class="check"><input type="checkbox" checked="@selected.Contains(contact.Id)" @onchange="()=>Toggle(contact.Id)"/><span class="box" aria-hidden="true"></span>@contact.DisplayName</label>}</fieldset>
-            <button type="submit" class="button" disabled="@busy">Start voluntary monitoring</button>
-        </form>
-    </section>
     @foreach(var session in data.Sessions)
     {
-        <section class="card account-section stack" data-meeting-session="@session.Id" data-meeting-state="@session.Status"><h2>@MeetingSafetyText.Status(session.Status)</h2><p>@MeetingSafetyText.Time(session.StartsAt,session.TimeZoneId) → @MeetingSafetyText.Time(session.FinalCheckInAt,session.TimeZoneId)</p>
-            @foreach(var contact in session.Recipients){<p>@contact.DisplayName · @contact.Consent@(contact.Revoked?" (revoked)":"") · @MeetingSafetyText.Delivery(contact.NotificationStatus)</p>}
-            @foreach(var check in session.CheckIns){<div data-meeting-check-in="@check.Id"><p>Check-in: @MeetingSafetyText.Time(check.DueAt,session.TimeZoneId). Grace ends: @MeetingSafetyText.Time(check.GraceEndsAt,session.TimeZoneId). @(check.Response??(check.EscalatedAt is not null?"Missed / unconfirmed":"Pending"))</p>@if(check.RespondedAt==null&&session.ClosedAt==null){<div class="account-actions"><button class="button" type="button" disabled="@(busy||check.DueAt>DateTimeOffset.UtcNow)" @onclick='()=>ActAsync(session.Id,"ok",check.Id)'>I'm OK</button><button class="button button-secondary" type="button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"extend",check.Id)'>Extend by 30 minutes</button></div>}</div>}
+        <section class="me-card me-meeting-session" data-meeting-session="@session.Id" data-meeting-state="@session.Status">
+            <h2 class="me-card-title"><Icon Name="clock" Size="20" />@MeetingSafetyText.Status(session.Status)</h2>
+            <p class="me-card-lede">@MeetingSafetyText.Time(session.StartsAt,session.TimeZoneId) → @MeetingSafetyText.Time(session.FinalCheckInAt,session.TimeZoneId)</p>
+            @if(session.Recipients.Count>0){<ul class="me-meeting-facts">@foreach(var contact in session.Recipients){<li>@contact.DisplayName · @contact.Consent@(contact.Revoked?" (revoked)":"") · @MeetingSafetyText.Delivery(contact.NotificationStatus)</li>}</ul>}
+            @if(session.CheckIns.Count>0)
+            {
+                <ul class="me-items">
+                    @foreach(var check in session.CheckIns)
+                    {
+                        <li class="me-item" data-meeting-check-in="@check.Id">
+                            <div class="me-item-main"><p class="me-item-title">Check-in: @MeetingSafetyText.Time(check.DueAt,session.TimeZoneId)</p><p class="me-meta">Grace ends: @MeetingSafetyText.Time(check.GraceEndsAt,session.TimeZoneId). @(check.Response??(check.EscalatedAt is not null?"Missed / unconfirmed":"Pending"))</p></div>
+                            @if(check.RespondedAt==null&&session.ClosedAt==null){<div class="me-actions me-item-action"><button class="button me-pill-button" type="button" disabled="@(busy||check.DueAt>DateTimeOffset.UtcNow)" @onclick='()=>ActAsync(session.Id,"ok",check.Id)'>I'm OK</button><button class="button button-secondary me-pill-button" type="button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"extend",check.Id)'>Extend by 30 minutes</button></div>}
+                        </li>
+                    }
+                </ul>
+            }
             @if(session.ClosedAt==null)
             {
-                <div class="account-actions"><button type="button" class="button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"home-safe")'>I'm home safe</button><button type="button" class="button button-secondary" disabled="@busy" @onclick='()=>ActAsync(session.Id,"end")'>End meeting</button><button type="button" class="button button-secondary" disabled="@busy" @onclick='()=>ActAsync(session.Id,"cancel")'>Cancel meeting</button><button type="button" class="button button-secondary" disabled="@busy" @onclick='()=>ActAsync(session.Id,"help")'>Need help: notify selected contacts</button></div>
-                @if(emergency is{Phone:not null}){<a class="button" href="tel:@emergency.Phone">Open emergency dialler — @emergency.PhoneDisplay</a>}else{<p>No current verified emergency number is selected. <a class="link" href="/safety">Choose your country in Safety &amp; Support</a>.</p>}
-                <p>The emergency link opens your device's dialler; it never places a call automatically.</p>
-                <label class="check"><input type="checkbox" @bind="includeLocation"/><span class="box" aria-hidden="true"></span>Include a location link in the device SMS only (optional; coordinates are not sent to Swoovr)</label>
-                @foreach(var contact in session.Recipients.Where(r=>!r.Revoked&&r.Consent=="confirmed")){var current=data.Contacts.FirstOrDefault(c=>c.Id==contact.ContactId);@if(current?.Channel=="sms"){<button type="button" class="button button-secondary" disabled="@busy" @onclick="()=>ComposeAsync(session,contact.ContactId)">Alert @contact.DisplayName using my SMS composer</button>}}
-                <p class="field-help">The device SMS composer needs a confirmed SMS contact. Email contacts still receive eligible server alerts. @MeetingSafetyText.Composer</p>
+                <div class="me-actions me-meeting-actions"><button type="button" class="button me-pill-button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"home-safe")'>I'm home safe</button><button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"end")'>End meeting</button><button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"cancel")'>Cancel meeting</button><button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick='()=>ActAsync(session.Id,"help")'>Need help: notify selected contacts</button></div>
+                <div class="me-meeting-emergency">
+                    @if(emergency is{Phone:not null}){<a class="safety-call-emergency" href="tel:@emergency.Phone"><Icon Name="phone" Size="18" />Open emergency dialler — @emergency.PhoneDisplay</a>}else{<p class="me-meta">No current verified emergency number is selected. <a class="link" href="/safety">Choose your country in Safety &amp; Support</a>.</p>}
+                    <p class="me-meta">The emergency link opens your device's dialler; it never places a call automatically.</p>
+                </div>
+                <label class="check"><input type="checkbox" @bind="includeLocation"/><span class="box" aria-hidden="true"><Icon Name="check" Size="15" Stroke="2.5" /></span>Include a location link in the device SMS only (optional; coordinates are not sent to Swoovr)</label>
+                var smsRecipients=session.Recipients.Where(r=>!r.Revoked&&r.Consent=="confirmed"&&data.Contacts.FirstOrDefault(c=>c.Id==r.ContactId)?.Channel=="sms").ToList();
+                @if(smsRecipients.Count>0){<div class="me-actions">@foreach(var contact in smsRecipients){<button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick="()=>ComposeAsync(session,contact.ContactId)">Alert @contact.DisplayName using my SMS composer</button>}</div>}
+                <p class="me-meta">The device SMS composer needs a confirmed SMS contact. Email contacts still receive eligible server alerts. @MeetingSafetyText.Composer</p>
             }
             @if(session.ShowAfterPrompt)
-            {<div data-meeting-after><h3>How did it go? (optional)</h3><div class="field"><label for="@($"feedback-{session.Id}")">Private feedback (your member view)</label><textarea id="@($"feedback-{session.Id}")" maxlength="1000" @onchange="e=>feedbacks[session.Id]=e.Value?.ToString()??string.Empty"></textarea></div><div class="account-actions"><button type="button" class="button button-secondary" @onclick='()=>ActAsync(session.Id,"feedback")'>Save private feedback</button><a class="link" href="@($"/me/safety?meeting={session.Id}#serious")">Report an incident</a><button type="button" class="button button-secondary" @onclick='()=>ActAsync(session.Id,"dismiss")'>Dismiss</button></div><p>Feedback does not affect anyone's reputation. A report is a separate explicit action; the other person is not automatically notified.</p></div>}
-            <a class="link" href="@($"/me/safety?meeting={session.Id}#serious")">Report an incident from this meeting</a>
-            @if(session.PrivateFeedback is{}saved){<p data-meeting-feedback>Your private feedback: @saved</p>}
+            {<div class="me-meeting-after me-form" data-meeting-after><h3>How did it go? (optional)</h3><div class="field"><label for="@($"feedback-{session.Id}")">Private feedback (your member view)</label><textarea id="@($"feedback-{session.Id}")" maxlength="1000" @onchange="e=>feedbacks[session.Id]=e.Value?.ToString()??string.Empty"></textarea></div><div class="me-actions"><button type="button" class="button button-secondary me-pill-button" @onclick='()=>ActAsync(session.Id,"feedback")'>Save private feedback</button><a class="link" href="@($"/me/safety?meeting={session.Id}#serious")">Report an incident</a><button type="button" class="button button-secondary me-pill-button" @onclick='()=>ActAsync(session.Id,"dismiss")'>Dismiss</button></div><p class="me-meta">Feedback does not affect anyone's reputation. A report is a separate explicit action; the other person is not automatically notified.</p></div>}
+            <div class="me-card-foot"><a class="link" href="@($"/me/safety?meeting={session.Id}#serious")">Report an incident from this meeting</a>@if(session.PrivateFeedback is{}saved){<span class="me-meta" data-meeting-feedback>Your private feedback: @saved</span>}</div>
         </section>
     }
+    <div class="me-meeting-grid">
+        <section class="me-card me-meeting-contacts" aria-labelledby="meeting-contacts-heading">
+            <h2 class="me-card-title" id="meeting-contacts-heading"><Icon Name="users" Size="20" />Trusted contacts</h2>
+            <p class="me-card-lede">Keep up to three. Each contact must agree before receiving meeting updates. Changing a destination means removing that contact and adding a fresh invitation. Contacts are never used for marketing.</p>
+            @if(data.Contacts.Count==0){<p class="me-empty">No trusted contacts yet.</p>}
+                <ul class="me-items me-meeting-contact-list" data-trusted-contacts>
+                    @foreach(var contact in data.Contacts)
+                    {<li class="me-item" data-contact="@contact.Id"><div class="me-item-main"><p class="me-item-title">@contact.DisplayName</p><p class="me-meta">@contact.DestinationHint · @contact.Consent</p><p class="me-meta">@MeetingSafetyText.Delivery(contact.InvitationStatus)</p></div><div class="me-actions me-item-action">@if(contact.Consent=="pending"){<button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick="()=>ResendAsync(contact.Id)">Resend invitation</button>}<button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick="()=>RemoveAsync(contact.Id)">Remove contact</button></div></li>}
+                </ul>
+            <form class="me-form me-meeting-contact-form" @onsubmit="AddContactAsync" @onsubmit:preventDefault data-trusted-contact-form>
+                <h3>Invite a trusted contact</h3>
+                <div class="me-form-grid">
+                    <div class="field"><label for="contact-owner-name">Your first name</label><input id="contact-owner-name" @bind="firstName" maxlength="50" required/></div>
+                    <div class="field"><label for="contact-name">Contact name</label><input id="contact-name" @bind="contactName" maxlength="80" required/></div>
+                    <div class="field"><label for="contact-channel">Channel</label><select id="contact-channel" @bind="channel"><option value="email">Email</option><option value="sms">SMS</option></select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span></div>
+                    <div class="field"><label for="contact-destination">@(channel=="sms"?"International mobile (+ country code)":"Email address")</label><input id="contact-destination" @bind="destination" maxlength="254" required autocomplete="off"/></div>
+                </div>
+                <div class="me-actions"><button class="button me-pill-button" disabled="@busy" type="submit">Invite trusted contact</button></div>
+            </form>
+        </section>
+        <div class="me-col">
+            <section class="me-card" aria-labelledby="meeting-country-heading">
+                <h2 class="me-card-title" id="meeting-country-heading"><Icon Name="phone" Size="20" />Emergency assistance country</h2>
+                <div class="field"><label for="meeting-country">Country for emergency assistance</label><select id="meeting-country" value="@(country??string.Empty)" @onchange="ChooseCountryAsync"><option value="">Choose your country</option>@foreach(var item in pack?.Countries??[]){<option value="@item.Code">@item.Name</option>}</select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span></div>
+                <p class="me-meta me-meeting-after-field">Select the country you are in. The emergency button opens a dialler only; nothing calls automatically.</p>
+            </section>
+            <section class="me-card" aria-labelledby="meeting-advice-heading">
+                <h2 class="me-card-title" id="meeting-advice-heading"><Icon Name="book" Size="20" />Before meeting</h2>
+                <ul class="me-meeting-tips">@foreach(var advice in SafetyAdvice.BeforeMeeting){<li>@advice</li>}</ul>
+                <ul class="me-links"><li><a href="@SafetyAdvice.Link">More connection and meeting advice<Icon Name="arrow-right" Size="18" /></a></li></ul>
+            </section>
+        </div>
+        <section class="me-card me-meeting-new" aria-labelledby="meeting-new-heading">
+            <h2 class="me-card-title" id="meeting-new-heading"><Icon Name="calendar" Size="20" />New meeting safety session</h2>
+            <p class="me-card-lede">This works independently of Swoovr meeting plans or QR confirmation. Times use the time zone you select, regardless of a contact's device zone.</p>
+            <form class="me-form" @onsubmit="StartAsync" @onsubmit:preventDefault data-meeting-plan-form>
+                <div class="me-form-grid">
+                    <div class="field"><label for="meeting-name">Your preferred first name</label><input id="meeting-name" @bind="firstName" maxlength="50" required/></div>
+                    <div class="field"><label for="meeting-zone">Meeting time zone</label><select id="meeting-zone" @bind="zone">@foreach(var item in TimeZoneInfo.GetSystemTimeZones().OrderBy(t=>t.BaseUtcOffset)){<option value="@item.Id">@item.Id</option>}</select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span></div>
+                    <div class="field"><label for="meeting-start">Start in the selected time zone</label><input id="meeting-start" type="datetime-local" value="@start" @onchange="e=>start=e.Value?.ToString()??string.Empty" required/></div>
+                    <div class="field"><label for="meeting-end">Final check-in / expected end</label><input id="meeting-end" type="datetime-local" value="@end" @onchange="e=>end=e.Value?.ToString()??string.Empty" required/></div>
+                </div>
+                <p class="me-meta">Each scheduled check-in has a 30-minute grace period. Missed check-ins alert selected confirmed contacts only; no police or other participant is notified automatically.</p>
+                @for(var i=0;i<extra.Count;i++){var at=i;<div class="me-meeting-extra"><div class="field"><label for="@($"meeting-extra-{at}")">Additional check-in @(at+1)</label><input id="@($"meeting-extra-{at}")" type="datetime-local" value="@extra[at]" @onchange="e=>extra[at]=e.Value?.ToString()??string.Empty"/></div><button type="button" class="button button-secondary me-pill-button" @onclick="()=>extra.RemoveAt(at)">Remove additional check-in</button></div>}
+                <div class="me-actions"><button type="button" class="button button-secondary me-pill-button" disabled="@(extra.Count>=10)" @onclick="()=>extra.Add(end)">Add optional check-in</button></div>
+                <div class="me-form-grid">
+                    <div class="field"><label for="meeting-place">Public venue / area</label><input id="meeting-place" @bind="place" maxlength="160"/></div>
+                    <label class="check"><input type="checkbox" @bind="sharePlace"/><span class="box" aria-hidden="true"><Icon Name="check" Size="15" Stroke="2.5" /></span>Share this public venue or general area with selected contacts</label>
+                </div>
+                <div class="field"><label for="meeting-note">Private note (not shared with contacts)</label><textarea id="meeting-note" @bind="note" maxlength="500"></textarea></div>
+                <fieldset class="me-meeting-recipients"><legend>Choose confirmed contacts</legend>@{var confirmed=data.Contacts.Where(c=>c.Consent=="confirmed").ToList();}@if(confirmed.Count==0){<p class="me-meta">No confirmed contacts yet. A contact appears here once they agree.</p>}@foreach(var contact in confirmed){<label class="check"><input type="checkbox" checked="@selected.Contains(contact.Id)" @onchange="()=>Toggle(contact.Id)"/><span class="box" aria-hidden="true"><Icon Name="check" Size="15" Stroke="2.5" /></span>@contact.DisplayName</label>}</fieldset>
+                <div class="me-actions"><button type="submit" class="button me-pill-button" disabled="@busy">Start voluntary monitoring</button></div>
+            </form>
+        </section>
+    </div>
 }
 @code{
     private MeetingSafetyDashboard? data;private string? message;private bool busy,sharePlace,includeLocation;private string firstName="",contactName="",channel="email",destination="",zone="UTC",place="",note="";private readonly Dictionary<Guid,string> feedbacks=[];
