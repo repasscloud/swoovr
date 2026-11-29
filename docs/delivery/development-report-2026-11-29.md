@@ -81,16 +81,47 @@ Independent of the stack (any order):
 | PR | Issues | State | Evidence |
 |---|---|---|---|
 | #645 (this) | — | open | docs only |
-| #646 PR-U1 `fix/dialog-form-spacing` | #637, #639, #640 | open | Release build. Owned suites `button-widths` (34), `meetups-web` (82), `chat-location` (40) and `review-workflows` pass. `check.sh` exit 0 (persistence skipped in the worktree). Screenshots checked |
-| #647 PR-U2 `fix/member-pages-layout` | #641, #642, #643a | open | `button-widths` passes (43 checks plus new ones). `check.sh` exit 0. **Not run:** `tests/meeting/flow.browser.cjs` (it needs the shared Web port). Screenshots checked |
-| #648 PR-V `fix/643-photo-verified-admin` | #643b (D461) | open | `photo-verified` suite passes (87 checks). Admin screenshot checked |
-| PR-T `feature/text-screening-sources` | #448, #569, #570 (D463) | built, being verified | Checks pass, including 863 persistence cases (7 new guard checks) |
-| PR-P `feature/638-profile-layout` | #638 (D462) | in progress | — |
-| PR-C `feature/376-clamav-freshness` | #376 (D467) | in progress | — |
+| #646 `fix/dialog-form-spacing` | #637, #639, #640 | open | `button-widths` (34), `meetups-web` (82), `chat-location` (40), `review-workflows` pass. `check.sh` 0. Screenshots checked |
+| #647 `fix/member-pages-layout` | #641, #642, #643a | open | `button-widths` passes. `check.sh` 0. **Not run:** meeting `flow.browser.cjs`. Screenshots checked |
+| #648 `fix/643-photo-verified-admin` | #643b (D461) | open | `photo-verified` (87). Admin screenshot checked |
+| #652 `feature/638-profile-layout` | #638 (D462) | open | `person-profile` (180), `profile-details`, `badges` (119), `favourites` (43), `mode-photos` pass. 1440/390 screenshots checked. **Not run:** `requests` suite (edited) |
+| #649 `feature/text-screening-sources` | #448, #569, #570 (D463) | open | `check.sh` 0, 867 persistence cases at the time. `profile-details` (49) |
+| #650 `fix/373-returning-match-signals` | #373 (D465) | open | 872 persistence cases (5 new) |
+| #655 `feature/450-profile-prompts` | #450 (D464) | open | Stack top: `check.sh` 0 (873 persistence cases); `profile-details` (59), `person-profile` (180), `badges` (119), `favourites` (43), `mode-photos`, `photo-verified` (87) |
+| #661 `feature/644-measurement-units` | #644 (D468) | open | 873 persistence cases; `profile-details` (63) |
+| #651 `feature/376-clamav-freshness` | #376 (D467) | open | `check.sh` 0; scanner freshness checks (35); real ClamAV container run. **Needs owner OK**: freshclam loop instead of a hook |
+| #659 `docs/451-badge-audit` | #451 (part) | open | docs; opened #656 and #658 |
+| #660 `fix/654-fresh-photo-links` | #654 | open | `mode-photos` passes (new expired-link checks) |
+| PR-A `feature/543-albums-in-chat` | #543, #431 §4–5, #653 (D466) | in progress | — |
+| #656 fix `fix/656-photo-verified-expiry` | #656 (D469) | in progress | — |
 
-**Reserved decision numbers:** D462 #638, D463 text sources, D464 #450 prompts, D465 #373, D466 #543 slice 2, D467 #376, D468 #644 units.
+### Merge order
+1. #645 (docs)
+2. #648 → #652 → #649 → #650 → #655 → #661, then the album PR (D466). Each is built on the one before; all have base `main`.
+3. #651 (D467) and the #656 fix (D469) also append to DECISIONS.md. They may need a trivial rebase.
+4. Independent, any order: #646, #647, #659, #660.
 
-**New issue triaged:** #644 (metric/imperial units), M8. It is queued after #638 and touches only the height display; weight stays sensitive.
+**Migrations (in stack order):**
+1. `TextScreeningSources` (#649)
+2. `ReturningMatchSignals` (#650)
+3. `ProfilePromptRemoval` (#655)
+4. `MemberUnits` (#661)
+5. The album PR's migration, if any, at `20261129080000`
+
+### Triage done later in the day
+- **#644** (units): M8, built.
+- **#653** (album sharing in chat): M9, folded into the album PR.
+- **#654** (blank picker tiles, expired 10-minute links): M1, fixed in #660.
+- **From the badge audit:** #656 (Photo verified shown after it ends; a fix is in progress) and #658 (two names for the founding badge; needs your choice).
+
+### Decisions made independently (DEFAULT, listed in each PR)
+- **D461:** the `/photo-verified` route, with counts for waiting, checking and hidden.
+- **D462:** profile layout choices: square crops, no Basics card, CSS columns.
+- **D463:** the free-text catalogue and lengths, and the removal target column.
+- **D464:** the 12 prompts.
+- **D465:** a returning-member match joins an open case.
+- **D467:** the freshclam loop.
+- **D468:** rounding to whole centimetres.
 
 ## Remaining, blocked, external
 
