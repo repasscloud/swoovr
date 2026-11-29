@@ -175,6 +175,7 @@ const ADELAIDE = 2078025;
       await imperial.context.close();
       assert.equal((await call(tk.trv, '/api/me/profile-attributes/height', { method: 'DELETE' })).status, 200);
       assert.equal((await call(tk.trv, '/api/me/units', { method: 'PUT', body: { units: 'metric' } })).status, 200);
+    }
 
     // Issue 451: private, gentle suggestions, only to the member, gone once done.
     {
