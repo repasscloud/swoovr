@@ -117,6 +117,10 @@ static class RestrictedDetailPersistenceChecks
         check("D473 staff read the values with a grant, and a self-description's source hash for removal", await StaffAccessEndpoints.GrantAsync(db, staff, StaffAccessPolicy.RestrictedDetailsOpen, now, default) is not null
             && opened.Details.Single(d => d.Id == "ethnicity").Values.SequenceEqual(["Pacific Islander", "Southern European"]) && opened.IdentityConsent
             && opened.Details.Single(d => d.Id == "religion-own-words").Sha256 == ContentRemovalPolicy.Hash("Fictional mindful practice"));
+        // PR 706 review: flag off, staff see nothing either (the values stay stored for the member's export).
+        var hidden = await RestrictedDetailEndpoints.StaffViewAsync(db, off, owner, default);
+        check("D473 flag off: staff open no restricted details", hidden.Details.Count == 0
+            && await db.ProfileAttributeValues.AnyAsync(v => v.AccountId == owner && v.AttributeId == "ethnicity"));
         // Withdrawal: every sensitive identity detail at once; income stays; only the consent row remains.
         await RestrictedDetailEndpoints.WithdrawAsync(db, owner, now, default);
         db.ChangeTracker.Clear();

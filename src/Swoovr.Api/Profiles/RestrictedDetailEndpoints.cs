@@ -88,6 +88,10 @@ public static class RestrictedDetailEndpoints
             if (current is null) return Results.Unauthorized();
             if (current.Account is null || accounts.Db is null) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.PersistenceUnavailable, "Accounts are unavailable.");
             if (current.Facts.Realm != AccountRealm.Staff || !StaffAccessPolicy.MayOpenRestrictedDetails(current.Allows)) return Results.Forbid();
+            // D473 (PR 706 review): flag off, saved values are hidden from everyone, staff included (only the member's export
+            // keeps them). Refused before anything is recorded as opened.
+            var restricted = RestrictedDetails.From(accounts.Services);
+            if (!restricted.Enabled) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownProfileDetail, "Restricted details are switched off.");
             var db = accounts.Db;
             if (await StaffAccessEndpoints.ExcludedAsync(db, current.Account.Id, [id], cancellationToken)) return StaffAccessEndpoints.Conflict();
             var purpose = request?.Purpose?.Trim();
@@ -99,7 +103,7 @@ public static class RestrictedDetailEndpoints
             db.IdentityAccesses.Add(new IdentityAccess { AccountId = id, ActorAccountId = current.Account.Id, Purpose = purpose, ReasonCode = "restricted-details", At = now });
             Audit.Record(db, now, current.Account.Id, "account", "restricted-details.opened", "account", id.ToString());
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(await StaffViewAsync(db, RestrictedDetails.From(accounts.Services), id, cancellationToken));
+            return Results.Ok(await StaffViewAsync(db, restricted, id, cancellationToken));
         }).RequireAuthorization();
     }
 
@@ -144,7 +148,8 @@ public static class RestrictedDetailEndpoints
     /// <summary>Every restricted detail of a member, opened, for staff with a recorded reason (labels, never option ids).</summary>
     public static async Task<StaffRestrictedDetails> StaffViewAsync(SwoovrDbContext db, RestrictedDetails restricted, Guid account, CancellationToken cancellationToken)
     {
-        var ids = ProfileAttributes.All.Where(a => a.Restricted).Select(a => a.Id).ToList();
+        // D473: nothing is opened while the release flag is off (the endpoint refuses first; this keeps any other caller to it).
+        var ids = restricted.Enabled ? ProfileAttributes.All.Where(a => a.Restricted).Select(a => a.Id).ToList() : [];
         var rows = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == account && ids.Contains(v.AttributeId)).ToListAsync(cancellationToken);
         var details = rows.OrderBy(v => ids.IndexOf(v.AttributeId)).Select(v =>
         {
