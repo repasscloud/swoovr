@@ -348,9 +348,9 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await card.waitFor({ timeout: 20000 });
     assert.equal((await card.locator('[data-photo-identified-code]').innerText()).trim(), shownCode); pass();
     // The image may still be loading when the card appears: wait for it (it fails on a timeout, never on a slow load).
-    const evidence = await card.locator('[data-photo-identified-evidence]').elementHandle({ timeout: 20000 });
-    await adminPage.waitForFunction(img => img.complete && img.naturalWidth > 0, evidence, { timeout: 20000 }).catch(() => {});
-    assert.ok(await evidence.evaluate(img => img.complete && img.naturalWidth > 0), 'the evidence loads for the reviewer'); pass();
+    const evidenceImage = await card.locator('[data-photo-identified-evidence]').elementHandle({ timeout: 20000 });
+    await adminPage.waitForFunction(img => img.complete && img.naturalWidth > 0, evidenceImage, { timeout: 20000 }).catch(() => {});
+    assert.ok(await evidenceImage.evaluate(img => img.complete && img.naturalWidth > 0), 'the evidence loads for the reviewer'); pass();
     assert.equal(await card.locator('[data-photo-identified-profile]').count(), 1); pass();
     if (output) await adminPage.screenshot({ path: `${output}/photo-identified-1440.png`, fullPage: true });
     await card.locator('[data-photo-identified-approve]').check();
