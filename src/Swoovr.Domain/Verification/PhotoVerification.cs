@@ -56,6 +56,14 @@ public static class PhotoVerificationPolicy
     /// <summary>D427: Photo Verified lasts 12 months.</summary>
     public static DateTimeOffset Until(DateTimeOffset verified) => verified.AddMonths(12);
 
+    /// <summary>
+    /// D469 (#656): Photo Verified stands only while it is verified and before its end. The retention run still records the
+    /// expiry; this read-time check means nothing shows it, or counts it, once <see cref="MemberProfile.PhotoVerifiedUntil"/>
+    /// has passed. A manual award has no end date and is unchanged. Keep the EF queries that inline this rule in step.
+    /// </summary>
+    public static bool Current(MemberProfile profile, DateTimeOffset now) =>
+        profile.PhotoStatus == VerificationStatus.Verified && (profile.PhotoVerifiedUntil is null || profile.PhotoVerifiedUntil > now);
+
     public static string NewCode() => string.Create(CodeLength, 0, (chars, _) =>
     {
         for (var i = 0; i < chars.Length; i++) chars[i] = Alphabet[RandomNumberGenerator.GetInt32(Alphabet.Length)];

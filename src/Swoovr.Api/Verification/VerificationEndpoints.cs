@@ -147,7 +147,7 @@ public static class VerificationEndpoints
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             if(age.LocksAccount)return Problem(403,ProblemCodes.AccountLocked,"This account is locked.");
-            return Results.Ok(AccountEndpoints.View(profile, DateOnly.FromDateTime(now.UtcDateTime), await Profiles.ProfileEndpoints.BadgeOrderAsync(db, cancellationToken)));
+            return Results.Ok(AccountEndpoints.View(profile, now, await Profiles.ProfileEndpoints.BadgeOrderAsync(db, cancellationToken)));
         });
 
         // Issue 533 (D429): the name on the member's own approved ID, while their one-time name correction is open. Read from
@@ -219,7 +219,7 @@ public static class VerificationEndpoints
             }
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return Results.Ok(AccountEndpoints.View(profile, DateOnly.FromDateTime(now.UtcDateTime), await Profiles.ProfileEndpoints.BadgeOrderAsync(db, cancellationToken)));
+            return Results.Ok(AccountEndpoints.View(profile, now, await Profiles.ProfileEndpoints.BadgeOrderAsync(db, cancellationToken)));
         });
 
         // D152: Didit calls the API directly (never through the BFF). Signature first, then the signed timestamp, then

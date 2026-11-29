@@ -174,7 +174,7 @@ public static class AccountInspectionEndpoints
         var identity=await db.MemberIdentities.FindAsync([id],token);
         var shown=ProfileEndpoints.Public(identity,profile.DateOfBirth is{}date?AgePolicy.YearsOn(date,DateOnly.FromDateTime(now.UtcDateTime)):null,await ProfileEndpoints.GenderLabelsAsync(db,token));
         var chips=await ProfileEndpoints.IntentionLabelsAsync(db,[id],null,token);
-        var badges=ProfileEndpoints.Badges(profile,await ProfileEndpoints.BadgeOrderAsync(db,token));
+        var badges=ProfileEndpoints.Badges(profile,await ProfileEndpoints.BadgeOrderAsync(db,token),now);
         var views=modes.Select(m=>
         {
             var mode=settings.SingleOrDefault(s=>s.ModeId==m.Id);var publiclyShown=mode is not null&&AccountInspectionPolicy.PublicMode(mode);

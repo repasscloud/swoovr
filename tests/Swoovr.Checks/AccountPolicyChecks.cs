@@ -42,31 +42,47 @@ static class AccountPolicyChecks
         Check("no details, no age", AgePolicy.CurrentAge(new MemberProfile(), today) is null);
 
         // Badges (D55, D57, D58): one fact each; admin verified never shows or implies ID verified.
-        Check("no profile, no badges", BadgePolicy.For(null).Count == 0);
-        Check("admin verified has no badge", BadgePolicy.For(new MemberProfile { AdminVerified = true }).Count == 0);
+        var at = DateTimeOffset.Parse("2026-11-29T00:00:00Z");
+        Check("no profile, no badges", BadgePolicy.For(null, at).Count == 0);
+        Check("admin verified has no badge", BadgePolicy.For(new MemberProfile { AdminVerified = true }, at).Count == 0);
         foreach (var status in Enum.GetValues<VerificationStatus>().Where(s => s != VerificationStatus.Verified))
-            Check($"ID {status} shows nothing", BadgePolicy.For(new MemberProfile { IdStatus = status, PhotoStatus = status }).Count == 0);
+            Check($"ID {status} shows nothing", BadgePolicy.For(new MemberProfile { IdStatus = status, PhotoStatus = status }, at).Count == 0);
         var everything = new MemberProfile
         {
             FoundingMember = true, PhotoStatus = VerificationStatus.Verified, IdStatus = VerificationStatus.Verified,
             IdCheckedAt = DateTimeOffset.UnixEpoch, Employee = true, AdminVerified = true,
         };
-        var all = BadgePolicy.For(everything);
+        var all = BadgePolicy.For(everything, at);
         Check("several badges at once, in the D74 order (Q11 rule 57)", all.Select(b => b.Badge).SequenceEqual([Badge.Founder, Badge.PhotoVerified, Badge.IdVerified, Badge.Staff]));
         Check("checked date carried", all.Single(b => b.Badge == Badge.IdVerified).CheckedAt == DateTimeOffset.UnixEpoch);
         Check("staff badge from the affiliation alone (rule 35: no verification implied)",
-            BadgePolicy.For(new MemberProfile { Employee = true }).Select(b => b.Badge).SequenceEqual([Badge.Staff]));
-        Check("admin verified adds nothing to staff (rule 36)", BadgePolicy.For(new MemberProfile { Employee = true, AdminVerified = true }).Count == 1);
+            BadgePolicy.For(new MemberProfile { Employee = true }, at).Select(b => b.Badge).SequenceEqual([Badge.Staff]));
+        Check("admin verified adds nothing to staff (rule 36)", BadgePolicy.For(new MemberProfile { Employee = true, AdminVerified = true }, at).Count == 1);
         // Q11 rule 61: the order is configuration. A badge left out of the configuration still shows, last.
-        Check("configured order", BadgePolicy.For(everything, [Badge.Staff, Badge.IdVerified, Badge.PhotoVerified, Badge.Founder, Badge.Bot])
+        Check("configured order", BadgePolicy.For(everything, [Badge.Staff, Badge.IdVerified, Badge.PhotoVerified, Badge.Founder, Badge.Bot], at)
             .Select(b => b.Badge).SequenceEqual([Badge.Staff, Badge.IdVerified, Badge.PhotoVerified, Badge.Founder]));
-        Check("a badge missing from the configuration is never dropped", BadgePolicy.For(everything, [Badge.Staff])
+        Check("a badge missing from the configuration is never dropped", BadgePolicy.For(everything, [Badge.Staff], at)
             .Select(b => b.Badge).SequenceEqual([Badge.Staff, Badge.Founder, Badge.PhotoVerified, Badge.IdVerified]));
-        Check("empty configuration keeps every badge", BadgePolicy.For(everything, []).Count == 4);
+        Check("empty configuration keeps every badge", BadgePolicy.For(everything, [], at).Count == 4);
         // Rules 54 and 59: an official bot shows only the bot badge, whatever else its record says.
         var bot = BadgePolicy.For(new MemberProfile { Bot = true, FoundingMember = true, PhotoStatus = VerificationStatus.Verified,
-            IdStatus = VerificationStatus.Verified, Employee = true, AdminVerified = true });
+            IdStatus = VerificationStatus.Verified, Employee = true, AdminVerified = true }, at);
         Check("a bot shows only the bot badge", bot.Count == 1 && bot[0] is { Badge: Badge.Bot, CheckedAt: null });
+
+        // D469 (#656): Photo Verified shows only before PhotoVerifiedUntil, decided from the server's time, even while the
+        // retention run hasn't recorded the expiry. A manual award (no end date) is unchanged.
+        MemberProfile Photo(DateTimeOffset? until, bool manual = false) =>
+            new() { PhotoStatus = VerificationStatus.Verified, PhotoCheckedAt = at.AddMonths(-12), PhotoVerifiedUntil = until, PhotoManual = manual };
+        bool ShowsPhoto(MemberProfile p, DateTimeOffset when) => BadgePolicy.For(p, when).Any(b => b.Badge == Badge.PhotoVerified);
+        Check("Photo verified shows before its end", ShowsPhoto(Photo(at), at.AddTicks(-1)));
+        Check("Photo verified is gone at its end", !ShowsPhoto(Photo(at), at));
+        Check("Photo verified is gone after its end, before retention runs", !ShowsPhoto(Photo(at), at.AddHours(1)));
+        Check("an ended Photo verified leaves the other badges", BadgePolicy.For(new MemberProfile { FoundingMember = true, IdStatus = VerificationStatus.Verified,
+            PhotoStatus = VerificationStatus.Verified, PhotoVerifiedUntil = at }, at).Select(b => b.Badge).SequenceEqual([Badge.Founder, Badge.IdVerified]));
+        Check("a manual Photo verified with no end date still shows", ShowsPhoto(Photo(null, manual: true), at.AddYears(5)));
+        Check("a manual Photo verified with a past end date doesn't", !ShowsPhoto(Photo(at, manual: true), at));
+        Check("PhotoVerificationPolicy.Current matches the badge", PhotoVerificationPolicy.Current(Photo(at), at.AddTicks(-1)) && !PhotoVerificationPolicy.Current(Photo(at), at)
+            && !PhotoVerificationPolicy.Current(new MemberProfile { PhotoStatus = VerificationStatus.Expired, PhotoVerifiedUntil = at.AddDays(1) }, at));
 
         // Invitations: matched once, in the invited realm, by that realm's own sign-in method.
         var now = DateTimeOffset.Parse("2026-10-23T00:00:00Z");
