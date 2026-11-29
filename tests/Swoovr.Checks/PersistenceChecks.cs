@@ -141,6 +141,7 @@ static class PersistenceChecks
             await ReturningMatchPersistenceChecks.Run(options, Check);
             await StaffConflictPersistenceChecks.Run(options, Check);
             await FoundingMemberPersistenceChecks.Run(options, Check);
+            await PhotoManualExpiryPersistenceChecks.Run(options, Check);
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);
             await EmailRetirementPersistenceChecks.Run(options, Check);

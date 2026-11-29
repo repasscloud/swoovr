@@ -14,7 +14,7 @@ static class PrivacyNoticeChecks
         string Text(string id) => string.Join(" ", PrivacyNotice.Sections.Single(s => s.Id == id).Paragraphs);
         var all = string.Join(" ", PrivacyNotice.Sections.SelectMany(s => s.Paragraphs));
 
-        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 28 November 2026") && PrivacyNotice.Version == "0.22, 28 November 2026", "0.22 effective 28 November 2026 (D453), never draft");
+        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 29 November 2026") && PrivacyNotice.Version == "0.23, 29 November 2026", "0.23 effective 29 November 2026 (D474), never draft");
         // Issue 208 / D333–D334: helpdesk collection, self-hosted Zammad, support retention, customer retirement, logs and backups.
         Expect(Text("collect").Contains("Customer support: when you contact us") && Text("collect").Contains("internal case notes"), "support information collected (issue 208 §2)");
         Expect(Text("sharing").Contains("self-hosted customer support system using Zammad") && Text("sharing").Contains("not an independent recipient") && Text("sharing").Contains("email service provider"), "self-hosted Zammad, not a recipient (issue 208 §3)");
@@ -60,7 +60,7 @@ static class PrivacyNoticeChecks
         Expect(Text("overseas").Contains("United States") && Text("overseas").Contains("Canada"), "likely overseas recipients and countries (APP 1.4(f)–(g))");
         Expect(Text("overseas").Contains("Sydney, Australia") && Text("overseas").Contains("not processed in those regions") && Text("overseas").Contains("European Union"), "Sydney processing with storage-only regional replicas");
         Expect(Text("who").Contains("ABN 74 642 243 801") && Text("international").Contains("directly to us in Australia") && Text("international").Contains("standard contractual clauses") && Text("international").Contains("California"), "operator particulars and GDPR/CCPA rights");
-        Expect(Text("international").Contains("45 days") && Text("international").Contains("have not sold or shared") && Text("international").Contains("appeal")
+        Expect(Text("international").Contains("45 days") && Text("international").Contains("We do not sell personal information") && Text("international").Contains("appeal")
             && Text("international").Contains("Biometric Information Privacy Act"), "CCPA disclosures, US state appeals and biometric retention policy");
         Expect(Text("choices").Contains("access") && Text("choices").Contains("correct") && Text("choices").Contains("30 days"), "access, correction and complaint handling (APP 1.4(d)–(e))");
         Expect(Text("sharing").Contains("Didit") && Text("sharing").Contains("Twilio") && Text("sharing").Contains("Postmark (email)") && !Text("sharing").Contains("MailerSend"), "service providers named (Postmark for email, D377)");
@@ -76,6 +76,6 @@ static class PrivacyNoticeChecks
             && Text("holds").Contains("suspends ordinary deletion only for the information it covers"), "30-day raw-original retention and hold scope (D374)");
         Expect(!all.Contains("never the original", StringComparison.OrdinalIgnoreCase) && !all.Contains("re-made copy", StringComparison.OrdinalIgnoreCase),
             "no contradictory claim that originals are never kept (issue 296)");
-        Console.WriteLine($"PASS: approved privacy notice 0.22 ({checks}).");
+        Console.WriteLine($"PASS: approved privacy notice 0.23 ({checks}).");
     }
 }

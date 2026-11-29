@@ -39,9 +39,45 @@ PR-0 (this docs PR) writes every D section, each with a build placeholder the bu
 
 ## Progress
 
-| PR | Issues | State | Evidence |
+All PRs have base `main`. "Suites" are owned browser suites (Release, run one at a time); "persistence" is `./scripts/check.sh` against the PostgreSQL test database.
+
+| PR | Issues | Decision | Evidence |
 |---|---|---|---|
-| PR-0 (this) | Q196–Q202 | open | docs |
+| #694 (this) | Q196–Q202, Q203 asked | D472–D483 | `check.sh` 0, 971 persistence cases |
+| #699 Privacy Notice 0.23, acknowledged once | #663 | D474 | `check.sh` 0, 975 cases; `onboarding`, `profile-onboarding` (27), `members` (62). `accounts` still fails at line 185 (stale on `main` before this session, listed 29 Nov) |
+| #700 badges | #658, #690, #693 | D475, D480 | 971 cases; `badges` (149), `explore-cards` (104), `person-profile` (180), `founding-member` (24), `explicit-chat` (53), `didit` (382). Codex: app callers fixed |
+| #704 admin verification | #656, #688, #689, #692, #693 line | D476 | 975 cases; `didit` (387), `name-check` (52), `photo-verified` (100), `review-workflows`; photo-verified flake fixed, 3/3 combined runs pass. Name-review ID check off until Q203 |
+| #702 recent sign-in by role | #691 | D481 | 971 cases; `didit` (381), `founding-member` (24), `review-workflows` |
+| #698 bot accounts | #683 | D483 | 971 cases; `admin-bots` (46), `badges` (136), `founding-member` (24) |
+| #695 profile and settings UI | #678, #681, #684 | — | `person-profile` (184), `profile-details` (71), `button-widths` (66); screenshots checked |
+| #696 connections UI | #686, #687 | — | `person-profile` (182), `connections-web` (27) |
+| #697 chat photo viewer | #676, #677, #685 | — | `chat-albums` (133), `explicit-chat` (58), `chat-library` (20), `chats-web` (70); screenshots checked |
+| #703 Ask to see albums | #569 | D479 | 993 cases; `chat-albums` (137), `person-profile` (180), `chats-web` (70) |
+| #701 relationship options | #679, #680 | D482 | 971 cases; `profile-details` (71), `person-profile` (180) |
+| #706 appearance, identity, education, work, income | #663 part 1 | D473 | 1,020 cases; `profile-details` (134), `person-profile` (182), `deletion` (126). Codex P1 fixed: removal evidence keeps the restriction |
+| #708 intimate characteristics | #663 part 2 | D473 | 1,065 cases; `intimate-details` (67), `profile-details` (134), `person-profile` (182). Codex P2 fixed: saved viewing choice |
+| #707 Explore detail filters | #682 | D472 | 1,078 cases; `matching` (121), `profile-details` (138), `explore-cards` (104) |
+| swoovrcom-web #1 site banner | #595 | — | `npm test` 36/36, build passes; **off by default** until the production API origin is set |
+
+### Merge order
+1. #694 (docs).
+2. Any order, each on #694: #699, #700, #704, #702, #698, #695, #696, #697. #702 before #698 if you want the bot routes on the 2 h window at once.
+3. Chain: #703 → #701 → #706 → #708 → #707 (#706 contains #701 and #703; #708 contains #706; #707 contains #708).
+4. swoovrcom-web #1 is independent (another repository).
+
+### Migrations (in order)
+1. `20261129100000_PhotoManualExpiry` (#704, data only, no snapshot change)
+2. `20261129110000_AlbumRequests` (#703)
+3. `20261129120000_RestrictedDetails` (#706; replaces `content_removal_guard()`)
+4. `20261129130000_IntimateDetails` (#708; replaces `content_removal_guard()` again)
+5. `20261129140000_DetailFilters` (#707)
+
+`has-pending-model-changes` reports no changes at each step of the chain.
+
+### Configuration
+- `Profiles:RestrictedDetails:Enabled` and `Profiles:IntimateDetails:Enabled`: on in local and UAT compose, off by default. HostingPolicy refuses them outside UAT until notice 0.23 is in force.
+- `Verification:NameReviewIdCheck:Enabled`: off everywhere until Q203.
+- Owner: `UAT_DIDIT_IMAGE_HOSTS` (GitHub Environment `uat`) for #693's ID photos.
 
 ## Triage (every open issue at the start)
 
@@ -144,3 +180,51 @@ New issues also get the `uat` label, an issue type, Priority and Effort, and a p
 | #691 Recent sign-in happens too often | M1 | (new) | High | S | — | PR-S: recent sign-in window by role (D481) | no |
 | #692 When I revoke the Didit ID verification, it tries to offer apply immediately | M1 | (new) | High | S | — | PR-V: no dialog after revoke; manual apply needs a note | no |
 | #693 If ID verification goes to review, it cannot be available to the user until admin verifies it | M1 | (new) | Urgent | S | owner: UAT_DIDIT_IMAGE_HOSTS | PR-B: badge waits for review (D480); PR-V: stray line; owner sets the Didit image host | no |
+
+## Remaining and owner items
+
+- **Q203** (#705): Privacy Notice wording for staff viewing the ID check in a name-only review.
+- **#693:** set `UAT_DIDIT_IMAGE_HOSTS` to the host in the API log line "Didit image host not allowed: {Host}.".
+- **#595:** choose the production API origin for the website banner.
+- **DEFAULTs to confirm** (each in its D section and PR):
+  - relationship style isn't filterable;
+  - the full Filterable list (it includes cannabis use and affection style);
+  - intimate details are connections-only on first save and need ID Verified to add;
+  - D327's 15-minute sensitive helpdesk queues are unchanged by D481.
+- **0.23 release-evidence checklist:** necessity and proportionality, the ASCCEG review of the ethnicity list, and DPIA. These are owner and legal work.
+- **Not done:** the plan-lapse part of #656 (needs a trigger on plan changes); #449 voice intro; the deferred Backlog; ops issues (#396, #313, #298, #230, #119, #92, #88, #89, #127, #172); #440 (your UAT session).
+
+## Release notes (draft for v1.3.17)
+
+- Privacy Notice 0.23: members acknowledge it once.
+- Profiles:
+  - new appearance, identity and background, education, work and income details, with consent for sensitive ones;
+  - intimate characteristics in Dating, for ID Verified members who opt in;
+  - new relationship status and style options.
+- Explore: Must have and Must not have on profile details.
+- Chat:
+  - albums and photos open in a viewer;
+  - "Shared with" opens in a dialog;
+  - Ask to see albums.
+- Badges:
+  - "Founding member" everywhere;
+  - the card's order on profiles;
+  - ID Verified waits for name and date-of-birth reviews.
+- Admin:
+  - a manual Photo Verified lasts 12 months;
+  - name-review count and a centred dialog;
+  - no surprise apply dialog after a revoke;
+  - "Allow another attempt" is disabled once an attempt is allowed;
+  - recent sign-in lasts 2 h (Admin, Legal, Trust & Safety) or 4 h (Support);
+  - bot profiles.
+- UI fixes: gender shown once, interest spacing, compact Measurements, connection rows and the connected dialog.
+
+## End of session (30 November 2026)
+
+- **Start:** 0 open PRs, 95 open issues, v1.3.16 on UAT.
+- **End:** 15 open PRs in this repository plus swoovrcom-web #1, all base `main`, none merged. Every PR has `check.sh` exit 0 and its owned suites passing. Every Codex finding is fixed and replied to.
+- **Issues:**
+  - closed with evidence: #643, #543, #570, #448;
+  - #657 closes with #694;
+  - all 18 new issues triaged.
+- **Asked:** Q203 (#705).

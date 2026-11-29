@@ -118,7 +118,8 @@ public sealed record EscalationResolution(string? Note);
 public sealed record EscalationState(EscalationView? Open);
 /// <summary>Issue 456 (D403): Admin with live "didit-decision-open" access and a recorded purpose. Only for an open date of birth review (D413): ReviewId, or otherwise the account's.</summary>
 /// <param name="Reason">Issue 535 (D425): an <see cref="IdentityAccessReasons"/> code. With it, Purpose is optional detail.</param>
-public sealed record DiditDecisionRequest(string? Purpose, Guid? ReviewId = null, string? Reason = null);
+/// <param name="NameReviewId">Issue 689: an open name review instead (D429): the member's latest approved check is read, to compare the name on the ID.</param>
+public sealed record DiditDecisionRequest(string? Purpose, Guid? ReviewId = null, string? Reason = null, Guid? NameReviewId = null);
 /// <summary>Result: available, gone (Didit no longer has it) or unavailable. Read live and never stored.</summary>
 /// <param name="ReviewReason">Issue 506 (D416): why the review is open after this read; null when nothing was read.</param>
 public sealed record StaffDiditDecision(string Result, string? Status, IReadOnlyList<StaffDiditDocument> Documents, string? ReviewReason = null);
@@ -140,6 +141,9 @@ public sealed record NameReviewView(Guid Id, Guid AccountId, string? DisplayName
     string? Reason = null);
 /// <summary>"matches" (keep ID Verified) or "mismatch" (remove it; the member can verify again), with a reason.</summary>
 public sealed record NameReviewDecision(string? Outcome, string? Reason);
+/// <summary>Issue 689: a member whose approved ID has a different name and who hasn't yet taken it or asked for a review (D429).
+/// Staff can't decide anything until they do; listed so the Name changes page says who is waiting on the member.</summary>
+public sealed record NameCorrectionWaitingView(Guid AccountId, string? DisplayName, DateTimeOffset? Since);
 /// <summary>
 /// D349, #281: the scheduled Home City check as staff see it on the Account overview: "Don't suggest before", the current
 /// period (Home City time zone) and the latest count-only result. Never positions, places, trip destinations or days.

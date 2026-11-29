@@ -1,0 +1,99 @@
+@page "/bots"
+@inject AdminClient Admin
+@* Issue 683 (D483): Admin → Bots. Every official bot, and "Create bot profile": an account and member profile with no sign-in
+   credentials (no Keycloak user, so it can never sign in), only the bot badge, listed only in the modes and markets chosen
+   here. Admin only; the API also needs a recent sign-in with MFA and records each change. *@
+<PageTitle>Bots — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Bots</h1>
+    <p>Official bots show only the bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification.</p>
+</header>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-bot-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/accounts/@created/verification" data-bot-created="@created">Open the bot</a> }</p> }
+@if (loadError is not null)
+{
+    <p class="notice" data-bots="unavailable">@loadError</p>
+}
+else
+{
+    <section class="ui-card staff-form-card" aria-labelledby="bot-new-heading">
+        <h2 id="bot-new-heading">Create bot profile</h2>
+        <form method="post" @formname="create-bot" @onsubmit="CreateAsync" class="ui-form" data-bot-create>
+            <AntiforgeryToken />
+            <label class="ui-field"><span>Display name</span><input name="displayName" required maxlength="@BotText.DisplayNameMax" autocomplete="off" value="@(createdId is null ? Field("displayName") : "")" /></label>
+            <fieldset class="ui-group"><legend>Connection modes</legend>
+                @foreach (var (id, label) in BotText.Modes)
+                {
+                    <label class="beta-check"><input type="checkbox" name="modes" value="@id" checked="@(createdId is null && Picked("modes").Contains(id))" /><span>@label</span></label>
+                }
+            </fieldset>
+            <fieldset class="ui-group"><legend>Markets</legend>
+                <label class="beta-check"><input type="checkbox" name="markets" value="@BotText.Everywhere" checked="@(createdId is null && Picked("markets").Contains(BotText.Everywhere))" /><span>Every open market</span></label>
+                @foreach (var market in markets)
+                {
+                    <label class="beta-check"><input type="checkbox" name="markets" value="@market.Id" checked="@(createdId is null && Picked("markets").Contains(market.Id))" /><span>@market.Name <span class="ui-sub">@AccountLabels.Status(market.Status)</span></span></label>
+                }
+            </fieldset>
+            <p class="ui-help">Photos and the about can be added later. With no mode or no market chosen, the bot is listed nowhere.</p>
+            <label class="beta-check"><input type="checkbox" name="confirm" value="yes" required />Create this bot profile. It has no sign-in and no one can ever sign in to it.</label>
+            <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="create-bot">Create bot profile</button></div>
+        </form>
+    </section>
+    <h2 class="ad-h2">Official bots</h2>
+    @if (bots.Count == 0)
+    {
+        <p class="ui-help" data-bots="0">No official bots yet.</p>
+    }
+    else
+    {
+        <div class="ui-table table-scroll" role="region" aria-label="Official bots" tabindex="0">
+            <table data-bots="@bots.Count">
+                <thead><tr><th scope="col">Bot</th><th scope="col">Sign-in</th><th scope="col">Modes</th><th scope="col">Markets</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+                <tbody>
+                    @foreach (var bot in bots)
+                    {
+                        <tr data-bot="@bot.Id" data-bot-sign-in="@(bot.SignIn ? "yes" : "no")">
+                            <td><a href="/accounts/@bot.Id/verification">@(bot.DisplayName ?? "No display name")</a></td>
+                            <td>@BotText.SignIn(bot.SignIn)</td>
+                            <td>@BotText.List(bot.Modes.Select(BotText.Mode))</td>
+                            <td>@BotText.List(bot.Markets.Select(m => BotText.Market(m, markets)))</td>
+                            <td>@AccountLabels.Status(bot.Status)</td>
+                            <td><span class="ui-sub">@AccountLabels.When(bot.CreatedAt)</span></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private List<BotProfileView> bots = [];
+    private List<MarketAdminView> markets = [];
+    private string? message, loadError, resultCode;
+    private Guid? createdId;
+    private bool reauth;
+
+    // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var list = await Admin.BotsAsync();
+        if (!list.Ok) { loadError = AdminText.Refusal(list.Status, list.Code); return; }
+        bots = list.Value ?? [];
+        markets = (await Admin.MarketsAsync()).Value ?? [];
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+    private List<string> Picked(string name) =>
+        Context?.Request.HasFormContentType == true ? Context.Request.Form[name].Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).Distinct().ToList() : [];
+
+    private async Task CreateAsync()
+    {
+        if (Field("confirm") != "yes") { (message, resultCode) = ("Confirm that this bot profile has no sign-in.", "unconfirmed"); return; }
+        var result = await Admin.CreateBotProfileAsync(new BotProfileRequest(Field("displayName"), Picked("modes"), Picked("markets")));
+        (resultCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (result.Ok) { createdId = result.Value!.Id; message = $"Bot profile “{result.Value.DisplayName}” created."; await LoadAsync(); }
+        else message = BotText.Refusal(result.Status, result.Code);
+    }
+}

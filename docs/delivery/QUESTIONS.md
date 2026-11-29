@@ -3112,3 +3112,9 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **202.1 Who can ask.** **A (recommended):** only members connected in a mode the album could be shared in, from the profile's ⋯ menu ("Ask to see albums"). **B:** anyone who can see the profile.
 - **202.2 What the owner sees.** **A (recommended):** a chat message card "… would like to see your albums" with **Share an album** (the D470 flow) and **Not now** (the asker isn't told it was declined). One request per pair per 30 days. **B:** a notification only.
 - **202.3 Albums with adult photos.** **A (recommended):** nothing changes: sharing still follows D466/D470, so an ineligible asker sees only the standard photos. **B:** albums with adult photos can't be requested.
+
+### Q203 — Staff viewing the ID check in a name-only review
+
+- Issue: [#705](https://github.com/repasscloud/swoovr/issues/705) (for #689; D413, D425, D429, D476). Status: OPEN.
+- **Why:** the Privacy Notice lets an administrator view the ID check result only when the date of birth doesn't match, or can't be confirmed. #689 asks to see the name Didit read in a **name** review. #704 builds it, switched off (`Verification:NameReviewIdCheck:Enabled`).
+- **203.1** **A (recommended):** add a sentence at the next notice revision (0.24) and turn it on once that's in force. **B:** the current wording covers it; turn it on now. **C:** keep it off; staff ask the member.

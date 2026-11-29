@@ -91,6 +91,15 @@ public interface IIdVerificationProvider
 /// </summary>
 public static class IdVerificationPolicy
 {
+    /// <summary>
+    /// D480 (#693, owner): ID Verified stands only while the approved check is not under a name or date-of-birth review.
+    /// The Didit approval is kept; until staff (or the member's own correction) resolve the review, the member is neither
+    /// shown nor treated as ID Verified anywhere it is a trust signal: the badge, explicit media, founding eligibility and
+    /// the "ID Verified people only" filter. Workflow checks (whether another attempt is needed) still read IdStatus.
+    /// </summary>
+    public static bool Current(MemberProfile profile) =>
+        profile.IdStatus == VerificationStatus.Verified && profile.DobCheck == DobCheck.None && profile.NameCheck == NameCheck.None;
+
     /// <summary>Didit session statuses (webhooks and decisions), case-insensitive; "Kyc Expired"/"KYC Expired" both appear.</summary>
     public static IdAttemptState? Map(string? status) => status?.Trim().ToLowerInvariant() switch
     {
@@ -211,7 +220,7 @@ public static class FounderEligibility
     public static bool Meets(MemberProfile profile, AccountStatus status, DateTimeOffset now) =>
         status == AccountStatus.Active && !profile.Bot
         && !string.IsNullOrWhiteSpace(profile.DisplayName) && profile.HomeGeoNameId is not null
-        && (profile.IdStatus == VerificationStatus.Verified || PhotoVerificationPolicy.Current(profile, now))
+        && (IdVerificationPolicy.Current(profile) || PhotoVerificationPolicy.Current(profile, now))
         && profile.AgeStatus is not (AgeStatus.Underage or AgeStatus.NeedsVerification);
 
     /// <summary>

@@ -144,7 +144,9 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     if (output) await page.screenshot({ path: output + '/explore-badges-390.png', fullPage: true });
     // Issue 664 (owner): no hover text on a card's badges; one button opens the profile page's "What badges mean" dialog,
     // Escape closes it, focus goes back to the button, and the card is not opened.
-    const fayHeld = (await card('fay')).badges.map(b => b.badge);
+    // D475 (Issue 690): the web draws badges in the card's order (ID, Photo, Founding, Staff), on the profile too.
+    const cardOrder = ['idVerified', 'photoVerified', 'founder', 'staff', 'bot'], inCardOrder = list => [...list].sort((a, b) => cardOrder.indexOf(a) - cardOrder.indexOf(b));
+    const fayHeld = inCardOrder((await card('fay')).badges.map(b => b.badge));
     for (const [theme, width] of [['light', 390], ['dark', 1280]]) {
       await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 844 });
       const tile = page.locator(`.member-card:has(a[href^="/people/${pid.fay}"])`), button = tile.locator('[data-card-badges]');
@@ -179,7 +181,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     await page.goto(web + `/people/${pid.fay}`);
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     // Issue 509: one dialog that explains every badge; the check dates are in it (D436: the badges beside the name).
-    const held = ['founder', 'photoVerified', 'idVerified', 'staff'];
+    const held = ['idVerified', 'photoVerified', 'founder', 'staff'];
     assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), held.join(' ')); pass();
     assert.equal(await page.locator('.person-head .badge-date').count(), 0); pass();
     for (const theme of ['light', 'dark']) for (const width of [1280, 390]) {
@@ -198,7 +200,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
       await page.waitForSelector('[data-member-dialog=badges]');
       assert.deepEqual(await page.locator('[data-badges-held] [data-badge-row]').evaluateAll(a => a.map(x => x.dataset.badgeRow)), held); pass();
       assert.deepEqual(await page.locator('[data-badges-other] [data-badge-row]').evaluateAll(a => a.map(x => x.dataset.badgeRow)), ['bot']); pass();
-      assert.deepEqual(await page.locator('[data-member-dialog=badges] .badge-date').allInnerTexts(), ['Checked 17 Oct 2026', 'Checked 18 Oct 2026']); pass();
+      assert.deepEqual(await page.locator('[data-member-dialog=badges] .badge-date').allInnerTexts(), ['Checked 18 Oct 2026', 'Checked 17 Oct 2026']); pass();
       // Issue 531: each icon is top-aligned with its own badge name, not centred on a multi-line explanation.
       for (const offset of await page.locator('[data-member-dialog=badges] [data-badge-row]').evaluateAll(rows => rows.map(r => r.querySelector('svg').getBoundingClientRect().top - r.querySelector('strong').getBoundingClientRect().top)))
         assert.ok(Math.abs(offset) <= 4, `icon top-aligned with its name (${offset}px)`);
@@ -220,11 +222,20 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     await page.goto(web + '/explore'); await page.waitForSelector('[data-explore-state=ready]', { timeout: 20000 });
     assert.deepEqual(await tileBadges('fay'), ['id', 'founding', 'staff']); pass();
     await page.goto(web + `/people/${pid.fay}`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), 'founder idVerified staff'); pass();
+    assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), 'idVerified founder staff'); pass();
     assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${ids.fay}'`), 'Verified', 'not yet retained'); pass();
     if (output) await page.screenshot({ path: output + '/person-badges-photo-ended-390.png', fullPage: true });
     await sql(`UPDATE member_profiles SET photo_verified_until = now() + interval '1 day' WHERE account_id = '${ids.fay}'`);
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified', 'idVerified', 'staff'], 'before its end it shows'); pass();
+    // D480 (Issue 693): an open date-of-birth or name review hides ID Verified everywhere until it's resolved.
+    for (const column of ['dob_check', 'name_check']) for (const state of ['CorrectionNeeded', 'ManualReview']) {
+      await sql(`UPDATE member_profiles SET ${column} = '${state}' WHERE account_id = '${ids.fay}'`);
+      assert.ok(!(await card('fay')).badges.some(b => b.badge === 'idVerified'), `no ID Verified on the card (${column} ${state})`); pass();
+      assert.ok(!(await call(tokens.vic, `/api/profiles/${pid.fay}`)).body.badges.some(b => b.badge === 'idVerified'), `not on the profile (${column} ${state})`); pass();
+      assert.ok(!(await call(tokens.fay, '/api/me')).body.badges.some(b => b.badge === 'idVerified'), `not on her own badges (${column} ${state})`); pass();
+      await sql(`UPDATE member_profiles SET ${column} = 'None' WHERE account_id = '${ids.fay}'`);
+    }
+    assert.ok((await card('fay')).badges.some(b => b.badge === 'idVerified'), 'back once resolved'); pass();
     await context.close();
     console.log(`PASS: badges, staff and bots acceptance, ${passed} checks (admin-only audited routes; staff in discovery with a badge that grants no role and can't be hidden; several badges from records, expiry hides, admin verified never returned; badge order from data; bots classified and authorised per mode, refused elsewhere, only the bot badge, withdrawal hides at once; web tiles and profile draw the API's badges in order).`);
   } finally {

@@ -31,15 +31,33 @@ public static class AccountText
     /// <summary>D77: the same words whatever the reason, so the screen never says whether an address was ever enrolled.</summary>
     public static bool BetaBlocked(SessionSummary? session) => session?.Beta is "notEnrolled" or "unavailable";
 
+    /// <summary>
+    /// The wire badges this client knows how to draw. #658 (D475): anything else is dropped, never drawn as the bot: a new
+    /// server badge, a typo or an older client must not put "An official Swoovr bot" on a real member.
+    /// </summary>
+    public static bool KnownBadge(string badge) => badge is "founder" or "photoVerified" or "idVerified" or "staff" or "bot";
+
+    /// <summary>The artwork kind for a known badge (check <see cref="KnownBadge"/> first; unknown values are refused).</summary>
     public static string BadgeKind(string badge) => badge switch
     {
-        "founder" => "founding", "photoVerified" => "photo", "idVerified" => "id", "staff" => "staff", _ => "bot",
+        "founder" => "founding", "photoVerified" => "photo", "idVerified" => "id", "staff" => "staff", "bot" => "bot",
+        _ => throw new ArgumentOutOfRangeException(nameof(badge), badge, "Unknown badge"),
     };
 
-    /// <summary>Issue 494 (D406): Explore cards show badges in this order whatever the configured order is; a bot's only badge is the bot badge.</summary>
+    /// <summary>
+    /// Issue 494 (D406): Explore cards show badges in this order whatever the configured order is; a bot's only badge is the
+    /// bot badge. #690 (D475): the profile uses the same order, so the founding bird comes after ID verified and before staff.
+    /// Unknown badges are dropped (#658).
+    /// </summary>
     private static readonly string[] CardOrder = ["idVerified", "photoVerified", "founder", "staff", "bot"];
-    public static IReadOnlyList<Swoovr.Contracts.BadgeView> CardBadges(IReadOnlyList<Swoovr.Contracts.BadgeView> badges) =>
-        badges.OrderBy(b => Array.IndexOf(CardOrder, b.Badge) is >= 0 and var i ? i : CardOrder.Length).ToList();
+    public static IReadOnlyList<Swoovr.Contracts.BadgeView> CardBadges(IReadOnlyList<Swoovr.Contracts.BadgeView> badges) => Ordered(badges, CardOrder);
+
+    /// <summary>#690 (D475): the member's own Account verification list, top to bottom.</summary>
+    private static readonly string[] OwnOrder = ["photoVerified", "idVerified", "founder", "staff", "bot"];
+    public static IReadOnlyList<Swoovr.Contracts.BadgeView> OwnBadges(IReadOnlyList<Swoovr.Contracts.BadgeView> badges) => Ordered(badges, OwnOrder);
+
+    private static IReadOnlyList<Swoovr.Contracts.BadgeView> Ordered(IReadOnlyList<Swoovr.Contracts.BadgeView> badges, string[] order) =>
+        badges.Where(b => KnownBadge(b.Badge)).OrderBy(b => Array.IndexOf(order, b.Badge)).ToList();
 
     /// <summary>Issue 509 (D417): the badges someone doesn't hold, so a profile explains every one.</summary>
     public static IReadOnlyList<string> OtherBadges(IReadOnlyList<Swoovr.Contracts.BadgeView> held) => CardOrder.Where(b => held.All(h => h.Badge != b)).ToList();
@@ -48,14 +66,12 @@ public static class AccountText
     public static string BadgeMeaning(string badge) => badge switch
     {
         "idVerified" => "Their ID document was checked.", "photoVerified" => "Their profile photos were checked against them.",
-        "founder" => "One of Swoovr's founding members.", "staff" => "Works at Swoovr.", _ => "An official Swoovr bot, not a person.",
+        "founder" => "One of Swoovr's founding members.", "staff" => "Works at Swoovr.", "bot" => "An official Swoovr bot, not a person.",
+        _ => throw new ArgumentOutOfRangeException(nameof(badge), badge, "Unknown badge"),
     };
 
-    public static string BadgeLabel(string badge) => badge switch
-    {
-        "founder" => "Swoovr Founder", "photoVerified" => "Photo verified", "idVerified" => "ID verified",
-        "staff" => "Swoovr staff", _ => "Swoovr guide (bot)",
-    };
+    /// <summary>#658 (D475): one name per badge everywhere ("Founding member"), from <see cref="BadgeArtwork.Label"/>.</summary>
+    public static string BadgeLabel(string badge) => BadgeArtwork.Label(BadgeKind(badge));
 
     public static string MethodLabel(string method) => method switch
     {

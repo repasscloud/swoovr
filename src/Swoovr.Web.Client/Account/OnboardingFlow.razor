@@ -110,6 +110,15 @@ else
                 <p role="status" aria-live="polite" class="settings-status" data-onboarding-result="@result">@message</p>
             </form>
         }
+        else if (Current == "privacy")
+        {
+            @* D474 (Issue 663): acknowledging the Privacy Notice in force. It is not consent to any sensitive detail. *@
+            <form class="onboarding-form" @onsubmit="AcknowledgePrivacyAsync" data-onboarding-step="privacy">
+                <p><a href="/privacy" target="_blank" rel="noopener" data-onboarding-privacy-read>Read the Privacy Notice</a> (opens in a new tab)</p>
+                <div class="onboarding-actions"><button type="submit" class="button" disabled="@busy" data-onboarding-privacy-acknowledge>I've read it</button></div>
+                <p role="status" aria-live="polite" class="settings-status" data-onboarding-result="@result">@message</p>
+            </form>
+        }
         else if (Current == "done")
         {
             <div class="onboarding-form" data-onboarding-step="done">
@@ -136,7 +145,7 @@ else
 
     private static string Label(string step) => step switch
     {
-        "names" => "Your name", "mobile" => "Mobile number", "code" => "Verification code", "policies" => "Policies", "dob" => "Date of birth", _ => step,
+        "names" => "Your name", "mobile" => "Mobile number", "code" => "Verification code", "policies" => "Policies", "dob" => "Date of birth", "privacy" => "Privacy Notice", _ => step,
     };
 
     private string Title => Current switch
@@ -146,6 +155,7 @@ else
         "code" => "Enter your code",
         "policies" => "Review our policies",
         "dob" => "Your date of birth",
+        "privacy" => "Our Privacy Notice",
         "done" => "You're all set",
         _ => "",
     };
@@ -157,6 +167,7 @@ else
         "code" => $"We sent a six-digit code to {sentTo}. It expires in 5 minutes.",
         "policies" => "Please read and choose whether to accept the current Terms of Use and Community Guidelines.",
         "dob" => "Swoovr is for adults 18 and over. Your date of birth is never shown; your age is, unless you hide it.",
+        "privacy" => $"Please read the Privacy Notice (version {PrivacyNoticeVersion.Current}). It explains what we collect and why, including the optional profile details you can choose to add. Acknowledging it isn't consent to share anything: sensitive details ask for your consent separately, when you add them.",
         "done" => "Your account is ready. Thanks for joining Swoovr.",
         _ => "",
     };
@@ -170,6 +181,7 @@ else
         if (loaded.PhoneRequired) { steps.Add("mobile"); steps.Add("code"); }
         if (loaded.PolicyRequired) steps.Add("policies");
         if (loaded.DateOfBirth is null) steps.Add("dob");
+        if (loaded.SetupStep == SetupSteps.PrivacyNotice || (await Members.PrivacyNoticeAsync()).Value is { Acknowledged: false }) steps.Add("privacy");
         if (steps.Count == 0 && !SetupSteps.ProfileStep(loaded.SetupStep)) { Navigation.NavigateTo("/explore", forceLoad: true); return; }
         await ShowAsync(loaded);
     }
@@ -212,6 +224,9 @@ else
                 break;
             case SetupSteps.DateOfBirth:
                 Current = "dob";
+                break;
+            case SetupSteps.PrivacyNotice:
+                Current = "privacy";
                 break;
             case var step when SetupSteps.ProfileStep(step):
                 Current = "profile";
@@ -268,6 +283,15 @@ else
         busy = false;
         if (confirmed.Value is { Verified: true }) { (sentTo, code) = (null, null); await NextAsync(); return; }
         (result, message) = (Refused(confirmed.Code) ? "refused" : confirmed.Code ?? "failed", MemberText.PhoneProblem(confirmed.Code));
+    }
+
+    private async Task AcknowledgePrivacyAsync()
+    {
+        busy = true;
+        var saved = await Members.AcknowledgePrivacyNoticeAsync(PrivacyNoticeVersion.Current);
+        busy = false;
+        if (saved.Value is { Acknowledged: true }) { await NextAsync(); return; }
+        (result, message) = (saved.Code ?? "failed", "That didn't work. Reload the page and try again.");
     }
 
     private static bool Refused(string? problem) => problem is ProblemCodes.PhoneInUse or ProblemCodes.IdentifierRestricted;

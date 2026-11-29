@@ -42,6 +42,9 @@ public sealed class SessionEvidencePolicy(SessionEvidenceOptions options)
     public const string HardwareKey = "hwk";
     public const string EmailLink = "swoovr-email-link";
 
+    /// <summary>The longest a privileged session counts as fresh; the recent sign-in window (D481) never exceeds it.</summary>
+    public TimeSpan MaxAge => options.MaxAge;
+
     public SessionEvidence Evaluate(ValidatedSessionFacts? facts, DateTimeOffset now)
     {
         if (facts is null || string.IsNullOrWhiteSpace(facts.Subject) || facts.Realm == AccountRealm.Unknown)

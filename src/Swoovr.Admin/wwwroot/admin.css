@@ -723,6 +723,8 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .ad-pager { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .ad-trips { margin-top: 12px; }
 .ad-dl-inline { border-top: 1px solid var(--border); }
+/* Issue 693: inside a review's bordered box (the date of birth Correction row) the box is the edge; no second line. */
+.dob-scroll > .didit-decision .ad-dl-inline { border-top: 0; }
 .ad-dl dd.ad-act form { display: inline; margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 1100px) { .ad-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ad-form-row .ad-fieldset { grid-template-columns: 1fr 1fr; } }

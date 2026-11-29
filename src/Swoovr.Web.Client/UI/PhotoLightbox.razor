@@ -1,0 +1,115 @@
+@* Issues 676 and 685: one photo viewer for chat photos and shared albums, built on the issue 467 viewer (PersonPhotoViewer):
+   the photo large, ←/→ (keys, the buttons at its edges or a 40px swipe), a strip of thumbnails under it when there are
+   several, Escape or Close to leave (the caller returns focus to what opened it). An adult photo the member hasn't shown
+   yet stays blurred here too, with Show (D451/182.6), in the stage and in the strip. Keys stop here, so Escape closes only
+   this viewer when it sits inside a MemberDialog. Right-click and drag are blocked on the images (owner, 24 November 2026):
+   that only stops casual saving. *@
+<div class="ph-overlay ph-viewer lightbox" @onclick="CloseAsync" @onkeydown="KeyAsync" @onkeydown:stopPropagation="true" tabindex="-1" data-lightbox="@Kind" data-lightbox-photo="@Current.Id">
+    @* Focus sentinels keep Tab inside the viewer, as in MemberDialog. *@
+    <span tabindex="0" class="visually-hidden" data-focus-sentinel @onfocus="FocusCloseAsync"></span>
+    <div class="ph-viewer-panel lightbox-panel" role="dialog" aria-modal="true" aria-label="@AccessibleLabel" @onclick:stopPropagation="true">
+        <div class="ph-dialog-head lightbox-head">
+            <h2 tabindex="-1" @ref="heading" data-lightbox-title>@Label</h2>
+            <button type="button" class="ph-close" @ref="closeButton" @onclick="CloseAsync" aria-label="Close" data-lightbox-close>×</button>
+        </div>
+        <div class="ph-viewer-stage lightbox-stage" @ontouchstart="TouchStart" @ontouchend="TouchEndAsync" data-lightbox-stage>
+            <span class="lightbox-frame @(CurrentShown ? null : "is-blurred")" data-lightbox-explicit="@(Current.Explicit ? (CurrentShown ? "shown" : "hidden") : "none")">
+                <img class="lightbox-photo" src="@PhotoText.Web(Current.Link)" alt="@(CurrentShown ? Current.Alt : "Adult photo, hidden")" draggable="false"
+                     @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-lightbox-image="@Current.Id" />
+                @if (!CurrentShown)
+                {
+                    <button type="button" class="chat-explicit-show" @onclick="RevealAsync" data-lightbox-show><span class="chat-explicit-label">Adult content</span><span class="chat-explicit-action">Show</span></button>
+                }
+            </span>
+            @if (Photos.Count > 1)
+            {
+                <button type="button" class="ph-step ph-prev" disabled="@(Index <= 0)" @ref="prevButton" @onclick="() => StepAsync(-1, fromButton: true)" aria-label="Previous photo" data-lightbox-prev>‹</button>
+                <button type="button" class="ph-step ph-next" disabled="@(Index >= Photos.Count - 1)" @ref="nextButton" @onclick="() => StepAsync(1, fromButton: true)" aria-label="Next photo" data-lightbox-next>›</button>
+            }
+        </div>
+        @if (Photos.Count > 1)
+        {
+            <ul class="lightbox-thumbs" aria-label="All photos" data-lightbox-thumbs="@Photos.Count">
+                @for (var i = 0; i < Photos.Count; i++)
+                {
+                    var at = i; var photo = Photos[i];
+                    <li>
+                        <button type="button" class="lightbox-thumb @(at == Index ? "is-current" : null)" aria-label="@($"Photo {at + 1} of {Photos.Count}")" aria-current="@(at == Index ? "true" : null)"
+                                @onclick="() => GoAsync(at)" data-lightbox-thumb="@photo.Id">
+                            <img class="@(Shown(photo) ? null : "is-blurred")" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" draggable="false"
+                                 @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
+                        </button>
+                    </li>
+                }
+            </ul>
+        }
+        @if (Actions is not null)
+        {
+            <div class="lightbox-actions" data-lightbox-actions>@Actions(Current)</div>
+        }
+    </div>
+    <span tabindex="0" class="visually-hidden" data-focus-sentinel @onfocus="FocusCloseAsync"></span>
+</div>
+@code {
+    /// <summary>One photo: its id, its short-lived link, whether it's adult content and its alternative text once shown.</summary>
+    public sealed record Item(Guid Id, string Link, bool Explicit, string Alt);
+
+    /// <summary>The photos to step through, in order; at least one.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Item> Photos { get; set; } = [];
+    [Parameter] public int Index { get; set; }
+    [Parameter] public EventCallback<int> IndexChanged { get; set; }
+    /// <summary>What the photos are, for screen readers: "Photo from Sam", "Weekend".</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>A stable name for data-lightbox ("chat", "shared-album").</summary>
+    [Parameter] public string Kind { get; set; } = "photo";
+    /// <summary>Adult photos the member has shown (the caller's set, shared with its grid or thread).</summary>
+    [Parameter] public IReadOnlySet<Guid>? Revealed { get; set; }
+    /// <summary>Show on an adult photo: the caller adds it to Revealed.</summary>
+    [Parameter] public EventCallback<Guid> OnReveal { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    /// <summary>Optional buttons for the photo shown (for example Report).</summary>
+    [Parameter] public RenderFragment<Item>? Actions { get; set; }
+
+    private Item Current => Photos[Math.Clamp(Index, 0, Photos.Count - 1)];
+    private bool Shown(Item photo) => !photo.Explicit || Revealed?.Contains(photo.Id) == true;
+    private bool CurrentShown => Shown(Current);
+    private string Label => Photos.Count > 1 ? $"{Math.Clamp(Index, 0, Photos.Count - 1) + 1} of {Photos.Count}" : "Photo";
+    private string AccessibleLabel => Photos.Count > 1 ? $"{Name}, photo {Math.Clamp(Index, 0, Photos.Count - 1) + 1} of {Photos.Count}" : Name;
+    private ElementReference heading, closeButton, prevButton, nextButton;
+    private double? touchX;
+    /// <summary>A control that just went away (a step button disabled at an end, Show once used) would drop focus to the page.</summary>
+    private ElementReference? refocus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await FocusAsync(heading);
+        else if (refocus is { } target) { refocus = null; await FocusAsync(target); }
+    }
+    private static async Task FocusAsync(ElementReference element) { try { await element.FocusAsync(); } catch (InvalidOperationException) { } catch (JSException) { } }
+    private Task FocusCloseAsync() => FocusAsync(closeButton);
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+    private async Task RevealAsync() { refocus = heading; await OnReveal.InvokeAsync(Current.Id); }
+    private Task GoAsync(int at) => at == Index || at < 0 || at >= Photos.Count ? Task.CompletedTask : IndexChanged.InvokeAsync(at);
+    private async Task StepAsync(int by, bool fromButton = false)
+    {
+        var next = Index + by;
+        if (next < 0 || next >= Photos.Count) return;
+        if (fromButton && (next == 0 || next == Photos.Count - 1)) refocus = by < 0 ? nextButton : prevButton;
+        await IndexChanged.InvokeAsync(next);
+    }
+    private async Task KeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") await CloseAsync();
+        else if (e.Key == "ArrowLeft") await StepAsync(-1);
+        else if (e.Key == "ArrowRight") await StepAsync(1);
+    }
+    // A horizontal swipe of 40px or more steps; a tap or a vertical scroll does nothing.
+    private void TouchStart(TouchEventArgs e) => touchX = e.Touches.Length == 1 ? e.Touches[0].ClientX : null;
+    private async Task TouchEndAsync(TouchEventArgs e)
+    {
+        if (touchX is not { } start || e.ChangedTouches.Length == 0) return;
+        var moved = e.ChangedTouches[0].ClientX - start; touchX = null;
+        if (Math.Abs(moved) >= 40) await StepAsync(moved < 0 ? 1 : -1);
+    }
+}

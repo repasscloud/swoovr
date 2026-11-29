@@ -52,7 +52,7 @@ module.exports = async ({page, base, out}) => {
  await form.locator('textarea[name=purpose]').fill('Fictional layout acceptance review of time-limited access.');
  await form.locator('button[type=submit]').click();await page.waitForSelector('[data-result=ok]');checks++;
  check(await page.locator('[data-grant-capability="termination"][data-grant-active=yes]').count()===1,'SSR grant form retains real behaviour');
- for(const route of ['/','/accounts','/registry','/holds','/law-enforcement','/appeals','/media','/beta','/support','/contact-history','/security','/safety','/beta-scorecard','/code-reports','/dob-reviews','/disclosures']){
+ for(const route of ['/','/accounts','/registry','/holds','/law-enforcement','/appeals','/media','/beta','/support','/contact-history','/security','/safety','/beta-scorecard','/code-reports','/dob-reviews','/disclosures','/bots']){
   await page.goto(base+route);check(await page.locator('.admin-header').count()===1,'single header '+route);check((await page.locator('.admin-main').count())===1,'SSR shell '+route);
   await page.setViewportSize({width:390,height:844});check(await overflow(),'narrow reflow '+route);
  }
