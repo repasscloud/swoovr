@@ -67,7 +67,7 @@ public static class FavouriteEndpoints
                 var other = open.Person.Profile;
                 // The name the linked profile shows: that mode's alias, else the main name (as Explore and GET /api/profiles/{id}).
                 var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(aliases.GetValueOrDefault((other.AccountId, open.ShownMode)), other.DisplayName)!,
-                    ProfileEndpoints.Badges(other, order));
+                    ProfileEndpoints.Badges(other, order, now));
                 // D450: the thumbnail and age as the Connections rows show them, in the mode the profile opens in, in one batch.
                 if (faces.TryGetValue((other.AccountId, open.ShownMode), out var face)) person = person with { Photo = face.Photo, Age = face.Age };
                 // PR 605 review: the mode this row was drawn in comes first, so the name links to the profile the row shows.

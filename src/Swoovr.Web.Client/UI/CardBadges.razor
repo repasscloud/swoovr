@@ -1,21 +1,19 @@
-@* Issue 494 (D406): the badges on an Explore card, in a fixed order, with an explanation on hover, focus or tap. The button sits
-   above the card's link, so it explains the badges and everything else on the card opens the profile. *@
+@* Issue 494 (D406): the badges on an Explore card, in a fixed order. Issue 664 (owner): no hover text; the badges are one
+   button that opens the same "What badges mean" dialog as the profile page. The button sits above the card's link, so
+   selecting it never opens the profile, and everything else on the card does. The dialog itself is the page's, outside
+   the card, so the card's clipping and single-line rows never touch it. *@
 @if (shown.Count > 0)
 {
-    <button type="button" class="mc-badges" aria-expanded="@(open ? "true" : "false")" aria-describedby="@tip" aria-label="@("Badges: " + string.Join(", ", shown.Select(b => BadgeArtwork.Label(AccountText.BadgeKind(b.Badge)))))"
-            data-card-badges="@string.Join(" ", shown.Select(b => b.Badge))" @onclick="() => (open, dismissed) = (!open, open)" @onblur="Reset" @onmouseenter="() => dismissed = false" @onkeydown="Key">
-        @foreach (var badge in shown) { <Badge Kind="@AccountText.BadgeKind(badge.Badge)" /> }
+    <button type="button" class="mc-badges" @ref="button" aria-haspopup="dialog" aria-label="@("Badges: " + string.Join(", ", shown.Select(b => BadgeArtwork.Label(AccountText.BadgeKind(b.Badge)))))"
+            data-card-badges="@string.Join(" ", shown.Select(b => b.Badge))" @onclick="() => Opened.InvokeAsync(button)">
+        @foreach (var badge in shown) { <Badge Kind="@AccountText.BadgeKind(badge.Badge)" Tooltip="false" /> }
     </button>
-    <span class="mc-badge-tip@(open ? " is-open" : dismissed ? " is-dismissed" : "")" role="tooltip" id="@tip">
-        @foreach (var badge in shown) { <span><strong>@BadgeArtwork.Label(AccountText.BadgeKind(badge.Badge))</strong> @AccountText.BadgeMeaning(badge.Badge)</span> }
-    </span>
 }
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<BadgeView> Badges { get; set; } = [];
-    private readonly string tip = "badges-" + Guid.NewGuid().ToString("N")[..8];
+    /// <summary>Raised with this button, so the page opens the badges dialog and returns focus here when it closes.</summary>
+    [Parameter] public EventCallback<ElementReference> Opened { get; set; }
+    private ElementReference button;
     private IReadOnlyList<BadgeView> shown = [];
-    private bool open, dismissed;
     protected override void OnParametersSet() => shown = AccountText.CardBadges(Badges);
-    private void Reset() => (open, dismissed) = (false, false);
-    private void Key(KeyboardEventArgs e) { if (e.Key == "Escape") (open, dismissed) = (false, true); }
 }

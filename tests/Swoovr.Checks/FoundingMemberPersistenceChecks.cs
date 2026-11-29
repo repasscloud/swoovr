@@ -57,6 +57,13 @@ static class FoundingMemberPersistenceChecks
         check("a staff-only account can't be a founding member", (await Change(staffOnly, true)).Outcome == FoundingChangeOutcome.NotMember);
         check("an official bot can't be a founding member", (await Change(bot, true)).Outcome == FoundingChangeOutcome.Bot && !(await Read(bot)).FoundingMember);
         check("D130: a grant still needs ID or Photo verified", (await Change(unverified, true)).Outcome == FoundingChangeOutcome.NotEligible && (await Read(unverified)).FounderPlace is null);
+        // D469 (#656): a Photo Verified past its end no longer counts, before the retention run records it.
+        var lapsed = await Read(unverified);
+        (lapsed.PhotoStatus, lapsed.PhotoVerifiedUntil) = (VerificationStatus.Verified, now.AddMinutes(-1));
+        await db.SaveChangesAsync();
+        check("D469: an ended Photo Verified doesn't count for a staff grant", (await Change(unverified, true)).Outcome == FoundingChangeOutcome.NotEligible && (await Read(unverified)).FounderPlace is null);
+        (lapsed.PhotoStatus, lapsed.PhotoVerifiedUntil) = (VerificationStatus.NotStarted, null);
+        await db.SaveChangesAsync();
         check("refusals change nothing", !(await Read(member)).FoundingMember && !await db.VerificationOverrides.AnyAsync(o => o.Badge == VerificationBadge.Founding));
 
         var before = await db.FounderPlaces.MaxAsync(p => (int?)p.Place) ?? 0;
@@ -71,7 +78,7 @@ static class FoundingMemberPersistenceChecks
         var audit = await db.AuditEntries.Where(a => a.TargetId == member.ToString() && a.Action.StartsWith("founder.")).ToListAsync();
         check("the grant is audited with who and whom, never the reason", audit.Any(a => a.Action == "founder.granted" && a.ActorAccountId == admin && a.Detail == $"place:{granted.Place}")
             && audit.All(a => a.Detail is null || !a.Detail.Contains("Fictional", StringComparison.Ordinal)));
-        check("the badge shows through BadgePolicy", BadgePolicy.For(profile).Any(b => b.Badge == Badge.Founder));
+        check("the badge shows through BadgePolicy", BadgePolicy.For(profile, now).Any(b => b.Badge == Badge.Founder));
         var since = profile.FoundingSince;
 
         var again = await Change(member, true);
@@ -89,7 +96,7 @@ static class FoundingMemberPersistenceChecks
         check("a removal is audited and recorded with its reason, without an email", await db.AuditEntries.AnyAsync(a => a.Action == "founder.removed" && a.ActorAccountId == admin && a.TargetId == member.ToString())
             && await db.VerificationOverrides.AnyAsync(o => o.AccountId == member && o.Badge == VerificationBadge.Founding && !o.Applied && o.Note == "Fictional: granted to the wrong member in error.")
             && sink.Sent.Count == mails);
-        check("the badge leaves through BadgePolicy", BadgePolicy.For(profile).All(b => b.Badge != Badge.Founder));
+        check("the badge leaves through BadgePolicy", BadgePolicy.For(profile, now).All(b => b.Badge != Badge.Founder));
         check("removing again is a no-op", (await Change(member, false)).Outcome == FoundingChangeOutcome.Unchanged
             && await db.VerificationOverrides.CountAsync(o => o.AccountId == member && o.Badge == VerificationBadge.Founding) == 2);
 

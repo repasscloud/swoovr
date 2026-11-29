@@ -134,7 +134,7 @@ public static class AccountControlEndpoints
             return Results.Ok(new AccountContactView(MaskEmail(account.Email), MaskPhone(phone?.Number), phone?.VerifiedAt, account.CreatedAt, account.LastSeenAt));
         });
 
-        admin.MapGet("/accounts/{id:guid}/verification-state", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        admin.MapGet("/accounts/{id:guid}/verification-state", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
@@ -142,10 +142,12 @@ public static class AccountControlEndpoints
             var profile = await db.MemberProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AccountId == id, token);
             if (profile is null) return Results.NotFound();
             var history = await db.VerificationOverrides.Where(o => o.AccountId == id).OrderByDescending(o => o.At).Take(100).ToListAsync(token);
+            // D469 (#656): staff see a Photo Verified past its end as expired, as members do, before the retention run records it.
+            var photo = PhotoVerificationPolicy.Current(profile, clock.GetUtcNow()) || profile.PhotoStatus != VerificationStatus.Verified ? profile.PhotoStatus : VerificationStatus.Expired;
             // #665 (D471): a founding change's written reason is shown to Admins only; Support sees that it happened.
             var admin = current!.Allows(AccountRole.Admin);
             var founding = history.FirstOrDefault(o => o.Badge == VerificationBadge.Founding);
-            return Results.Ok(new VerificationStateView(Wire(profile.PhotoStatus), profile.PhotoManual, profile.PhotoCheckedAt, Wire(profile.IdStatus),
+            return Results.Ok(new VerificationStateView(Wire(photo), profile.PhotoManual, profile.PhotoCheckedAt, Wire(profile.IdStatus),
                 profile.IdManual, profile.IdCheckedAt, history.Select(o => new VerificationOverrideView(o.Id, Wire(o.Badge), o.Applied, o.ReasonCode, o.At, Wire(o.ByRole),
                     admin && o.Badge == VerificationBadge.Founding ? o.Note : null)).ToList(),
                 profile.FoundingMember, profile.FounderPlace, profile.FoundingSince, profile.FoundingMember && founding is { Applied: true }));
@@ -172,7 +174,7 @@ public static class AccountControlEndpoints
             var target = request.Apply ? VerificationStatus.Verified : VerificationStatus.NotStarted;
             if (badge == VerificationBadge.PhotoVerified)
             {
-                if ((profile.PhotoStatus == VerificationStatus.Verified) == request.Apply) return Problem(409, ProblemCodes.InvalidRequest, "Nothing to change.");
+                if (PhotoVerificationPolicy.Current(profile, now) == request.Apply) return Problem(409, ProblemCodes.InvalidRequest, "Nothing to change.");
                 (profile.PhotoStatus, profile.PhotoCheckedAt, profile.PhotoManual) = (target, now, request.Apply);
                 // PR 608/610 review: a manual award or a revoke replaces any photo-check award, so its matched photos (and
                 // their "Photo verified" dates) and its 12-month end go with it.

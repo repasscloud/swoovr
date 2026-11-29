@@ -45,7 +45,7 @@ static class VerificationChecks
         Expect(!IdVerificationPolicy.ReturnsAttempt(new IdVerificationAttempt { State = IdAttemptState.Expired, Started = true }), "an expired real attempt counts");
         Expect(!IdVerificationPolicy.ReturnsAttempt(new IdVerificationAttempt { State = IdAttemptState.Declined, Started = true }), "a decline counts");
         Expect(IdVerificationPolicy.StatusFor(IdAttemptState.Approved) == VerificationStatus.Verified && IdVerificationPolicy.StatusFor(IdAttemptState.InReview) == VerificationStatus.Pending, "public status");
-        Expect(BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Pending }).Count == 0, "a pending check shows no badge");
+        Expect(BadgePolicy.For(new MemberProfile { IdStatus = VerificationStatus.Pending }, DateTimeOffset.UnixEpoch).Count == 0, "a pending check shows no badge");
 
         // Age after approval and the gate (D127).
         Expect(IdVerificationPolicy.AgeAfterApproval(AgeStatus.NeedsVerification, true) == AgeStatus.Verified, "an adult result clears the flag");
@@ -128,12 +128,15 @@ static class VerificationChecks
 
         // Founders (D130).
         var eligible = new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified, AgeStatus = AgeStatus.Verified };
-        Expect(FounderEligibility.Meets(eligible, AccountStatus.Active), "profile set up and ID verified");
-        Expect(FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, PhotoStatus = VerificationStatus.Verified }, AccountStatus.Active), "photo verified also counts");
-        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1 }, AccountStatus.Active), "no verification");
-        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", IdStatus = VerificationStatus.Verified }, AccountStatus.Active), "no home city");
-        Expect(!FounderEligibility.Meets(eligible, AccountStatus.Locked), "locked accounts");
-        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified, Bot = true }, AccountStatus.Active), "bots");
+        Expect(FounderEligibility.Meets(eligible, AccountStatus.Active, DateTimeOffset.UnixEpoch), "profile set up and ID verified");
+        Expect(FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, PhotoStatus = VerificationStatus.Verified }, AccountStatus.Active, DateTimeOffset.UnixEpoch), "photo verified also counts");
+        var ended = DateTimeOffset.Parse("2026-11-29T00:00:00Z");
+        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, PhotoStatus = VerificationStatus.Verified, PhotoVerifiedUntil = ended },
+            AccountStatus.Active, ended), "D469: a Photo Verified past its end doesn't count, before retention records it");
+        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1 }, AccountStatus.Active, DateTimeOffset.UnixEpoch), "no verification");
+        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", IdStatus = VerificationStatus.Verified }, AccountStatus.Active, DateTimeOffset.UnixEpoch), "no home city");
+        Expect(!FounderEligibility.Meets(eligible, AccountStatus.Locked, DateTimeOffset.UnixEpoch), "locked accounts");
+        Expect(!FounderEligibility.Meets(new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified, Bot = true }, AccountStatus.Active, DateTimeOffset.UnixEpoch), "bots");
         var t0 = DateTimeOffset.Parse("2026-10-25T00:00:00Z");
         var stamp = new MemberProfile { DisplayName = "A", HomeGeoNameId = 1, IdStatus = VerificationStatus.Verified };
         Expect(FounderEligibility.Stamp(stamp, AccountStatus.Active, t0) && !FounderEligibility.Stamp(stamp, AccountStatus.Active, t0.AddDays(1)) && stamp.FounderEligibleAt == t0, "eligibility time never moves");

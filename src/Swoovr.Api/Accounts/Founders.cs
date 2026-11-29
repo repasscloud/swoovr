@@ -131,7 +131,8 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
             await db.SaveChangesAsync(cancellationToken);
             return new(FoundingChangeOutcome.Removed, false, profile.FounderPlace);
         }
-        if (profile.IdStatus != VerificationStatus.Verified && profile.PhotoStatus != VerificationStatus.Verified) return new(FoundingChangeOutcome.NotEligible);
+        // D130, D469: a staff grant still needs ID or a current Photo Verified (one past its end doesn't count).
+        if (profile.IdStatus != VerificationStatus.Verified && !PhotoVerificationPolicy.Current(profile, now)) return new(FoundingChangeOutcome.NotEligible);
         if (CurrentVersion is not { } version) return new(FoundingChangeOutcome.NotConfigured);
         if (account.Email is null) return new(FoundingChangeOutcome.NoVerifiedEmail);
         if (profile.FounderPlace is { } place)
@@ -175,7 +176,8 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
         var unstamped = await (from p in db.MemberProfiles
                                join a in db.Accounts on p.AccountId equals a.Id
                                where a.Realm == AccountRealm.Members && p.FounderEligibleAt == null && p.FounderPlace == null
-                                     && (p.IdStatus == VerificationStatus.Verified || p.PhotoStatus == VerificationStatus.Verified)
+                                     && (p.IdStatus == VerificationStatus.Verified
+                                         || p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil == null || p.PhotoVerifiedUntil > now))
                                select new { Profile = p, a.Status }).ToListAsync(cancellationToken);
         foreach (var row in unstamped.Where(r => FounderEligibility.Stamp(r.Profile, r.Status, now)))
         {
@@ -192,7 +194,7 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
                                where a.Realm == AccountRealm.Members && p.FounderEligibleAt != null && p.FounderPlace == null
                                select new { Profile = p, Account = a }).ToListAsync(cancellationToken);
             var order = FounderEligibility.Allocate(queue.Select(q => (q.Profile.AccountId, q.Profile.FounderEligibleAt!.Value,
-                FounderEligibility.Meets(q.Profile, q.Account.Status), q.Profile.FoundingMember)), taken);
+                FounderEligibility.Meets(q.Profile, q.Account.Status, now), q.Profile.FoundingMember)), taken);
             foreach (var id in order)
             {
                 var row = queue.Single(q => q.Profile.AccountId == id);

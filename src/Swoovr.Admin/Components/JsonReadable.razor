@@ -1,0 +1,50 @@
+@using System.Text.Json.Nodes
+@* Issue 666 (owner): stored JSON (case evidence, profile versions) shown as a readable page first, for staff who don't read
+   JSON: labelled fields, lists, small tables, Yes/No and formatted dates. "Show JSON" keeps the raw text one click away.
+   Text that isn't a JSON object or array is shown as it is. Everything is encoded by Razor; nothing here is markup. *@
+@if (JsonReadableText.IsStructured(node))
+{
+    <div class="json-readable" data-json-readable>@Node(node, 0)</div>
+    <details class="json-raw" data-json-raw>
+        <summary>Show JSON</summary>
+        <pre>@Json</pre>
+    </details>
+}
+else
+{
+    <pre data-json-text>@Json</pre>
+}
+@code {
+    [Parameter, EditorRequired] public string? Json { get; set; }
+    private JsonNode? node;
+    private const int MaxDepth = 12;
+    protected override void OnParametersSet() => node = JsonReadableText.Parse(Json);
+
+    private RenderFragment Node(JsonNode? value, int depth) => value switch
+    {
+        _ when depth > MaxDepth => @<span class="json-value">@value?.ToJsonString()</span>,
+        JsonObject o => Object(o, depth),
+        JsonArray a => Array(a, depth),
+        _ => @<span class="json-value">@JsonReadableText.Value(value)</span>,
+    };
+
+    private RenderFragment Object(JsonObject o, int depth) =>
+        @<dl class="json-fields">
+            @if (o.Count == 0) { <dd>@JsonReadableText.Empty</dd> }
+            @foreach (var (key, child) in o)
+            {
+                <div class="json-field"><dt>@JsonReadableText.Humanise(key)</dt><dd>@Node(child, depth + 1)</dd></div>
+            }
+        </dl>;
+
+    private RenderFragment Array(JsonArray a, int depth)
+    {
+        if (a.Count == 0) return @<span class="json-value">@JsonReadableText.Empty</span>;
+        if (JsonReadableText.TableColumns(a) is { } columns)
+            return @<div class="json-table"><table>
+                <thead><tr>@foreach (var c in columns) { <th scope="col">@JsonReadableText.Humanise(c)</th> }</tr></thead>
+                <tbody>@foreach (var row in a) { <tr>@foreach (var c in columns) { <td>@JsonReadableText.Value(((JsonObject)row!)[c])</td> }</tr> }</tbody>
+            </table></div>;
+        return @<ul class="json-list">@foreach (var item in a) { <li>@Node(item, depth + 1)</li> }</ul>;
+    }
+}
