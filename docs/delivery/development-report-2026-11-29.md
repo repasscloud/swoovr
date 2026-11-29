@@ -160,10 +160,10 @@ Independent of the stack (any order):
 ## End of session
 
 - **Start:** 0 open PRs and 87 open issues.
-- **End:** 22 open PRs, all with base `main`, none merged.
+- **End:** 19 open PRs, all with base `main`, none merged.
 - **Issues closed with evidence:** #609, #500, #476, #571, #91.
 - **Issues these PRs close on merge:**
-  - #637, #638, #639, #640, #641, #642, #644, #650's #373
+  - #373, #637, #638, #639, #640, #641, #642, #644
   - #654, #664, #665, #666, #668, #669, #670
   - #450, #653, #451 (with #659)
 - **Release:** after merging, cut v1.3.16 with `./scripts/update-release.sh 1.3.16`.
