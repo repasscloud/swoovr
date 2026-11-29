@@ -364,6 +364,66 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("account_locks");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.AlbumRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Answer")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("answer");
+
+                    b.Property<DateTimeOffset?>("AnsweredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("answered_at");
+
+                    b.Property<Guid>("AskerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("asker_account_id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<Guid>("OwnerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_account_id");
+
+                    b.Property<Guid>("PairHigh")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pair_high");
+
+                    b.Property<Guid>("PairLow")
+                        .HasColumnType("uuid")
+                        .HasColumnName("pair_low");
+
+                    b.HasKey("Id")
+                        .HasName("pk_album_requests");
+
+                    b.HasIndex("ConversationId")
+                        .HasDatabaseName("ix_album_requests_conversation_id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_album_requests_message_id");
+
+                    b.HasIndex("PairLow", "PairHigh", "CreatedAt")
+                        .HasDatabaseName("ix_album_requests_pair_low_pair_high_created_at");
+
+                    b.ToTable("album_requests");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.AlbumShare", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9947,6 +10007,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_account_locks_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.AlbumRequest", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_requests_conversations_conversation_id");
+
+                    b.HasOne("Swoovr.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_requests_messages_message_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.AlbumShare", b =>

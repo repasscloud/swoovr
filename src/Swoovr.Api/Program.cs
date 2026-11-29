@@ -154,6 +154,7 @@ Swoovr.Api.Connections.MessagingEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapMeetups(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapLocations(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumShares(app);
+Swoovr.Api.Connections.MessagingEndpoints.MapAlbumRequests(app);
 Swoovr.Api.Profiles.ProfileAttributeEndpoints.Map(app);
 Swoovr.Api.Profiles.RestrictedDetailEndpoints.Map(app);
 Swoovr.Api.Verification.VerificationEndpoints.Map(app);

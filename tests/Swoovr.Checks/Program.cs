@@ -80,6 +80,7 @@ PhotoGuardChecks.Run();
 ArrivalChecks.Run();
 MessagingChecks.Run();
 ChatLocationChecks.Run();
+AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 RestrictedDetailChecks.Run();
 SessionRetirementChecks.Run();

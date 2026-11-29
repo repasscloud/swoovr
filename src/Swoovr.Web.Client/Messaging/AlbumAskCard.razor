@@ -1,0 +1,27 @@
+@* D479 (Issue 569): "Ask to see albums". The album owner gets Share an album (the D470 "From an album" dialog) and Not now
+   while it's open; the asker's card always reads the same, so they're never told how it was answered. *@
+<div class="location-card" data-album-request="@Card.Id" data-album-request-pending="@(Card.Pending ? "true" : "false")">
+    <p class="meetup-kicker"><Icon Name="lock" Size="14" />Albums</p>
+    @if (Mine)
+    {
+        <p class="meetup-line" data-album-request-text="asked">You asked to see their albums.</p>
+    }
+    else
+    {
+        <p class="meetup-title" data-album-request-text="received">Asked to see your albums</p>
+        @if (Card.Pending)
+        {
+            <div class="meetup-actions">
+                <button type="button" class="button meetup-button" disabled="@Busy" @onclick="() => Share.InvokeAsync()" data-album-request-share>Share an album</button>
+                <button type="button" class="button button-secondary meetup-button" disabled="@Busy" @onclick="() => NotNow.InvokeAsync()" data-album-request-not-now>Not now</button>
+            </div>
+        }
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public AlbumRequestCard Card { get; set; } = default!;
+    [Parameter] public bool Mine { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback Share { get; set; }
+    [Parameter] public EventCallback NotNow { get; set; }
+}

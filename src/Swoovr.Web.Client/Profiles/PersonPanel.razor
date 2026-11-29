@@ -127,6 +127,9 @@
                         @if (AnyConnected)
                         {
                             <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Connect)" data-manage-connection="@MenuConnectState"><Icon Name="users" Size="16" />@MenuConnectLabel</button></li>
+                            @* D479 (Issue 569): connected in a mode an album could be shared in (any mode shown here). The API decides
+                               again, and never says whether they have albums. *@
+                            <li><button type="button" class="safety-menu-item" disabled="@busy" @onclick="AskAlbumsAsync" data-ask-albums><Icon Name="lock" Size="16" />Ask to see albums</button></li>
                         }
                     </ul>
                 }
@@ -540,6 +543,25 @@
             (messageStatus, messageError) = ("failed", "You can message people you're connected with.");
             await ReloadAsync(); // the connection may have ended since the page loaded; the buttons follow
         }
+    }
+
+    // D479: one request per pair per 30 days; a refusal never says how an earlier one was answered.
+    private async Task AskAlbumsAsync()
+    {
+        safetyOpen = false;
+        busy = true;
+        var result = await Members.AskToSeeAlbumsAsync(Id);
+        busy = false;
+        (messageStatus, messageError) = result.Ok ? ("album-request-sent", "Request sent.") : (result.Code ?? "failed", result.Code switch
+        {
+            ProblemCodes.AlbumRequestLimit => "You can't ask to see albums again yet.",
+            ProblemCodes.UnansweredLimit => MessageText.AwaitingReply,
+            ProblemCodes.Restricted => "You can't send messages right now.",
+            ProblemCodes.TooManyRequests => "That's a lot of messages. Slow down a little.",
+            ProblemCodes.ArrivalRequired => "You can reply, or write first once you've confirmed you've arrived.",
+            _ => "You can ask people you're connected with.",
+        });
+        if (!result.Ok && result.Code == ProblemCodes.NotAvailable) await ReloadAsync();
     }
 
     private async Task BlockAsync()

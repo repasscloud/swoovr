@@ -317,6 +317,14 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<int> StopAlbumShareAsync(Guid shareId, CancellationToken token = default) =>
         StatusAsync(new HttpRequestMessage(HttpMethod.Post, $"api/album-shares/{shareId}/stop"), token);
 
+    /// <summary>D479 (#569): ask a connected member to see their albums (a card in our chat). Returns my card.</summary>
+    public Task<ApiResult<MessageView>> AskToSeeAlbumsAsync(Guid personId, CancellationToken token = default) =>
+        SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/people/{personId}/album-request"), token);
+
+    /// <summary>D479: Not now, on a request to see my albums. The asker isn't told.</summary>
+    public Task<ApiResult<MessageView>> AlbumRequestNotNowAsync(Guid requestId, CancellationToken token = default) =>
+        SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/album-requests/{requestId}/not-now"), token);
+
     /// <summary>D466: my albums I may send from in this chat.</summary>
     public Task<ApiResult<List<ChatAlbumOption>>> ChatAlbumsAsync(Guid conversationId, CancellationToken token = default) =>
         SendAsync<List<ChatAlbumOption>>(new HttpRequestMessage(HttpMethod.Get, $"api/conversations/{conversationId}/albums"), token);

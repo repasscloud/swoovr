@@ -131,6 +131,7 @@ public static partial class MessagingEndpoints
             // Issue 545: each meet-up card with its current state.
             var meetups = await MeetupsForAsync(db, conversation, page, me, now, cancellationToken);
             var albums = await AlbumCardsAsync(db, page, me, cancellationToken); // D470
+            var albumRequests = await AlbumRequestCardsAsync(db, page, me, conversation.ClosedAt is null, cancellationToken); // D479
             // D423 (182.4): their explicit photos load only while this member may receive them now, in an open conversation.
             var otherId = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
             // D466: a photo sent from an album is checked with its album (still the sender's, still in the mode the switch is on for).
@@ -146,7 +147,8 @@ public static partial class MessagingEndpoints
             return Results.Ok(new MessagePage(page.Select(m =>
                 {
                     var item = media.GetValueOrDefault(m.MediaId ?? Guid.Empty);
-                    return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item), albums.GetValueOrDefault(m.Id));
+                    return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item), albums.GetValueOrDefault(m.Id),
+                        albumRequests.GetValueOrDefault(m.Id));
                 }).ToList(),
                 rows.Count > MessagingPolicy.PageSize, page.LastOrDefault()?.SentAt, firstUnread));
         });
@@ -585,8 +587,9 @@ public static partial class MessagingEndpoints
     /// <param name="explicitAllowed">D423: the caller checked <see cref="ExplicitChat.AllowedAsync"/> for this viewer as the
     /// recipient now; without it an explicit photo gets no link for them (the sender always sees their own).</param>
     /// <param name="album">D470: an "album" message's card for this viewer (<see cref="AlbumCardsAsync"/>).</param>
+    /// <param name="albumRequest">D479: an "albumRequest" message's card for this viewer (<see cref="AlbumRequestCardsAsync"/>).</param>
     public static MessageView View(Message message, Guid viewer, DateTimeOffset now, MediaItem? media = null, Media.MediaLinks? links = null, MeetupView? meetup = null,
-        bool explicitAllowed = false, SharedAlbumCard? album = null)
+        bool explicitAllowed = false, SharedAlbumCard? album = null, AlbumRequestCard? albumRequest = null)
     {
         // PR 583 review: removing a meet-up's note keeps its card and controls (the note reads "Removed by Swoovr."), so the plan
         // can still be answered and never blocks the chat's next invitation.
@@ -614,7 +617,8 @@ public static partial class MessagingEndpoints
         return new(message.Id, message.ConversationId, message.SenderAccountId == viewer, Wire(message.Kind), text, message.SentAt,
             MessagingPolicy.MayDeleteForBoth(message, viewer, now), message.DeletedAt is not null, photo, state, meetup, explicitPhoto ? true : null,
             place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label),
-            message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null);
+            message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null,
+            message.Kind == MessageKind.AlbumRequest && message.DeletedAt is null ? albumRequest ?? new AlbumRequestCard(Guid.Empty, false) : null);
     }
 
     private static async Task<Dictionary<Guid, MediaItem>> MediaForAsync(SwoovrDbContext db, IEnumerable<Message> messages, CancellationToken cancellationToken)

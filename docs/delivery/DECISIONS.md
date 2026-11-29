@@ -2230,7 +2230,12 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - The album owner gets a chat card with **Share an album** (the D470 flow) and **Not now**; the asker isn't told when it's declined (202.2 A).
 - One request per pair per 30 days.
 - The explicit gate is unchanged (202.3 A): sharing still follows D466/D470.
-- **Build (DEFAULT):** filled in by the build PR.
+- **Build (DEFAULT):** an **albumRequest** message (`MessageKind.AlbumRequest`, no text) and a row in `album_requests` (migration `AlbumRequests`: pair, asker, owner, chat, card message, created, answered time and answer `shared`/`not-now`; it goes with the chat or the card).
+  - **Asking:** **Ask to see albums** sits in the ⋯ menu beside the connection row whenever the two are connected (`POST /api/people/{publicId}/album-request`). The server decides again: connected now in any available mode (an album can be assigned to any of them), no block, not oneself; never whether the owner has albums. It starts the chat if there's none yet (the earliest such mode, as Message does) and has every send rule of a message (restrictions, bots, travellers before arrival, the rate and the unanswered limit). The profile says "Request sent." and stays put.
+  - **30 days:** per pair, whichever of the two asked and however it was answered; refused with a neutral 409 `album-request-limit` ("You can't ask to see albums again yet."), checked under the chat's lock so two asks can't both pass.
+  - **The card:** the owner sees "Asked to see your albums" with **Share an album** (opens the D470 From an album dialog; sharing any album in that chat answers their open requests there) and **Not now** (`POST /api/album-requests/{id}/not-now`, owner only, pushed to the owner only). The buttons go once answered, or when the chat ends or a block closes it. The asker's card always reads "You asked to see their albums." and never changes, so nothing tells them it was declined.
+  - **Message rules:** a request isn't a reply and doesn't count towards the unanswered limit; it can't be deleted for both (Hide for me still works); it counts as unread and notifies the owner as "Asked to see your albums". Nothing to screen, so text-harm screening and content removal don't list it; reports keep it as an `albumRequest` message.
+  - **Account data:** the export lists `albumRequests` both ways (sent ones without their answer); deleting an account deletes the requests it made or received.
 
 ### D480 — ID Verified isn't shown while its name or date of birth is under review (#693, 29 November 2026)
 
