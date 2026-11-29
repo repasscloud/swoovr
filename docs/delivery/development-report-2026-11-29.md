@@ -96,8 +96,9 @@ Independent of the stack (any order):
 | #667 `feature/543-albums-in-chat` | #543, #431 §4–5, #653 parts 1, 2, 4 (D466) | open | `check.sh` 0 (906 persistence cases). Suites: `chat-albums` (57), `chat-library` (20), `explicit-chat` (53). DB trigger guards the inherited rating |
 | #672 `feature/653-album-share` | #653 part 3 (D470) | open | `check.sh` 0 (932 persistence cases); `chat-albums` (98). Screenshots checked |
 | #671 `fix/656-photo-verified-expiry` | #656 (D469) | open | `check.sh` 0; `photo-verified` (79); `badges` new checks pass (its pre-D436 layout lines are fixed by #652) |
-| PR `fix/664-666-…` | #664, #666 | in progress | — |
-| PR `feature/665-grant-founding-member` | #665 (D471) | in progress | — |
+| #673 `fix/664-666-badges-and-readable-evidence` | #664, #666 | open | `badges` (129), `explore-cards` (104), `location-privacy` (42); JSON helper checks (19). Screenshots checked |
+| #674 `feature/665-grant-founding-member` | #665 (D471) | open | `check.sh` 0, 884 persistence cases (28 new). Suites: `founding-member` (20), `didit` (381), `deletion` (123). **Not run:** `accounts` (stale on main at lines 31/185) |
+| #675 `fix/668-670-notices-and-evidence` | #668, #669, #670 | open | `button-widths` (57), `location-privacy` (37). Screenshots checked |
 
 **Stack top verification** (#667, containing #648 → #652 → #649 → #650 → #655 → #661):
 - `check.sh` exit 0, 909 persistence cases.
@@ -111,13 +112,15 @@ Independent of the stack (any order):
 - #661: imperial feet and inches drafts.
 - Duplicates on #650, #655, #661 and #662 answered.
 
-**Questions for you:** Q196–Q201 are recorded in QUESTIONS.md and linked from #657, #663, #658, #656, #376 and #653.
+**Questions for you:** Q196–Q202 are recorded in QUESTIONS.md and linked from #657, #663, #658, #656, #376, #653 and #569.
+
+**Suite overlap at merge:** #652, #671 and #673 each update the same two stale lines in `tests/profiles/badges.browser.cjs`: the profile key list, and the pre-D436 badge placement. Whichever merges second needs a trivial conflict fix.
 
 ### Merge order
 1. #645 (docs)
 2. #648 → #652 → #649 → #650 → #655 → #661 → #667 → #672. Each is built on the one before; all have base `main`. #662 sits on #661.
-3. #651 (D467), #671 (D469) and #665 (D471) also append to DECISIONS.md. They may need a trivial rebase.
-4. Independent, any order: #646, #647, #659, #660.
+3. #651 (D467), #671 (D469) and #674 (D471) also append to DECISIONS.md. They may need a trivial rebase.
+4. Independent, any order: #646, #647, #659, #660, #673, #675.
 
 **Migrations (in stack order):**
 1. `TextScreeningSources` (#649)
@@ -153,3 +156,22 @@ Independent of the stack (any order):
   - #569 album requests (after #543 slice 2, plus a question on the request flow).
   - #86 reporter attachments (waits on #85).
   - The deferred Backlog milestone.
+
+## End of session
+
+- **Start:** 0 open PRs and 87 open issues.
+- **End:** 22 open PRs, all with base `main`, none merged.
+- **Issues closed with evidence:** #609, #500, #476, #571, #91.
+- **Issues these PRs close on merge:**
+  - #637, #638, #639, #640, #641, #642, #644, #650's #373
+  - #654, #664, #665, #666, #668, #669, #670
+  - #450, #653, #451 (with #659)
+- **Release:** after merging, cut v1.3.16 with `./scripts/update-release.sh 1.3.16`.
+  - Migrations run in stack order (above).
+  - #651 needs the operator step described in its PR.
+- **Not done (owner):** Q196–Q202, #440 (UAT session), #595 (marketing repo), and the ops and hosting issues (#396, #313, #298, #230, #119, #92, #88, #89).
+- **Not done (later):**
+  - #449 voice intro;
+  - the plan-lapse part of #656;
+  - #86 attachments (waits on #85);
+  - the deferred Backlog.
