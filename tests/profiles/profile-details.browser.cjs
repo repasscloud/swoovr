@@ -146,8 +146,20 @@ const ADELAIDE = 2078025;
     ({ context, page } = await signIn('ben', { width: 390, height: 844 }));
     await page.goto(`${web}/people/${pid.ana}?mode=dating`);
     await page.waitForSelector('[data-person-more]', { timeout: 20000 });
-    const shown = await page.locator('[data-person-detail]').evaluateAll(es => es.map(e => [e.dataset.personDetail, e.querySelector('dd').textContent]));
-    assert.deepEqual(shown, [['height', '183 cm (6′0″)'], ['alcohol', 'Socially'], ['relationship-status', 'Single'], ['interests', 'Hiking, Travel']], 'published details, grouped, once each: ' + JSON.stringify(shown)); pass();
+    // Issue 638 (D462): height is a key fact beside the name; each other detail once, in its card; interests are chips.
+    const shown = await page.locator('dl [data-person-detail]').evaluateAll(es => es.map(e => [e.dataset.personDetail, e.querySelector('dd').textContent]));
+    assert.deepEqual(shown, [['relationship-status', 'Single'], ['alcohol', 'Socially']], 'published details, in card order, once each: ' + JSON.stringify(shown)); pass();
+    assert.equal((await page.textContent('[data-person-basics] [data-basic=height] dd')).trim(), '183 cm (6′0″)'); pass();
+    // At 390 px each card folds behind its heading, the first two open; the third opens on a tap.
+    assert.deepEqual(await page.locator('[data-section-toggle]').evaluateAll(es => es.map(e => e.dataset.sectionToggle + ':' + e.getAttribute('aria-expanded'))),
+      ['relationships:true', 'lifestyle:true', 'interests:false', 'modes:false'], 'the shown modes card last'); pass();
+    assert.equal(await page.isVisible('[data-person-detail=interests]'), false); pass();
+    await page.click('[data-section-toggle=interests]');
+    await page.waitForSelector('[data-section-toggle=interests][aria-expanded=true]');
+    assert.deepEqual(await page.locator('[data-person-section=interests] [data-person-detail=interests] .chip').allInnerTexts(), ['Hiking', 'Travel']); pass();
+    assert.deepEqual(await page.locator('[data-person-section]').evaluateAll(es => es.map(e => e.dataset.personSection)), ['relationships', 'lifestyle', 'interests', 'modes'], 'one card per populated category, empty ones hidden, then the shown modes'); pass();
+    // Decorative outline icons; the heading text is the accessible name.
+    assert.ok(await page.locator('[data-person-section] h2 svg').evaluateAll(es => es.length > 0 && es.every(s => s.getAttribute('aria-hidden') === 'true'))); pass();
     assert.ok(!(await page.textContent('[data-person-more]')).includes('Never'), 'unpublished smoking never shown'); pass();
     assert.equal((await page.textContent('[data-shared-interests]')).trim(), 'You both like hiking and travel', 'D459'); pass();
     assert.equal(await page.locator('[data-person-travel]').count(), 0, 'no trip, no Travel card'); pass();

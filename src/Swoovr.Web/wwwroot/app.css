@@ -912,21 +912,35 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* PR 471 review: the report form in a dialog spaces its fields like the page form (they touched: .stack is only a grid in .account-section). */
 .report-in-dialog .stack { display: grid; gap: 12px; margin-top: 8px; }
 
-/* Issue 447: the member profile layout. One column on a phone; gallery beside the details from 760px. The lead photo
-   spans the gallery and the rest sit three to a row, so nothing scrolls sideways. */
+/* Issue 638 (D462): the member profile. A hero (the main photo with at most four equal slots under it, beside the name,
+   actions, About me, key facts and "Looking for"), then the details as small cards across the full width. One column on
+   a phone, where the cards fold; nothing scrolls sideways. */
+.profile-page { max-width: 1120px; }
 .person-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 0 0; color: var(--muted); font: var(--type-body); }
 .person-facts-distance { display: inline-flex; align-items: center; gap: 3px; }
-.person-layout-447 { display: grid; gap: 24px; align-items: start; }
-.person-gallery-col, .person-details-col { min-width: 0; }
-.person-details-col { display: flex; flex-direction: column; gap: 16px; }
-.person-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.person-hero { display: grid; gap: 20px; align-items: start; margin-top: 8px; }
+.person-gallery-col, .person-header { min-width: 0; }
+.person-hero.is-solo > .person-gallery-col { display: none; }
+.person-gallery { display: grid; gap: 8px; }
 .person-gallery .person-photo { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; }
-.person-gallery .person-photo-lead { grid-column: 1 / -1; aspect-ratio: 4 / 5; border-radius: 14px; }
-.person-gallery .person-text-picture { grid-column: 1 / -1; }
-/* Issue 467: each gallery photo is a button that opens the photo viewer; the lead one spans the gallery. */
-.person-photo-open { display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; cursor: zoom-in; }
-.person-photo-open.is-lead { grid-column: 1 / -1; border-radius: 14px; }
+.person-gallery .person-photo-lead { border-radius: 16px; }
+.person-lead { position: relative; }
+.person-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* Issue 467: each gallery photo is a button that opens the photo viewer. */
+.person-photo-open { position: relative; display: block; width: 100%; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; cursor: zoom-in; overflow: hidden; }
+.person-photo-open.is-lead { border-radius: 16px; }
 .person-photo-open:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+/* Issue 638: the main photo's previous/next and its position, on the photo. */
+.person-lead-step { position: absolute; top: 50%; display: grid; place-items: center; width: 44px; height: 44px; margin-top: -22px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface); color: var(--text); cursor: pointer; }
+.person-lead-step.is-prev { left: 10px; }
+.person-lead-step.is-next { right: 10px; }
+.person-lead-step:hover { border-color: var(--text); }
+.person-lead-step:focus-visible { outline: 3px solid var(--text); outline-offset: 1px; }
+.person-lead-count { position: absolute; top: 10px; right: 10px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); color: var(--text); font: var(--type-chip); pointer-events: none; }
+/* Issue 638: the fourth slot from five photos: photo #5 dimmed under "+N more". */
+.person-photo-more .person-photo { filter: blur(2px); transform: scale(1.06); }
+.person-photo-more-label { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 58%, transparent); color: var(--onPrimary); font: 700 1rem/1.2 var(--font); }
+.person-photo-more:hover .person-photo-more-label { background: color-mix(in srgb, var(--primary) 70%, transparent); }
 .person-viewer .ph-viewer-stage { min-height: min(60vh, 520px); }
 .person-viewer-photo { display: block; max-width: 100%; max-height: min(76vh, 760px); object-fit: contain; }
 .person-viewer .ph-viewer-actions .button { justify-content: center; gap: 8px; }
@@ -934,26 +948,22 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* Issue 467 (owner): profile, viewer, chat and Explore photos can't be dragged, selected or long-pressed to save. This only
    stops casual saving; screenshots still work and the short-lived signed links (D203) remain the real protection. */
 [data-photo-guard] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-user-drag: none; }
-.person-card { margin: 0; }
-.person-card h2 { margin-top: 0; }
-.person-subhead { margin: 14px 0 6px; color: var(--muted); font: 600 .8125rem/1.3 var(--font); text-transform: uppercase; letter-spacing: .04em; }
-.person-card h2 + .person-subhead, .person-card h2 + .person-mode .person-subhead { margin-top: 4px; }
-.person-mode + .person-mode { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-.person-mode-name, .person-mode-fact { margin: 0 0 8px; }
-@media (min-width: 760px) {
-  .person-layout-447 { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 32px; }
-  /* Issue 568: on a wide screen the lead photo no longer dominates the page. */
-  .person-gallery .person-photo-lead { aspect-ratio: auto; height: min(440px, 60vh); }
-}
-/* Issue 568: the profile v2 header card, The basics, the mode cards and the menu button. */
+/* The header beside the photo: name, facts, actions, About me, key facts, Looking for. */
 .person-page-head { margin-bottom: 20px; }
-.person-header { display: grid; gap: 6px; margin: 8px 0 0; padding: 20px; }
+.person-header { display: grid; gap: 6px; align-content: start; }
 .person-header .person-facts { margin: 0; }
 .person-distance { gap: 4px; font: var(--type-small); }
 .person-online { margin: 0 2px; }
-.person-standing { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 0; font: var(--type-small); }
-.person-standing-item { display: inline-flex; align-items: center; gap: 5px; }
-.person-header .person-action-bar { margin: 10px 0 0; }
+.person-header .person-action-bar { margin: 10px 0 4px; }
+.person-hero-block { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.person-hero-title { margin: 0 0 6px; font: var(--type-section); }
+.person-hero-block .person-about { margin: 0; }
+.person-hero-block .chip-row { margin: 0; }
+.person-keyfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); margin: 10px 0 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: hidden; }
+.person-keyfacts > div { min-width: 0; padding: 10px 14px; }
+.person-keyfacts > div + div { border-left: 1px solid var(--border); }
+.person-keyfacts dt { color: var(--muted); font: var(--type-small); }
+.person-keyfacts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .person-action-bar .person-action { display: inline-flex; align-items: center; gap: 8px; }
 .person-more { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
 .person-more:hover { border-color: var(--text); }
@@ -966,28 +976,62 @@ body:has(.public-layout) { padding-bottom: 0; }
 .favourite-star[aria-pressed=true] svg { fill: var(--favourite); }
 .person-header .safety-menu-list { left: 0; right: auto; }
 .safety-menu-item .icon { margin-right: 8px; }
+/* Issue 638: the cards under the hero, filling the width in columns; each keeps together. */
+.person-sections { column-width: 300px; column-gap: 16px; }
+.person-sections > .person-cat { break-inside: avoid; margin: 0 0 16px; }
+.person-card { margin: 0; }
+.person-card h2 { margin-top: 0; }
+.person-cat-head { margin: 0 0 10px; font: var(--type-section); }
+.person-cat-title, .person-cat-toggle { display: flex; align-items: center; gap: 10px; }
+.person-cat-title .icon, .person-cat-toggle .icon { color: var(--muted); }
+.person-cat-toggle { display: none; width: 100%; min-height: 44px; margin: -10px 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.person-cat-toggle > span { flex: 1 1 auto; }
+.person-cat-toggle:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; border-radius: 8px; }
+.person-cat-toggle[aria-expanded=true] > .icon:last-child { transform: rotate(180deg); }
+.person-subhead { margin: 14px 0 6px; color: var(--muted); font: 600 .8125rem/1.3 var(--font); text-transform: uppercase; letter-spacing: .04em; }
+.person-mode + .person-mode { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.person-mode-name, .person-mode-fact { margin: 0 0 8px; }
 /* Issue 452 (D459): interests both members chose and show; plain text, no score. */
 .person-shared { display: flex; align-items: center; gap: 8px; margin: 0; font: var(--type-body); }
+.person-cat .person-shared { margin-bottom: 10px; }
+.person-cat .person-trip { margin: 10px 0 0; }
+.person-interests { margin: 0; }
 .person-basics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 12px 24px; margin: 0; }
 .person-basics dt { color: var(--muted); font: var(--type-small); }
 .person-basics dd { margin: 2px 0 0; font-weight: 600; }
+/* Issue 638: in a card, each detail is one row, its label beside its value. */
+.person-rows { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.person-rows > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; align-items: baseline; }
+.person-rows dd { margin: 0; overflow-wrap: anywhere; }
 .person-mode-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .person-mode-head .person-subhead { margin: 0 0 6px; }
 .person-mode-state { margin-left: auto; color: var(--muted); font: var(--type-small); }
 .person-mode-label { margin: 0 0 6px; color: var(--muted); font: var(--type-small); }
 .person-mode .person-about { margin: 10px 0 0; }
-.person-updated { margin: 0; }
-/* Issue 568: on a phone the actions stay on screen above the tab bar. */
+.person-updated { margin: 4px 0 0; }
+@media (min-width: 760px) {
+  .person-hero { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 32px; }
+  /* Nothing to show on the left (no photo, no text picture): the header takes the width. */
+  .person-hero.is-solo { grid-template-columns: minmax(0, 1fr); }
+}
+/* Issue 568/638: on a phone the actions stay on screen above the tab bar, and each card folds behind its heading. */
 @media (max-width: 759px) {
   .person-header .person-action-bar { position: fixed; z-index: 26; left: 0; right: 0; bottom: calc(var(--tab-bar) + env(safe-area-inset-bottom)); flex-wrap: nowrap; margin: 0; padding: 10px var(--gutter); border-top: 1px solid var(--border); background: var(--surface); }
   .person-header .person-action-bar .person-action { min-width: 0; }
   /* Room for the fixed bar, so the last card isn't hidden under it. */
-  .person-layout-447 { padding-bottom: 72px; }
+  .profile-page:has(.person-hero) { padding-bottom: 72px; }
   /* The privacy pill moves up above the bar, so neither covers the other. */
   .member-layout:has(.person-header .person-action-bar) .privacy-pill { bottom: calc(var(--tab-bar) + 76px + env(safe-area-inset-bottom)); }
   .person-header .safety-menu { position: static; }
   .person-header .safety-menu-list { top: auto; bottom: calc(100% + 6px); left: var(--gutter); right: var(--gutter); min-width: 0; }
   .person-action-bar .person-action-main { flex: 1 1 auto; justify-content: center; }
+  .person-sections { column-width: auto; columns: 1; }
+  .person-sections > .person-cat { margin-bottom: 10px; padding-block: 14px; }
+  .person-cat-title { display: none; }
+  .person-cat-toggle { display: flex; }
+  .person-cat-head { margin: 0; }
+  .person-cat-body { margin-top: 14px; }
+  .person-cat-body.is-collapsed { display: none; }
 }
 
 /* Issue 442 (owner-approved demo): Explore's header. The mode switcher shares the heading row and wraps under it on a
