@@ -240,6 +240,10 @@ public static class ProblemCodes
     public const string InvalidLocation = "invalid-location";
     /// <summary>Issue 448 (D457): an unknown or not yet available profile detail; a value or modes it doesn't accept.</summary>
     public const string UnknownProfileDetail = "unknown-profile-detail", InvalidProfileDetail = "invalid-profile-detail";
+    /// <summary>D463: free text (a profile detail or a photo caption) with a phone number, email address, link or handle.</summary>
+    public const string ProfileTextContact = "profile-text-contact";
+    /// <summary>D464 (#450): a fourth prompt answer; remove one first.</summary>
+    public const string ProfilePromptLimit = "profile-prompt-limit";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>
@@ -343,6 +347,13 @@ public static class ProblemCodes
     /// <summary>#41, D203: photo attachments in chat.</summary>
     public const string AttachmentLimit = "attachment-limit";
     public const string PhotosOff = "photos-off";
+    /// <summary>D466 (#431 §4): an explicit album photo this person can't receive now; never says why (D423).</summary>
+    public const string ExplicitNotAccepted = "explicit-not-accepted";
+    /// <summary>D466: the album isn't shared in any mode the two members are connected in.</summary>
+    public const string AlbumNotShared = "album-not-shared";
+    /// <summary>D470 (#653): the album is already shared in this chat (stop it first), or has no approved photos to share.</summary>
+    public const string AlbumAlreadyShared = "album-already-shared";
+    public const string AlbumEmpty = "album-empty";
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";

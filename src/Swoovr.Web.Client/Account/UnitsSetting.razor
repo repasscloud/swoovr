@@ -1,0 +1,26 @@
+@* D468: metric or imperial, for reading and entering measurements everywhere. Stored on the account, so every device agrees. *@
+@inject MemberClient Members
+<section class="settings-card" aria-labelledby="units-title" id="units" data-units-setting="@units">
+    <div class="settings-card-head"><h2 id="units-title">Measurements</h2>
+        <p>How you see and enter heights, on your profile and everyone else's.</p></div>
+    @if (units is not null)
+    {
+        <fieldset class="units-choice" disabled="@busy">
+            <legend class="visually-hidden">Measurements</legend>
+            <label class="check"><input type="radio" name="units" value="metric" checked="@(units == "metric")" @onchange='() => SaveAsync("metric")' data-units="metric" /> Metric (cm)</label>
+            <label class="check"><input type="radio" name="units" value="imperial" checked="@(units == "imperial")" @onchange='() => SaveAsync("imperial")' data-units="imperial" /> Imperial (ft and in)</label>
+        </fieldset>
+    }
+    <p role="status" aria-live="polite" class="field-help" data-units-status="@status">@message</p>
+</section>
+@code {
+    private string? units, status, message;
+    private bool busy;
+    protected override async Task OnInitializedAsync() => units = (await Members.ProfileAsync()).Value?.Units ?? "metric";
+    private async Task SaveAsync(string next)
+    {
+        busy = true; var result = await Members.SaveUnitsAsync(next); busy = false;
+        if (result.Value is { } profile) (units, status, message) = (profile.Units, "saved", "Saved.");
+        else (status, message) = ("failed", "That couldn't be saved. Try again.");
+    }
+}

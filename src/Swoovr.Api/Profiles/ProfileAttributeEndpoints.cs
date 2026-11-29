@@ -33,6 +33,9 @@ public static class ProfileAttributeEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+            // D464 (PR 662 review): a prompt answer is read, counted and saved under the member's lifecycle lease, so two new
+            // answers sent at once (two devices) are checked one after the other and can't pass the limit of three together.
+            await using var answers = ProfileAttributes.Find(id)?.Category == "prompts" ? await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken) : null;
             var existing = await db.ProfileAttributeValues.SingleOrDefaultAsync(v => v.AccountId == me && v.AttributeId == id, cancellationToken);
             var refusal = ProfileAttributes.Check(id, request.Value, request.Modes, out var canonical, out var modes,
                 existing is null ? null : ProfileAttributes.OptionIds(existing.Value).ToHashSet());
@@ -41,12 +44,25 @@ public static class ProfileAttributeEndpoints
                 case AttributeRefusal.None: break;
                 case AttributeRefusal.Unknown or AttributeRefusal.Unavailable:
                     return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownProfileDetail, "That profile detail isn't available.");
+                case AttributeRefusal.ContactDetails:
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.ProfileTextContact, "Remove phone numbers, email addresses, links and handles, then try again.");
                 case AttributeRefusal.InvalidModes:
                     return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose where to show it from the modes this detail can appear in.");
                 default: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfileDetail, "Choose one of the options for this detail.");
             }
+            // D464 (#450): at most three prompts answered; changing an answer you already have is always fine.
+            if (existing is null && ProfileAttributes.Find(id)!.Category == "prompts")
+            {
+                var prompts = ProfileAttributes.All.Where(a => a.Category == "prompts").Select(a => a.Id).ToList();
+                if (await db.ProfileAttributeValues.CountAsync(v => v.AccountId == me && prompts.Contains(v.AttributeId), cancellationToken) >= ProfileAttributes.MaxPrompts)
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.ProfilePromptLimit, $"Answer up to {ProfileAttributes.MaxPrompts} prompts. Remove one to answer another.");
+            }
             if (existing is null)
                 db.ProfileAttributeValues.Add(existing = new ProfileAttributeValue { AccountId = me, AttributeId = id });
+            // D463: changed free text is screened like About me, in the same transaction (TextHarmQueue); publishing only isn't.
+            if (ProfileAttributes.Find(id)!.Kind == AttributeKind.Text && existing.Value != canonical)
+                existing.TextRevision = accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>()
+                    .Enqueue(me, TextHarmSource.ProfileDetail, ProfileAttributes.TextSourceId(me, id), null, ProfileAttributes.TextOf(canonical), now);
             (existing.Value, existing.Modes, existing.CatalogueVersion, existing.UpdatedAt) = (canonical, modes, ProfileAttributes.Version, now);
             Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
             await db.SaveChangesAsync(cancellationToken);
@@ -72,6 +88,7 @@ public static class ProfileAttributeEndpoints
         ProfileAttributes.Categories.Where(c => ProfileAttributes.All.Any(a => a.Category == c.Id && a.Available)).Select(c => new ProfileDetailCategory(c.Id, c.Label)).ToList(),
         ProfileAttributes.All.Where(a => a.Available).Select(a => new ProfileDetailDefinition(a.Id, a.Category, a.Label, a.Kind.ToString().ToLowerInvariant(),
             a.Options.Where(o => !o.Deprecated).Select(o => new ProfileDetailOption(o.Id, o.Label)).ToList(), a.Modes, a.MaxChoices, a.Min, a.Max, a.Unit)).ToList());
+    // D463: for a "text" detail, Max is its length in characters.
 
     /// <summary>The member's own saved details (only ones still in the catalogue and available).</summary>
     public static async Task<List<ProfileDetailValue>> MineAsync(SwoovrDbContext db, Guid me, CancellationToken cancellationToken) =>
@@ -84,12 +101,12 @@ public static class ProfileAttributeEndpoints
     /// category in catalogue order. One query for the member, whatever the number of modes.
     /// </summary>
     public static async Task<Dictionary<string, IReadOnlyList<ProfileDetailView>>> PublishedAsync(SwoovrDbContext db, Guid account, IReadOnlyCollection<string> modes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? units = null)
     {
         var values = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == account && v.Modes.Count > 0).ToListAsync(cancellationToken);
         var order = ProfileAttributes.All.Select((a, i) => (a.Id, i)).ToDictionary(x => x.Id, x => x.i);
         return modes.ToDictionary(m => m, m => (IReadOnlyList<ProfileDetailView>)values
-            .Select(v => (Value: v, Labels: ProfileAttributes.Shown(v, m))).Where(x => x.Labels is not null)
+            .Select(v => (Value: v, Labels: ProfileAttributes.Shown(v, m, units))).Where(x => x.Labels is not null)
             .OrderBy(x => order.GetValueOrDefault(x.Value.AttributeId, int.MaxValue))
             .Select(x => { var d = ProfileAttributes.Find(x.Value.AttributeId)!; return new ProfileDetailView(d.Id, d.Category, d.Label, x.Labels!, ProfileAttributes.Categories.First(c => c.Id == d.Category).Label); }).ToList());
     }

@@ -153,6 +153,16 @@
                 <div><dt>Modes</dt><dd>@(ModesOf(shown) is { Length: > 0 } m ? m : "—")</dd></div>
                 <div><dt>Albums</dt><dd>@(AlbumsOf(shown) is { Length: > 0 } a ? a : "—")</dd></div>
                 <div><dt>Uploaded</dt><dd>@shown.CreatedAt.ToLocalTime().ToString("d MMM yyyy")</dd></div>
+                @* D463: a caption people see with the photo in your profile (not for adult album photos). Screened like About me. *@
+                @if (!shown.AlbumOnly)
+                {
+                    <div class="ph-caption" data-photo-caption-editor="@shown.Id"><dt><label for="photo-caption">Caption</label></dt>
+                        <dd><form class="ph-caption-form" @onsubmit="() => CaptionAsync(shown.Id)" @onsubmit:preventDefault>
+                            <input id="photo-caption" maxlength="150" placeholder="Optional" value="@(captionDraft ?? shown.Caption)" @oninput="e => captionDraft = e.Value as string" data-photo-caption-input />
+                            <button type="submit" class="button button-secondary button-small" disabled="@busy" data-photo-caption-save>Save</button>
+                        </form>
+                        <span class="field-help">Up to 150 characters, shown with this photo on your profile.</span></dd></div>
+                }
                 @* Issue 558: the decision's reason, so a notice that opens the photo explains it (the newest decision first). *@
                 @if (decisions.Where(d => d.MediaId == shown.Id).OrderByDescending(d => d.At).FirstOrDefault() is { } latest)
                 {
@@ -282,7 +292,7 @@
         loaded = true;
     }
 
-    private void Open(Guid id, Context context) => viewing = (id, context);
+    private void Open(Guid id, Context context) { viewing = (id, context); captionDraft = null; }
 
     private bool decisionScrolled;
     private readonly Dictionary<Guid, ElementReference> decisionRows = [];
@@ -308,9 +318,17 @@
         if (Photo(decision.MediaId) is { } photo) { filter = "all"; Open(photo.Id, Context.Library); }
         else if (decision.CanAppeal) appealing = decision.Id;
     }
-    private void Step(List<Guid> list, int at, int by) { if (at + by >= 0 && at + by < list.Count) viewing = (list[at + by], viewing!.Value.Context); }
+    private void Step(List<Guid> list, int at, int by) { if (at + by >= 0 && at + by < list.Count) { viewing = (list[at + by], viewing!.Value.Context); captionDraft = null; } }
     private void Reveal(Guid id, bool on) { if (on) revealed.Add(id); else revealed.Remove(id); }
     private void AskDelete(Guid id) { deleteId = id; viewing = null; dialog = Dialog.Delete; }
+    private string? captionDraft;
+    private async Task CaptionAsync(Guid id)
+    {
+        busy = true; var result = await Members.SavePhotoCaptionAsync(id, captionDraft ?? photos?.Photos.FirstOrDefault(p => p.Id == id)?.Caption);
+        busy = false;
+        if (result.Ok) { (photos, status, message, captionDraft) = (result.Value, "caption-saved", "Caption saved.", null); }
+        else (status, message) = ("failed", result.Code == ProblemCodes.ProfileTextContact ? "Remove phone numbers, email addresses, links and handles, then try again." : "That caption couldn't be saved. Try again.");
+    }
     private static void Toggle(List<string> list, string value, bool on) { list.Remove(value); if (on) list.Add(value); }
     private static List<Guid> Move(List<Guid> ids, int index, int by) { var r = ids.ToList(); (r[index], r[index + by]) = (r[index + by], r[index]); return r; }
     private static List<Guid> Front(List<Guid> ids, Guid id) => [id, .. ids.Where(x => x != id)];

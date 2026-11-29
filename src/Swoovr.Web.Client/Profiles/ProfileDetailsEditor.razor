@@ -12,6 +12,14 @@
     @if (catalogue is null) { <p role="status">Loading…</p> }
     else
     {
+        @* Issue 451 (issue 448 §8): private, gentle suggestions for the member only. No score, no percentage, no pressure; they go
+           away once the member does it, and nothing here reaches anyone else or discovery. *@
+        @if (Suggestions() is { Count: > 0 } ideas)
+        {
+            <ul class="profile-suggestions" aria-label="Suggestions, only you see these" data-profile-suggestions="@ideas.Count">
+                @foreach (var idea in ideas) { <li data-profile-suggestion="@idea.Id"><Icon Name="sparkles" Size="16" /><span>@idea.Text</span></li> }
+            </ul>
+        }
         @foreach (var category in catalogue.Categories)
         {
             var details = catalogue.Details.Where(d => d.Category == category.Id).ToList();
@@ -25,6 +33,7 @@
                             @onclick="() => Fold(category.Id)" data-detail-toggle="@category.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @category.Label</span></button>
                 </div>
                 <div class="rd-mode-body" id="@($"details-{category.Id}")" hidden="@(!open)">
+                    @if (category.Id == "prompts") { <p class="field-help" data-prompts-hint>Answer up to 3. Each answer shows where you choose, like your other details.</p> }
                     @foreach (var d in details)
                     {
                         var current = values.GetValueOrDefault(d.Id);
@@ -65,6 +74,28 @@
                                             <option value="false" selected="@(current?.Value.ValueKind == JsonValueKind.False)">No</option>
                                         </select>
                                     </div>
+                                    break;
+                                case "text":
+                                    @* D463: a short free-text answer, saved when the field loses focus; screened like About me. *@
+                                    var written = current?.Value.ValueKind == JsonValueKind.String ? current.Value.GetString() : null;
+                                    <div class="field">
+                                        <label for="@($"detail-{d.Id}")">@d.Label <span class="rd-count" data-detail-count-text="@d.Id">· @(drafts.GetValueOrDefault(d.Id, written)?.Length ?? 0)/@d.Max</span></label>
+                                        <textarea id="@($"detail-{d.Id}")" rows="2" maxlength="@d.Max" placeholder="Optional" disabled="@(busy || d.Category == "prompts" && written is null && answered >= 3)"
+                                                  @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
+                                    </div>
+                                    break;
+                                case "measure" when d.Unit == "cm" && Units == "imperial":
+                                    @* D468: an imperial member enters feet and inches; the API still stores whole centimetres. *@
+                                    var (feet, inch) = current?.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(current.Value.GetInt32()) : (0, 0);
+                                    <fieldset class="profile-detail-imperial" data-detail-feet-inches="@d.Id">
+                                        <legend>@d.Label</legend>
+                                        <div class="field"><label for="@($"detail-{d.Id}-ft")">Feet</label>
+                                            <input id="@($"detail-{d.Id}-ft")" type="number" inputmode="numeric" min="3" max="7" step="1" disabled="@busy" value="@(feet > 0 ? feet.ToString() : "")"
+                                                   @onchange="e => ImperialAsync(d, e.Value as string, null)" data-detail-feet="@d.Id" /></div>
+                                        <div class="field"><label for="@($"detail-{d.Id}-in")">Inches</label>
+                                            <input id="@($"detail-{d.Id}-in")" type="number" inputmode="numeric" min="0" max="11" step="1" disabled="@busy" value="@(feet > 0 ? inch.ToString() : "")"
+                                                   @onchange="e => ImperialAsync(d, null, e.Value as string)" data-detail-inches="@d.Id" /></div>
+                                    </fieldset>
                                     break;
                                 default:
                                     <div class="field">
@@ -117,15 +148,60 @@
     }
 
     private void Fold(string id) { if (!expanded.Remove(id)) expanded.Add(id); }
+    /// <summary>Issue 451: at most two private ideas, each gone once done.</summary>
+    private List<(string Id, string Text)> Suggestions()
+    {
+        if (catalogue is null) return [];
+        var ideas = new List<(string, string)>();
+        bool Answered(string category) => catalogue.Details.Any(d => d.Category == category && values.ContainsKey(d.Id));
+        if (catalogue.Categories.Any(c => c.Id == "prompts") && !Answered("prompts") && !Answered("interests"))
+            ideas.Add(("start", "If you'd like, answer a prompt or add your interests. They give people an easy way to start a conversation."));
+        if (values.Count > 0 && values.Values.All(v => v.Modes.Count == 0))
+            ideas.Add(("publish", "You've saved details that aren't shown to anyone yet. Choose where each one shows, or keep them private."));
+        return ideas;
+    }
     private string ModeLabel(string id) => AllModes.FirstOrDefault(m => m.Id == id).Label ?? id;
     private static string? Single(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.String ? v.Value.GetString() : null;
     private static List<string> Multi(ProfileDetailValue? v) => v?.Value.ValueKind == JsonValueKind.Array ? v.Value.EnumerateArray().Select(e => e.GetString()!).ToList() : [];
     private static List<string> Toggle(IReadOnlyList<string> list, string item, bool on) => on ? [.. list.Where(x => x != item), item] : list.Where(x => x != item).ToList();
 
+    private readonly Dictionary<string, string?> drafts = [];
+    private Task TextAsync(ProfileDetailDefinition d, string? text)
+    {
+        drafts.Remove(d.Id);
+        return string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(text.Trim()));
+    }
     private Task ChooseAsync(ProfileDetailDefinition d, string? option) =>
         string.IsNullOrEmpty(option) ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(option));
     private Task BooleanAsync(ProfileDetailDefinition d, string? value) =>
         value is "true" or "false" ? SaveAsync(d, JsonSerializer.SerializeToElement(value == "true")) : RemoveAsync(d);
+    /// <summary>D468: "metric" or "imperial", from the member's settings.</summary>
+    [Parameter] public string Units { get; set; } = "metric";
+    /// <summary>PR 661 review: each field's draft is kept on its own, so feet then inches (or the reverse) both work.</summary>
+    private readonly Dictionary<string, (int? Feet, int? Inches)> imperialDrafts = [];
+    private Task ImperialAsync(ProfileDetailDefinition d, string? feetText, string? inchText)
+    {
+        var saved = values.GetValueOrDefault(d.Id) is { } v && v.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(v.Value.GetInt32()) : ((int, int)?)null;
+        var (feet, inch) = imperialDrafts.TryGetValue(d.Id, out var draft) ? draft : (saved?.Item1, saved?.Item2);
+        if (feetText is not null)
+        {
+            if (string.IsNullOrWhiteSpace(feetText)) { imperialDrafts.Remove(d.Id); return RemoveAsync(d); }
+            if (!int.TryParse(feetText, out var f) || f is < 3 or > 7) return Fail("Use 3 to 7 feet.");
+            feet = f;
+        }
+        if (inchText is not null)
+        {
+            if (!int.TryParse(string.IsNullOrWhiteSpace(inchText) ? "0" : inchText, out var i) || i is < 0 or > 11) return Fail("Use 0 to 11 inches.");
+            inch = i;
+        }
+        imperialDrafts[d.Id] = (feet, inch);
+        if (feet is not { } ft) return Task.CompletedTask;
+        var cm = ProfileDetailText.Centimetres(ft, inch ?? 0);
+        // Not saved until the two together are a height the detail allows; the member can keep typing.
+        if (cm < d.Min || cm > d.Max) return Fail($"{ft}′{inch ?? 0}″ is outside the heights you can choose. Check feet and inches.");
+        imperialDrafts.Remove(d.Id);
+        return SaveAsync(d, JsonSerializer.SerializeToElement(cm));
+    }
     private Task MeasureAsync(ProfileDetailDefinition d, string? text) =>
         string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : int.TryParse(text, out var n) ? SaveAsync(d, JsonSerializer.SerializeToElement(n)) : Fail("Use a whole number.");
     private Task ToggleAsync(ProfileDetailDefinition d, List<string> picked, string option)
@@ -142,7 +218,13 @@
         var result = await Members.SaveProfileDetailAsync(d.Id, new ProfileDetailUpdate(value, modes ?? values.GetValueOrDefault(d.Id)?.Modes ?? []));
         busy = false;
         if (result.Value is { } mine) { values = mine.ToDictionary(v => v.Id); (status, message) = ("saved", $"{d.Label} saved."); }
-        else (status, message) = ("failed", result.Code == ProblemCodes.InvalidProfileDetail ? $"Check {d.Label}." : "That couldn't be saved. Try again.");
+        else (status, message) = ("failed", result.Code switch
+        {
+            ProblemCodes.ProfileTextContact => $"Remove phone numbers, email addresses, links and handles from {d.Label}, then try again.",
+            ProblemCodes.ProfilePromptLimit => "Answer up to 3 prompts. Remove one to answer another.",
+            ProblemCodes.InvalidProfileDetail => $"Check {d.Label}.",
+            _ => "That couldn't be saved. Try again.",
+        });
     }
 
     private async Task RemoveAsync(ProfileDetailDefinition d)

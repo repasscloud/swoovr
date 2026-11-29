@@ -402,6 +402,9 @@
 .ph-facts { display: grid; gap: 10px; margin: 0; }
 .ph-facts dt { font-size: .75rem; color: var(--muted); }
 .ph-facts dd { margin: 2px 0 0; font-weight: 600; font-size: .875rem; }
+.ph-caption dd { font-weight: 400; display: grid; gap: 6px; }
+.ph-caption-form { display: flex; gap: 8px; align-items: center; }
+.ph-caption-form input { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text); font: inherit; }
 .ph-viewer-actions { display: grid; gap: 8px; }
 .ph-viewer-actions .button { width: 100%; justify-content: flex-start; white-space: normal; text-align: left; }
 @media (max-width: 899px) {
@@ -655,6 +658,7 @@
 .rd-row > .rd-actions { margin-left: auto; }
 /* Issue 475 (D399): the reserved photo verification line in the viewer, badge then text. */
 .person-viewer-verified { display: flex; align-items: center; gap: 6px; }
+.person-viewer-caption { margin: 0; overflow-wrap: anywhere; }
 /* Issue 507: the text picture's rules wrap beside its buttons, or sit above them on a phone. */
 .rd-text-picture-foot { align-items: flex-start; }
 .rd-text-picture-foot > p.field-help { flex: 1 1 240px; }
@@ -683,3 +687,11 @@
 .profile-detail-choices legend { font-weight: 600; margin-bottom: 6px; }
 .profile-detail-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .profile-detail-where .check { margin: 0; }
+/* D468: the Measurements choice and the imperial height fields. */
+.units-choice { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; padding: 0; border: 0; }
+.profile-detail-imperial { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; padding: 0; border: 0; }
+.profile-detail-imperial legend { margin-bottom: 6px; font-weight: 600; }
+/* Issue 451: private suggestions above More about you. */
+.profile-suggestions { display: grid; gap: 6px; margin: 0 0 12px; padding: 10px 12px; list-style: none; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); }
+.profile-suggestions li { display: flex; gap: 8px; align-items: flex-start; color: var(--text); font-size: .875rem; }
+.profile-suggestions .icon { flex: 0 0 auto; margin-top: 2px; color: var(--muted); }
