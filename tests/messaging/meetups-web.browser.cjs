@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { web, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
+const fieldGaps = require('../accessibility/field-gaps.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
 
@@ -154,6 +155,17 @@ const ADELAIDE = 2078025;
     await page.fill('[data-meetup-date]', day.toISOString().slice(0, 10));
     await page.fill('[data-meetup-time]', '10:30');
     await page.selectOption('[data-meetup-duration]', '60');
+    // Owner (UAT, issue 640): no two fields touch, and the categories are square tiles with an icon, not pills.
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.deepEqual(await page.evaluate(fieldGaps, ['[data-meetup-form]']), [], `meet-up fields keep their space at ${width}px`); pass();
+      const tiles = await page.locator('label:has([data-meetup-category])').evaluateAll(ls => ls.map(l => { const r = l.getBoundingClientRect(); return { w: r.width, h: r.height, top: Math.round(r.top), icon: !!l.querySelector('svg.icon'), round: parseFloat(getComputedStyle(l).borderTopLeftRadius) }; }));
+      assert.ok(tiles.every(t => t.icon && t.h >= 44 && t.w >= 44 && t.round < 20), `square category tiles with an icon at ${width}px: ${JSON.stringify(tiles)}`); pass();
+      const perRow = tiles.filter(t => t.top === tiles[0].top).length;
+      assert.ok(width >= 1000 ? perRow >= 3 && perRow <= 4 : perRow === 3, `${perRow} tiles a row at ${width}px`); pass();
+      if (output) await page.screenshot({ path: `${output}/meetup-form-dialog-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
     const [send, form] = await page.evaluate(() => [document.querySelector('[data-meetup-send]').getBoundingClientRect().width, document.querySelector('[data-meetup-form]').getBoundingClientRect().width]);
     assert.ok(send < form * 0.6, 'content-width Send'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the form open'); pass();

@@ -5,10 +5,11 @@
 <form class="stack meetup-form" @onsubmit="SubmitAsync" data-meetup-form>
     <fieldset class="meetup-categories">
         <legend>What would you like to do?</legend>
-        <div class="chip-row">
+        @* Owner (UAT): square tiles with an icon above the label, the Plan a date design (component gallery), not pills. *@
+        <div class="option-grid meetup-options">
             @foreach (var c in categories)
             {
-                <label class="chip meetup-chip@(category == c.Id ? " is-on" : "")"><input type="radio" class="visually-hidden" name="meetup-category" value="@c.Id" checked="@(category == c.Id)" @onchange="() => category = c.Id" data-meetup-category="@c.Id" />@c.Label</label>
+                <label class="option meetup-option"><input type="radio" name="meetup-category" value="@c.Id" checked="@(category == c.Id)" @onchange="() => category = c.Id" data-meetup-category="@c.Id" /><Icon Name="@CategoryIcon(c.Id)" Size="24" /><span>@c.Label</span></label>
             }
         </div>
     </fieldset>
@@ -41,6 +42,15 @@
     private TimeOnly? time;
     private int duration;
     private bool busy => Busy;
+
+    /// <summary>The outline icon for a category tile; anything without its own icon shows the "more" dots.</summary>
+    internal static string CategoryIcon(string id) => id switch
+    {
+        "coffee" or "drinks" or "dinner" or "lunch" or "walk" or "movie" or "games" or "sport" or "hike" or "run" or "gym" or "class" or "meeting" => id,
+        "live-music" => "music",
+        "networking" => "users",
+        _ => "more",
+    };
 
     protected override async Task OnInitializedAsync()
     {

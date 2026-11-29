@@ -356,6 +356,10 @@
 .ph-item-thumb .ph-shot, .ph-item-thumb .ph-open { border-radius: 10px; }
 .ph-item-main { display: grid; gap: 4px; min-width: 0; }
 .ph-item-main p { margin: 0; }
+/* Owner (UAT): the appeal form spans the whole decision row under the photo (not the 420px page-form measure: it is part
+   of the row in a card), its text box and then its buttons. */
+form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
+.ph-appeal-form .field-help { margin: 0; }
 .ph-tag { display: inline-flex; padding: 1px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: .75rem; font-weight: 600; }
 .ph-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ph-row input { flex: 1 1 200px; }

@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { web, createMember, memberToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
+const fieldGaps = require('../accessibility/field-gaps.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
 
@@ -132,6 +133,13 @@ const ADELAIDE = 2078025;
     assert.equal((await page.textContent('[data-location-preview-coordinates]')).trim(), '-34.9211, 138.5987'); pass();
     assert.equal(await page.locator('[data-location-form] img, [data-location-form] iframe').count(), 0, 'no map image in the form'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'page accessibility with the form open'); pass();
+    // Owner (UAT, issue 639): the fields in the dialog never touch, on a desktop or a phone.
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.deepEqual(await page.evaluate(fieldGaps, ['[data-location-form]']), [], `location fields keep their space at ${width}px`); pass();
+      if (output) await page.screenshot({ path: `${output}/chat-location-dialog-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
     if (output) await page.screenshot({ path: output + '/chat-location-form.png' });
     const requests = [];
     page.on('request', q => { if (!q.url().startsWith(web)) requests.push(q.url()); });

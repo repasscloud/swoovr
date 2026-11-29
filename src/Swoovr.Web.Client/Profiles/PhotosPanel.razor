@@ -121,19 +121,22 @@
                             <div class="ph-item-main">
                                 <p><strong>A photo wasn't approved</strong> <span class="ph-tag">@(decision.AppealId is null ? decision.CanAppeal ? "Can appeal" : "Final" : decision.AppealOutcome is null ? "Appeal being reviewed" : "Appeal " + decision.AppealOutcome)</span></p>
                                 <p class="field-help">@decision.At.ToLocalTime().ToString("d MMM yyyy") · @decision.Reason</p>
-                                @if (decision.CanAppeal && appealing == decision.Id)
-                                {
-                                    <form class="stack" @onsubmit="() => AppealAsync(decision.Id)">
-                                        <label for="@($"appeal-{decision.Id}")">Why should this decision be reviewed?</label>
-                                        <textarea id="@($"appeal-{decision.Id}")" maxlength="1000" required value="@appealTexts.GetValueOrDefault(decision.Id)" @oninput="e => appealTexts[decision.Id] = e.Value as string ?? string.Empty"></textarea>
-                                        <div class="ph-row"><button type="submit" class="button button-small" disabled="@busy">Send appeal</button><button type="button" class="button button-secondary button-small" @onclick="() => appealing = null">Cancel</button></div>
-                                    </form>
-                                }
                             </div>
                             <div class="ph-row">
                                 @if (decision.CanAppeal && appealing != decision.Id) { <button type="button" class="button button-small" @onclick="() => appealing = decision.Id" data-photo-appeal="@decision.Id">Appeal</button> }
                                 @if (photo is not null) { <button type="button" class="button button-secondary button-destructive button-small" @onclick="() => AskDelete(photo.Id)">Delete</button> }
                             </div>
+                            @* Owner (UAT): the appeal gets room. Its box spans the whole row under the photo, labelled inside like every field,
+                               with Send appeal and Cancel underneath it, never squeezed beside it. *@
+                            @if (decision.CanAppeal && appealing == decision.Id)
+                            {
+                                <form class="stack ph-appeal-form" @onsubmit="() => AppealAsync(decision.Id)" data-photo-appeal-form="@decision.Id">
+                                    <div class="field"><label for="@($"appeal-{decision.Id}")">Why should this decision be reviewed?</label>
+                                        <textarea id="@($"appeal-{decision.Id}")" maxlength="1000" rows="4" required value="@appealTexts.GetValueOrDefault(decision.Id)" @oninput="e => appealTexts[decision.Id] = e.Value as string ?? string.Empty" data-photo-appeal-text></textarea></div>
+                                    <p class="field-help">Tell the reviewer what they should know about this photo. Up to 1,000 characters.</p>
+                                    <div class="button-row"><button type="submit" class="button button-small" disabled="@busy" data-photo-appeal-send>Send appeal</button><button type="button" class="button button-secondary button-small" @onclick="() => appealing = null" data-photo-appeal-cancel>Cancel</button></div>
+                                </form>
+                            }
                         </li>
                     }
                 </ul>
