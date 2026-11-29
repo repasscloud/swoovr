@@ -67,6 +67,16 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.deepEqual([short.status, short.body.code], [400, 'invalid-request']); pass();
     assert.ok((await badges()).includes('founder'), 'refusals change nothing'); pass();
 
+    // PR 674 review: the dialog submits the action it showed. Open Grant while it's off, another Admin grants meanwhile, then
+    // submit: still a grant (a no-op), never a removal.
+    await submit(page, 'remove-founding', 'Fictional: granted in error, removing.');
+    assert.equal(await row(page).getAttribute('data-founding'), 'off'); pass();
+    await page.click('[data-op="grant-founding"]'); await page.locator('dialog#founding').waitFor();
+    assert.equal((await call(root, `/api/admin/accounts/${id}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional: granted from another session.' } })).status, 200);
+    await page.locator('dialog#founding textarea[name="reason"]').fill('Fictional: confirmed grant from a stale page.');
+    await Promise.all([page.waitForLoadState('load'), page.locator('dialog#founding button[type=submit]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await row(page).getAttribute('data-founding'), 'on', 'a stale Grant stays a grant'); pass();
+    assert.ok((await badges()).includes('founder'), 'and the badge is kept'); pass();
     await submit(page, 'remove-founding', 'Fictional: granted in error, removing.');
     assert.equal(await page.locator('[data-result]').innerText(), 'Founding member removed.'); pass();
     assert.equal(await row(page).getAttribute('data-founding'), 'off'); pass();
