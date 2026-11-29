@@ -1,9 +1,9 @@
 @* Issue 231: one of the member's own photos. Not-approved and album-only photos are blurred until revealed; a photo without a
    link (checking, or no preview any more) shows a placeholder. Every refusal reads the same (procedure §4). *@
 <span class="ph-shot @(Blurred ? "is-blurred" : null) @(Photo.State == "checking" ? "is-checking" : null)" data-photo-shot="@Photo.Id">
-    @if (Source is { } src)
+    @if (Source is { } src && !failed)
     {
-        <img src="@PhotoText.Web(src)" alt="@Alt" loading="lazy" data-photo-image="@Photo.Id" />
+        <img src="@PhotoText.Web(src)" alt="@Alt" loading="lazy" @onerror="() => failed = true" data-photo-image="@Photo.Id" />
     }
     @if (Veil is { } veil)
     {
@@ -16,9 +16,13 @@
     [Parameter] public string Alt { get; set; } = "";
 
     private string? Source => Photo.Link ?? Photo.Preview;
+    /// <summary>Issue 654: the image didn't load (for example an expired link): say so instead of an empty tile.</summary>
+    private bool failed;
+    private string? lastSource;
+    protected override void OnParametersSet() { if (Source != lastSource) (lastSource, failed) = (Source, false); }
     private bool Sensitive => Photo.State == "not-approved" || Photo.AlbumOnly;
     private bool Blurred => Sensitive && !Revealed && Source is not null;
-    private string? Veil => Photo.State switch
+    private string? Veil => failed ? "Preview not available · reload to try again" : Photo.State switch
     {
         "not-approved" when Source is null => "Not approved · preview not available",
         "not-approved" => Revealed ? null : "Not approved",

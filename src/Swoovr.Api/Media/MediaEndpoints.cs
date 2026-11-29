@@ -108,6 +108,37 @@ public static class MediaEndpoints
             await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
             return Results.Ok(await OwnAsync(accounts.Db!, accounts.Services.GetRequiredService<MediaLinks>(), me, clock.GetUtcNow(), cancellationToken));
         });
+        // D463 (#569): a caption for one of the member's own profile photos (not a chat photo or an adult album photo). Screened
+        // like About me; contact details are refused. Shown only with the photo, to people who can already see it.
+        api.MapPut("/me/photos/{id:guid}/caption", async (Guid id, PhotoCaptionUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+            var caption = PhotoCaptionPolicy.Clean(update.Caption);
+            switch (PhotoCaptionPolicy.Check(caption))
+            {
+                case PictureTextError.None: break;
+                case PictureTextError.ContactDetails:
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.ProfileTextContact, "Remove phone numbers, email addresses, links and handles, then try again.");
+                default:
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfile, $"Keep a caption to {PhotoCaptionPolicy.Max} characters on one line.");
+            }
+            var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == null && i.RemovedAt == null && !i.AlbumOnly, cancellationToken);
+            if (item is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo isn't available.");
+            if (item.Caption != caption)
+            {
+                item.CaptionRevision = caption is null ? null
+                    : accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>().Enqueue(me, TextHarmSource.PhotoCaption, item.Id, null, caption, now);
+                item.Caption = caption;
+                // The audit says the caption changed, never what it says.
+                Audit.Record(db, now, me, "account", "photo.caption.updated", "media", item.Id.ToString(), caption is null ? "removed" : "set");
+                await db.SaveChangesAsync(cancellationToken);
+                await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+            }
+            return Results.Ok(await OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, cancellationToken));
+        });
         api.MapPut("/me/photos/placement", async (PhotoPlacementUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
@@ -142,11 +173,12 @@ public static class MediaEndpoints
             if (services.GetService<SwoovrDbContext>() is not { } db) return Results.NotFound();
             var links = services.GetRequiredService<MediaLinks>();
             if (links.Key is null || MediaPolicy.ReadLink(links.Key, token, clock.GetUtcNow()) is not var (id, variant)) return Results.NotFound();
-            var item = await db.MediaItems.FindAsync([id], cancellationToken);
+            // D470 (#653): a shared-album link names the share item; the share's gate is checked again now, for every photo served.
+            var item = variant == "share" ? await Connections.MessagingEndpoints.SharedPhotoAsync(db, id, cancellationToken) : await db.MediaItems.FindAsync([id], cancellationToken);
             if (item is null) return Results.NotFound();
             if (await MfaEvidenceAccess.CheckAsync(item.Id,item.AccountId,variant,context.User,services.GetRequiredService<AccountResolver>(),clock.GetUtcNow(),cancellationToken) is { } denied) return denied;
-            if (await services.GetRequiredService<MediaPipeline>().ServeAsync(item, variant, cancellationToken) is not { } bytes) return Results.NotFound();
-            context.Response.Headers.CacheControl = MfaEvidenceAccess.StaffVariant(variant) || variant == "explicit" ? "no-store" : "private, max-age=300";
+            if (await services.GetRequiredService<MediaPipeline>().ServeAsync(item, variant == "share" ? "member" : variant, cancellationToken) is not { } bytes) return Results.NotFound();
+            context.Response.Headers.CacheControl = MfaEvidenceAccess.StaffVariant(variant) || variant is "explicit" or "share" ? "no-store" : "private, max-age=300";
             context.Response.Headers.XContentTypeOptions = "nosniff";
             return Results.File(bytes, "image/jpeg");
         });
@@ -331,7 +363,7 @@ public static class MediaEndpoints
 
     private static MyPhotoView View(MediaItem item, IReadOnlyList<string> scopes, string? link, string? preview = null) =>
         new(item.Id, MediaPolicy.MemberState(item.Status), item.Status == MediaStatus.Passed ? link : null, item.CreatedAt, scopes, item.ReplacesId,
-            item.AlbumOnly, item.AlbumId, preview);
+            item.AlbumOnly, item.AlbumId, preview, item.Caption);
 
     public static async Task<MyPhotosView> OwnAsync(SwoovrDbContext db, MediaLinks links, Guid me, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -350,9 +382,16 @@ public static class MediaEndpoints
         // Issue 431 (D389): "contains explicit" is worked out here from the live photos, so deleting the last explicit one clears it at once.
         var explicitIds = (await db.MediaItems.Where(i => i.AccountId == me && i.ContentRating == ContentRating.Explicit && i.RemovedAt == null && i.Status == MediaStatus.Passed)
             .Select(i => i.Id).ToListAsync(cancellationToken)).ToHashSet();
+        // D470 (#653): who each album is shared with now (shares not stopped, in chats still open to both).
+        var shares = await (from s in db.AlbumShares
+                            where albumIds.Contains(s.AlbumId) && s.OwnerAccountId == me && s.StoppedAt == null
+                            join p in db.MemberProfiles on s.RecipientAccountId equals p.AccountId
+                            orderby s.CreatedAt
+                            select new { s.Id, s.AlbumId, s.CreatedAt, s.ConversationId, p.DisplayName }).ToListAsync(cancellationToken);
         var albumViews = albums.Select(a => new PhotoAlbumView(a.Id, a.Name, entries.Where(e => e.AlbumId == a.Id).Select(e => e.MediaId).ToList(),
             albumModes.Where(m => m.AlbumId == a.Id).Select(m => m.ModeId).Order().ToList(), a.CreatedAt,
-            entries.Any(e => e.AlbumId == a.Id && explicitIds.Contains(e.MediaId)))).ToList();
+            entries.Any(e => e.AlbumId == a.Id && explicitIds.Contains(e.MediaId)),
+            shares.Where(s => s.AlbumId == a.Id).Select(s => new AlbumShareView(s.Id, s.DisplayName ?? "A member", s.CreatedAt, s.ConversationId)).ToList())).ToList();
         // #231: the owner's own not-approved photo, while it can still be appealed, through an owner-only link (never a blocked one).
         string? Preview(MediaItem i) => MediaPolicy.OwnerPreview(i, now) ? links.For(i.Id, "own", now) : null;
         return new(items.Select(i => View(i, places.Where(p => p.MediaId == i.Id && p.Scope != MediaPolicy.Main).Select(p => p.Scope).ToList(), links.For(i.Id, "member", now), Preview(i))).ToList(),
@@ -370,21 +409,24 @@ public static class MediaEndpoints
         var rows = await (from p in db.MediaPlacements join i in db.MediaItems on p.MediaId equals i.Id
                           where accounts.Contains(p.AccountId) && modes.Contains(p.Scope)
                                 && i.Status == MediaStatus.Passed && i.RemovedAt == null && !i.AlbumOnly
-                          orderby p.Position select new { p.AccountId, p.Scope, p.MediaId, p.IsMain, p.Position, i.CreatedAt }).ToListAsync(cancellationToken);
+                          orderby p.Position select new { p.AccountId, p.Scope, p.MediaId, p.IsMain, p.Position, i.CreatedAt, i.Caption }).ToListAsync(cancellationToken);
         var limits = await LimitsAsync(db, accounts, now, cancellationToken);
         var visible = rows.GroupBy(r => (r.AccountId, r.Scope)).SelectMany(g => g.Take(limits.GetValueOrDefault(g.Key.AccountId, MediaPolicy.ModeLimit(PlanTier.Free)))).ToList();
         // Issue 475 (D399): the upload time travels with the photo. D424 (#530): a public photo matched by a Photo Verified
         // approval carries that date (matches exist only while the badge stands; a changed photo never has one).
         var ids = visible.Select(r => r.MediaId).Distinct().ToList();
         // PR 608/610 review: only while the account's Photo Verified from the photo check still stands (never after a revoke).
+        // D469 (#656): and only before its 12-month end, even if the retention run hasn't recorded the expiry yet
+        // (PhotoVerificationPolicy.Current, inlined for the query).
         var verified = await (from m in db.PhotoVerificationMatches join p in db.MemberProfiles on m.AccountId equals p.AccountId
                               where ids.Contains(m.MediaId) && p.PhotoStatus == VerificationStatus.Verified && !p.PhotoManual
+                                    && (p.PhotoVerifiedUntil == null || p.PhotoVerifiedUntil > now)
                               select new { m.MediaId, m.VerifiedAt }).ToDictionaryAsync(m => m.MediaId, m => m.VerifiedAt, cancellationToken);
-        PhotoView? View(Guid id, DateTimeOffset uploaded) => links.For(id, "member", now) is { } link
-            ? new PhotoView(id, link, uploaded, verified.TryGetValue(id, out var at) ? at : null) : null;
+        PhotoView? View(Guid id, DateTimeOffset uploaded, string? caption) => links.For(id, "member", now) is { } link
+            ? new PhotoView(id, link, uploaded, verified.TryGetValue(id, out var at) ? at : null, caption) : null;
         var main = visible.Where(r => r.IsMain).GroupBy(r => (r.AccountId, r.Scope))
-            .Select(g => (g.Key, Photo: View(g.First().MediaId, g.First().CreatedAt))).Where(r => r.Photo is not null).ToDictionary(r => r.Key, r => r.Photo!);
-        var perMode = visible.GroupBy(r => (r.AccountId, r.Scope)).ToDictionary(g => g.Key, g => g.Select(r => View(r.MediaId, r.CreatedAt)).OfType<PhotoView>().ToList());
+            .Select(g => (g.Key, Photo: View(g.First().MediaId, g.First().CreatedAt, g.First().Caption))).Where(r => r.Photo is not null).ToDictionary(r => r.Key, r => r.Photo!);
+        var perMode = visible.GroupBy(r => (r.AccountId, r.Scope)).ToDictionary(g => g.Key, g => g.Select(r => View(r.MediaId, r.CreatedAt, r.Caption)).OfType<PhotoView>().ToList());
         return (main, perMode);
     }
 

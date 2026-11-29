@@ -74,6 +74,15 @@ static class ChatAttachmentChecks
             var noMain = PhotoText.Gallery(null, [("dating", "Dating", L(a, b))]);
             Expect(noMain.Select(g => g.Photo.Id).SequenceEqual([a.Id, b.Id]) && noMain.All(g => g.ModeId == "dating"), "no main photo: the mode's photos in order");
         }
+        // Issue 638 (D462): at most four slots under the main photo; from five photos the fourth is "+(N-4) more" at photo #5.
+        foreach (var (count, thumbs, moreAt, more) in new (int, int[], int?, int)[] { (0, [], null, 0), (1, [], null, 0), (2, [1], null, 0), (4, [1, 2, 3], null, 0), (5, [1, 2, 3], 4, 1), (6, [1, 2, 3], 4, 2), (10, [1, 2, 3], 4, 6) })
+        {
+            var row = PhotoText.Thumbnails(Enumerable.Range(0, count).ToList());
+            Expect(row.Thumbnails.SequenceEqual(thumbs) && row.MoreAt == moreAt && row.More == more && row.Thumbnails.Count + (row.MoreAt is null ? 0 : 1) <= 4 && !row.Thumbnails.Contains(0),
+                $"{count} photos: thumbnails {string.Join(",", thumbs)}, more at {moreAt}, +{more}; never the main photo again, never more than four slots");
+        }
+        Expect(PhotoText.MoreLabel(1) == "+1 more" && PhotoText.MoreLabel(6) == "+6 more", "+N more");
+        Expect(PhotoText.MoreAccessible(1) == "View 1 additional photo" && PhotoText.MoreAccessible(2) == "View 2 additional photos", "the +N slot's accessible name");
         Expect(PhotoText.ChatState("checking").StartsWith("Checking") && PhotoText.ChatState("not-approved").StartsWith("Not approved"), "chat photo states");
         Expect(PhotoText.Refusal("photos-off") == "This person isn't accepting photos in chat." && PhotoText.Refusal("attachment-limit").Contains("20"), "chat refusals");
 

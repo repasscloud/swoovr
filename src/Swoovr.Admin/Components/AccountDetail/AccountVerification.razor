@@ -1,6 +1,7 @@
 @inject AdminClient Admin
 @* issue 190 §3, §6: badge states with their source, staff overrides with set reasons (Admin), Didit attempts, age assurance and
-   the Staff badge as one switch. A manual override is recorded as a staff override, never as a provider result. *@
+   the Staff badge as one switch. A manual override is recorded as a staff override, never as a provider result.
+   Issue 665 (D471): Founding member, granted or removed by an Admin with a written reason; the badge still comes from the API. *@
 <div class="ui-table table-scroll" role="region" aria-label="Verification badges" tabindex="0">
     <table data-verification-badges>
         <thead><tr><th scope="col">Badge</th><th scope="col">State</th><th scope="col">Source</th><th scope="col">Since</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
@@ -11,6 +12,10 @@
             <tr data-badge="photoVerified"><td><strong>Photo Verified</strong></td><td>@Pill(Verification?.PhotoStatus == "verified")</td>
                 <td>@Source(Verification?.PhotoStatus == "verified", Verification?.PhotoManual == true, "Photo compared with the profile photos")</td><td><span class="ui-sub">@(Verification?.PhotoCheckedAt?.ToString("d MMM yyyy") ?? "—")</span></td>
                 <td class="ad-right">@Action("photoVerified", Verification?.PhotoStatus == "verified")</td></tr>
+            <tr data-badge="founding" data-founding="@(Founding ? "on" : "off")"><td><strong>Founding member</strong></td><td>@Pill(Founding)</td>
+                <td>@(Founding ? (Verification?.FoundingManual == true ? FoundingStaff() : FoundingProgramme()) : NoSource())</td>
+                <td><span class="ui-sub">@(Founding && Verification?.FoundingSince is { } since ? since.ToString("d MMM yyyy") : "—")</span></td>
+                <td class="ad-right">@if (Permissions?.Verify == true && !Account.Bot) {<button type="button" class="ui-button-ghost" data-dialog-open="founding" data-op="@(Founding ? "remove-founding" : "grant-founding")">@(Founding ? "Remove Founding member" : "Grant Founding member")</button>} else if (Account.Bot) {<span class="ui-sub">Not for bots</span>} else {<RoleNote />}</td></tr>
             <tr data-badge="didit"><td><strong>Didit check</strong></td><td><span class="ui-pill" data-tone="quiet">@AccountLabels.Id(Account.IdStatus)</span></td><td>Didit</td>
                 <td><span class="ui-sub">@(attempts is { Attempts.Count: > 0 } list ? $"{list.Attempts.Count} attempt{(list.Attempts.Count == 1 ? "" : "s")}" : "No attempts")</span></td>
                 <td class="ad-right">@if (Permissions?.Verify == true) {<form method="post" @formname="allow-again" @onsubmit="AllowAgainAsync"><AntiforgeryToken /><button type="submit" class="ui-button-ghost" data-op="allow-again">Allow another attempt</button></form>} else {<RoleNote />}</td></tr>
@@ -60,7 +65,7 @@
     <div class="ui-table table-scroll" role="region" aria-label="Verification history" tabindex="0">
         <table data-verification-history="@v.History.Count">
             <thead><tr><th scope="col">When</th><th scope="col">Change</th><th scope="col">Source</th><th scope="col">Role</th><th scope="col">Reason</th></tr></thead>
-            <tbody>@foreach (var h in v.History){<tr><td>@h.At.ToString("d MMM yyyy HH:mm") UTC</td><td>@(h.Badge == "idVerified" ? "ID Verified" : "Photo Verified") @(h.Applied ? "applied" : "revoked")</td><td>Staff override</td><td>@AccountLabels.Role(h.ByRole)</td><td>@AccountLabels.Reason(h.ReasonCode)</td></tr>}</tbody>
+            <tbody>@foreach (var h in v.History){<tr><td>@h.At.ToString("d MMM yyyy HH:mm") UTC</td><td>@Change(h)</td><td>Staff override</td><td>@AccountLabels.Role(h.ByRole)</td><td>@(h.Badge == "founding" ? h.Note ?? "Written reason (Admins only)" : AccountLabels.Reason(h.ReasonCode))</td></tr>}</tbody>
         </table>
     </div>
 }
@@ -74,6 +79,16 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
         <p class="ui-help">@(on ? "The badge leaves profiles now. Verification evidence is kept." : "Recorded as a staff override, never as a provider result.")</p>
     </ConfirmDialog>
 }
+<ConfirmDialog Id="founding" FormName="founding" Title="@(Founding ? "Remove Founding member" : "Grant Founding member")" Confirm="@(Founding ? "Remove" : "Grant")" OnSubmit="FoundingAsync">
+    @* PR 674 review: the action shown when the dialog opened goes with the form, so a change made meanwhile never flips it. *@
+    <input type="hidden" name="grant" value="@(Founding ? "false" : "true")" />
+    <NoteField Name="reason" Label="Reason" Required="true" Min="FoundingMemberRequest.ReasonMin" Max="FoundingMemberRequest.ReasonMax" Rows="3" />
+    <p class="ui-help">@(Founding
+        ? "The badge leaves profiles now and the founder code stops working. The place stays with this account and is never given to anyone else."
+        : Verification?.FounderPlace is { } place ? $"Reinstates place {place} with its original dates and emails the founder code again."
+        : "Needs ID or Photo Verified. Takes the next of the 1,000 founding places and emails the founder code.")</p>
+    <p class="ui-help">Between @FoundingMemberRequest.ReasonMin and @FoundingMemberRequest.ReasonMax characters. Admins see it in the history; members never do.</p>
+</ConfirmDialog>
 <ConfirmDialog Id="staff-badge" FormName="staff-badge" Title="@(Account.Employee ? "Turn off Staff badge" : "Turn on Staff badge")" Confirm="@(Account.Employee ? "Turn off" : "Turn on")" OnSubmit="StaffAsync">
     <ReasonField Reasons="@(Account.Employee ? AccountReasons.StaffOff : AccountReasons.StaffOn)" />
 </ConfirmDialog>
@@ -91,6 +106,16 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
     protected override async Task OnInitializedAsync() => attempts = (await Admin.VerificationAsync(Account.Id)).Value;
     private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
 
+    private bool Founding => Verification?.Founding ?? Account.Founder;
+    private static RenderFragment FoundingStaff() => @<span>Staff grant <span class="ad-tag ad-tag-solid">Manual</span></span>;
+    private static RenderFragment FoundingProgramme() => @<span>Founding programme</span>;
+    private static RenderFragment NoSource() => @<span>—</span>;
+    private static string Change(VerificationOverrideView h) => h.Badge switch
+    {
+        "founding" => h.Applied ? "Founding member granted" : "Founding member removed",
+        "idVerified" => $"ID Verified {(h.Applied ? "applied" : "revoked")}",
+        _ => $"Photo Verified {(h.Applied ? "applied" : "revoked")}",
+    };
     private RenderFragment Pill(bool on) => @<span class="ui-pill" data-tone="@(on ? "approve" : "quiet")">@(on ? "On" : "Off")</span>;
     private RenderFragment Source(bool on, bool manual, string provider) => on
         ? (manual ? @<span>Staff override <span class="ad-tag ad-tag-solid">Manual</span></span> : @<span>@provider</span>)
@@ -103,6 +128,18 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
     {
         var r = await Admin.VerificationOverrideAsync(Account.Id, new VerificationOverrideRequest(badge, apply, Field("reasonCode"), NullIfEmpty(Field("note"))));
         await DoneAsync(r.Status, r.Code, $"{(badge == "idVerified" ? "ID Verified" : "Photo Verified")} {(apply ? "applied" : "revoked")}.");
+    }
+    private async Task FoundingAsync()
+    {
+        // PR 674 review: the confirmed action from the form, never the state re-read on this request. If someone else (or the
+        // daily allocation) already made that change, the API answers Unchanged and nothing flips.
+        if (Field("grant") switch { "true" => true, "false" => false, _ => (bool?)null } is not { } grant)
+        {
+            await DoneAsync(400, "invalid-request", "");
+            return;
+        }
+        var r = await Admin.FoundingMemberAsync(Account.Id, grant, Field("reason"));
+        await DoneAsync(r.Status, r.Code, grant ? "Founding member granted." : "Founding member removed.");
     }
     private async Task StaffAsync()
     {

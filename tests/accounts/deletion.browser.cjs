@@ -129,7 +129,7 @@ const REAUTH_SECONDS = Number(process.env.SWOOVR_REAUTH_SECONDS ?? 45);
 
     // A founder: the code is emailed at the request; asking for the token to go too deletes it at final deletion.
     await sql(`UPDATE member_profiles SET id_status = 'Verified', id_checked_at = now() WHERE account_id = '${ids.fou}'`);
-    const grant = await call(root, `/api/admin/accounts/${ids.fou}/founder`, { method: 'POST' });
+    const grant = await call(root, `/api/admin/accounts/${ids.fou}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } });
     assert.equal(grant.status, 201); const place = grant.body.place;
     await fresh('fou');
     assert.equal((await call(tokens.fou, '/api/me/deletion')).body.founder, true); pass();

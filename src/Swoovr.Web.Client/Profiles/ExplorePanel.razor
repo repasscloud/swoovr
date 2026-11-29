@@ -137,13 +137,15 @@
                     <MemberCard Name="@person.DisplayName" Age="@person.Age" Identity="@MemberText.CardIdentity(person)" Online="@(person.Online && !onlineExpired)" Href="@($"/people/{person.Id}?mode={selected}")" Detail="@(person.Visiting is { } where ? $"Visiting {where}" : MemberText.Distance(person.Distance) ?? "")"
                                 Quote="@(person.PictureText ?? Quote(person.About))" Photo="@(person.Photo is { } photo ? TilePhoto(photo, person.DisplayName) : null)" Overlays="@Overlays(person)" Status="@MemberText.CardStatus(person)"
                                 Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)">
-                        <Badges><CardBadges Badges="person.Badges" /></Badges>
+                        <Badges><CardBadges Badges="person.Badges" Opened="b => OpenBadges(person, b)" /></Badges>
                     </MemberCard>
                 }
             </div>
             }
         }
     </section>
+    @* Issue 664: a card's badges open the same dialog as the profile page; one for the page, outside the cards. *@
+    <BadgesDialog Badges="@(badgesFor?.Badges ?? [])" Name="@(badgesFor?.DisplayName ?? "")" Open="@(badgesFor is not null)" Closed="() => badgesFor = null" ReturnFocus="badgesButton" />
     <MemberDialog Kind="filters" Title="@($"{Label(selected)} filters")" Open="filtersOpen" Closed="() => filtersOpen = false" ReturnFocus="filtersButton">
         @* Issue 466: the dialog layout; "Changes apply to … when you save" is gone and the details link is in the footer. *@
         <ModeFilters ModeId="@selected" Modes="modes" Saved="FiltersSavedAsync" Layout="dialog" DetailsHref="/me/matching" />
@@ -151,7 +153,9 @@
 }
 @code {
     private bool loaded, filtersOpen, noticeOpen;
-    private ElementReference filtersButton;
+    private ElementReference filtersButton, badgesButton;
+    private ProfileCard? badgesFor;
+    private void OpenBadges(ProfileCard person, ElementReference button) => (badgesFor, badgesButton) = (person, button);
     /// <summary>Issue 566 (owner, 27 November 2026, replaces 442's per-browser DEFAULT): closing the notice is for good, on
     /// every device, and nothing brings it back. The account holds it; this browser only keeps a dismissal the account
     /// couldn't be told yet, under that account's id (PR 576 review: never one member's for another on a shared browser).

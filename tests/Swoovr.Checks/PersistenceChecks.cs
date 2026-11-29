@@ -128,12 +128,16 @@ static class PersistenceChecks
             await PhotoReviewPersistenceChecks.Run(options, Check);
             await ImageProcessingChecks.RunPersistence(options, Check);
             await MediaCopyProvenanceChecks.Run(options, Check);
+            await AlbumChatPersistenceChecks.Run(options, Check);
+            await AlbumSharePersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);
             await Travel(options, Check);
             await Messaging(options, Check);
             await FallbackKeyPersistenceChecks.Run(options, Check);
+            await ReturningMatchPersistenceChecks.Run(options, Check);
             await StaffConflictPersistenceChecks.Run(options, Check);
+            await FoundingMemberPersistenceChecks.Run(options, Check);
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);
             await EmailRetirementPersistenceChecks.Run(options, Check);

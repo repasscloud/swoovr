@@ -2,6 +2,8 @@
 
 Status: **PLANNED**, owner direction 23 October 2026. Nothing here is implemented beyond the badge visuals listed under [Current state](#current-state). The profile itself is still being defined; this document records what is decided so far and what is open, so profile work starts from it. Update it on `main` as the profile and modes are settled.
 
+What each badge means, who earns it, what removes it and where it shows, as built: [Badges](BADGES.md) (#451 audit, 29 November 2026).
+
 ## Who versus what
 
 CONFIRMED, owner 23 October 2026 (D55):
@@ -106,7 +108,7 @@ Built on 23 October 2026 (slice I, D99–D105): mode records with stable ids and
 - Slice K (24 October 2026, D108, D114–D116): other people's badges on Explore tiles and person pages (`BadgeRow`), several at once in the order held in `badge_definitions`; staff in discovery; bots only in admin-authorised modes with only the bot badge; admin routes for bot classification, bot modes and staff affiliation. Photo/ID verification and staff-report moderation are not built (Q04, Q20).
 - MAUI (slice S, 26 October 2026, D163): badges drawn from the same shapes as the web (`Swoovr.Client/BadgeArtwork`) in the `Badge*` colours from `Colors.xaml`, on Explore, person pages, Connections and the account screen.
 - Modes (slices I, J): `connection_modes`, `mode_intentions` (forty chips, D106), `member_modes`, `member_mode_intentions`; routes `/api/modes`, `/api/me/profile`, `/api/me/modes/{id}`, `/api/explore`, `/api/profiles/{publicId}`; web pages `/me/profile`, `/explore`, `/people/{id}`. Others' badges are returned since slice K.
-- API: `member_profiles` stores the flags, verification statuses and optional DOB/age (D69, D70); `BadgePolicy` returns the badges to show (D74) and `/api/me` returns the member's own. Founding status is granted by an admin route and restorable with the recovery token (D79–D81). Other members' profiles open through `/api/profiles/{publicId}` (slice I); bot and staff-affiliation admin routes exist (D115). No photo/ID verification integration, Admin verified review route or other flag-setting admin routes yet.
+- API: `member_profiles` stores the flags, verification statuses and optional DOB/age (D69, D70); `BadgePolicy` returns the badges to show (D74) and `/api/me` returns the member's own. Founding status is granted by an admin route and restorable with the recovery token (D79–D81); Admins grant or remove it from the admin Verification section with a written reason (D471). Other members' profiles open through `/api/profiles/{publicId}` (slice I); bot and staff-affiliation admin routes exist (D115). No photo/ID verification integration, Admin verified review route or other flag-setting admin routes yet.
 
 ## Open questions
 

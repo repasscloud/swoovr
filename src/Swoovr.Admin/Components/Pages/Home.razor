@@ -67,8 +67,16 @@ else
         <dl class="image-processing-services">
             <div><dt>Screening service</dt><dd data-screening-service>@ImageProcessingText.Service(ip.ScreeningReady)</dd></div>
             <div><dt>Malware scanner</dt><dd data-malware-scanner>@ImageProcessingText.Service(ip.MalwareScannerReady)</dd></div>
+            @if (ip.Signatures is { } signatures)
+            {
+                <div><dt>Malware signatures</dt><dd data-signature-freshness="@signatures.State">@ImageProcessingText.Signatures(signatures, ip.CheckedAt)</dd></div>
+            }
             <div><dt>Oldest waiting photo</dt><dd data-oldest-pending>@(ip.OldestPendingAt is { } oldest ? Waited(ip.CheckedAt - oldest) : "None waiting")</dd></div>
         </dl>
+        @if (ip.Signatures is { State: not "fresh" } stale)
+        {
+            <p class="help" data-signature-freshness-help>@ImageProcessingText.SignaturesHelp(stale)</p>
+        }
         <ul class="tiles" data-image-processing-counts>
             <li><a href="/media"><strong data-processing-pending>@ip.Pending</strong> waiting to be checked</a></li>
             <li><a href="/media"><strong data-processing-over-hour>@ip.PendingOverHour</strong> waiting over an hour</a></li>
@@ -99,13 +107,13 @@ else
 }
 @if(photoWorkload is{}photos)
 {
-    <ul class="tiles" data-photo-workload><li><a href="/media"><strong>@photos.ManualReview</strong> awaiting media review</a></li><li><a href="/media"><strong>@photos.PendingScreening</strong> waiting for screening</a></li><li><a href="/media/appeals"><strong>@photos.Appeals</strong> media appeals @if(photos.AwaitingOtherAdmin>0){<span class="tile-note" data-awaiting-other-admin="@photos.AwaitingOtherAdmin">@MediaText.AwaitingOtherAdmin(photos.AwaitingOtherAdmin)</span>}</a></li></ul>
+    <ul class="tiles" data-photo-workload><li><a href="/media"><strong>@photos.ManualReview</strong> awaiting media review</a></li><li><a href="/media"><strong>@photos.PendingScreening</strong> waiting for screening</a></li><li><a href="/photo-verified" data-photo-verified-tile><strong>@(photoVerified ?? 0)</strong> Photo Verified requests</a></li><li><a href="/media/appeals"><strong>@photos.Appeals</strong> media appeals @if(photos.AwaitingOtherAdmin>0){<span class="tile-note" data-awaiting-other-admin="@photos.AwaitingOtherAdmin">@MediaText.AwaitingOtherAdmin(photos.AwaitingOtherAdmin)</span>}</a></li></ul>
 }
 }
 @code {
     private bool businessOnly;
     private int open, urgent, appeals, status;
-    private int? dobReviews;
+    private int? dobReviews, photoVerified;
     private string? refused;
     private HoldOverview? holds;
     private PhotoWorkload? photoWorkload;
@@ -120,6 +128,7 @@ else
         var workspace = (await Admin.WorkspaceAsync()).Value;
         root = workspace?.Root == true;
         dobReviews = workspace?.DobReviewsWaiting;
+        photoVerified = workspace?.PhotoVerifiedWaiting;
         businessOnly = workspace is { Business: true, MemberOperations: false, Legal: false, Administration: false };
         if (businessOnly) return;
         // Issue 223: refused (no ticket role, or the helpdesk unavailable) simply doesn't show.

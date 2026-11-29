@@ -149,7 +149,34 @@ const ADELAIDE = 2078025;
     await adminPage.waitForSelector('[data-dashboard], [data-holds-overview]', { timeout: 20000 });
     await adminPage.goto(admin + `/cases/${caseId}`);
     await adminPage.waitForSelector('[data-profile-at-report]');
-    assert.ok((await adminPage.locator('[data-profile-version="friends"] pre').innerText()).includes('friends-only about')); pass();
+    // Issue 666: readable by default (labelled fields, no JSON punctuation), with the raw JSON behind "Show JSON".
+    const version = adminPage.locator('[data-profile-version="friends"]');
+    const readable = version.locator('[data-json-readable]');
+    assert.ok(await readable.isVisible()); pass();
+    assert.ok((await readable.innerText()).includes('friends-only about')); pass();
+    assert.ok(!(await readable.innerText()).includes('{"'), 'no raw JSON in the readable view'); pass();
+    assert.ok((await readable.locator('dt').count()) > 0); pass();
+    assert.equal(await version.locator('[data-json-raw] pre').isVisible(), false, 'raw JSON hidden until asked for'); pass();
+    await version.locator('[data-json-raw] summary').click();
+    assert.ok((await version.locator('[data-json-raw] pre').innerText()).includes('friends-only about')); pass();
+    assert.ok((await version.locator('[data-json-raw] pre').innerText()).trim().startsWith('{')); pass();
+    await version.locator('[data-json-raw] summary').click();
+    assert.ok(await adminPage.locator('[data-evidence] [data-json-readable]').count() > 0, 'evidence snapshots are readable too'); pass();
+    if (output) {
+      await adminPage.setViewportSize({ width: 1440, height: 1200 });
+      await adminPage.locator('[data-evidence]').evaluate(e => e.previousElementSibling.scrollIntoView());
+      await adminPage.screenshot({ path: output + '/admin-case-readable-1440.png' });
+    }
+    // Issue 668: the preserve-evidence reason is a roomy, vertically resizable box as wide as its card (and that card as
+    // wide as the Action form above it).
+    await adminPage.setViewportSize({ width: 1440, height: 900 });
+    const evidence = await adminPage.evaluate(() => {
+      const form = document.querySelector('[data-preserve-form]'), box = form?.querySelector('textarea[name="PreserveForm.Reason"]'), act = document.querySelector('[data-action-form]');
+      return box ? { box: box.getBoundingClientRect().width, height: box.getBoundingClientRect().height, form: form.getBoundingClientRect().width, act: act?.getBoundingClientRect().width ?? 0, resize: getComputedStyle(box).resize } : null;
+    });
+    assert.ok(evidence && evidence.box >= evidence.form * 0.9 && evidence.height >= 100 && evidence.resize === 'vertical', 'preserve evidence box is roomy: ' + JSON.stringify(evidence)); pass();
+    assert.ok(Math.abs(evidence.form - evidence.act) <= 2, 'preserve evidence card matches the Action form width: ' + JSON.stringify(evidence)); pass();
+    if (output) await adminPage.locator('[data-preserve-form]').screenshot({ path: output + '/admin-preserve-evidence-1440.png' });
     await adminContext.close();
 
     console.log(`PASS: location and mode privacy (${passed} checks).`);

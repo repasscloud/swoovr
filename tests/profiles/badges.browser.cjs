@@ -63,7 +63,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     let fayProfile = await call(tokens.vic, `/api/profiles/${pid.fay}`);
     assert.deepEqual(fayProfile.body.badges.map(b => [b.badge, b.checkedAt?.slice(0, 10) ?? null]),
       [['founder', null], ['photoVerified', '2026-10-17'], ['idVerified', '2026-10-18']]); pass();
-    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'gender', 'id', 'modes', 'photo', 'pictureText', 'pronouns']); pass(); // D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
+    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'travel']); pass(); // D410 online, D436 lastUpdated, D448 favourite, D460 travel. D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
     assert.ok(!JSON.stringify(fayProfile.body).toLowerCase().includes('admin')); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Expired' WHERE account_id = '${ids.fay}'`); // rule 13: an expired check shows nothing
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified']); pass();
@@ -142,39 +142,43 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     assert.deepEqual(await tileBadges('bo'), ['bot']); pass();
     assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) [data-badge=bot]`).getAttribute('aria-label'), 'Swoovr guide (bot)'); pass();
     if (output) await page.screenshot({ path: output + '/explore-badges-390.png', fullPage: true });
-    // The badges explain themselves on hover, focus and tap; the rest of the card opens the profile.
+    // Issue 664 (owner): no hover text on a card's badges; one button opens the profile page's "What badges mean" dialog,
+    // Escape closes it, focus goes back to the button, and the card is not opened.
+    const fayHeld = (await card('fay')).badges.map(b => b.badge);
     for (const [theme, width] of [['light', 390], ['dark', 1280]]) {
       await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 844 });
-      const card = page.locator(`.member-card:has(a[href^="/people/${pid.fay}"])`), button = card.locator('[data-card-badges]'), tip = card.locator('[role=tooltip]');
-      await page.mouse.move(0, 0);
-      assert.equal(await tip.isVisible(), false); pass();
-      await button.click();
-      assert.ok(page.url().endsWith('/explore'), 'reading the badges does not open the profile'); pass();
-      assert.equal(await button.getAttribute('aria-expanded'), 'true'); pass();
-      assert.equal(await tip.isVisible(), true); pass();
-      for (const text of ['ID verified', 'Photo verified', 'Founding member', 'Swoovr staff']) assert.ok((await tip.textContent()).includes(text), text);
-      assert.equal(await tip.evaluate(e => { const t = e.getBoundingClientRect(), c = e.closest('.member-card').getBoundingClientRect(); return t.bottom <= c.bottom && t.right <= c.right && t.left >= c.left; }), true, 'the explanation fits in the card'); pass();
+      const tile = page.locator(`.member-card:has(a[href^="/people/${pid.fay}"])`), button = tile.locator('[data-card-badges]');
+      assert.equal(await tile.locator('[role=tooltip], [data-card-badges][title], [data-card-badges] [title]').count(), 0, 'no tooltip on the card badges'); pass();
+      assert.equal(await button.locator('svg title').count(), 0, 'no SVG hover title'); pass();
+      assert.equal(await button.getAttribute('aria-label'), 'Badges: ID verified, Photo verified, Founding member, Swoovr staff'); pass();
+      assert.equal(await button.getAttribute('aria-haspopup'), 'dialog'); pass();
       assert.ok((await button.boundingBox()).height >= 24); pass();
-      if (output) await page.screenshot({ path: `${output}/explore-badges-tip-${theme}-${width}.png`, fullPage: true });
-      await page.keyboard.press('Escape');
-      assert.equal(await button.getAttribute('aria-expanded'), 'false'); pass();
-      assert.equal(await tip.isVisible(), false, 'Escape dismisses it while the button keeps focus'); pass();
-      // PR 501 review: opened by hovering, with focus elsewhere, Escape still dismisses it; leaving and hovering again reopens it.
-      await page.evaluate(() => document.activeElement?.blur()); await page.mouse.move(0, 0);
-      await button.hover(); assert.equal(await tip.isVisible(), true, 'hover opens it'); pass();
-      assert.equal(await button.evaluate(e => e === document.activeElement), false); pass();
-      await page.keyboard.press('Escape'); await page.waitForTimeout(200);
-      assert.equal(await tip.isVisible(), false, 'Escape dismisses a hover-opened explanation'); pass();
-      await page.mouse.move(0, 0); await button.hover();
-      assert.equal(await tip.isVisible(), true, 'hovering again reopens it'); pass();
-      await page.mouse.move(0, 0);
+      await button.click();
+      await page.waitForSelector('[data-member-dialog=badges]');
+      assert.ok(page.url().endsWith('/explore'), 'reading the badges does not open the profile'); pass();
+      assert.equal(await page.locator('[data-member-dialog=badges] [role=dialog]').getAttribute('aria-modal'), 'true'); pass();
+      assert.equal(await page.locator('[data-member-dialog=badges] h2').textContent(), 'What badges mean'); pass();
+      assert.ok(await page.evaluate(() => document.activeElement?.id === 'badges-dialog-heading'), 'focus moves into the dialog'); pass();
+      assert.equal(await page.locator('[data-member-dialog=badges] h3').first().textContent(), 'Fictional Fay has'); pass();
+      assert.deepEqual(await page.locator('[data-badges-held] [data-badge-row]').evaluateAll(a => a.map(x => x.dataset.badgeRow)), fayHeld); pass();
+      assert.deepEqual(await page.locator('[data-badges-other] [data-badge-row]').evaluateAll(a => a.map(x => x.dataset.badgeRow)), ['bot']); pass();
+      assert.equal(await page.locator('[data-member-dialog=badges]').evaluate(e => e.closest('.member-card')), null, 'the dialog is outside the card'); pass();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); pass();
+      if (output) await page.screenshot({ path: `${output}/explore-badges-dialog-${theme}-${width}.png` });
+      await page.keyboard.press('Escape'); await page.waitForSelector('[data-member-dialog=badges]', { state: 'detached' });
+      assert.ok(await button.evaluate(e => e === document.activeElement), 'focus goes back to the card badges'); pass();
+      assert.ok(page.url().endsWith('/explore'), 'still on Explore'); pass();
+      // The close button closes it too.
+      await button.click(); await page.click('[data-member-dialog=badges] [data-dialog-close]');
+      await page.waitForSelector('[data-member-dialog=badges]', { state: 'detached' });
+      assert.ok(page.url().endsWith('/explore')); pass();
     }
     await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(`.member-card:has(a[href^="/people/${pid.sam}"]) .mc-media`).click({ force: true });
     await page.waitForURL(`**/people/${pid.sam}**`); pass();
     await page.goto(web + `/people/${pid.fay}`);
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    // Issue 509: larger badges at the top right, and one dialog that explains every badge; the check dates are in it.
+    // Issue 509: one dialog that explains every badge; the check dates are in it (D436: the badges beside the name).
     const held = ['founder', 'photoVerified', 'idVerified', 'staff'];
     assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), held.join(' ')); pass();
     assert.equal(await page.locator('.person-head .badge-date').count(), 0); pass();
@@ -182,8 +186,12 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
       await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
       const at = async s => page.locator(s).first().boundingBox();
       const [head, button, icon, h1] = [await at('.person-head'), await at('[data-open-badges]'), await at('[data-open-badges] svg'), await at('.person-head h1')];
-      assert.ok(icon.width >= 28 && button.height >= 44 && h1.x + h1.width <= button.x + 1 && Math.abs(button.y - head.y) < 2, 'top right, larger'); pass();
-      assert.ok(Math.abs(button.x + button.width - head.x - head.width) <= 8, 'right edge'); pass();
+      // Issue 568 (D436) replaced 509's top-right placement: the badges sit beside the name (or just under it when the line is
+      // full), 22 px, with a 40 px target.
+      const sameLine = button.x >= h1.x + h1.width - 1 && button.y < h1.y + h1.height && button.y + button.height > h1.y;
+      const wrapped = button.y >= h1.y + h1.height - 1 && Math.abs(button.x - h1.x) < 2; // a narrow phone wraps them under the name
+      assert.ok(icon.width >= 22 && button.height >= 40 && (sameLine || wrapped), 'beside the name ' + JSON.stringify({ button, h1 })); pass();
+      assert.ok(button.x + button.width <= head.x + head.width + 1, 'inside the header'); pass();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); pass();
       await page.click('[data-safety-menu]');
       await page.locator('[data-open-badges] svg').nth(2).click(); // any badge
@@ -203,6 +211,20 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     }
     await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
     if (output) await page.screenshot({ path: output + '/person-badges-390.png', fullPage: true });
+    // D469 (issue 656): a Photo Verified past its 12-month end shows nowhere, even before the retention run records the
+    // expiry (the record still says Verified here).
+    await sql(`UPDATE member_profiles SET photo_manual = false, photo_verified_until = now() - interval '1 minute' WHERE account_id = '${ids.fay}'`);
+    assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'idVerified', 'staff']); pass();
+    assert.deepEqual((await call(tokens.vic, `/api/profiles/${pid.fay}`)).body.badges.map(b => b.badge), ['founder', 'idVerified', 'staff']); pass();
+    assert.ok(!(await call(tokens.fay, '/api/me')).body.badges.some(b => b.badge === 'photoVerified'), 'not on her own badges'); pass();
+    await page.goto(web + '/explore'); await page.waitForSelector('[data-explore-state=ready]', { timeout: 20000 });
+    assert.deepEqual(await tileBadges('fay'), ['id', 'founding', 'staff']); pass();
+    await page.goto(web + `/people/${pid.fay}`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
+    assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), 'founder idVerified staff'); pass();
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${ids.fay}'`), 'Verified', 'not yet retained'); pass();
+    if (output) await page.screenshot({ path: output + '/person-badges-photo-ended-390.png', fullPage: true });
+    await sql(`UPDATE member_profiles SET photo_verified_until = now() + interval '1 day' WHERE account_id = '${ids.fay}'`);
+    assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified', 'idVerified', 'staff'], 'before its end it shows'); pass();
     await context.close();
     console.log(`PASS: badges, staff and bots acceptance, ${passed} checks (admin-only audited routes; staff in discovery with a badge that grants no role and can't be hidden; several badges from records, expiry hides, admin verified never returned; badge order from data; bots classified and authorised per mode, refused elsewhere, only the bot badge, withdrawal hides at once; web tiles and profile draw the API's badges in order).`);
   } finally {

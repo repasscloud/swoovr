@@ -158,6 +158,15 @@ public static class PhotoVerificationEndpoints
             return Results.Ok(items);
         });
 
+        // D461 (#643): the counts behind an empty queue, so staff aren't left wondering where a request went. Counts only;
+        // no evidence, names or links, so no safety acknowledgement is needed (the same as the media workload counts).
+        admin.MapGet("/summary", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            return Results.Ok(await SummaryAsync(accounts.Db!, current!.Account!.Id, token));
+        });
+
         admin.MapPost("/{id:guid}/decision", async (Guid id, PhotoIdentifiedDecision request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
             CancellationToken token) =>
         {
@@ -238,7 +247,8 @@ public static class PhotoVerificationEndpoints
         var hasPhoto = (await PublicPhotosAsync(db, profile.AccountId, token)).Count > 0;
         var available = configuration.GetValue(Switch, false);
         var left = Left(attempts, now);
-        if (profile.PhotoStatus == VerificationStatus.Verified)
+        // D469 (#656): past its end it reads as expired at once; the retention run records the expiry later.
+        if (PhotoVerificationPolicy.Current(profile, now))
             return new(available, "verified", left, VerifiedAt: profile.PhotoCheckedAt, VerifiedUntil: profile.PhotoVerifiedUntil, HasProfilePhoto: hasPhoto);
         var latest = attempts.FirstOrDefault(a => a.State != PhotoCheckState.Expired || a.SubmittedAt is not null);
         return latest switch
@@ -247,7 +257,7 @@ public static class PhotoVerificationEndpoints
             { State: PhotoCheckState.Issued } a when PhotoVerificationPolicy.CodeLive(a, now) =>
                 new(available, "issued", left, a.Code, a.WrittenDate, a.IssuedAt + PhotoVerificationPolicy.CodeLifetime, HasProfilePhoto: hasPhoto),
             { State: PhotoCheckState.Rejected } a => new(available, "rejected", left, Reason: PhotoVerificationPolicy.Reasons.GetValueOrDefault(a.Reason ?? "other"), HasProfilePhoto: hasPhoto),
-            _ when profile.PhotoStatus == VerificationStatus.Expired => new(available, "expired", left, HasProfilePhoto: hasPhoto),
+            _ when profile.PhotoStatus is VerificationStatus.Expired or VerificationStatus.Verified => new(available, "expired", left, HasProfilePhoto: hasPhoto),
             _ => new(available, "none", left, HasProfilePhoto: hasPhoto),
         };
     }
@@ -334,5 +344,18 @@ public static class PhotoVerificationEndpoints
             }
         }
         return expired + deleted;
+    }
+
+    /// <summary>D461 (#643): the staff member's Photo Verified counts. Waiting uses the same rule as the queue (evidence that
+    /// passed the automatic checks, not removed, no conflict of interest); Checking is evidence still being screened.</summary>
+    public static async Task<PhotoVerifiedSummary> SummaryAsync(SwoovrDbContext db, Guid staff, CancellationToken token)
+    {
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        var open = from a in db.PhotoVerificationAttempts join i in db.MediaItems on a.MediaId equals i.Id
+                   where a.State == PhotoCheckState.Submitted && i.RemovedAt == null select new { a.AccountId, i.Status };
+        var waiting = await open.CountAsync(r => r.Status == MediaStatus.Uncertain && !excluded.Contains(r.AccountId), token);
+        var checking = await open.CountAsync(r => r.Status == MediaStatus.Pending, token);
+        var hidden = await open.CountAsync(r => r.Status == MediaStatus.Uncertain && excluded.Contains(r.AccountId), token);
+        return new PhotoVerifiedSummary(waiting, checking, hidden);
     }
 }

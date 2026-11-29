@@ -12,7 +12,7 @@
         <div class="ph-head">
             <h1 data-album-title>@album.Name @if (album.ContainsExplicit) { <span class="ph-explicit" data-album-explicit>Explicit</span> }</h1>
             <div class="ph-row">
-                <button type="button" class="button button-secondary" disabled="@(busy || room <= 0 || Approved.Count == 0)" @onclick="() => picking = true" data-album-from-library>+ From library</button>
+                <button type="button" class="button button-secondary" disabled="@(busy || room <= 0 || Approved.Count == 0)" @onclick="OpenPickerAsync" data-album-from-library>+ From library</button>
                 <label class="button ph-upload @(busy || room <= 0 || LibraryFull ? "is-disabled" : null)"><span>Upload</span>
                     <InputFile class="visually-hidden" OnChange="UploadAsync" multiple accept="image/jpeg,image/png,image/webp" disabled="@(busy || room <= 0 || LibraryFull)" data-album-upload /></label>
             </div>
@@ -40,7 +40,7 @@
                     }
                     @if (room > 0)
                     {
-                        <li class="ph-tile"><button type="button" class="ph-add" disabled="@(busy || Approved.Count == 0)" @onclick="() => picking = true">+ Add photos</button></li>
+                        <li class="ph-tile"><button type="button" class="ph-add" disabled="@(busy || Approved.Count == 0)" @onclick="OpenPickerAsync">+ Add photos</button></li>
                     }
                 </ul>
                 <p class="field-help">× removes a photo from this album; it stays in your library. Adult photos only live in this album, so they can only be deleted.</p>
@@ -49,6 +49,21 @@
                 <h2 id="album-settings-title">Album settings</h2>
                 <form class="field" @onsubmit="RenameAsync"><label for="album-rename">Name</label>
                     <div class="ph-row"><input id="album-rename" maxlength="40" required @bind="name" data-album-rename /><button type="submit" class="button button-secondary button-small" disabled="@(busy || name.Trim() == album.Name)">Save</button></div></form>
+                @* D470 (issue 653): the chats this album is shared in now, each with Stop sharing (ends the person's access at once). *@
+                <div class="ph-shares" data-album-shares="@(album.Shares?.Count ?? 0)">
+                    <h3>Shared with</h3>
+                    @if (album.Shares is not { Count: > 0 } shares) { <p class="field-help" data-album-shares-none>Not shared in any chat. Share it from a chat's + menu.</p> }
+                    else
+                    {
+                        <ul class="ph-share-list">
+                            @foreach (var share in shares)
+                            {
+                                <li class="ph-share-row" data-album-share-row="@share.Id"><span><a href="/chats/@share.ConversationId">@share.Person</a> <span class="field-help">since @share.SharedAt.ToLocalTime().ToString("d MMM")</span></span>
+                                    <button type="button" class="button button-secondary button-small" disabled="@busy" @onclick="() => StopShareAsync(share.Id)" data-album-stop-share="@share.Id">Stop sharing</button></li>
+                            }
+                        </ul>
+                    }
+                </div>
                 <fieldset><legend>Share in modes</legend>
                     <p class="field-help">Only chats in these modes will be able to see this album, and only once you share it with someone.</p>
                     @foreach (var mode in modes)
@@ -136,6 +151,27 @@
         if (await Members.ModesAsync() is { Ok: true } catalogue) modes = catalogue.Value!.ToList();
         Apply((await Members.PhotosAsync()).Value);
         loaded = true;
+    }
+
+    /// <summary>
+    /// Issue 654: photo links last 10 minutes (MediaPolicy.LinkLifetime), so a page left open longer showed blank tiles in the
+    /// picker. Opening it fetches fresh links first.
+    /// </summary>
+    private async Task OpenPickerAsync()
+    {
+        busy = true;
+        Apply((await Members.PhotosAsync()).Value);
+        busy = false;
+        picking = true;
+    }
+
+    private async Task StopShareAsync(Guid share)
+    {
+        busy = true;
+        var code = await Members.StopAlbumShareAsync(share);
+        busy = false;
+        if (code is >= 200 and < 300) { Apply((await Members.PhotosAsync()).Value); (status, message) = ("saved", "Stopped sharing. They can't open this album any more."); }
+        else (status, message) = ("error", PhotoText.Refusal(null));
     }
 
     private void Apply(MyPhotosView? view)

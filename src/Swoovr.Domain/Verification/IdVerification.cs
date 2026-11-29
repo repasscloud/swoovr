@@ -207,10 +207,11 @@ public static class FounderEligibility
 {
     public const int Places = 1000;
 
-    public static bool Meets(MemberProfile profile, AccountStatus status) =>
+    /// <remarks>D469 (#656): a Photo Verified past its end no longer counts, even before the retention run records it.</remarks>
+    public static bool Meets(MemberProfile profile, AccountStatus status, DateTimeOffset now) =>
         status == AccountStatus.Active && !profile.Bot
         && !string.IsNullOrWhiteSpace(profile.DisplayName) && profile.HomeGeoNameId is not null
-        && (profile.IdStatus == VerificationStatus.Verified || profile.PhotoStatus == VerificationStatus.Verified)
+        && (profile.IdStatus == VerificationStatus.Verified || PhotoVerificationPolicy.Current(profile, now))
         && profile.AgeStatus is not (AgeStatus.Underage or AgeStatus.NeedsVerification);
 
     /// <summary>
@@ -219,7 +220,7 @@ public static class FounderEligibility
     /// </summary>
     public static bool Stamp(MemberProfile profile, AccountStatus status, DateTimeOffset now)
     {
-        if (profile.FounderEligibleAt is not null || !Meets(profile, status)) return false;
+        if (profile.FounderEligibleAt is not null || !Meets(profile, status, now)) return false;
         profile.FounderEligibleAt = now;
         return true;
     }

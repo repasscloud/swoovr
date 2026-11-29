@@ -13,9 +13,9 @@ Updated as work goes. It's the resume point after an interruption. The plan appr
 
 ## Decision register
 
-The owner approved the plan without answering F1–F7, so every recommended option is used as a **DEFAULT**, and each PR says so. Any of them can still be changed.
+The owner approved the plan without answering F1–F7, so every recommended option was applied as a DEFAULT. On 29 November 2026 the owner **confirmed all of them** ("all good"), together with the smaller defaults under [Decisions made independently](#decisions-made-independently). D453–D460 now say CONFIRMED (on #636, the top of the stack).
 
-| Ref | Question | Applied (DEFAULT) |
+| Ref | Question | CONFIRMED (owner, 29 November 2026) |
 |---|---|---|
 | F1 | Effective date of Privacy Notice 0.22 (#627) | 28 November 2026 |
 | F2 | Photo Verified decision channels (D454) | Notification centre only |
@@ -51,6 +51,7 @@ Every PR that appends to DECISIONS.md is in one linear stack with base `main`, s
 | | Codex on #631–#633 | #631: location is a reply in the client (fixed 0239d01, suite covers it live). Text-harm history now counts labelled locations (fix + runtime check, check.sh running). #632/#633 repeated the first finding: replied and resolved |
 | | #452 (D459) | "You both like…" when both members publish interests in the mode. check.sh and suite running |
 | | #571 (D460) | Their trip to your area on the profile, by the Who's visiting rule. General availability is already a detail (D457). Suite pending |
+| 29 Nov | Owner review of F1–F7 | All confirmed. D453–D460 relabelled CONFIRMED on #636 |
 
 ## Pull requests (merge order)
 
@@ -128,5 +129,5 @@ Independent, any time: #630 (stale suites, test-only), #629 (this report).
 - **UAT checks after deploy:** share a location both ways (current location and a pasted link); send a library photo; Photo Verified approve/reject leaves one notification; add details on /me/profile, publish to one mode, check from another account in that mode and another; "You both like…"; a trip to your area on a visitor's profile.
 - **Rollback:** all code-only except the two migrations (both have a Down). Rolling back #631 leaves any shared locations as text messages starting `geo:` (shown as plain text by older clients).
 
-### Your decisions (applied as DEFAULTs; change any)
+### Your decisions (all CONFIRMED by you, 29 November 2026)
 F1 0.22 effective 28 November 2026 · F2 Photo Verified decisions in the notification centre only · F3 location chosen from the current location or a pasted link, no map provider · F4 album share snapshot (not built yet) · F5 captions per photo, 150 characters (not built yet) · F6 ban-evasion review on HMAC match only (not built yet) · F7 housekeeping closures done. Also D457 option lists, nationality/causes/accessibility treated as sensitive, D459 opt-in by publishing, D460 only trips to your area.

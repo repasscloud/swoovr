@@ -69,6 +69,17 @@ if (!process.env.SWOOVR_TEST_API_BASE || !process.env.SWOOVR_TEST_APP_DATABASE |
    await canvas.goto(web+'/me/photos');await canvas.waitForSelector('[data-photos-panel=ready]');
    assert.equal(await canvas.locator('[data-photo-input]').getAttribute('multiple'),'');
    for(const width of [375,768,1440]){await canvas.setViewportSize({width,height:1000});assert.ok(await canvas.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
+   // Issue 654: an image that won't load (for example an expired 10-minute link) says so; it is never an empty tile.
+   await canvas.route('**/media/**',route=>route.abort());await canvas.reload();await canvas.waitForSelector('[data-photos-panel=ready]');
+   await canvas.waitForFunction(()=>[...document.querySelectorAll('[data-photo-shot] .ph-veil')].some(v=>v.textContent.includes('Preview not available')),null,{timeout:15000});
+   await canvas.waitForTimeout(500);
+   assert.equal(await canvas.evaluate(()=>[...document.querySelectorAll('[data-photo-shot] img')].filter(i=>i.complete&&i.naturalWidth===0).length),0,'no broken image is left on screen');
+   await canvas.unroute('**/media/**');
+   // Opening the mode picker fetches fresh links first, so its tiles load.
+   await canvas.reload();await canvas.waitForSelector('[data-photos-panel=ready]');
+   if(await canvas.locator('[data-add-mode-photos]:not([disabled])').count()){await canvas.locator('[data-add-mode-photos]:not([disabled])').first().click();
+    await canvas.waitForSelector('[data-photo-picker]');await canvas.waitForFunction(()=>{const shown=[...document.querySelectorAll('[data-photo-picker] img')].filter(i=>{const r=i.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight;});return shown.length>0&&shown.every(i=>i.complete&&i.naturalWidth>0);});
+    assert.equal(await canvas.locator('[data-photo-picker] .ph-veil').filter({hasText:'Preview not available'}).count(),0,'picker tiles load');}
    console.log('PASS: D293 owned mode main/placeholder/privacy,60 library,Free8/Premium24,downgrade retention/reorder,ownership and actual photo editor');
   }finally{await context.close();}
  }finally{await edge.close();}

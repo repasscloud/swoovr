@@ -364,6 +364,101 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("account_locks");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.AlbumShare", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AlbumId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("album_id");
+
+                    b.Property<string>("AlbumName")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("album_name");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<string>("ModeId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<Guid>("OwnerAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_account_id");
+
+                    b.Property<Guid>("RecipientAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("recipient_account_id");
+
+                    b.Property<DateTimeOffset?>("StoppedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("stopped_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_album_shares");
+
+                    b.HasIndex("ConversationId")
+                        .HasDatabaseName("ix_album_shares_conversation_id");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_album_shares_message_id");
+
+                    b.HasIndex("AlbumId", "StoppedAt")
+                        .HasDatabaseName("ix_album_shares_album_id_stopped_at");
+
+                    b.ToTable("album_shares");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.AlbumShareItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ShareId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("share_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_album_share_items");
+
+                    b.HasIndex("MediaId")
+                        .HasDatabaseName("ix_album_share_items_media_id");
+
+                    b.HasIndex("ShareId", "MediaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_album_share_items_share_id_media_id");
+
+                    b.ToTable("album_share_items");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.Appeal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1520,6 +1615,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("SubjectAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("subject_account_id");
+
+                    b.Property<string>("Target")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("target");
 
                     b.HasKey("Id")
                         .HasName("pk_content_removal");
@@ -3978,6 +4078,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("bytes");
 
+                    b.Property<string>("Caption")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("caption");
+
+                    b.Property<Guid?>("CaptionRevision")
+                        .HasColumnType("uuid")
+                        .HasColumnName("caption_revision");
+
                     b.Property<Guid?>("CaseId")
                         .HasColumnType("uuid")
                         .HasColumnName("case_id");
@@ -4126,6 +4235,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("signals");
+
+                    b.Property<Guid?>("SourceAlbumId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_album_id");
+
+                    b.Property<Guid?>("SourceMediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_media_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -5327,6 +5444,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("text_revision");
 
+                    b.Property<string>("Units")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("metric")
+                        .HasColumnName("units");
+
                     b.HasKey("AccountId")
                         .HasName("pk_member_profiles");
 
@@ -5974,6 +6099,13 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("EvidencePurgedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("evidence_purged_at");
+
+                    b.PrimitiveCollection<List<string>>("MatchSignals")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("match_signals")
+                        .HasDefaultValueSql("'{}'::text[]");
 
                     b.Property<string>("Priority")
                         .IsRequired()
@@ -6893,6 +7025,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("text[]")
                         .HasColumnName("modes");
+
+                    b.Property<Guid?>("TextRevision")
+                        .HasColumnType("uuid")
+                        .HasColumnName("text_revision");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -9751,6 +9887,40 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_account_locks_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.AlbumShare", b =>
+                {
+                    b.HasOne("Swoovr.Domain.PhotoAlbum", null)
+                        .WithMany()
+                        .HasForeignKey("AlbumId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_shares_photo_albums_album_id");
+
+                    b.HasOne("Swoovr.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_shares_conversations_conversation_id");
+
+                    b.HasOne("Swoovr.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("MessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_shares_messages_message_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.AlbumShareItem", b =>
+                {
+                    b.HasOne("Swoovr.Domain.AlbumShare", null)
+                        .WithMany()
+                        .HasForeignKey("ShareId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_share_items_album_shares_share_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.Appeal", b =>

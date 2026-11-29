@@ -39,6 +39,11 @@ else
         @* D171: opened by Swoovr, not a report. Nothing is blocked; an admin decides whether this is the same person. *@
         <p class="notice" data-system-flag="returning-terminated">Swoovr opened this case: the account's verified email matches a terminated member who deleted their account in the last two years. Nothing is blocked automatically.</p>
     }
+    @foreach (var signal in (c.MatchSignals ?? []).Where(s => !(s == "identity" && c.SystemFlag == "returning-terminated-identity") && !(s == "phone" && c.SystemFlag == "returning-terminated-phone") && !(s == "email" && c.SystemFlag == "returning-terminated")))
+    {
+        @* D465: a returning-member match that arrived while this case was already open. A lead, never proof. *@
+        <p class="notice" data-match-signal="@signal">Swoovr added a returning-member match to this case: this account's @(signal switch { "phone" => "verified mobile number", "email" => "verified email", _ => "verified identity (name and date of birth)" }) matches a terminated member's. Nothing is blocked; a match alone doesn't prove it's the same person.</p>
+    }
     <h2>Reports (@detail.Reports.Count)</h2>
     <ul class="list" data-reports>
         @foreach (var r in detail.Reports)
@@ -53,7 +58,7 @@ else
     <p><a href="/cases/@Id/content">Review individual text removals and retained evidence</a></p>
     <h2>Evidence</h2>
     <ul class="list" data-evidence>
-        @foreach (var e in detail.Evidence) { <li><span class="help">@e.Kind, captured @e.CapturedAt.ToString("d MMM HH:mm")</span><pre>@e.Snapshot</pre></li> }
+        @foreach (var e in detail.Evidence) { <li><span class="help">@e.Kind, captured @e.CapturedAt.ToString("d MMM HH:mm")</span><JsonReadable Json="@e.Snapshot" /></li> }
     </ul>
     @if (ReportedPhotos.Count > 0)
     {
@@ -71,7 +76,7 @@ else
         @* #91: what others could see of the subject when the first report was made, mode by mode. *@
         <h2>Profile as shown when reported (@shown.ReportedAt.ToLocalTime().ToString("d MMM HH:mm"))</h2>
         <ul class="list" data-profile-at-report="@shown.Versions.Count">
-            @foreach (var v in shown.Versions) { <li data-profile-version="@v.Mode"><span class="help">@v.Mode, version of @v.CapturedAt.ToLocalTime().ToString("d MMM HH:mm")</span><pre>@v.ContentJson</pre></li> }
+            @foreach (var v in shown.Versions) { <li data-profile-version="@v.Mode"><span class="help">@v.Mode, version of @v.CapturedAt.ToLocalTime().ToString("d MMM HH:mm")</span><JsonReadable Json="@v.ContentJson" /></li> }
         </ul>
     }
 
@@ -110,9 +115,10 @@ else
     @* D189: an admin may preserve evidence at once; the security and legal officer confirms or releases the hold. *@
     <div class="phone-desktop-tools">
     <h2>Preserve evidence</h2>
-    <form method="post" @formname="preserve" @onsubmit="PreserveAsync" class="row" data-preserve-form data-enhance="true">
+    @* Issue 668: a roomy, vertically resizable box as wide as the Action form card above it. *@
+    <form method="post" @formname="preserve" @onsubmit="PreserveAsync" class="stack card" data-preserve-form data-enhance="true">
         <AntiforgeryToken />
-        <input name="PreserveForm.Reason" placeholder="Why this needs preserving" maxlength="1000" required />
+        <label>Why this needs preserving<textarea name="PreserveForm.Reason" rows="5" maxlength="1000" required></textarea></label>
         <button type="submit" class="secondary" data-preserve>Place a provisional hold</button>
     </form>
     </div>

@@ -245,6 +245,14 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await cli('retention', 'purge');
     assert.equal(await sql(`SELECT photo_status || '|' || count(m.media_id) FROM member_profiles p LEFT JOIN photo_verification_matches m ON m.account_id = p.account_id WHERE p.account_id = '${id.rex}' GROUP BY p.photo_status`), 'Verified|1', 'not due: kept'); pass();
     await sql(`UPDATE member_profiles SET photo_verified_until = now() - interval '1 minute' WHERE account_id = '${id.rex}'`);
+    // D469 (issue 656): past its end and before the retention run records it, nothing shows it: no badge, no photo date,
+    // not "verified" on his own page, and "expired" for staff.
+    assert.ok(!(await call(tk.pia, `/api/profiles/${pid.rex}?mode=friends`)).body.badges.some(b => b.badge === 'photoVerified'), 'no badge after its end'); pass();
+    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt), 'no photo date after its end'); pass();
+    // (Rex still has the live code he asked for above, so his page shows it; never "verified".)
+    assert.equal((await call(tk.rex, '/api/me/verification/photo')).body.state, 'issued'); pass();
+    assert.equal((await call(elevated, `/api/admin/accounts/${id.rex}/verification-state`)).body.photoStatus, 'expired'); pass();
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${id.rex}'`), 'Verified', 'not yet retained'); pass();
     await cli('retention', 'purge');
     assert.equal(await sql(`SELECT photo_status || '|' || count(m.media_id) FROM member_profiles p LEFT JOIN photo_verification_matches m ON m.account_id = p.account_id WHERE p.account_id = '${id.rex}' GROUP BY p.photo_status`), 'Expired|0', 'due: ended'); pass();
 
@@ -279,11 +287,43 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal((await send('ned', shownCode, 540)).body.state, 'submitted');
     await memberPage.reload(); await memberPage.locator('[data-photo-check=submitted]').waitFor({ timeout: 20000 }); pass();
     await waitFor(async () => !!(await call(sup, '/api/admin/photo-verification')).body.find(i => i.accountId === id.ned));
+    // D461 (#643): the counts behind the queue. Ned's request waits for both reviewers; a conflict of interest moves it from
+    // Waiting to Hidden for that reviewer only (a count, never the request), and the workspace count follows Waiting.
+    // (sup has acknowledged the safety notice; sup2 hasn't, so its queue isn't read here; the page below asks it first.)
+    const supId = (await call(sup, '/api/admin/workspace')).body.accountId;
+    let summary = (await call(sup2, '/api/admin/photo-verification/summary')).body;
+    assert.ok(summary.waiting >= 1 && summary.hidden === 0, JSON.stringify(summary)); pass();
+    assert.equal((await call(sup2, '/api/admin/workspace')).body.photoVerifiedWaiting, summary.waiting); pass();
+    const supBefore = (await call(sup, '/api/admin/photo-verification/summary')).body;
+    await sql(`INSERT INTO staff_exclusions(staff_account_id,subject_account_id,reason,created_by,created_at) VALUES('${supId}','${id.ned}','Fictional conflict for the summary check','${supId}',now())`);
+    const excludedSummary = (await call(sup, '/api/admin/photo-verification/summary')).body;
+    assert.deepEqual([excludedSummary.waiting, excludedSummary.hidden], [supBefore.waiting - 1, supBefore.hidden + 1]); pass();
+    assert.ok(!(await call(sup, '/api/admin/photo-verification')).body.some(i => i.accountId === id.ned), 'hidden from the excluded reviewer'); pass();
+    assert.deepEqual((await call(sup2, '/api/admin/photo-verification/summary')).body, summary, 'other reviewers unaffected'); pass();
+    await sql(`DELETE FROM staff_exclusions WHERE staff_account_id = '${supId}' AND subject_account_id = '${id.ned}'`);
+    assert.deepEqual((await call(sup, '/api/admin/photo-verification/summary')).body, supBefore); pass();
+    // Evidence still in the automatic checks is counted as Checking, not Waiting (it can't be decided yet).
+    const nedEvidence = await sql(`SELECT media_id FROM photo_verification_attempts WHERE account_id = '${id.ned}' AND state = 'Submitted'`);
+    await sql(`UPDATE media_items SET status = 'Pending' WHERE id = '${nedEvidence}'`);
+    const checkingSummary = (await call(sup2, '/api/admin/photo-verification/summary')).body;
+    assert.deepEqual([checkingSummary.waiting, checkingSummary.checking - summary.checking], [summary.waiting - 1, 1]); pass();
+    await sql(`UPDATE media_items SET status = 'Uncertain' WHERE id = '${nedEvidence}'`);
     const adminPage = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     // PR 610 review: a reviewer who hasn't acknowledged the safety notice sees it first, with no evidence, and acknowledges here.
     await adminPage.goto(admin + '/sign-in'); await adminPage.fill('#username', fresh2.email); await adminPage.fill('#password', fresh2.password); await adminPage.click('#kc-login');
     await fillStaffOtp(adminPage, fresh2); await adminPage.waitForURL(u => u.href.startsWith(admin) && !u.href.includes('/realms/'), { timeout: 30000 });
+    // D461 (#643): Photo Verified has its own sidebar link with the waiting count; the old Media tab address still works.
+    await adminPage.goto(admin + '/');
+    const navLink = adminPage.locator('[data-nav-photo-verified]:visible');
+    await navLink.waitFor({ timeout: 20000 });
+    assert.equal(await navLink.getAttribute('href'), '/photo-verified'); pass();
+    assert.equal(Number(await adminPage.locator('[data-nav-photo-verified-count]:visible').getAttribute('data-nav-photo-verified-count')), summary.waiting); pass();
+    assert.ok(await adminPage.locator('[data-photo-verified-tile]').count() === 1, 'an Overview tile'); pass();
     await adminPage.goto(admin + '/media/photo-identified');
+    await adminPage.locator('[data-photo-identified=ack]').waitFor({ timeout: 20000 }); pass();
+    await adminPage.goto(admin + '/photo-verified');
+    assert.equal(await adminPage.locator('[data-nav-photo-verified]:visible').getAttribute('aria-current'), 'page'); pass();
+    assert.equal(await adminPage.locator('h1').first().innerText(), 'Photo Verified'); pass();
     await adminPage.locator('[data-photo-identified=ack]').waitFor({ timeout: 20000 }); pass();
     assert.equal(await adminPage.locator('[data-photo-identified-evidence]').count(), 0, 'no evidence before the acknowledgement'); pass();
     if (output) await adminPage.screenshot({ path: `${output}/photo-identified-ack-1440.png`, fullPage: true });

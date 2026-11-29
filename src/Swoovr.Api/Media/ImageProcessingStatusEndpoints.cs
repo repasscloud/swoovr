@@ -17,6 +17,13 @@ public sealed class ImageProcessingHealth(IServiceScopeFactory scopes, TimeProvi
     private readonly SemaphoreSlim gate = new(1, 1);
     private (DateTimeOffset At, bool? Screening, bool Malware)? cached;
 
+    /// <summary>D467: the scanner's signature freshness (observe-only; never changes the processing state).</summary>
+    public SignatureFreshness? Signatures()
+    {
+        using var scope = scopes.CreateScope();
+        return scope.ServiceProvider.GetService<Swoovr.Api.Ticketing.ScannerFreshnessMonitor>()?.Read();
+    }
+
     /// <summary>How long clamd may take to answer PING before it counts as unavailable.</summary>
     public TimeSpan MalwareTimeout { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -76,7 +83,7 @@ public static class ImageProcessingStatusEndpoints
         var state = screening == false || !malware ? "unavailable" : stalled > 0 || overHour > 0 ? "degraded" : "healthy";
         return new ImageProcessingStatus(state, screening, malware, total, overHour, stalled, oldest,
             rows.OrderByDescending(r => r.Count).ThenBy(r => r.Code, StringComparer.Ordinal).Select(r => new ImageProcessingReason(r.Code, r.Count, r.Stalled)).ToList(),
-            passed, review, blocked, since, now, Math.Max(0, paused));
+            passed, review, blocked, since, now, Math.Max(0, paused), health.Signatures());
     }
 
     public static void Map(WebApplication app)
