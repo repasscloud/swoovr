@@ -44,7 +44,9 @@ const ADELAIDE = 2078025;
       assert.ok(ids.includes(offered), 'offered: ' + offered);
     pass();
     const restrictedIds = catalogue.details.filter(d => d.restricted).map(d => d.id + ':' + d.restricted);
-    assert.deepEqual(restrictedIds, ['ethnicity:sensitive-identity', 'ethnicity-own-words:sensitive-identity', 'nationality:sensitive-identity', 'country-of-birth:sensitive-identity',
+    // D473 part 2: the owned stack runs with Profiles:IntimateDetails:Enabled, so the intimate fields come first in catalogue order.
+    const intimate = ['penis-length', 'penis-girth', 'circumcision', 'cup-size', 'band-size', 'chest', 'waist', 'hips', 'buttocks', 'pubic-hair', 'intimate-piercings', 'intimate-piercing-details'].map(i => i + ':intimate');
+    assert.deepEqual(restrictedIds, [...intimate, 'ethnicity:sensitive-identity', 'ethnicity-own-words:sensitive-identity', 'nationality:sensitive-identity', 'country-of-birth:sensitive-identity',
       'cultural-background:sensitive-identity', 'cultural-traditions:sensitive-identity', 'religion:sensitive-identity', 'religion-own-words:sensitive-identity',
       'spirituality:sensitive-identity', 'spirituality-own-words:sensitive-identity', 'income:income'], 'restricted details'); pass();
     assert.ok(catalogue.details.filter(d => d.restricted).every(d => !d.filterable), 'restricted never filterable'); pass();

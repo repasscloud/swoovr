@@ -160,8 +160,9 @@ const INTIMATE = ['penis-length', 'penis-girth', 'circumcision', 'cup-size', 'ba
       if (output) await page.locator('[data-person-section=intimate]').screenshot({ path: `${output}/intimate-profile-card-${width}.png` });
       await context.close();
       // Someone not opted in sees no intimate card at all.
+      // pub publishes nothing else here, so the details cards may be absent altogether: wait for the loaded page instead.
       ({ context, page } = await signIn('nop', { width, height }));
-      await page.goto(`${web}/people/${pid.pub}?mode=dating`); await page.waitForSelector('[data-person-more]', { timeout: 20000 });
+      await page.goto(`${web}/people/${pid.pub}?mode=dating`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
       assert.equal(await page.locator('[data-person-section=intimate]').count(), 0, 'no card'); pass();
       await context.close();
     }
