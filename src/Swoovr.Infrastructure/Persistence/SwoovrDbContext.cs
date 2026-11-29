@@ -1229,6 +1229,9 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             filter.HasOne<Account>().WithMany().HasForeignKey(f => f.AccountId).OnDelete(DeleteBehavior.Cascade);
             filter.HasOne<ConnectionMode>().WithMany().HasForeignKey(f => f.ModeId).OnDelete(DeleteBehavior.Restrict);
             filter.ToTable(t => t.HasCheckConstraint("ck_mode_filters_ages", "(min_age IS NULL OR min_age >= 18) AND (max_age IS NULL OR max_age <= 120) AND (min_age IS NULL OR max_age IS NULL OR min_age <= max_age)"));
+            // D472 (#682): detail criteria, checked by the API against the catalogue; always a JSON array.
+            filter.Property(f => f.DetailCriteria).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
+            filter.ToTable(t => t.HasCheckConstraint("ck_mode_filters_detail_criteria", "jsonb_typeof(detail_criteria) = 'array'"));
         });
         model.Entity<FounderPlace>(place =>
         {

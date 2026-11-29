@@ -30,7 +30,22 @@ public sealed record IdentityUpdate(string? Gender, string? GenderDescription, s
 /// (5, 10, 25 and 50 km; plus 100, 250 and 500 km on paid tiers). Plus: Sort "compatibility". PlusAvailable says
 /// whether the member's plan includes Plus (entitlement service, D151).
 /// </summary>
+/// <param name="Details">D472 (#682): Must have and Must not have on profile details, as saved and still usable (a criterion
+/// whose detail or option is no longer filterable is left out, and dropped on the next save).</param>
+/// <param name="DetailOptions">D472: the details this mode can filter on (Filterable and allowed in the mode), with the
+/// options a filter may choose. Never anyone's answers.</param>
 public sealed record FilterView(string Mode, int? MinAge, int? MaxAge, IReadOnlyList<Guid> RequiredChips, string RequiredMatch, IReadOnlyList<Guid> ExcludedChips,
-    bool IdVerifiedOnly, string Visitors, int? MaxDistanceKm, string Sort, bool PlusAvailable, IReadOnlyList<int>? DistanceOptions = null);
+    bool IdVerifiedOnly, string Visitors, int? MaxDistanceKm, string Sort, bool PlusAvailable, IReadOnlyList<int>? DistanceOptions = null,
+    IReadOnlyList<DetailFilter>? Details = null, IReadOnlyList<DetailFilterChoice>? DetailOptions = null);
+/// <param name="Details">D472: the detail criteria (at most 5). Null keeps the saved ones (a client that predates them);
+/// an empty list clears them.</param>
 public sealed record FilterUpdate(int? MinAge, int? MaxAge, IReadOnlyList<Guid>? RequiredChips, string? RequiredMatch, IReadOnlyList<Guid>? ExcludedChips,
-    bool IdVerifiedOnly, string? Visitors, int? MaxDistanceKm, string? Sort);
+    bool IdVerifiedOnly, string? Visitors, int? MaxDistanceKm, string? Sort, IReadOnlyList<DetailFilter>? Details = null);
+
+/// <summary>
+/// D472 (#682): one detail filter. Mode is "must" (the person's saved answer includes any of Options) or "mustNot" (it
+/// includes none of them). Viewer-only; an unanswered detail never excludes anyone; yes/no details use "yes" and "no".
+/// </summary>
+public sealed record DetailFilter(string Detail, string Mode, IReadOnlyList<string> Options);
+/// <summary>D472: a detail a mode can filter on, its category (for grouping) and the options a filter may choose.</summary>
+public sealed record DetailFilterChoice(string Detail, string Label, string Category, string CategoryLabel, IReadOnlyList<ProfileDetailOption> Options);

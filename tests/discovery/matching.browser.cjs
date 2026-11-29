@@ -18,7 +18,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
   const output = process.env.SWOOVR_SCREENSHOTS;
   try {
     const root = await elevatedRootToken(browser);
-    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth'];
+    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth', 'det', 'val'];
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('match-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const homes = { tom: MELBOURNE, gle: GLENELG };
@@ -38,7 +38,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await matchReady(tokens.cal, { gender: 'man', showMe: ['man'] });
     await matchReady(tokens.dex, { gender: 'non-binary', showMe: everyone });
     await call(tokens.fay, '/api/me/age', { method: 'PUT', body: { dateOfBirth: '1992-02-02', confirmed:true } });
-    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle']) await matchReady(tokens[n]);
+    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle', 'det', 'val']) await matchReady(tokens[n]);
     await call(tokens.eve, '/api/me/identity', { method: 'PUT', body: { gender: 'woman', showGender: true, showOrientation: false, showAge: true, datingShowMe: everyone } });
     const code = r => [r.status, r.body?.code];
     const explore = async (who, mode = 'friends') => { const r = await call(tokens[who], '/api/explore?mode=' + mode); return r.status === 200 ? r.body.people : r; };
@@ -186,6 +186,49 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await visitors('gus')).length, 0); pass();
     await filters('gus', {});
 
+    // D472 (#682): Must have and Must not have on profile details. Saved answers count, shown or hidden; unanswered and
+    // Prefer not to say never exclude; viewer-only; nothing about answers in any response; order unchanged. Det is the viewer
+    // and val tries the refusals (each has its own hourly filter-change limit, #90).
+    const detail = (who, id, value, shown = []) => call(tokens[who], `/api/me/profile-attributes/${id}`, { method: 'PUT', body: { value, modes: shown } });
+    assert.equal((await detail('ivy', 'smoking', 'often')).status, 200); // saved, shown to nobody
+    assert.equal((await detail('hal', 'smoking', 'never', ['friends'])).status, 200);
+    assert.equal((await detail('bob', 'smoking', 'prefer-not', ['friends'])).status, 200);
+    const unfiltered = ids_(await explore('det'));
+    assert.ok([pid.ivy, pid.hal, pid.bob, pid.dex].every(p => unfiltered.includes(p)), 'fixture'); pass();
+    r = await filters('det', { details: [{ detail: 'smoking', mode: 'mustNot', options: ['often'] }] });
+    assert.equal(r.status, 200); assert.deepEqual(r.body.details, [{ detail: 'smoking', mode: 'mustNot', options: ['often'] }]); pass();
+    const eligible = r.body.detailOptions.map(d => d.detail);
+    assert.ok(eligible.includes('smoking') && eligible.includes('chat-first'), 'eligible details listed'); pass();
+    assert.ok(!['relationship-status', 'relationship-structure', 'height', 'weight', 'ethnicity', 'religion', 'income', 'deal-breakers', 'complexion', 'languages-native'].some(d => eligible.includes(d)),
+      'never Dating-only in Friends, relationship style, measures, restricted, text or unfilterable: ' + eligible); pass();
+    assert.ok(r.body.detailOptions.every(d => d.options.every(o => o.id !== 'prefer-not')), 'prefer not to say is never a filter option'); pass();
+    people = await explore('det');
+    let shownIds = ids_(people);
+    assert.ok(!shownIds.includes(pid.ivy), 'a hidden answer filters'); pass();
+    assert.ok(shownIds.includes(pid.hal) && shownIds.includes(pid.bob) && shownIds.includes(pid.dex), 'other answers, prefer not to say and unanswered are kept'); pass();
+    assert.deepEqual(shownIds, unfiltered.filter(p => p !== pid.ivy), 'order unchanged'); pass();
+    assert.ok(!/smoking|mustNot|detailFilter/i.test(JSON.stringify(people)), 'no answers or reasons on cards'); pass();
+    assert.ok(!/smok/i.test(JSON.stringify((await call(tokens.det, `/api/profiles/${pid.ivy}`)).body ?? {})), 'the hidden answer is never returned'); pass();
+    assert.ok(ids_(await explore('ivy')).includes(pid.det), 'viewer-only: ivy still sees det'); pass();
+    r = await filters('det', { details: [{ detail: 'smoking', mode: 'must', options: ['never'] }] });
+    shownIds = ids_(await explore('det'));
+    assert.ok(shownIds.includes(pid.hal) && shownIds.includes(pid.bob) && shownIds.includes(pid.dex) && !shownIds.includes(pid.ivy), 'must have: unanswered still kept'); pass();
+    await filters('det', { details: [{ detail: 'smoking', mode: 'mustNot', options: ['often'] }] });
+    assert.equal((await call(tokens.ivy, '/api/me/profile-attributes/smoking', { method: 'DELETE' })).status < 300, true);
+    assert.ok(ids_(await explore('det')).includes(pid.ivy), 'removing an answer removes its eligibility at once'); pass();
+    // An older client (no details field) keeps them; an empty list clears them.
+    await filters('det', { minAge: 18 });
+    assert.deepEqual((await call(tokens.det, '/api/me/modes/friends/filters')).body.details, [{ detail: 'smoking', mode: 'mustNot', options: ['often'] }]); pass();
+    for (const details of [[{ detail: 'relationship-structure', mode: 'must', options: ['open'] }], [{ detail: 'height', mode: 'must', options: ['180'] }],
+      [{ detail: 'ethnicity', mode: 'mustNot', options: ['pacific'] }], [{ detail: 'income', mode: 'must', options: ['200k-plus'] }], [{ detail: 'deal-breakers', mode: 'must', options: ['x'] }],
+      [{ detail: 'smoking', mode: 'must', options: ['prefer-not'] }], [{ detail: 'smoking', mode: 'must', options: ['never'] }, { detail: 'smoking', mode: 'mustNot', options: ['never'] }],
+      [{ detail: 'smoking', mode: 'sometimes', options: ['never'] }], ['smoking', 'vaping', 'alcohol', 'cannabis', 'exercise', 'diet'].map(d => ({ detail: d, mode: 'mustNot', options: ['often'] }))])
+    { assert.deepEqual(code(await filters('val', { details })), [400, 'invalid-filter'], JSON.stringify(details)); pass(); }
+    assert.deepEqual(code(await filters('val', { details: [{ detail: 'relationship-status', mode: 'must', options: ['single'] }] })), [400, 'invalid-filter'], 'Dating-only detail in Friends'); pass();
+    assert.equal((await filters('det', { details: [{ detail: 'relationship-status', mode: 'must', options: ['single'] }] }, 'dating')).status, 200, 'in Dating'); pass();
+    await filters('det', { details: [] }); await filters('det', { details: [] }, 'dating');
+    assert.deepEqual((await call(tokens.det, '/api/me/modes/friends/filters')).body.details, []); pass();
+
     // BFF allow-list, then the pages in actual Edge.
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
@@ -235,8 +278,30 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal(await page.locator('[data-plus-filters]').getAttribute('data-plus-filters'), 'off'); pass();
     if (output) await page.screenshot({ path: output + '/matching-390.png', fullPage: true });
     assert.equal(await sql(`SELECT min_age || '-' || max_age FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), '25-45'); pass();
+    // D472: profile details on the page, folded by category; an option can't be in both; saved with the other filters.
+    assert.equal(await page.getAttribute('[data-detail-filter-category=lifestyle]', 'open'), null, 'folded by default'); pass();
+    await page.click('[data-detail-filter-category=lifestyle] > summary');
+    await page.check('[data-detail-must-not="smoking:often"]');
+    assert.equal(await page.isDisabled('[data-detail-must="smoking:often"]'), true, 'never in both'); pass();
+    await Promise.all([page.waitForResponse(res => res.url().includes('/filters') && res.request().method() === 'PUT'), page.click('[data-filter-form] button[type=submit]')]);
+    await page.waitForSelector('[data-detail-filters="1"]');
+    assert.equal(await sql(`SELECT detail_criteria::text FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), '[{"mode": "mustNot", "detail": "smoking", "options": ["often"]}]'); pass();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll at 390 px with details open'); pass();
+    if (output) await page.screenshot({ path: output + '/matching-details-390.png', fullPage: true });
+    // Explore's Review filters dialog shows a compact summary and the link to this page.
+    await page.goto(web + '/explore');
+    await page.locator('[data-mode=dating], button:has-text("Dating")').first().click().catch(() => {});
+    await page.click('[data-discovery-filters]');
+    await page.waitForSelector('[data-filter-layout=dialog]');
+    if (await page.getAttribute('[data-filter-layout=dialog]', 'data-filter-form') === 'dating') {
+      await page.waitForSelector('[data-detail-filter-summary="1"] [data-detail-filter-line="smoking:mustNot"]');
+      assert.match(await page.textContent('[data-detail-filter-line="smoking:mustNot"]'), /Must not have\s+Smoking: Often/); pass();
+      assert.equal(await page.locator('[data-filter-layout=dialog] [data-detail-must], [data-filter-layout=dialog] [data-detail-must-not]').count(), 0, 'set on the page, not in the dialog'); pass();
+      assert.equal(await page.getAttribute('[data-filter-details]', 'href'), '/me/matching'); pass();
+      if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
+    }
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, BFF allow-list, web Dating notice and identity/filter forms in Edge).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
   } finally {
     await browser.close();
   }

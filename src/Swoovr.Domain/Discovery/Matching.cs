@@ -74,6 +74,12 @@ public sealed class ModeFilter
     public int? MaxDistanceKm { get; set; }
     /// <summary>Plus: compatibility (shared chips first) instead of most recent.</summary>
     public ExploreSort Sort { get; set; }
+    /// <summary>
+    /// D472 (#682): Must have and Must not have on profile details, as JSON (<see cref="DetailFilterPolicy.Serialize"/>).
+    /// Viewer-only: never part of the reciprocal facts. Evaluated against saved answers at query time, so no answer is ever
+    /// copied here.
+    /// </summary>
+    public string DetailCriteria { get; set; } = "[]";
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

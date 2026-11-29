@@ -132,6 +132,7 @@ static class PersistenceChecks
             await AlbumSharePersistenceChecks.Run(options, Check);
             await RestrictedDetailPersistenceChecks.Run(options, Check);
             await IntimateDetailPersistenceChecks.Run(options, Check);
+            await DetailFilterPersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);

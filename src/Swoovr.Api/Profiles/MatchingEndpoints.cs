@@ -109,6 +109,17 @@ public static class MatchingEndpoints
                 // #90: a distance snaps to its band (5, 10, 25, 50, 100, 250 or 500 km).
                 MaxDistanceKm = update.MaxDistanceKm is { } km and >= 1 and <= MatchPolicy.MaxDistanceKm ? LocationPrivacy.Snap(km) : update.MaxDistanceKm, Sort = sort, UpdatedAt = now,
             };
+            // D472 (#682): detail criteria are checked against the catalogue (Filterable and allowed in this mode) and refused
+            // otherwise. A client that doesn't send them (null) keeps the saved ones, minus any no longer usable.
+            List<DetailCriterion> criteria;
+            if (update.Details is { } details)
+            {
+                if (DetailFilterPolicy.Check(details.Select(d => new DetailCriterion(d.Detail, d.Mode, d.Options ?? [])).ToList(), modeId, out criteria) != DetailFilterError.None)
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidFilter,
+                        $"Check the detail filters: up to {DetailFilterPolicy.MaxCriteria}, each on a detail this mode can filter on, never the same choice in both.");
+            }
+            else criteria = DetailFilterPolicy.Usable(DetailFilterPolicy.Parse(await db.ModeFilters.AsNoTracking().Where(f => f.AccountId == id && f.ModeId == modeId)
+                .Select(f => f.DetailCriteria).FirstOrDefaultAsync(cancellationToken)), modeId);
             var chips = (await db.ModeIntentions.Where(i => i.ModeId == modeId && i.Available).Select(i => i.Id).ToListAsync(cancellationToken)).ToHashSet();
             var tier = await Moderation.Entitlements.TierAsync(db, current.Profile, now, cancellationToken);
             var saved = await db.ModeFilters.AsNoTracking().Where(f => f.AccountId == id && f.ModeId == modeId).Select(f => f.MaxDistanceKm).FirstOrDefaultAsync(cancellationToken);
@@ -124,6 +135,7 @@ public static class MatchingEndpoints
             (filter.MinAge, filter.MaxAge, filter.RequiredChips, filter.RequiredMatch, filter.ExcludedChips, filter.IdVerifiedOnly, filter.Visitors, filter.MaxDistanceKm,
                 filter.Sort, filter.UpdatedAt) = (candidate.MinAge, candidate.MaxAge, candidate.RequiredChips, match, candidate.ExcludedChips, candidate.IdVerifiedOnly,
                 visitors, candidate.MaxDistanceKm, sort, now);
+            filter.DetailCriteria = DetailFilterPolicy.Serialize(criteria);
             Audit.Record(db, now, id, "account", "filters.updated", "connection-mode", modeId);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(View(filter, modeId, tier));
@@ -139,7 +151,20 @@ public static class MatchingEndpoints
         new(i.GenderId, i.GenderDescription, ProfileEndpoints.PronounText(i, labels), i.OrientationId, i.ShowGender, i.ShowOrientation, i.ShowAge, i.DatingShowMe, i.PronounId, i.ShowPronouns);
 
     private static FilterView View(ModeFilter? f, string modeId, PlanTier tier) => f is null
-        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier))
+        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId))
         : new(modeId, f.MinAge, f.MaxAge, f.RequiredChips, Wire(f.RequiredMatch), f.ExcludedChips, f.IdVerifiedOnly, Wire(f.Visitors), f.MaxDistanceKm, Wire(f.Sort), tier >= PlanTier.Plus,
-            LocationPrivacy.FilterOptions(tier));
+            LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId));
+
+    /// <summary>D472: the saved detail criteria still usable in the filter's mode.</summary>
+    internal static List<DetailFilter> Details(ModeFilter f) =>
+        DetailFilterPolicy.Usable(DetailFilterPolicy.Parse(f.DetailCriteria), f.ModeId).Select(c => new DetailFilter(c.Detail, c.Mode, c.Options)).ToList();
+
+    /// <summary>D472: the details a mode can filter on, with the options a filter may choose (catalogue data only).</summary>
+    private static List<DetailFilterChoice> DetailChoices(string modeId)
+    {
+        var categories = ProfileAttributes.Categories.ToDictionary(c => c.Id, c => c.Label);
+        return DetailFilterPolicy.EligibleDetails(modeId).Select(d => new DetailFilterChoice(d.Id, d.Label, d.Category, categories.GetValueOrDefault(d.Category, d.Category),
+            DetailFilterPolicy.Options(d).Select(o => new ProfileDetailOption(o, d.Kind == AttributeKind.Boolean
+                ? o == DetailFilterPolicy.Yes ? "Yes" : "No" : d.Options.First(x => x.Id == o).Label)).ToList())).ToList();
+    }
 }

@@ -1,7 +1,9 @@
 @* Issue 442: one mode's discovery filters (D137–D140, D151, D347), shared by "Who I'd like to meet" and the Explore
    filters dialog. Moved unchanged from MatchingPanel: free filters for everyone, Plus distances and sorting when the
    entitlement service says Plus, "not for me" working both ways. Nothing is saved until Save filters (Save in the
-   dialog layout, issue 466). *@
+   dialog layout, issue 466). D472 (Issue 682): Must have and Must not have on profile details, set on the page layout
+   (grouped by category, folded) and summarised in the dialog. Viewer-only, at most 5 per mode; people who haven't
+   answered (or prefer not to say) are never ruled out. *@
 @inject MemberClient Members
 @if (filter is not null && Layout == "dialog")
 {
@@ -41,6 +43,21 @@
                     @foreach (var chip in Chips) { <label class="mf-chip mf-chip-no" title="@(required.Contains(chip.Id) ? "In Must have" : null)"><input type="checkbox" disabled="@(busy || !excluded.Contains(chip.Id) && (excluded.Count >= 10 || required.Contains(chip.Id)))" checked="@excluded.Contains(chip.Id)" @onchange="e => Toggle(excluded, chip.Id, e)" data-excluded-chip="@chip.Id" /><Icon Name="x" Size="12" /><span>@chip.Label</span></label> }
                 </div>
             </section>
+            @if (filter.DetailOptions is { Count: > 0 })
+            {
+                @* D472: a compact summary only; details are set on the full page (All filters and your details). *@
+                <section class="mf-sec" aria-labelledby="detail-filters-heading" data-detail-filter-summary="@CriteriaCount">
+                    <h3 class="mf-sec-title" id="detail-filters-heading">Profile details <span class="mf-count">· @CriteriaCount of @MaxDetailCriteria</span></h3>
+                    @if (CriteriaCount == 0) { <p class="mf-hint">None set. Add Must have or Must not have in All filters and your details.</p> }
+                    else
+                    {
+                        <ul class="mf-detail-summary">
+                            @foreach (var line in SummaryLines) { <li data-detail-filter-line="@($"{line.Detail}:{line.Mode}")"><span class="@(line.Mode == "must" ? "mf-detail-must" : "mf-detail-not")">@(line.Mode == "must" ? "Must have" : "Must not have")</span> @line.Text</li> }
+                        </ul>
+                        <p class="mf-hint">People who haven’t answered are never ruled out.</p>
+                    }
+                </section>
+            }
             <section class="mf-sec" aria-labelledby="where-heading">
                 <h3 class="mf-sec-title" id="where-heading">Distance and Travel</h3>
                 <div class="mf-pair">
@@ -104,6 +121,39 @@ else if (filter is not null)
                 @foreach (var chip in Chips) { <label class="rd-chip rd-chip-no"><input type="checkbox" disabled="@(busy || !excluded.Contains(chip.Id) && (excluded.Count >= 10 || required.Contains(chip.Id)))" checked="@excluded.Contains(chip.Id)" @onchange="e => Toggle(excluded, chip.Id, e)" data-excluded-chip="@chip.Id" />@chip.Label</label> }
             </div>
         </fieldset>
+        @if (filter.DetailOptions is { Count: > 0 } choices)
+        {
+            @* D472: per detail, Must have and Must not have chips, grouped by category and folded until opened. *@
+            <fieldset class="rd-group" data-detail-filters="@CriteriaCount">
+                <legend>Profile details <span class="rd-count">· @CriteriaCount of @MaxDetailCriteria · only for you</span></legend>
+                <p class="field-help">Uses people’s saved answers, even ones they haven’t shown, and never tells anyone. People who haven’t answered, or prefer not to say, are never ruled out. This never hides you from anyone.</p>
+                <div class="rd-folds">
+                    @foreach (var group in choices.GroupBy(c => c.Category))
+                    {
+                        var active = group.Count(c => Has(must, c.Detail) || Has(mustNot, c.Detail));
+                        <details class="rd-fold" data-detail-filter-category="@group.Key">
+                            <summary><span>@group.First().CategoryLabel</span>@if (active > 0) { <span class="rd-count" data-detail-filter-active="@active">· @active set</span> }</summary>
+                            <div class="rd-fold-body">
+                                @foreach (var c in group)
+                                {
+                                    <div class="rd-detail-filter" data-detail-filter="@c.Detail">
+                                        <p class="rd-detail-filter-name">@c.Label</p>
+                                        <div class="rd-chips" role="group" aria-label="@($"{c.Label}: must have")">
+                                            <span class="rd-chip-label">Must have</span>
+                                            @foreach (var o in c.Options) { <label class="rd-chip"><input type="checkbox" checked="@Picked(must, c.Detail, o.Id)" disabled="@(busy || !CanPick(must, mustNot, c.Detail, o.Id))" @onchange="e => ToggleDetail(must, c.Detail, o.Id, e)" data-detail-must="@($"{c.Detail}:{o.Id}")" />@o.Label</label> }
+                                        </div>
+                                        <div class="rd-chips" role="group" aria-label="@($"{c.Label}: must not have")">
+                                            <span class="rd-chip-label">Must not have</span>
+                                            @foreach (var o in c.Options) { <label class="rd-chip rd-chip-no"><input type="checkbox" checked="@Picked(mustNot, c.Detail, o.Id)" disabled="@(busy || !CanPick(mustNot, must, c.Detail, o.Id))" @onchange="e => ToggleDetail(mustNot, c.Detail, o.Id, e)" data-detail-must-not="@($"{c.Detail}:{o.Id}")" />@o.Label</label> }
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        </details>
+                    }
+                </div>
+            </fieldset>
+        }
         <div class="rd-grid">
             <div class="field"><label for="visitors">Visitors in Travel</label>
                 <select id="visitors" @bind="visitors"><option value="both">Here now and arriving soon</option><option value="current">Here now</option><option value="upcoming">Arriving soon</option><option value="neither">Don't show visitors</option></select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span></div>
@@ -147,6 +197,9 @@ else
     private string modeId = "", match = "any", visitors = "both", sort = "recent";
     private string? filterStatus, filterMessage;
     private HashSet<Guid> required = [], excluded = [];
+    // D472: detail id to the chosen option ids, for Must have and Must not have.
+    private Dictionary<string, HashSet<string>> must = [], mustNot = [];
+    private const int MaxDetailCriteria = 5;
     private int? minAge, maxAge, distance;
     private FilterView? filter;
     private static readonly IReadOnlyList<int> Ages = Enumerable.Range(18, 103).ToList(); // 18–120, the API's range
@@ -161,19 +214,54 @@ else
 
     private static void Toggle<T>(HashSet<T> set, T value, ChangeEventArgs e) { if (e.Value is true) set.Add(value); else set.Remove(value); }
 
+    // D472: each detail with at least one option chosen is one criterion (Must have and Must not have count separately).
+    private int CriteriaCount => must.Count(kv => kv.Value.Count > 0) + mustNot.Count(kv => kv.Value.Count > 0);
+    private static bool Has(Dictionary<string, HashSet<string>> side, string detail) => side.TryGetValue(detail, out var set) && set.Count > 0;
+    private static bool Picked(Dictionary<string, HashSet<string>> side, string detail, string option) => side.TryGetValue(detail, out var set) && set.Contains(option);
+    /// <summary>An option can't be in both lists, and a new criterion can't go past the cap.</summary>
+    private bool CanPick(Dictionary<string, HashSet<string>> side, Dictionary<string, HashSet<string>> other, string detail, string option) =>
+        Picked(side, detail, option) || !Picked(other, detail, option) && (Has(side, detail) || CriteriaCount < MaxDetailCriteria);
+    private static void ToggleDetail(Dictionary<string, HashSet<string>> side, string detail, string option, ChangeEventArgs e)
+    {
+        if (!side.TryGetValue(detail, out var set)) side[detail] = set = [];
+        if (e.Value is true) set.Add(option); else set.Remove(option);
+        if (set.Count == 0) side.Remove(detail);
+    }
+    private List<DetailFilter> DetailList() =>
+        [.. must.Where(kv => kv.Value.Count > 0).Select(kv => new DetailFilter(kv.Key, "must", kv.Value.Order().ToList())),
+         .. mustNot.Where(kv => kv.Value.Count > 0).Select(kv => new DetailFilter(kv.Key, "mustNot", kv.Value.Order().ToList()))];
+    /// <summary>The criteria as one comparable string (order doesn't matter).</summary>
+    private static string DetailKey(IEnumerable<DetailFilter> details) =>
+        string.Join(";", details.Where(d => d.Options.Count > 0).Select(d => $"{d.Detail}|{d.Mode}|{string.Join(",", d.Options.Order())}").Order());
+    private void ApplyDetails(IEnumerable<DetailFilter>? details)
+    {
+        (must, mustNot) = ([], []);
+        foreach (var d in details ?? []) (d.Mode == "must" ? must : mustNot)[d.Detail] = d.Options.ToHashSet();
+    }
+    private sealed record SummaryLine(string Detail, string Mode, string Text);
+    /// <summary>D472: "Smoking: Never or Socially", in the catalogue's order, for the dialog's summary.</summary>
+    private IEnumerable<SummaryLine> SummaryLines => (filter?.DetailOptions ?? []).SelectMany(c => new[] { ("must", must), ("mustNot", mustNot) }
+        .Where(x => Has(x.Item2, c.Detail))
+        .Select(x => new SummaryLine(c.Detail, x.Item1, $"{c.Label}: {string.Join(" or ", c.Options.Where(o => x.Item2[c.Detail].Contains(o.Id)).Select(o => o.Label))}")));
+
     // Local drafts survive mode changes; nothing is persisted until Save filters succeeds.
     private sealed record Draft(int? Min, int? Max, Guid[] Required, string Match, Guid[] Excluded,
-        bool IdOnly, string Visitors, int? Distance, string Sort);
+        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details);
     private readonly Dictionary<string, Draft> drafts = [];
-    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort);
+    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray());
     /// <summary>Same filter values (chip order doesn't matter). Records compare arrays by reference, so this compares them as sets.</summary>
     private static bool Same(Draft a, Draft b) => a.Min == b.Min && a.Max == b.Max && a.Match == b.Match && a.IdOnly == b.IdOnly && a.Visitors == b.Visitors
-        && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded);
-    private void Restore(Draft d) => (minAge, maxAge, required, match, excluded, idVerifiedOnly, visitors, distance, sort) =
-        (d.Min, d.Max, d.Required.ToHashSet(), d.Match, d.Excluded.ToHashSet(), d.IdOnly, d.Visitors, d.Distance, d.Sort);
+        && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded) && DetailKey(a.Details) == DetailKey(b.Details);
+    private void Restore(Draft d)
+    {
+        (minAge, maxAge, required, match, excluded, idVerifiedOnly, visitors, distance, sort) =
+            (d.Min, d.Max, d.Required.ToHashSet(), d.Match, d.Excluded.ToHashSet(), d.IdOnly, d.Visitors, d.Distance, d.Sort);
+        ApplyDetails(d.Details);
+    }
     private bool Dirty => filter is not null && (minAge != filter.MinAge || maxAge != filter.MaxAge ||
         !required.SetEquals(filter.RequiredChips) || match != filter.RequiredMatch || !excluded.SetEquals(filter.ExcludedChips) ||
-        idVerifiedOnly != filter.IdVerifiedOnly || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort);
+        idVerifiedOnly != filter.IdVerifiedOnly || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort ||
+        DetailKey(DetailList()) != DetailKey(filter.Details ?? []));
     // A new mode keeps the old one's unsaved changes as a draft (the old ChangeModeAsync behaviour).
     protected override async Task OnParametersSetAsync()
     {
@@ -214,8 +302,12 @@ else
         (filterStatus, filterMessage) = ("reset", "Back to your saved filters.");
     }
 
-    private void Apply(FilterView view) => (minAge, maxAge, required, match, excluded, idVerifiedOnly, visitors, distance, sort) = (view.MinAge, view.MaxAge,
-        view.RequiredChips.ToHashSet(), view.RequiredMatch, view.ExcludedChips.ToHashSet(), view.IdVerifiedOnly, view.Visitors, view.MaxDistanceKm, view.Sort);
+    private void Apply(FilterView view)
+    {
+        (minAge, maxAge, required, match, excluded, idVerifiedOnly, visitors, distance, sort) = (view.MinAge, view.MaxAge,
+            view.RequiredChips.ToHashSet(), view.RequiredMatch, view.ExcludedChips.ToHashSet(), view.IdVerifiedOnly, view.Visitors, view.MaxDistanceKm, view.Sort);
+        ApplyDetails(view.Details);
+    }
 
     /// <summary>Modes with a save in flight. Tracked apart from loading, so returning to a mode can't start a second save.</summary>
     private readonly HashSet<string> saving = [];
@@ -234,7 +326,7 @@ else
         // Codex (PR 465): the member may switch modes while this saves. The save belongs to the mode it was made in:
         // it clears that mode's draft, and changes this form (values, status, busy) only if that mode is still loaded.
         var savedMode = modeId; var generation = loading; var submitted = Capture();
-        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort));
+        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList()));
         // Codex (PR 465): clear the draft only if it still holds what was submitted; edits made since stay.
         if (result.Ok && drafts.TryGetValue(savedMode, out var pending) && Same(pending, submitted)) drafts.Remove(savedMode);
         if (savedMode != modeId) return;
@@ -247,5 +339,5 @@ else
         busy = false;
         if (result.Ok && result.Value is { } saved) { filter = saved; await Saved.InvokeAsync(saved); }
         (filterStatus, filterMessage) = result.Ok ? ("saved", "Filters saved.") : (result.Code ?? "failed", result.Code == ProblemCodes.PlusRequired
-            ? "That filter is part of Plus." : "Check the filters: ages 18–120, up to 5 must-haves and 10 not-for-me, never the same intention in both.");
+            ? "That filter is part of Plus." : "Check the filters: ages 18–120, up to 5 must-haves and 10 not-for-me, up to 5 profile details, never the same choice in both.");
     }}

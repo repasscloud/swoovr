@@ -301,6 +301,11 @@ const ADELAIDE = 2078025;
     assert.ok(categories.includes('lifestyle') && !categories.includes('beliefs') && !categories.includes('accessibility'), 'no sensitive category offered: ' + categories); pass();
     assert.equal(await page.textContent('[data-detail-category=lifestyle] [data-detail-count]'), '1 of 7 answered', 'the owner sees their own progress'); pass();
     await page.click('[data-detail-toggle=lifestyle]');
+    // D472 (owner chose the editor line only): a filterable detail says filters can use it even when it's hidden.
+    assert.equal((await page.textContent('[data-detail-filter-note=alcohol]')).trim(), "Filters can use this even when it's hidden"); pass();
+    await page.click('[data-detail-toggle=physical]');
+    assert.equal(await page.locator('[data-detail-filter-note=height], [data-detail-filter-note=complexion]').count(), 0, 'measures and unfilterable details never say it'); pass();
+    await page.click('[data-detail-toggle=physical]');
     await page.selectOption('[data-detail-select=alcohol]', 'socially');
     await page.waitForSelector('[data-detail="alcohol"][data-detail-saved=yes] [data-detail-private=alcohol]');
     assert.equal(await sql(`SELECT value::text || '|' || array_to_string(modes, ',') FROM profile_attribute_values WHERE account_id = '${id.ana}' AND attribute_id = 'alcohol'`), '"socially"|', 'saved, shown to nobody'); pass();
@@ -353,6 +358,8 @@ const ADELAIDE = 2078025;
       assert.equal(await page.getAttribute('[data-detail=ethnicity]', 'data-detail-locked'), 'true', 'locked before consent'); pass();
       assert.ok(await page.isVisible('[data-detail-private-note=ethnicity]') && await page.isVisible('[data-detail-private-note=nationality]'), 'Private note'); pass();
       assert.equal(await page.getAttribute('[data-detail=languages]', 'data-detail-locked'), null, 'languages are ordinary'); pass();
+      // D472: restricted details are never filterable, so they never carry the filter line.
+      assert.equal(await page.locator('[data-detail-filter-note=ethnicity], [data-detail-filter-note=nationality], [data-detail-filter-note=religion], [data-detail-filter-note=languages-native]').count(), 0, 'no filter line on restricted details'); pass();
       if (output) await page.screenshot({ path: `${output}/profile-details-identity-${viewport.width}.png`, fullPage: true });
       await page.click('[data-restricted-consent-open]');
       await page.waitForSelector('[data-restricted-consent-dialog]');
