@@ -80,7 +80,17 @@ Independent of the stack (any order):
 
 | PR | Issues | State | Evidence |
 |---|---|---|---|
-| this PR | — | open | docs only |
+| #645 (this) | — | open | docs only |
+| #646 PR-U1 `fix/dialog-form-spacing` | #637, #639, #640 | open | Release build. Owned suites `button-widths` (34), `meetups-web` (82), `chat-location` (40) and `review-workflows` pass. `check.sh` exit 0 (persistence skipped in the worktree). Screenshots checked |
+| #647 PR-U2 `fix/member-pages-layout` | #641, #642, #643a | open | `button-widths` passes (43 checks plus new ones). `check.sh` exit 0. **Not run:** `tests/meeting/flow.browser.cjs` (it needs the shared Web port). Screenshots checked |
+| #648 PR-V `fix/643-photo-verified-admin` | #643b (D461) | open | `photo-verified` suite passes (87 checks). Admin screenshot checked |
+| PR-T `feature/text-screening-sources` | #448, #569, #570 (D463) | built, being verified | Checks pass, including 863 persistence cases (7 new guard checks) |
+| PR-P `feature/638-profile-layout` | #638 (D462) | in progress | — |
+| PR-C `feature/376-clamav-freshness` | #376 (D467) | in progress | — |
+
+**Reserved decision numbers:** D462 #638, D463 text sources, D464 #450 prompts, D465 #373, D466 #543 slice 2, D467 #376, D468 #644 units.
+
+**New issue triaged:** #644 (metric/imperial units), M8. It is queued after #638 and touches only the height display; weight stays sensitive.
 
 ## Remaining, blocked, external
 
