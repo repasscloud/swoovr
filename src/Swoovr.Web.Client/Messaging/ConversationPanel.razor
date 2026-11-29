@@ -173,6 +173,8 @@
                 <div class="chat-menu attach-menu" id="attach-menu" data-attach-menu-open>
                     @* Issue 543 (D456): a library photo, a photo from the device, or one taken now with the camera. *@
                     <button type="button" class="chat-menu-item" disabled="@awaiting" @onclick="OpenLibrary" data-attach-library><Icon Name="image" Size="16" />Image from library</button>
+                    @* D466: one photo from one of your albums (adult ones only for people who accept them). *@
+                    <button type="button" class="chat-menu-item" disabled="@awaiting" @onclick="OpenAlbums" data-attach-album><Icon Name="lock" Size="16" />From an album</button>
                     <label class="chat-menu-item" for="chat-photo" aria-disabled="@(awaiting ? "true" : "false")" data-attach-photo><Icon Name="upload" Size="16" />Send a photo</label>
                     <label class="chat-menu-item" for="chat-camera" aria-disabled="@(awaiting ? "true" : "false")" data-attach-camera><Icon Name="camera" Size="16" />Take a photo</label>
                     @* Issue 545 (D430): a private 1-on-1 meet-up. *@
@@ -206,6 +208,12 @@
         @if (picking)
         {
             <LibraryPicker Busy="busy" Message="@pickMessage" Send="SendLibraryAsync" Cancel="() => picking = false" />
+        }
+    </MemberDialog>
+    <MemberDialog Kind="album" Title="Send a photo from an album" Open="pickingAlbum" Closed="() => pickingAlbum = false">
+        @if (pickingAlbum)
+        {
+            <AlbumPicker ConversationId="Id" Busy="busy" Message="@albumMessage" Send="SendAlbumAsync" Cancel="() => pickingAlbum = false" />
         }
     </MemberDialog>
     <MemberDialog Kind="location" Title="@($"Share a location with {conversation.Person.DisplayName}")" Open="locating" Closed="() => locating = false">
@@ -342,6 +350,21 @@
         if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; picking = false; (status, message) = ("photo-sent", null); return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { picking = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         pickMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
+    }
+
+    private bool pickingAlbum;
+    private string? albumMessage;
+    private void OpenAlbums() => (pickingAlbum, albumMessage, attachMenu, chatMenu, menuFor) = (true, null, false, false, null);
+
+    // D466: a refusal is shown to the sender only, in the dialog; nothing reaches the other person.
+    private async Task SendAlbumAsync((Guid Album, Guid Photo) pick)
+    {
+        busy = true;
+        var result = await Members.SendAlbumPhotoAsync(Id, pick.Album, pick.Photo);
+        busy = false;
+        if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; pickingAlbum = false; (status, message) = ("photo-sent", null); return; }
+        if (result.Code == ProblemCodes.UnansweredLimit) { pickingAlbum = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
+        albumMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
     }
 
     private bool locating;

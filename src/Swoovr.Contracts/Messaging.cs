@@ -32,6 +32,15 @@ public sealed record ChatLocationView(double Latitude, double Longitude, string?
 /// <summary>Issue 543 (D456): send one of my own approved library photos in a chat.</summary>
 public sealed record LibraryPhoto(Guid? PhotoId);
 
+/// <summary>D466 (#543, #431 §4): send one photo from one of my own albums.</summary>
+public sealed record AlbumPhoto(Guid? AlbumId, Guid? PhotoId);
+
+/// <summary>
+/// D466: one of my albums I may send from in this chat (shared in a mode we're connected in). ExplicitAccepted is whether its
+/// explicit photos may be sent to this person now; it says no more than a refused send would (never which check failed).
+/// </summary>
+public sealed record ChatAlbumOption(Guid Id, string Name, bool ExplicitAccepted);
+
 /// <summary>Issue 544: share one place in a chat. Label is optional, one line of up to 80 characters.</summary>
 public sealed record ShareLocation(double? Latitude, double? Longitude, string? Label);
 

@@ -1314,3 +1314,8 @@ body:has(.public-layout) { padding-bottom: 0; }
 .library-choice img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .library-choice.is-on { border-color: var(--text); }
 .library-choice:has(input:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
+/* D466: photos from an album in chat. An adult photo the person can't receive is shown but can't be chosen. */
+.album-pick { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.album-pick-name { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.library-choice .library-tag { position: absolute; left: 6px; bottom: 6px; }
+.library-choice.is-off { cursor: not-allowed; opacity: 0.45; }

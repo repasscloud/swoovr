@@ -83,6 +83,13 @@ public sealed class MediaItem
     /// (D205: the automatic check only flags). Today that is the albums-only approval, so every <see cref="AlbumOnly"/> photo is explicit.
     /// </summary>
     public ContentRating ContentRating { get; set; }
+    /// <summary>
+    /// D466 (#543, #431 §4): for a chat photo sent from one of the sender's albums, the album photo it was copied from and the
+    /// album it was sent from. Set once when the copy is made. The copy inherits the album photo's rating
+    /// (<see cref="AttachmentPolicy.InheritedRating"/>) and a database guard keeps an explicit one explicit for good.
+    /// </summary>
+    public Guid? SourceMediaId { get; set; }
+    public Guid? SourceAlbumId { get; set; }
     public DateTimeOffset? PreservationPendingAt { get; set; }
     public DateTimeOffset? PreservationCompletedAt { get; set; }
     public DateTimeOffset? NextPreservationAt { get; set; }

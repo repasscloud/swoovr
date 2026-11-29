@@ -347,6 +347,10 @@ public static class ProblemCodes
     /// <summary>#41, D203: photo attachments in chat.</summary>
     public const string AttachmentLimit = "attachment-limit";
     public const string PhotosOff = "photos-off";
+    /// <summary>D466 (#431 §4): an explicit album photo this person can't receive now; never says why (D423).</summary>
+    public const string ExplicitNotAccepted = "explicit-not-accepted";
+    /// <summary>D466: the album isn't shared in any mode the two members are connected in.</summary>
+    public const string AlbumNotShared = "album-not-shared";
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";

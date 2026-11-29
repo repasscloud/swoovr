@@ -4141,6 +4141,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("signals");
 
+                    b.Property<Guid?>("SourceAlbumId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_album_id");
+
+                    b.Property<Guid?>("SourceMediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_media_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
