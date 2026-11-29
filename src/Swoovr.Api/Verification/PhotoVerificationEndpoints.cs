@@ -158,6 +158,15 @@ public static class PhotoVerificationEndpoints
             return Results.Ok(items);
         });
 
+        // D461 (#643): the counts behind an empty queue, so staff aren't left wondering where a request went. Counts only;
+        // no evidence, names or links, so no safety acknowledgement is needed (the same as the media workload counts).
+        admin.MapGet("/summary", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            return Results.Ok(await SummaryAsync(accounts.Db!, current!.Account!.Id, token));
+        });
+
         admin.MapPost("/{id:guid}/decision", async (Guid id, PhotoIdentifiedDecision request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
             CancellationToken token) =>
         {
@@ -334,5 +343,18 @@ public static class PhotoVerificationEndpoints
             }
         }
         return expired + deleted;
+    }
+
+    /// <summary>D461 (#643): the staff member's Photo Verified counts. Waiting uses the same rule as the queue (evidence that
+    /// passed the automatic checks, not removed, no conflict of interest); Checking is evidence still being screened.</summary>
+    public static async Task<PhotoVerifiedSummary> SummaryAsync(SwoovrDbContext db, Guid staff, CancellationToken token)
+    {
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        var open = from a in db.PhotoVerificationAttempts join i in db.MediaItems on a.MediaId equals i.Id
+                   where a.State == PhotoCheckState.Submitted && i.RemovedAt == null select new { a.AccountId, i.Status };
+        var waiting = await open.CountAsync(r => r.Status == MediaStatus.Uncertain && !excluded.Contains(r.AccountId), token);
+        var checking = await open.CountAsync(r => r.Status == MediaStatus.Pending, token);
+        var hidden = await open.CountAsync(r => r.Status == MediaStatus.Uncertain && excluded.Contains(r.AccountId), token);
+        return new PhotoVerifiedSummary(waiting, checking, hidden);
     }
 }
