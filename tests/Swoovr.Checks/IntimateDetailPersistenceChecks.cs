@@ -115,6 +115,15 @@ static class IntimateDetailPersistenceChecks
             && !await db.ProfileAttributeValues.AnyAsync(v => v.AccountId == unverifiedOwner));
         check("D473.2 not ID Verified: can't turn on Show me intimate details", await IntimateDetailEndpoints.SetViewingAsync(db, on, await db.MemberProfiles.SingleAsync(p => p.AccountId == unverifiedOwner), true, now, default) is not null);
         check("D473.2 flag off: Show me intimate details can't be turned on", await IntimateDetailEndpoints.SetViewingAsync(db, identityOnly, await db.MemberProfiles.SingleAsync(p => p.AccountId == notOptedIn), true, now, default) is not null);
+        // PR 708 review: a saved "Show me intimate details" that doesn't count during an ID review is still reported as saved, and
+        // the member can turn it off then.
+        {
+            var paused = await IntimateDetailEndpoints.StateAsync(db, on, await db.MemberProfiles.AsNoTracking().SingleAsync(p => p.AccountId == reviewed), default);
+            check("D473.2 under review: the saved preference shows as saved but doesn't count", paused is { ShowToMe: false, ShowSaved: true });
+            check("D473.2 under review: the member can still turn it off", await IntimateDetailEndpoints.SetViewingAsync(db, on, await db.MemberProfiles.SingleAsync(p => p.AccountId == reviewed), false, now, default) is null
+                && (await IntimateDetailEndpoints.StateAsync(db, on, await db.MemberProfiles.AsNoTracking().SingleAsync(p => p.AccountId == reviewed), default)).ShowSaved == false);
+            (await db.MemberProfiles.SingleAsync(p => p.AccountId == reviewed)).ShowIntimateDetails = true; await db.SaveChangesAsync();
+        }
 
         // Saving: sealed, unpublished and connections only the first time, whatever was asked; every member gets every field.
         check("D473.2 saved", (await Save(on, "penis-length", "15", ["dating"], connectionsOnly: false)).Status == 200 && (await Save(on, "cup-size", "\"c\"", ["dating"])).Status == 200
