@@ -136,14 +136,19 @@ public static class AccountControlEndpoints
 
         admin.MapGet("/accounts/{id:guid}/verification-state", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
         {
-            var (_, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             var profile = await db.MemberProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AccountId == id, token);
             if (profile is null) return Results.NotFound();
             var history = await db.VerificationOverrides.Where(o => o.AccountId == id).OrderByDescending(o => o.At).Take(100).ToListAsync(token);
+            // #665 (D471): a founding change's written reason is shown to Admins only; Support sees that it happened.
+            var admin = current!.Allows(AccountRole.Admin);
+            var founding = history.FirstOrDefault(o => o.Badge == VerificationBadge.Founding);
             return Results.Ok(new VerificationStateView(Wire(profile.PhotoStatus), profile.PhotoManual, profile.PhotoCheckedAt, Wire(profile.IdStatus),
-                profile.IdManual, profile.IdCheckedAt, history.Select(o => new VerificationOverrideView(o.Id, Wire(o.Badge), o.Applied, o.ReasonCode, o.At, Wire(o.ByRole))).ToList()));
+                profile.IdManual, profile.IdCheckedAt, history.Select(o => new VerificationOverrideView(o.Id, Wire(o.Badge), o.Applied, o.ReasonCode, o.At, Wire(o.ByRole),
+                    admin && o.Badge == VerificationBadge.Founding ? o.Note : null)).ToList(),
+                profile.FoundingMember, profile.FounderPlace, profile.FoundingSince, profile.FoundingMember && founding is { Applied: true }));
         });
 
         // #190 §3: manual Photo Verified / ID Verified. Admin only, fresh sign-in, a set reason; never a provider result, and a

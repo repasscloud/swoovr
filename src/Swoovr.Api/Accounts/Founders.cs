@@ -11,6 +11,10 @@ namespace Swoovr.Api.Accounts;
 public enum FounderGrantOutcome { Granted, AlreadyFounder, PlacesFull, NoVerifiedEmail, NotConfigured }
 public sealed record FounderGrant(FounderGrantOutcome Outcome, int? Place = null, bool EmailSent = false);
 
+/// <summary>#665 (D471): the result of an Admin granting or removing founding membership.</summary>
+public enum FoundingChangeOutcome { Granted, Reinstated, Removed, Unchanged, Forbidden, InvalidReason, NotFound, NotMember, Conflict, Bot, NotEligible, PlacesFull, NoVerifiedEmail, NotConfigured }
+public sealed record FoundingChange(FoundingChangeOutcome Outcome, bool Founding = false, int? Place = null, bool EmailSent = false);
+
 /// <summary>
 /// Founding membership (D63) and its recovery token (D65). Secrets come from configuration
 /// `Founders:Secrets:{version}` as at least 64 hex characters (32 bytes); the highest version
@@ -51,7 +55,8 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
     /// Grants a founding place and issues the token. Places are numbered under a table lock so
     /// two grants can never take the same place or exceed the limit.
     /// </summary>
-    public async Task<FounderGrant> GrantAsync(Account account, MemberProfile profile, Guid? actor, DateTimeOffset now, CancellationToken cancellationToken)
+    public async Task<FounderGrant> GrantAsync(Account account, MemberProfile profile, Guid? actor, DateTimeOffset now, CancellationToken cancellationToken,
+        Action<SwoovrDbContext, int>? alongside = null)
     {
         if (CurrentVersion is not { } version) return new(FounderGrantOutcome.NotConfigured);
         if (profile.FoundingMember) return new(FounderGrantOutcome.AlreadyFounder, profile.FounderPlace);
@@ -74,6 +79,8 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
             // D130: allocation time (FoundingSince) and entitlement start are kept apart; DEFAULT both now.
             (profile.FoundingMember, profile.FoundingSince, profile.FounderPlace, profile.FounderEntitlementFrom) = (true, now, next, now);
             Audit.Record(db, now, actor, actor is null ? "system" : "account", "founder.granted", "account", account.Id.ToString(), $"place:{next}");
+            // #665: a staff grant's reason row commits in the same transaction as the place.
+            alongside?.Invoke(db, next);
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return next;
@@ -83,6 +90,76 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
         var code = (await db.FounderTokens.FirstAsync(t => t.Place == place && t.Status == FounderTokenStatus.Valid, cancellationToken)).Code;
         var sent = await SendAsync(account, code, "granted", now, cancellationToken);
         return new(FounderGrantOutcome.Granted, place, sent);
+    }
+
+    /// <summary>
+    /// #665 (D471): an Admin grants or removes founding membership with a written reason, from the account's Verification
+    /// section. Admin only, never on the caller's own or a conflicted account, never on a bot or a staff-realm account.
+    /// A grant keeps D130: ID or Photo verified first, and a new place comes from the same locked 1,000-place allocation as
+    /// the daily job, so it never collides or passes the limit. A removal keeps the place on the profile (places are never
+    /// reassigned, D144) and invalidates its recovery codes; a later grant reinstates that same place with its original
+    /// dates (D65: no new free period) and emails a new code. Repeating either is a no-op. The reason is stored on the staff
+    /// override row; the audit log keeps ids and the place only (D70).
+    /// </summary>
+    public async Task<FoundingChange> ChangeByStaffAsync(Guid id, bool grant, string? reason, Guid actor, AccountRole role, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (role != AccountRole.Admin) return new(FoundingChangeOutcome.Forbidden);
+        if (FoundingReason.Normalise(reason) is not { } written) return new(FoundingChangeOutcome.InvalidReason);
+        var db = Db;
+        await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, id, cancellationToken);
+        var account = await db.Accounts.FindAsync([id], cancellationToken);
+        if (account is null) return new(FoundingChangeOutcome.NotFound);
+        var profile = account.Realm == AccountRealm.Members ? await db.MemberProfiles.FindAsync([id], cancellationToken) : null;
+        if (profile is null) return new(FoundingChangeOutcome.NotMember);
+        if (await StaffAccessEndpoints.ExcludedAsync(db, actor, [id], cancellationToken)) return new(FoundingChangeOutcome.Conflict);
+        if (profile.Bot) return new(FoundingChangeOutcome.Bot);
+        if (profile.FoundingMember == grant) return new(FoundingChangeOutcome.Unchanged, profile.FoundingMember, profile.FounderPlace);
+        void Record(SwoovrDbContext context) => context.VerificationOverrides.Add(new VerificationOverride
+        {
+            Id = Guid.NewGuid(), AccountId = id, Badge = VerificationBadge.Founding, Applied = grant, ReasonCode = FoundingReason.Code,
+            Note = written, At = now, By = actor, ByRole = role,
+        });
+        if (!grant)
+        {
+            profile.FoundingMember = false;
+            if (profile.FounderPlace is { } held)
+                foreach (var token in await db.FounderTokens.Where(t => t.Place == held && t.Status == FounderTokenStatus.Valid).ToListAsync(cancellationToken))
+                    (token.Status, token.InvalidatedAt, token.InvalidatedReason) = (FounderTokenStatus.Invalidated, now, "admin-removed");
+            Record(db);
+            Audit.Record(db, now, actor, "account", "founder.removed", "account", id.ToString(), profile.FounderPlace is { } p ? $"place:{p}" : null);
+            await db.SaveChangesAsync(cancellationToken);
+            return new(FoundingChangeOutcome.Removed, false, profile.FounderPlace);
+        }
+        if (profile.IdStatus != VerificationStatus.Verified && profile.PhotoStatus != VerificationStatus.Verified) return new(FoundingChangeOutcome.NotEligible);
+        if (CurrentVersion is not { } version) return new(FoundingChangeOutcome.NotConfigured);
+        if (account.Email is null) return new(FoundingChangeOutcome.NoVerifiedEmail);
+        if (profile.FounderPlace is { } place)
+        {
+            // The code is the HMAC of the verified email (D65), so the same email gets the same code back: the row a removal
+            // invalidated becomes valid again, and any other code for this place stops working.
+            var code = FounderTokenCodec.Issue(account.Email, version, Secrets[version]);
+            foreach (var old in await db.FounderTokens.Where(t => t.Place == place && t.Status == FounderTokenStatus.Valid && t.Code != code).ToListAsync(cancellationToken))
+                (old.Status, old.InvalidatedAt, old.InvalidatedReason) = (FounderTokenStatus.Invalidated, now, "reinstated");
+            var token = await db.FounderTokens.SingleOrDefaultAsync(t => t.Code == code && t.Place == place, cancellationToken);
+            if (token is null) db.FounderTokens.Add(token = NewToken(place, account.Email, version, now));
+            else (token.Status, token.InvalidatedAt, token.InvalidatedReason) = (FounderTokenStatus.Valid, null, null);
+            // The original allocation and benefit start stay (D65, D130).
+            (profile.FoundingMember, profile.FoundingSince, profile.FounderEntitlementFrom) = (true, profile.FoundingSince ?? now, profile.FounderEntitlementFrom ?? now);
+            Record(db);
+            Audit.Record(db, now, actor, "account", "founder.reinstated", "account", id.ToString(), $"place:{place}");
+            await db.SaveChangesAsync(cancellationToken);
+            return new(FoundingChangeOutcome.Reinstated, true, place, await SendAsync(account, token.Code, "reinstated", now, cancellationToken));
+        }
+        var result = await GrantAsync(account, profile, actor, now, cancellationToken, (context, _) => Record(context));
+        return result.Outcome switch
+        {
+            FounderGrantOutcome.Granted => new(FoundingChangeOutcome.Granted, true, result.Place, result.EmailSent),
+            FounderGrantOutcome.AlreadyFounder => new(FoundingChangeOutcome.Unchanged, true, result.Place),
+            FounderGrantOutcome.PlacesFull => new(FoundingChangeOutcome.PlacesFull),
+            FounderGrantOutcome.NoVerifiedEmail => new(FoundingChangeOutcome.NoVerifiedEmail),
+            _ => new(FoundingChangeOutcome.NotConfigured),
+        };
     }
 
     /// <summary>

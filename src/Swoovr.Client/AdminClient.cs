@@ -166,6 +166,10 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<bool>> VerificationOverrideAsync(Guid id, VerificationOverrideRequest request, CancellationToken cancellationToken = default) =>
         ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/verification-override", request, cancellationToken);
 
+    /// <summary>#665 (D471): grant or remove founding membership with a written reason (Admin only).</summary>
+    public Task<ApiResult<bool>> FoundingMemberAsync(Guid id, bool grant, string reason, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/founder", new FoundingMemberRequest(grant, reason), cancellationToken);
+
     public Task<int> StaffLinkAsync(Guid staffId, Guid? memberId, CancellationToken cancellationToken = default) =>
         StatusAsync(HttpMethod.Put, $"api/admin/staff-links/{staffId}", new StaffLinkRequest(memberId), cancellationToken);
 
