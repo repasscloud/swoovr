@@ -62,6 +62,18 @@ static class ProfileAttributeChecks
         Expect(ProfileAttributes.Shown(new ProfileAttributeValue { AttributeId = "chat-first", Value = "true", Modes = ["friends"] }, "friends")!.Single() == "Yes", "yes/no label");
         Expect(ProfileAttributes.OptionIds("not json").Count == 0, "bad JSON reads as nothing");
         Expect(ProfileAttributes.Height(152) == "152 cm (5′0″)" && ProfileAttributes.Height(200) == "200 cm (6′7″)", "height in both units");
+        // D468 (#644): the viewer's units; entering feet and inches round-trips through the stored whole centimetres.
+        Expect(ProfileAttributes.Height(178, MeasurementUnits.Metric) == "178 cm" && ProfileAttributes.Height(178, MeasurementUnits.Imperial) == "5′10″", "one unit for the viewer");
+        Expect(ProfileAttributes.Shown(height, "dating", MeasurementUnits.Imperial)?.Single() == "5′10″", "shown in the viewer's units");
+        Expect(MeasurementUnits.Valid("metric") && MeasurementUnits.Valid("imperial") && !MeasurementUnits.Valid("feet") && !MeasurementUnits.Valid(null), "two units only");
+        var roundTrip = true;
+        for (var ft = 4; ft <= 7; ft++) for (var inch = 0; inch < 12; inch++)
+        {
+            var cm = Swoovr.Client.ProfileDetailText.Centimetres(ft, inch);
+            if (cm is < 120 or > 230) continue;
+            roundTrip &= Swoovr.Client.ProfileDetailText.FeetInches(cm) == (ft, inch) && ProfileAttributes.Centimetres(ft, inch) == cm && ProfileAttributes.Height(cm, MeasurementUnits.Imperial) == $"{ft}′{inch}″";
+        }
+        Expect(roundTrip, "feet and inches survive the round trip through centimetres");
 
         // Issue 452 (D459): "You both like…": both chose it and both published interests in this mode; labels, no score.
         ProfileAttributeValue I(string json, params string[] modes) => new() { AttributeId = "interests", Value = json, Modes = [.. modes] };

@@ -46,10 +46,20 @@ public static class ProfileDetailText
     public static IReadOnlyList<string> LookingFor(IReadOnlyList<string> intentions, IEnumerable<string>? detail) =>
         intentions.Concat(detail ?? []).DistinctBy(l => l.Trim().ToLowerInvariant()).ToList();
 
-    /// <summary>"5′10″" from centimetres, shown beside the height field (the profile itself shows both units from the API).</summary>
+    /// <summary>"5′10″" from centimetres, shown beside the metric height field (the profile shows the viewer's units, D468).</summary>
     public static string Height(int centimetres)
     {
         var inches = (int)Math.Round(centimetres / 2.54);
         return $"About {inches / 12}′{inches % 12}″";
     }
+
+    /// <summary>D468 (#644): stored centimetres as feet and inches, for the imperial height fields.</summary>
+    public static (int Feet, int Inches) FeetInches(int centimetres)
+    {
+        var inches = (int)Math.Round(centimetres / 2.54);
+        return (inches / 12, inches % 12);
+    }
+
+    /// <summary>D468: feet and inches as the whole centimetres the API stores (the same rounding as the server).</summary>
+    public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);
 }

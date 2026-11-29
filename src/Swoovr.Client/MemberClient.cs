@@ -132,6 +132,9 @@ public sealed partial class MemberClient(HttpClient transport)
     /// <summary>Issue 566: closes the Explore notice for good.</summary>
     public Task<int> DismissExploreNoticeAsync(CancellationToken cancellationToken = default) =>
         StatusAsync(new HttpRequestMessage(HttpMethod.Post, "api/me/explore-notice/dismiss"), cancellationToken);
+    /// <summary>D468 (#644): "metric" or "imperial".</summary>
+    public Task<ApiResult<MyProfileView>> SaveUnitsAsync(string units, CancellationToken token = default) =>
+        SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, "api/me/units") { Content = JsonContent.Create(new UnitsUpdate(units)) }, token);
     public Task<ApiResult<MyProfileView>> SavePictureTextAsync(string? text, CancellationToken token = default) =>
         SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, "api/me/picture-text") { Content = JsonContent.Create(new PictureTextUpdate(text)) }, token);
 
