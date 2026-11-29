@@ -40,6 +40,11 @@ static class HostingPolicyChecks
          Expect(With("0.23, 29 November 2026").Length==0,"restricted details with notice 0.23 in force");
          Expect(With("0.22, 28 November 2026").SequenceEqual(["notice-required:Profiles:RestrictedDetails:Enabled"])&&With("0.23, 11 December 2026").Length==1,"not before notice 0.23");
          Expect(With("0.22, 28 November 2026","Uat").Length==0,"private UAT before the notice");}
+        // D473 part 2 (#663 §2): intimate details have their own flag, under the same notice 0.23 rule.
+        {string[] With(string notice,string env="Production"){var c=Api();c["Profiles:IntimateDetails:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
+         Expect(With("0.23, 29 November 2026").Length==0,"intimate details with notice 0.23 in force");
+         Expect(With("0.22, 28 November 2026").SequenceEqual(["notice-required:Profiles:IntimateDetails:Enabled"])&&With("0.23, 11 December 2026").Length==1,"intimate details not before notice 0.23");
+         Expect(With("0.22, 28 November 2026","Uat").Length==0,"intimate details in private UAT before the notice");}
         // D427 (#530): Photo Verified needs notice 0.22 in force; private UAT may run it first (as D414).
         {string[] With(string notice,string env="Production"){var c=Api();c["Verification:PhotoVerified:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
          Expect(With("0.22, 3 December 2026").Length==0,"Photo Verified with notice 0.22 in force");

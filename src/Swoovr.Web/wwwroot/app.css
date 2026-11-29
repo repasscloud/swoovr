@@ -1004,6 +1004,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* Issue 452 (D459): interests both members chose and show; plain text, no score. */
 .person-shared { display: flex; align-items: center; gap: 8px; margin: 0; font: var(--type-body); }
 .person-cat .person-shared { margin-bottom: 10px; }
+/* D473 part 2: the intimate card's note (who can see it; not consent), above its rows. */
+.person-intimate-note { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 10px; max-width: none; }
+.person-intimate-note .icon { flex: 0 0 auto; margin-top: 2px; }
 .person-cat .person-trip { margin: 10px 0 0; }
 .person-interests { margin: 0; }
 .person-basics { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: 12px 24px; margin: 0; }

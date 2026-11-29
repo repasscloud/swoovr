@@ -7,7 +7,7 @@ DEFAULT D234 implements the existing versioned-key boundaries (D187/D189/D191/D2
 | Evidence and sealed police references | `Evidence:Keys:<byte version>`; base64,32 bytes | founder1 + `swoovr:evidence:encryption:v1` |
 | Contact history encryption | `ContactHistory:Keys:<byte version>`; base64,32 bytes | founder1 + `swoovr:contact-history:encryption:v1` |
 | Contact lookup | `ContactHistory:LookupKey`; base64 | founder1 + `swoovr:contact-history:lookup:v1` |
-| Minimum identity store encryption (also the date of birth history and, D473, restricted profile details) | `IdentityStore:Keys:<byte version>`; base64,32 bytes | founder1 + `swoovr:identity-store:encryption:v1` |
+| Minimum identity store encryption (also the date of birth history and, D473, restricted profile details, intimate ones included) | `IdentityStore:Keys:<byte version>`; base64,32 bytes | founder1 + `swoovr:identity-store:encryption:v1` |
 | Identity match | `IdentityStore:HmacKey`; base64 | founder1 + `swoovr:identity-store:match:v1` |
 | Phone-code/IP hash | `Phone:CodeKey`; UTF-8 secret | founder1 + `swoovr:phone-code:v1` |
 | Existing terminated email/mobile holds | `Accounts:HoldKey`; UTF-8 secret | founder1 + `swoovr:terminated-email-hold:v1` (mobile has an additional typed `tel:` prefix) |

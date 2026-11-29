@@ -138,7 +138,7 @@ static class ProfileAttributeChecks
         // D463: free-text details. Trimmed, within their length, no control characters or contact details; shown as written.
         var texts = all.Where(a => a.Kind == AttributeKind.Text && a.Category != "prompts").ToList();
         Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation",
-            "ethnicity-own-words", "cultural-background", "cultural-traditions", "religion-own-words", "spirituality-own-words", "institution", "employer" }.Order()), "the free-text details");
+            "ethnicity-own-words", "cultural-background", "cultural-traditions", "religion-own-words", "spirituality-own-words", "institution", "employer", "intimate-piercing-details" }.Order()), "the free-text details");
         Expect(texts.All(a => a.Available && a.Max is > 0 and <= 200 && a.Options.Count == 0), "free text: a length, no options");
         // D464 (#450): twelve prompts, free text up to 300 characters, each in sensible modes; Business prompts only there.
         var prompts = all.Where(a => a.Category == "prompts").ToList();

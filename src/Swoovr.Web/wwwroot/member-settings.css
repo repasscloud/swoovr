@@ -671,6 +671,8 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-mode-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 18px; }
 .rd-mode-name { flex: 1 1 140px; display: grid; gap: 2px; min-width: 0; }
 .rd-mode-name strong { font-size: 1rem; }
+/* D473 part 2: the lock beside Intimate characteristics. */
+.rd-mode-name strong .icon { vertical-align: -2px; margin-right: 6px; }
 .rd-mode-body { display: grid; gap: 14px; padding: 16px 18px 18px; border-top: 1px solid var(--border); }
 .rd-mode-body[hidden] { display: none; }
 .rd-mode-body .field-help { margin: 0; }

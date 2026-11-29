@@ -116,6 +116,12 @@ public sealed class MemberProfile
     public DateTimeOffset? ExploreNoticeDismissedAt { get; set; }
     /// <summary>D468 (#644): how this member reads and enters measurements: "metric" (default) or "imperial".</summary>
     public string Units { get; set; } = MeasurementUnits.Metric;
+    /// <summary>
+    /// D473 part 2 (#663 §2): "Show me intimate details" in Dating. Off by default; turning it on needs ID Verified, and it
+    /// counts only while the member is ID Verified (IntimateDetailPolicy.ShowsToViewer). Separate from consenting to add
+    /// their own intimate details, from Receive explicit media (D428) and from the notice acknowledgement.
+    /// </summary>
+    public bool ShowIntimateDetails { get; set; }
     /// <summary>D382: the optional onboarding steps the member continued past (<see cref="ProfileOnboarding.About"/>, <see cref="ProfileOnboarding.Identity"/>).</summary>
     public List<string> OnboardingSteps { get; set; } = [];
     /// <summary>

@@ -17,13 +17,17 @@ namespace Swoovr.Api.Profiles;
 /// D473 (#663): restricted details (sensitive identity and background, income) are listed, saved and shown only while
 /// `Profiles:RestrictedDetails:Enabled`; they are sealed at rest, saved unpublished the first time, and a sensitive
 /// identity detail needs the member's consent first (409 consent-required).
+/// D473 part 2 (#663 §2): intimate details only while `Profiles:IntimateDetails:Enabled`; they need their own consent, the
+/// member ID Verified now to add, change or publish one, Dating only, unpublished and connections only on the first save,
+/// and they are shown only through <see cref="PublishedAsync"/> with an eligible <see cref="IntimateAudience"/>.
 /// </summary>
 public static class ProfileAttributeEndpoints
 {
     public static void Map(WebApplication app)
     {
         var api = app.MapGroup("/api").RequireAuthorization();
-        api.MapGet("/profile-attributes", (IConfiguration configuration) => Results.Ok(Catalogue(configuration.GetValue<bool>(RestrictedDetails.Switch))));
+        api.MapGet("/profile-attributes", (IConfiguration configuration) =>
+            Results.Ok(Catalogue(configuration.GetValue<bool>(RestrictedDetails.Switch), configuration.GetValue<bool>(RestrictedDetails.IntimateSwitch))));
         api.MapGet("/me/profile-attributes", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
@@ -69,7 +73,7 @@ public static class ProfileAttributeEndpoints
         var existing = await db.ProfileAttributeValues.SingleOrDefaultAsync(v => v.AccountId == me && v.AttributeId == id, token);
         var previous = existing is null ? null : restricted.Read(existing);
         var refusal = ProfileAttributes.Check(id, request.Value, request.Modes, out var canonical, out var modes,
-            previous is null ? null : ProfileAttributes.OptionIds(previous).ToHashSet(), restricted.Enabled);
+            previous is null ? null : ProfileAttributes.OptionIds(previous).ToHashSet(), restricted.Enabled, restricted.IntimateEnabled);
         switch (refusal)
         {
             case AttributeRefusal.None: break;
@@ -92,9 +96,16 @@ public static class ProfileAttributeEndpoints
         {
             if (!restricted.Sealable) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.NotAvailable, "That detail can't be saved right now. Try again later.");
             // D473 (notice 0.23): express consent before the first save of a sensitive identity detail, and every later one.
-            if (RestrictedDetailConsents.NeedsConsent(definition) && await RestrictedDetailEndpoints.ActiveAsync(db, me, token) is null)
-                return Problem(StatusCodes.Status409Conflict, ProblemCodes.ConsentRequired, "Agree to adding identity and background details first.");
+            // Part 2: an intimate detail needs the separate intimate consent.
+            if (RestrictedDetailConsents.CategoryOf(definition) is { } category && await RestrictedDetailEndpoints.ActiveAsync(db, me, token, category) is null)
+                return Problem(StatusCodes.Status409Conflict, ProblemCodes.ConsentRequired, definition.Intimate
+                    ? "Agree to adding intimate details first." : "Agree to adding identity and background details first.");
+            // D473 part 2 (#663 §2): ID Verified now (D480) to add, change or publish an intimate detail (DEFAULT: adding
+            // too, so nothing is collected that couldn't be shown). Removing one or withdrawing consent never needs it.
+            if (definition.Intimate && (await db.MemberProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AccountId == me, token) is not { } self || !IntimateDetailPolicy.IdVerified(self)))
+                return Problem(StatusCodes.Status403Forbidden, ProblemCodes.IdVerificationRequired, "Only ID Verified members can add intimate details.");
             // Private by default: the first save is never published, whatever was asked; publishing is its own choice.
+            // Part 2: an intimate detail also starts connections only.
             if (existing is null) modes = [];
         }
         if (existing is null)
@@ -105,18 +116,24 @@ public static class ProfileAttributeEndpoints
         // D473: a restricted value is sealed; its plain column holds only the JSON null.
         (existing.Value, existing.SealedValue) = definition.Restricted ? ("null", restricted.Seal(me, id, canonical)) : (canonical, null);
         (existing.Modes, existing.CatalogueVersion, existing.UpdatedAt) = (modes, ProfileAttributes.Version, now);
+        // D473 part 2: connections only (intimate details only); on from the first save, then as the member chooses.
+        existing.ConnectionsOnly = definition.Intimate && (previous is null || (request.ConnectionsOnly ?? existing.ConnectionsOnly));
         Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
         await db.SaveChangesAsync(token);
         await ProfilePrivacy.CaptureAsync(db, me, now, token);
         return Results.Ok(await MineAsync(db, me, token, restricted));
     }
 
-    /// <summary>The catalogue members can use now. D473: restricted details only while the flag is on.</summary>
-    public static ProfileDetailCatalogue Catalogue(bool restrictedEnabled = false) => new(ProfileAttributes.Version,
-        ProfileAttributes.Categories.Where(c => ProfileAttributes.All.Any(a => a.Category == c.Id && a.AvailableWith(restrictedEnabled))).Select(c => new ProfileDetailCategory(c.Id, c.Label)).ToList(),
-        ProfileAttributes.All.Where(a => a.AvailableWith(restrictedEnabled)).Select(a => new ProfileDetailDefinition(a.Id, a.Category, a.Label, a.Kind.ToString().ToLowerInvariant(),
+    /// <summary>
+    /// The catalogue members can use now. D473: restricted details only while the flag is on; part 2: intimate details only
+    /// while the intimate flag is on, the same for every member (nothing is inferred from gender or anything else).
+    /// </summary>
+    public static ProfileDetailCatalogue Catalogue(bool restrictedEnabled = false, bool intimateEnabled = false) => new(ProfileAttributes.Version,
+        ProfileAttributes.Categories.Where(c => ProfileAttributes.All.Any(a => a.Category == c.Id && a.AvailableWith(restrictedEnabled, intimateEnabled))).Select(c => new ProfileDetailCategory(c.Id, c.Label)).ToList(),
+        ProfileAttributes.All.Where(a => a.AvailableWith(restrictedEnabled, intimateEnabled)).Select(a => new ProfileDetailDefinition(a.Id, a.Category, a.Label, a.Kind.ToString().ToLowerInvariant(),
             a.Options.Where(o => !o.Deprecated).Select(o => new ProfileDetailOption(o.Id, o.Label)).ToList(), a.Modes, a.MaxChoices, a.Min, a.Max, a.Unit, a.Filterable,
-            a.Restriction switch { DetailRestriction.SensitiveIdentity => "sensitive-identity", DetailRestriction.Income => "income", _ => null })).ToList());
+            a.Restriction switch { DetailRestriction.SensitiveIdentity => "sensitive-identity", DetailRestriction.Income => "income", DetailRestriction.Intimate => "intimate", _ => null },
+            a.Help)).ToList());
     // D463: for a "text" detail, Max is its length in characters.
 
     /// <summary>
@@ -126,10 +143,11 @@ public static class ProfileAttributeEndpoints
     public static async Task<List<ProfileDetailValue>> MineAsync(SwoovrDbContext db, Guid me, CancellationToken cancellationToken, RestrictedDetails? restricted = null) =>
         (await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == me).ToListAsync(cancellationToken))
             .Select(v => (Value: v, Definition: ProfileAttributes.Find(v.AttributeId)))
-            .Where(x => x.Definition?.AvailableWith(restricted?.Enabled == true) == true)
+            .Where(x => x.Definition?.AvailableWith(restricted?.Enabled == true, restricted?.IntimateEnabled == true) == true)
             .Select(x => (x.Value, x.Definition, Json: x.Value.SealedValue is null ? x.Value.Value : restricted!.Open(x.Value)))
             .Where(x => x.Json is not null)
-            .Select(x => new ProfileDetailValue(x.Value.AttributeId, JsonDocument.Parse(ProfileAttributes.Normalised(x.Definition!, x.Json!)).RootElement.Clone(), x.Value.Modes)).ToList();
+            .Select(x => new ProfileDetailValue(x.Value.AttributeId, JsonDocument.Parse(ProfileAttributes.Normalised(x.Definition!, x.Json!)).RootElement.Clone(), x.Value.Modes,
+                x.Definition!.Intimate && x.Value.ConnectionsOnly)).ToList();
 
     /// <summary>
     /// What a viewer reads of a member's details in each shown mode: only details published in that mode, grouped by
@@ -138,15 +156,21 @@ public static class ProfileAttributeEndpoints
     /// <remarks>
     /// D473: a restricted detail is included only with <paramref name="restricted"/> enabled, when it's published in that
     /// mode; the caller has already decided the viewer may see the profile in it (blocks, reach and mode rules).
+    /// D473 part 2: an intimate detail is included only with the intimate flag on and an <paramref name="intimate"/> audience
+    /// the caller decided (IntimateDetailPolicy.Audience); without one (every caller but the eligible profile view) none is
+    /// ever opened or sent.
     /// </remarks>
     public static async Task<Dictionary<string, IReadOnlyList<ProfileDetailView>>> PublishedAsync(SwoovrDbContext db, Guid account, IReadOnlyCollection<string> modes,
-        CancellationToken cancellationToken, string? units = null, RestrictedDetails? restricted = null)
+        CancellationToken cancellationToken, string? units = null, RestrictedDetails? restricted = null, IntimateAudience? intimate = null)
     {
         var values = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == account && v.Modes.Count > 0).ToListAsync(cancellationToken);
         var enabled = restricted?.Enabled == true;
-        var opened = values.Where(v => v.SealedValue is not null && enabled).ToDictionary(v => v.AttributeId, v => restricted!.Open(v));
+        var audience = restricted?.IntimateEnabled == true ? intimate : null;
+        bool Opens(ProfileAttributeValue v) => ProfileAttributes.Find(v.AttributeId) is { } d && (d.Intimate ? audience is not null : enabled);
+        var opened = values.Where(v => v.SealedValue is not null && Opens(v)).ToDictionary(v => v.AttributeId, v => restricted!.Open(v));
         var order = ProfileAttributes.All.Select((a, i) => (a.Id, i)).ToDictionary(x => x.Id, x => x.i);
         IReadOnlyList<string>? Labels(ProfileAttributeValue v, string m) => v.SealedValue is null ? ProfileAttributes.Shown(v, m, units)
+            : ProfileAttributes.Find(v.AttributeId) is { Intimate: true } ? ProfileAttributes.ShownIntimate(v, opened.GetValueOrDefault(v.AttributeId), m, audience, units)
             : ProfileAttributes.ShownRestricted(v, opened.GetValueOrDefault(v.AttributeId), m, enabled, units);
         return modes.ToDictionary(m => m, m => (IReadOnlyList<ProfileDetailView>)values
             .Select(v => (Value: v, Labels: Labels(v, m))).Where(x => x.Labels is not null)
