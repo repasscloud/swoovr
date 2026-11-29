@@ -63,7 +63,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     let fayProfile = await call(tokens.vic, `/api/profiles/${pid.fay}`);
     assert.deepEqual(fayProfile.body.badges.map(b => [b.badge, b.checkedAt?.slice(0, 10) ?? null]),
       [['founder', null], ['photoVerified', '2026-10-17'], ['idVerified', '2026-10-18']]); pass();
-    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'gender', 'id', 'modes', 'photo', 'pictureText', 'pronouns']); pass(); // D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
+    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'travel']); pass(); // later profile fields: favourite (favourites), lastUpdated and online (Explore), travel (D460) // D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
     assert.ok(!JSON.stringify(fayProfile.body).toLowerCase().includes('admin')); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Expired' WHERE account_id = '${ids.fay}'`); // rule 13: an expired check shows nothing
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified']); pass();
@@ -203,6 +203,20 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     }
     await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
     if (output) await page.screenshot({ path: output + '/person-badges-390.png', fullPage: true });
+    // D469 (issue 656): a Photo Verified past its 12-month end shows nowhere, even before the retention run records the
+    // expiry (the record still says Verified here).
+    await sql(`UPDATE member_profiles SET photo_manual = false, photo_verified_until = now() - interval '1 minute' WHERE account_id = '${ids.fay}'`);
+    assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'idVerified', 'staff']); pass();
+    assert.deepEqual((await call(tokens.vic, `/api/profiles/${pid.fay}`)).body.badges.map(b => b.badge), ['founder', 'idVerified', 'staff']); pass();
+    assert.ok(!(await call(tokens.fay, '/api/me')).body.badges.some(b => b.badge === 'photoVerified'), 'not on her own badges'); pass();
+    await page.goto(web + '/explore'); await page.waitForSelector('[data-explore-state=ready]', { timeout: 20000 });
+    assert.deepEqual(await tileBadges('fay'), ['id', 'founding', 'staff']); pass();
+    await page.goto(web + `/people/${pid.fay}`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
+    assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), 'founder idVerified staff'); pass();
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${ids.fay}'`), 'Verified', 'not yet retained'); pass();
+    if (output) await page.screenshot({ path: output + '/person-badges-photo-ended-390.png', fullPage: true });
+    await sql(`UPDATE member_profiles SET photo_verified_until = now() + interval '1 day' WHERE account_id = '${ids.fay}'`);
+    assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified', 'idVerified', 'staff'], 'before its end it shows'); pass();
     await context.close();
     console.log(`PASS: badges, staff and bots acceptance, ${passed} checks (admin-only audited routes; staff in discovery with a badge that grants no role and can't be hidden; several badges from records, expiry hides, admin verified never returned; badge order from data; bots classified and authorised per mode, refused elsewhere, only the bot badge, withdrawal hides at once; web tiles and profile draw the API's badges in order).`);
   } finally {

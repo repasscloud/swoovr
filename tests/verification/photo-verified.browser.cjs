@@ -245,6 +245,14 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await cli('retention', 'purge');
     assert.equal(await sql(`SELECT photo_status || '|' || count(m.media_id) FROM member_profiles p LEFT JOIN photo_verification_matches m ON m.account_id = p.account_id WHERE p.account_id = '${id.rex}' GROUP BY p.photo_status`), 'Verified|1', 'not due: kept'); pass();
     await sql(`UPDATE member_profiles SET photo_verified_until = now() - interval '1 minute' WHERE account_id = '${id.rex}'`);
+    // D469 (issue 656): past its end and before the retention run records it, nothing shows it: no badge, no photo date,
+    // not "verified" on his own page, and "expired" for staff.
+    assert.ok(!(await call(tk.pia, `/api/profiles/${pid.rex}?mode=friends`)).body.badges.some(b => b.badge === 'photoVerified'), 'no badge after its end'); pass();
+    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt), 'no photo date after its end'); pass();
+    // (Rex still has the live code he asked for above, so his page shows it; never "verified".)
+    assert.equal((await call(tk.rex, '/api/me/verification/photo')).body.state, 'issued'); pass();
+    assert.equal((await call(elevated, `/api/admin/accounts/${id.rex}/verification-state`)).body.photoStatus, 'expired'); pass();
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${id.rex}'`), 'Verified', 'not yet retained'); pass();
     await cli('retention', 'purge');
     assert.equal(await sql(`SELECT photo_status || '|' || count(m.media_id) FROM member_profiles p LEFT JOIN photo_verification_matches m ON m.account_id = p.account_id WHERE p.account_id = '${id.rex}' GROUP BY p.photo_status`), 'Expired|0', 'due: ended'); pass();
 

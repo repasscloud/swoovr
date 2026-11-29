@@ -311,7 +311,7 @@ public static class ProfileEndpoints
                           Orientation = OrientationIn(m.Id, identity, orientations), Details = details.GetValueOrDefault(m.Id) is { Count: > 0 } d ? d : null,
                           SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id) };
                 }).ToList(),
-                Badges(person.Profile, await BadgeOrderAsync(db, cancellationToken)), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
+                Badges(person.Profile, await BadgeOrderAsync(db, cancellationToken), clock.GetUtcNow()), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
                 photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])),
                 await HomeDistanceAsync(db, current.Profile!, person.Profile, reach.SameMarket && !reach.ByPresence, clock.GetUtcNow(), cancellationToken))
                 // Issue 389 (D382): the text picture stands in only while no approved main photo shows.
@@ -561,7 +561,7 @@ public static class ProfileEndpoints
             var about = abouts.GetValueOrDefault(c.Profile.AccountId) is { } a ? ModePrivacy.About(a.About, c.Profile.About, a.ShareCoreAbout) : null;
             // D348: a band between home cities only when both show their distance; never a distance.
             return new ProfileCard(c.Profile.PublicId, ModePrivacy.DisplayName(abouts.GetValueOrDefault(c.Profile.AccountId)?.DisplayName, c.Profile.DisplayName)!, about,
-                chips.GetValueOrDefault((c.Profile.AccountId, selected.Id), []), Badges(c.Profile, order), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
+                chips.GetValueOrDefault((c.Profile.AccountId, selected.Id), []), Badges(c.Profile, order, now), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
                 Distance(BandOf(c)),
                 photos.Main?.GetValueOrDefault((c.Profile.AccountId, selected.Id)), visiting?.GetValueOrDefault(c.Profile.AccountId),
                 // Issue 389 (D382, Q181.5 A): the text picture only while the tile has no approved photo.
@@ -817,9 +817,9 @@ public static class ProfileEndpoints
         return order.Count > 0 ? order : BadgePolicy.DefaultOrder;
     }
 
-    /// <summary>Public badges only: never admin verified, evidence or roles (Q11 rule 64).</summary>
-    public static IReadOnlyList<BadgeView> Badges(MemberProfile profile, IReadOnlyList<Badge> order) =>
-        BadgePolicy.For(profile, order).Select(b => new BadgeView(Wire(b.Badge), b.CheckedAt)).ToList();
+    /// <summary>Public badges only: never admin verified, evidence or roles (Q11 rule 64). D469: as of <paramref name="now"/>.</summary>
+    public static IReadOnlyList<BadgeView> Badges(MemberProfile profile, IReadOnlyList<Badge> order, DateTimeOffset now) =>
+        BadgePolicy.For(profile, order, now).Select(b => new BadgeView(Wire(b.Badge), b.CheckedAt)).ToList();
 
     public static async Task<HashSet<string>> BotModesAsync(SwoovrDbContext db, Guid bot, CancellationToken cancellationToken) =>
         (await db.BotModeAuthorisations.Where(b => b.AccountId == bot).Select(b => b.ModeId).ToListAsync(cancellationToken)).ToHashSet();

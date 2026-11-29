@@ -167,7 +167,7 @@ public static class AdminEndpoints
             var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
             if (account is null || profile is null) return Results.NotFound();
             // D130: an admin exception still needs ID or Photo verification and the 1,000-place limit.
-            if (profile.IdStatus != VerificationStatus.Verified && profile.PhotoStatus != VerificationStatus.Verified)
+            if (profile.IdStatus != VerificationStatus.Verified && !PhotoVerificationPolicy.Current(profile, clock.GetUtcNow()))
                 return Problem(StatusCodes.Status409Conflict, ProblemCodes.FounderNotEligible, "Founding places need ID or Photo verification first.");
             var grant = await founders.GrantAsync(account, profile, current!.Account!.Id, clock.GetUtcNow(), cancellationToken);
             return grant.Outcome switch

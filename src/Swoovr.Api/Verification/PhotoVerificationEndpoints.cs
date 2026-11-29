@@ -238,7 +238,8 @@ public static class PhotoVerificationEndpoints
         var hasPhoto = (await PublicPhotosAsync(db, profile.AccountId, token)).Count > 0;
         var available = configuration.GetValue(Switch, false);
         var left = Left(attempts, now);
-        if (profile.PhotoStatus == VerificationStatus.Verified)
+        // D469 (#656): past its end it reads as expired at once; the retention run records the expiry later.
+        if (PhotoVerificationPolicy.Current(profile, now))
             return new(available, "verified", left, VerifiedAt: profile.PhotoCheckedAt, VerifiedUntil: profile.PhotoVerifiedUntil, HasProfilePhoto: hasPhoto);
         var latest = attempts.FirstOrDefault(a => a.State != PhotoCheckState.Expired || a.SubmittedAt is not null);
         return latest switch
@@ -247,7 +248,7 @@ public static class PhotoVerificationEndpoints
             { State: PhotoCheckState.Issued } a when PhotoVerificationPolicy.CodeLive(a, now) =>
                 new(available, "issued", left, a.Code, a.WrittenDate, a.IssuedAt + PhotoVerificationPolicy.CodeLifetime, HasProfilePhoto: hasPhoto),
             { State: PhotoCheckState.Rejected } a => new(available, "rejected", left, Reason: PhotoVerificationPolicy.Reasons.GetValueOrDefault(a.Reason ?? "other"), HasProfilePhoto: hasPhoto),
-            _ when profile.PhotoStatus == VerificationStatus.Expired => new(available, "expired", left, HasProfilePhoto: hasPhoto),
+            _ when profile.PhotoStatus is VerificationStatus.Expired or VerificationStatus.Verified => new(available, "expired", left, HasProfilePhoto: hasPhoto),
             _ => new(available, "none", left, HasProfilePhoto: hasPhoto),
         };
     }

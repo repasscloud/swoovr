@@ -377,8 +377,11 @@ public static class MediaEndpoints
         // approval carries that date (matches exist only while the badge stands; a changed photo never has one).
         var ids = visible.Select(r => r.MediaId).Distinct().ToList();
         // PR 608/610 review: only while the account's Photo Verified from the photo check still stands (never after a revoke).
+        // D469 (#656): and only before its 12-month end, even if the retention run hasn't recorded the expiry yet
+        // (PhotoVerificationPolicy.Current, inlined for the query).
         var verified = await (from m in db.PhotoVerificationMatches join p in db.MemberProfiles on m.AccountId equals p.AccountId
                               where ids.Contains(m.MediaId) && p.PhotoStatus == VerificationStatus.Verified && !p.PhotoManual
+                                    && (p.PhotoVerifiedUntil == null || p.PhotoVerifiedUntil > now)
                               select new { m.MediaId, m.VerifiedAt }).ToDictionaryAsync(m => m.MediaId, m => m.VerifiedAt, cancellationToken);
         PhotoView? View(Guid id, DateTimeOffset uploaded) => links.For(id, "member", now) is { } link
             ? new PhotoView(id, link, uploaded, verified.TryGetValue(id, out var at) ? at : null) : null;
