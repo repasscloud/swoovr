@@ -13,7 +13,7 @@ public sealed class ContentRemovalRefusal(int status,string code):Exception("Con
 {public int Status{get;}=status;public string Code{get;}=code;}
 
 /// <summary>Case-scoped field removal with independent encrypted evidence and exact-source comparison.</summary>
-public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,EvidencePreservation evidence,ModerationTransparencyRecorder reporting,Verification.IdentityKeys identityKeys)
+public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,EvidencePreservation evidence,ModerationTransparencyRecorder reporting,Verification.IdentityKeys identityKeys,TimeProvider clock)
 {
     private sealed record Snapshot(string Text,string Reason,string ExpectedSha256);
     private static ContentRemovalRefusal Refuse(int status,string code)=>new(status,code);
@@ -231,6 +231,21 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         var review=await AuthorizeReadAsync(actor,id,subject,token);
         var row=await db.Set<ContentRemoval>().AsNoTracking().SingleOrDefaultAsync(r=>r.Id==removalId&&r.CaseId==id,token);
         if(row is null||row.SealedSnapshot is null||row.EvidenceDisposedAt!=null||review.EvidencePurgedAt!=null)throw Refuse(404,"content-evidence-expired");
+        // D473 (PR 706 review): a removed restricted detail keeps its restriction in the evidence. Reading it needs the same
+        // role (Trust & Safety, Legal or Admin) and live restricted-details-open grant as opening it on the account, and
+        // the read is recorded like that opening (ids only).
+        if(row.Field=="profile-detail"&&ProfileAttributes.Find(row.Target??"")?.Restricted==true)
+        {
+            var staffAccount=await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a=>a.Id==actor,token);
+            var roles=await db.RoleGrants.Where(g=>g.AccountId==actor).Select(g=>g.Role).ToListAsync(token);
+            if(staffAccount?.IsRootAdmin==true)roles.Add(AccountRole.Admin);
+            if(!StaffAccessPolicy.MayOpenRestrictedDetails(roles.Contains))throw Refuse(403,"content-removal-not-permitted");
+            var now=clock.GetUtcNow();
+            if(await StaffAccessEndpoints.GrantAsync(db,actor,StaffAccessPolicy.RestrictedDetailsOpen,now,token) is not { } grant)throw Refuse(403,"elevated-access-required");
+            db.IdentityAccesses.Add(new IdentityAccess{AccountId=subject,ActorAccountId=actor,Purpose=grant.Purpose,ReasonCode="restricted-details",At=now});
+            Audit.Record(db,now,actor,"account","restricted-details.opened","content-removal",row.Id.ToString());
+            await db.SaveChangesAsync(token);
+        }
         try
         {
             var snapshot=JsonSerializer.Deserialize<Snapshot>(Open(row))??throw Refuse(503,"evidence-not-configured");
