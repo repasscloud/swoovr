@@ -26,8 +26,9 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // Members, anonymous callers and Support are refused; only an Admin lists or creates bots.
     const body = { displayName: 'Fictional Guide ' + suffix, modes: ['dating'], markets: ['adelaide'] };
     for (const [method, path] of [['GET', '/api/admin/bots'], ['POST', '/api/admin/bots']]) {
-      assert.equal((await call(vic, path, { method, body })).status, 403, path); pass();
-      assert.equal((await call(null, path, { method, body })).status, 401, path); pass();
+      const options = method === 'GET' ? { method } : { method, body };
+      assert.equal((await call(vic, path, options)).status, 403, path); pass();
+      assert.equal((await call(null, path, options)).status, 401, path); pass();
     }
     const supToken = await staffToken(browser, sup);
     assert.equal((await call(supToken, '/api/admin/bots', { method: 'POST', body })).status, 403); pass();
@@ -74,7 +75,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // Admin → Bots (web): create a bot profile from the form, then change it on the account page.
     const page = await signIn(adm);
     await page.goto(admin + '/bots'); await page.locator('[data-bot-create]').waitFor();
-    assert.equal(await page.locator('[data-nav-bots][aria-current=page]').count(), 1); pass();
+    assert.equal(await page.locator('#sidebar-home [data-nav-bots][aria-current=page]').count(), 1); pass();
     const form = page.locator('[data-bot-create]');
     await form.locator('input[name=displayName]').fill('Fictional Web Guide ' + suffix);
     await form.locator('input[name=modes][value=dating]').check();
