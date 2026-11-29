@@ -87,7 +87,7 @@ public static class ProfileAttributeEndpoints
     public static ProfileDetailCatalogue Catalogue() => new(ProfileAttributes.Version,
         ProfileAttributes.Categories.Where(c => ProfileAttributes.All.Any(a => a.Category == c.Id && a.Available)).Select(c => new ProfileDetailCategory(c.Id, c.Label)).ToList(),
         ProfileAttributes.All.Where(a => a.Available).Select(a => new ProfileDetailDefinition(a.Id, a.Category, a.Label, a.Kind.ToString().ToLowerInvariant(),
-            a.Options.Where(o => !o.Deprecated).Select(o => new ProfileDetailOption(o.Id, o.Label)).ToList(), a.Modes, a.MaxChoices, a.Min, a.Max, a.Unit)).ToList());
+            a.Options.Where(o => !o.Deprecated).Select(o => new ProfileDetailOption(o.Id, o.Label)).ToList(), a.Modes, a.MaxChoices, a.Min, a.Max, a.Unit, a.Filterable)).ToList());
     // D463: for a "text" detail, Max is its length in characters.
 
     /// <summary>The member's own saved details (only ones still in the catalogue and available).</summary>

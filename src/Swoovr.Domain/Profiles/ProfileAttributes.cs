@@ -23,10 +23,19 @@ public sealed record AttributeOption(string Id, string Label, bool Deprecated = 
 /// privacy review, consent and notice wording are done (owner, #448 §5): they can't be saved or shown.
 /// </summary>
 public sealed record AttributeDefinition(string Id, string Category, string Label, AttributeKind Kind, IReadOnlyList<AttributeOption> Options,
-    IReadOnlyList<string> Modes, bool Sensitive = false, int MaxChoices = 1, int? Min = null, int? Max = null, string? Unit = null, bool Deprecated = false)
+    IReadOnlyList<string> Modes, bool Sensitive = false, int MaxChoices = 1, int? Min = null, int? Max = null, string? Unit = null, bool Deprecated = false,
+    bool Unfilterable = false)
 {
     /// <summary>Whether members can save and publish it today.</summary>
     public bool Available => !Sensitive && !Deprecated;
+
+    /// <summary>
+    /// D472/D482: whether Explore detail filters may use it. Only available single-choice, multiple-choice and yes/no details
+    /// qualify: never free text, sensitive or retired details, and measures stay out by default. <see cref="Unfilterable"/>
+    /// keeps out a choice detail that reveals sex life or a similar intimate preference (relationship style, a DEFAULT).
+    /// Restricted details (income, identity and background) are to be marked Sensitive or Unfilterable when they arrive.
+    /// </summary>
+    public bool Filterable => Available && !Unfilterable && Kind is AttributeKind.Single or AttributeKind.Multi or AttributeKind.Boolean;
 }
 
 /// <summary>A member's saved value and where it's published. Nothing is published until the member chooses a mode.</summary>
@@ -50,13 +59,13 @@ public enum AttributeRefusal { None, Unknown, Unavailable, InvalidValue, Invalid
 /// <summary>
 /// Issue 448 (owner decision, 27 November 2026; D457): optional, typed profile details. Every detail is optional, stored
 /// once and published per mode (default unpublished), shown only where the member published it and the viewer can see that
-/// mode. Details never feed discovery ranking, filters, compatibility or any score (#448 §14), and sensitive categories are
+/// mode. Details never feed discovery ranking, compatibility or any score (#448 §14); only Filterable details may feed Explore filters (D472), and sensitive categories are
 /// unavailable until reviewed (§5). An unanswered detail has no row; "Prefer not to say" is an answer.
 /// </summary>
 public static class ProfileAttributes
 {
     /// <summary>Raised when options or details change; stored with each value so older answers stay readable.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
     public const int MaxMulti = 12;
     /// <summary>D464 (#450): at most this many prompts answered, each up to PromptMax characters.</summary>
     public const int MaxPrompts = 3, PromptMax = 300;
@@ -145,8 +154,15 @@ public static class ProfileAttributes
         Single("wants-pets", "family", "Wants pets", Social, L(("yes", "Would like pets"), ("no", "Doesn't want pets"), ("open", "Open to it"))),
         Single("living", "family", "Living situation", Social, WithPreferNot(("alone", "Live alone"), ("housemates", "Live with housemates"), ("family", "Live with family"), ("partner", "Live with a partner"))),
         // Relationships and dating: Dating only.
-        Single("relationship-status", "relationships", "Relationship status", DatingOnly, WithPreferNot(("single", "Single"), ("separated", "Separated"), ("divorced", "Divorced"), ("widowed", "Widowed"), ("partnered", "In a relationship"))),
-        Single("relationship-structure", "relationships", "Relationship style", DatingOnly, WithPreferNot(("monogamous", "Monogamous"), ("open", "Open"), ("polyamorous", "Polyamorous"), ("figuring-out", "Still figuring it out"))),
+        // D482 (#679, #680): the owner's options in the owner's order; existing ids kept (partnered, open, figuring-out).
+        // "Not answered" is no row, never an option. Relationship style isn't filterable (DEFAULT: it can reveal sex life).
+        Single("relationship-status", "relationships", "Relationship status", DatingOnly, WithPreferNot(("single", "Single"), ("dating", "Dating"),
+            ("partnered", "In a relationship"), ("engaged", "Engaged"), ("married", "Married"), ("civil-partnership", "In a civil partnership"),
+            ("de-facto", "In a de facto relationship"), ("separated", "Separated"), ("divorced", "Divorced"), ("widowed", "Widowed"),
+            ("complicated", "It's complicated"), ("on-a-break", "On a relationship break"))),
+        Single("relationship-structure", "relationships", "Relationship style", DatingOnly, WithPreferNot(("monogamous", "Monogamous"), ("open", "Open relationship"),
+            ("cnm", "Consensually non-monogamous (CNM)"), ("polyamorous", "Polyamorous"), ("swinging", "Swinging"), ("relationship-anarchy", "Relationship anarchy"),
+            ("exploring", "Exploring"), ("figuring-out", "Still figuring it out"))) with { Unfilterable = true },
         Multi("relationship-intentions", "relationships", "Looking for", DatingOnly, L(("long-term", "A long-term relationship"), ("short-term", "Something short-term"), ("dating", "Dating to see where it goes"), ("marriage", "Marriage"), ("unsure", "Not sure yet")), 3),
         Single("romantic-orientation", "relationships", "Romantic orientation", DatingOnly, [], sensitive: true),
         Single("dating-pace", "relationships", "Dating pace", DatingOnly, L(("slow", "Slow and steady"), ("steady", "Steady"), ("quick", "Happy to move quickly"))),

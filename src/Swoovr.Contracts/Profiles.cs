@@ -86,9 +86,12 @@ public sealed record ProfileDetailView(string Id, string Category, string Label,
 /// <summary>Issue 448: the detail catalogue members can use today (sensitive categories aren't listed until reviewed).</summary>
 public sealed record ProfileDetailCatalogue(int Version, IReadOnlyList<ProfileDetailCategory> Categories, IReadOnlyList<ProfileDetailDefinition> Details);
 public sealed record ProfileDetailCategory(string Id, string Label);
-/// <summary>Kind is single, multi, boolean or measure (whole numbers in Unit, between Min and Max). Modes: where it may be published.</summary>
+/// <summary>
+/// Kind is single, multi, boolean or measure (whole numbers in Unit, between Min and Max). Modes: where it may be published.
+/// Filterable (D472, D482): whether Explore detail filters may use it.
+/// </summary>
 public sealed record ProfileDetailDefinition(string Id, string Category, string Label, string Kind, IReadOnlyList<ProfileDetailOption> Options, IReadOnlyList<string> Modes,
-    int MaxChoices, int? Min, int? Max, string? Unit);
+    int MaxChoices, int? Min, int? Max, string? Unit, bool Filterable = false);
 public sealed record ProfileDetailOption(string Id, string Label);
 /// <summary>Issue 448: a member's own saved detail: the value as JSON (an option id, a list of them, true/false or a number) and where it's shown.</summary>
 public sealed record ProfileDetailValue(string Id, System.Text.Json.JsonElement Value, IReadOnlyList<string> Modes);
