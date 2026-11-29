@@ -80,6 +80,21 @@ static class AlbumChatPersistenceChecks
             await db.ExplicitMediaPreferences.Where(p => p.AccountId == recipient && p.ModeId == ConnectionModeIds.Dating).ExecuteUpdateAsync(u => u.SetProperty(p => p.Receive, true));
             check("D451 direct chat photos keep their gate (no album)", await Gate());
 
+            // PR 667 review: the final gate on the unsaved message, before the copy and message are committed.
+            async Task<DateTimeOffset?> FinalGate(ContentRating rating, Guid album)
+            {
+                var pending = new Message { Id = Guid.NewGuid(), ConversationId = conversation.Id, SenderAccountId = sender, Kind = MessageKind.Photo, SentAt = now };
+                await ExplicitChat.RefuseUnlessAllowedAsync(db, pending, recipient, new MediaItem { ContentRating = rating, SourceAlbumId = album }, now, default);
+                return pending.ExplicitRefusedAt;
+            }
+            check("PR 667 final gate: an eligible recipient's explicit album photo is not refused", await FinalGate(ContentRating.Explicit, dating.Id) is null);
+            check("PR 667 final gate: the album not in that mode refuses it before it is saved", await FinalGate(ContentRating.Explicit, friends.Id) == now);
+            await db.ExplicitMediaPreferences.Where(p => p.AccountId == recipient && p.ModeId == ConnectionModeIds.Dating).ExecuteUpdateAsync(u => u.SetProperty(p => p.Receive, false));
+            check("PR 667 final gate: the switch turned off during the copy refuses it before it is saved", await FinalGate(ContentRating.Explicit, dating.Id) == now);
+            check("PR 667 final gate: a standard album photo isn't gated", await FinalGate(ContentRating.Standard, dating.Id) is null);
+            await db.ExplicitMediaPreferences.Where(p => p.AccountId == recipient && p.ModeId == ConnectionModeIds.Dating).ExecuteUpdateAsync(u => u.SetProperty(p => p.Receive, true));
+            foreach (var audit in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList()) audit.State = EntityState.Detached;
+
             // Which photos may be sent from which album.
             check("D466 an approved explicit photo in its own album can be sent from it", AttachmentPolicy.FromAlbum(adult, sender, await InAlbum(dating, adult)));
             check("D466 a standard album photo can be sent", AttachmentPolicy.FromAlbum(standard, sender, await InAlbum(dating, standard)) && AttachmentPolicy.InheritedRating(standard) == ContentRating.Standard);

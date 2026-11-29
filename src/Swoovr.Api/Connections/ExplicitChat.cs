@@ -55,6 +55,21 @@ public static class ExplicitChat
     }
 
     /// <summary>
+    /// PR 667 review: the final gate for an album photo sent in chat, applied to its message before the copy and the message
+    /// are saved (as <see cref="MarkUndeliverableAsync"/> does in the save that publishes an uploaded photo). A recipient who
+    /// turned the switch off, lost ID Verified or had the album leave the mode while the copy was being made never sees the
+    /// message, an unread count or a notification, even for a moment. A standard photo isn't gated here.
+    /// </summary>
+    public static async Task RefuseUnlessAllowedAsync(SwoovrDbContext db, Message message, Guid recipient, MediaItem item, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (item.ContentRating != ContentRating.Explicit || message.ExplicitRefusedAt is not null) return;
+        if (await AllowedAsync(db, message.SenderAccountId, recipient, cancellationToken, item.SourceAlbumId)) return;
+        message.ExplicitRefusedAt = now;
+        Audit.Record(db, now, null, "system", "message.explicit-refused", "message", message.Id.ToString());
+    }
+
+    /// <summary>
     /// PR 606/607 review: the recipient's link to an explicit photo (variant "explicit") is checked again every time the
     /// image is served, not only when the link was made: refused or deleted message, closed chat, block, opt-out or ID lapse
     /// and it no longer loads.

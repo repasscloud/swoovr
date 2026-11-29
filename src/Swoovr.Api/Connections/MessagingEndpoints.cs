@@ -467,6 +467,8 @@ public static partial class MessagingEndpoints
         // The message exists from now, for the sender only; LastMessageAt moves when the recipient can see it.
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Photo, Body = "", SentAt = now, MediaId = item!.Id };
         db.Messages.Add(message);
+        // PR 667 review: an album copy is published at once, so the explicit gate is checked again here, in the same save.
+        if (fromAlbum is not null) await ExplicitChat.RefuseUnlessAllowedAsync(db, message, other, item, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await barrier.DisposeAsync();
