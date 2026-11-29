@@ -76,6 +76,7 @@ static class ProfileAttributeChecks
         Expect(Swoovr.Client.ProfileDetailText.SectionFor("astrology") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("beliefs") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("something-new") == "more"
             && Swoovr.Client.ProfileDetailText.SectionFor("interests") == "interests" && Swoovr.Client.ProfileDetailText.SectionFor("more") == "more", "More details collects the rest");
         Expect(Swoovr.Client.ProfileDetailText.Sections.Select(s => s.Id).Distinct().Count() == Swoovr.Client.ProfileDetailText.Sections.Count, "each card once");
+        Expect(Swoovr.Client.ProfileDetailText.SectionFor("prompts") == "prompts" && Swoovr.Client.ProfileDetailText.Sections[0].Id == "prompts", "prompts have their own first card (D464)");
         Expect(Swoovr.Client.ProfileDetailText.LookingFor(["Long-term relationship", "Dating"], ["dating", "Marriage"]).SequenceEqual(["Long-term relationship", "Dating", "Marriage"]), "Looking for: each label once");
         Expect(Swoovr.Client.ProfileDetailText.BothLike(["Hiking"]) == "You both like hiking" && Swoovr.Client.ProfileDetailText.BothLike(["Hiking", "Travel"]) == "You both like hiking and travel"
             && Swoovr.Client.ProfileDetailText.BothLike(["Coffee", "TV", "Travel"]) == "You both like coffee, TV and travel", "wording");

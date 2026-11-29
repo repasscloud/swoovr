@@ -26,7 +26,8 @@ public static class ProfileDetailText
     /// </summary>
     public static readonly IReadOnlyList<Section> Sections =
     [
-        new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
+        // D464 (#450): prompts first, question above answer.
+        new("prompts", "Prompts", "chat"), new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
         new("lifestyle", "Lifestyle", "leaf"), new("personality", "Personality & social", "smile"), new("interests", "Interests", "zap"),
         new("background", "Culture & languages", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
         new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
