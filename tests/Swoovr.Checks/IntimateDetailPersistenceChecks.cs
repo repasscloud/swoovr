@@ -78,7 +78,7 @@ static class IntimateDetailPersistenceChecks
         var on = new RestrictedDetails(true, keys, intimateEnabled: true);
         var identityOnly = new RestrictedDetails(true, keys, intimateEnabled: false);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Evidence:Keys:1"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) }).Build();
-        using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(config).BuildServiceProvider();
+        using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(config).AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new ChecksHost()).BuildServiceProvider();
         var founders = new Founders(services, config, new UnconfiguredEmailSender(), NullLogger<Founders>.Instance);
         var evidenceKeys = new EvidenceKeys(config, founders);
         TextHarmQueue Screening() => new(db, evidenceKeys, new TextHarmRules(Enabled: false));
@@ -210,4 +210,5 @@ static class IntimateDetailPersistenceChecks
     }
 
     private sealed class FixedClock(DateTimeOffset at) : TimeProvider { public override DateTimeOffset GetUtcNow() => at; }
+    private sealed class ChecksHost : Microsoft.Extensions.Hosting.IHostEnvironment { public string EnvironmentName { get; set; } = "Development"; public string ApplicationName { get; set; } = "Swoovr.Checks"; public string ContentRootPath { get; set; } = "."; public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider(); }
 }
