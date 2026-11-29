@@ -150,6 +150,16 @@ const ADELAIDE = 2078025;
     await adminPage.goto(admin + `/cases/${caseId}`);
     await adminPage.waitForSelector('[data-profile-at-report]');
     assert.ok((await adminPage.locator('[data-profile-version="friends"] pre').innerText()).includes('friends-only about')); pass();
+    // Issue 668: the preserve-evidence reason is a roomy, vertically resizable box as wide as its card (and that card as
+    // wide as the Action form above it).
+    await adminPage.setViewportSize({ width: 1440, height: 900 });
+    const evidence = await adminPage.evaluate(() => {
+      const form = document.querySelector('[data-preserve-form]'), box = form?.querySelector('textarea[name="PreserveForm.Reason"]'), act = document.querySelector('[data-action-form]');
+      return box ? { box: box.getBoundingClientRect().width, height: box.getBoundingClientRect().height, form: form.getBoundingClientRect().width, act: act?.getBoundingClientRect().width ?? 0, resize: getComputedStyle(box).resize } : null;
+    });
+    assert.ok(evidence && evidence.box >= evidence.form * 0.9 && evidence.height >= 100 && evidence.resize === 'vertical', 'preserve evidence box is roomy: ' + JSON.stringify(evidence)); pass();
+    assert.ok(Math.abs(evidence.form - evidence.act) <= 2, 'preserve evidence card matches the Action form width: ' + JSON.stringify(evidence)); pass();
+    if (output) await adminPage.locator('[data-preserve-form]').screenshot({ path: output + '/admin-preserve-evidence-1440.png' });
     await adminContext.close();
 
     console.log(`PASS: location and mode privacy (${passed} checks).`);

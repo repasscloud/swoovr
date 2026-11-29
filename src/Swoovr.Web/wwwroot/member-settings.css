@@ -683,3 +683,28 @@
 .profile-detail-choices legend { font-weight: 600; margin-bottom: 6px; }
 .profile-detail-where { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .profile-detail-where .check { margin: 0; }
+
+/* Issue 669: a notice row puts its title, date and Appeal action in one head row; the reason follows; a sent appeal is a
+   soft status panel. The appeal form opens in the member dialog with its fields spaced like the page forms. */
+.notice-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; }
+.notice-item { display: grid; gap: 12px; padding: 16px 0; border-top: 1px solid var(--border); }
+.notice-item:first-child { border-top: 0; padding-top: 4px; }
+.notice-item:last-child { padding-bottom: 0; }
+.notice-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.notice-title { display: grid; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.notice-title h3 { font: 700 1.0625rem/1.3 var(--font); margin: 0; }
+.notice-reason { font: 400 .9375rem/1.55 var(--font); margin: 0; overflow-wrap: anywhere; }
+.notice-appeal { justify-content: flex-start; }
+.notice-list + [role=status] { margin: 14px 0 0; }
+.appeal-form { display: grid; gap: 12px; margin-top: 4px; }
+.appeal-form > p { margin: 0; }
+.appeal-form [role=status]:empty { display: none; }
+.appeal-form .dialog-actions { flex-wrap: wrap; margin-top: 4px; }
+
+/* Issue 670: support and complaints. Each block is a sentence with its buttons below; the note closes the card. */
+.report-support { display: grid; gap: 18px; }
+.report-support > h2 { margin: 0; }
+.report-support-block { display: grid; gap: 10px; }
+.report-support-block > p, .report-support-note > p { margin: 0; }
+.report-support-note { display: grid; gap: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
+.account-section > h2[tabindex="-1"]:focus { outline: none; }

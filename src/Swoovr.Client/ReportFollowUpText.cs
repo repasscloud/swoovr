@@ -11,4 +11,6 @@ public static class ReportFollowUpText
     public static string ComplaintUrl(string reference) => StandingText.SupportLink(reference);
     public static string ComplaintEmail => StandingText.SupportEmail;
     public static string Availability => StandingText.SupportHelp;
+    /// <summary>Issue 670: the availability note as its two sentences, shown on separate lines.</summary>
+    public static IReadOnlyList<string> AvailabilityLines { get; } = [StandingText.SupportPriority, StandingText.SupportNoTimes];
 }

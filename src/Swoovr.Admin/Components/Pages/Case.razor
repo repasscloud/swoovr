@@ -110,9 +110,10 @@ else
     @* D189: an admin may preserve evidence at once; the security and legal officer confirms or releases the hold. *@
     <div class="phone-desktop-tools">
     <h2>Preserve evidence</h2>
-    <form method="post" @formname="preserve" @onsubmit="PreserveAsync" class="row" data-preserve-form data-enhance="true">
+    @* Issue 668: a roomy, vertically resizable box as wide as the Action form card above it. *@
+    <form method="post" @formname="preserve" @onsubmit="PreserveAsync" class="stack card" data-preserve-form data-enhance="true">
         <AntiforgeryToken />
-        <input name="PreserveForm.Reason" placeholder="Why this needs preserving" maxlength="1000" required />
+        <label>Why this needs preserving<textarea name="PreserveForm.Reason" rows="5" maxlength="1000" required></textarea></label>
         <button type="submit" class="secondary" data-preserve>Place a provisional hold</button>
     </form>
     </div>
