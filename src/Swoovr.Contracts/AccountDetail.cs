@@ -99,10 +99,10 @@ public static class AccountReasons
 
 /// <summary>
 /// What the signed-in staff member may do on this account (#190, D322). The admin app only shows or disables controls with
-/// it; every action is still authorised by its own endpoint.
+/// it; every action is still authorised by its own endpoint. Bot (D483, #683): the account page's Bot section, Admin only.
 /// </summary>
 public sealed record AccountPermissionsView(string Role, bool Warn, bool Restrict, int MaxRestrictionDays, bool Suspend, bool Terminate,
-    bool Verify, bool Membership, bool StaffBadge, bool Lock, bool LegalLock, bool InspectMedia, bool Conversations, bool EditLocation);
+    bool Verify, bool Membership, bool StaffBadge, bool Lock, bool LegalLock, bool InspectMedia, bool Conversations, bool EditLocation, bool Bot = false);
 
 public sealed record AccountLockRequest(string ReasonCode, string? CaseReference, int? Days, string? Note);
 public sealed record AccountUnlockRequest(string ReasonCode, string? Note);
