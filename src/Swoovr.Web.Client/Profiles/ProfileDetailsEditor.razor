@@ -12,7 +12,7 @@
     @if (catalogue is null) { <p role="status">Loading…</p> }
     else
     {
-        @* Issue 451 (#448 §8): private, gentle suggestions for the member only. No score, no percentage, no pressure; they go
+        @* Issue 451 (issue 448 §8): private, gentle suggestions for the member only. No score, no percentage, no pressure; they go
            away once the member does it, and nothing here reaches anyone else or discovery. *@
         @if (Suggestions() is { Count: > 0 } ideas)
         {
