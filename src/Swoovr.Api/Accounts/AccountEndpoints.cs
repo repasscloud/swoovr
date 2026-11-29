@@ -47,7 +47,9 @@ public static class AccountEndpoints
                 { PhoneVerified = phone, PhoneRequired = accounts.PhoneRequired && !phone, PhoneGateEnabled=accounts.PhoneRequired, EmailChangeProblem = current.EmailChangeProblem, PolicyRequired=policyRequired,
                     // Issue 254 (D342): one onboarding order for every client, the same order MemberAsync refuses routes in.
                     // Issue 389 (D382): then the first-sign-in profile steps until the profile's onboarding flag is set.
+                    // D474 (#663): then acknowledging the Privacy Notice in force, before the profile steps.
                     SetupStep = AccountSetup.Next(namesRequired, accounts.PhoneRequired && !phone, policyRequired, current.Profile!.DateOfBirth)
+                        ?? (await accounts.Services.GetRequiredService<Swoovr.Api.Policies.PrivacyNoticeService>().RequiredAsync(current.Account.Id, cancellationToken) ? SetupSteps.PrivacyNotice : null)
                         ?? await OnboardingEndpoints.NextAsync(accounts.Db!, current.Profile!, lockNow, cancellationToken),
                     RegisteredNamesRequired=namesRequired, MfaAccessRequired=current.Account.MfaResetPending || current.Account.MfaRequired&&!current.Evidence.MultiFactor,
                     DateOfBirthCorrectionUntil=await DobChangeEndpoints.UntilAsync(accounts.Db!,current.Account.Id,clock.GetUtcNow(),cancellationToken),

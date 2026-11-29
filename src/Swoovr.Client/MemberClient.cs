@@ -19,6 +19,8 @@ public sealed partial class MemberClient(HttpClient transport)
     private readonly HttpClient http = ApiContractClient.Configure(transport);
     public Task<ApiResult<ApprovedPolicyDocumentView>> ApprovedPoliciesAsync(string version,CancellationToken token=default)=>SendAsync<ApprovedPolicyDocumentView>(new HttpRequestMessage(HttpMethod.Get,"api/policies/"+Uri.EscapeDataString(version)),token);
     public Task<ApiResult<MemberPolicyView>> PoliciesAsync(CancellationToken token=default)=>SendAsync<MemberPolicyView>(new HttpRequestMessage(HttpMethod.Get,"api/me/policies"),token);
+    public Task<ApiResult<PrivacyNoticeState>> PrivacyNoticeAsync(CancellationToken token=default)=>SendAsync<PrivacyNoticeState>(new HttpRequestMessage(HttpMethod.Get,"api/me/privacy-notice"),token);
+    public Task<ApiResult<PrivacyNoticeState>> AcknowledgePrivacyNoticeAsync(string version,CancellationToken token=default)=>SendAsync<PrivacyNoticeState>(new HttpRequestMessage(HttpMethod.Post,"api/me/privacy-notice/acknowledge"){Content=JsonContent.Create(new PrivacyNoticeAcknowledgement(version))},token);
     public Task<ApiResult<MemberPolicyView>> AcceptPoliciesAsync(string version,bool confirm,CancellationToken token=default)=>SendAsync<MemberPolicyView>(new HttpRequestMessage(HttpMethod.Post,"api/me/policies/accept"){Content=JsonContent.Create(new PolicyAcceptanceRequest(version,confirm))},token);
     public Task<ApiResult<SessionSummary>> SessionAsync(CancellationToken cancellationToken = default) =>
         SendAsync<SessionSummary>(new HttpRequestMessage(HttpMethod.Get, "api/session"), cancellationToken);

@@ -66,3 +66,25 @@ Owner: wording approved on [#609](https://github.com/repasscloud/swoovr/issues/6
 | Source | SHA-256 |
 | --- | --- |
 | [src/Swoovr.Client/PrivacyNotice.cs](../../src/Swoovr.Client/PrivacyNotice.cs) | `463a2c99756ff53bc09e87e4c79bd1ebc0d54f4adbea35eef153399c246b80ca` |
+
+## Privacy notice 0.23 — effective 29 November 2026: expanded profile attributes (#663, Q197, D474)
+
+Owner: publication direction on [#663](https://github.com/repasscloud/swoovr/issues/663#issuecomment-7254651203) (29 November 2026, D474): apply the substantive 0.23 wording from the owner's patch, as version `0.23, 29 November 2026` with the status `Privacy notice — approved 29 November 2026.`; the patch's pending-publication metadata does not override D310. The wording is applied word for word, except "(where available)" after the lead-in of the three new collection paragraphs (appearance, intimate physical, identity and background), which the same direction asked for so the notice describes the new features conditionally. `PrivacyNotice023Checks` holds every paragraph to it. This records the owner's direction only: no independent legal opinion is recorded here, and none is implied. Members acknowledge 0.23 once (a setup step); that acknowledgement is not consent to collecting any sensitive detail (D473). If the actual publication date differs from 29 November 2026, the effective date is reconciled with the owner before publication.
+
+| Source | SHA-256 |
+| --- | --- |
+| [src/Swoovr.Client/PrivacyNotice.cs](../../src/Swoovr.Client/PrivacyNotice.cs) | `438b751b915eb9494b23f7b98240fca823dab51a0717d4eadfdc4b5856114cfd` |
+| [src/Swoovr.Contracts/PrivacyNoticeVersion.cs](../../src/Swoovr.Contracts/PrivacyNoticeVersion.cs) | `b073e209f15fefe0b94fea9a40005e85e20a6541ccefe8d61904ea2b62ba36d4` |
+| Notice text members acknowledge (`PrivacyNoticeText.Hash`) | `cf4eb238662d38bd80b7953b29c8e64fe72ac71bc336a17aeb8104db6e799e65` |
+
+### Required release evidence
+
+- Document necessity and proportionality for each optional attribute, including intimate measurements, income and sensitive identity fields; omit or defer any field lacking a justified purpose. Consent alone does not establish necessity under APP 3.
+- Verify granular, informed, freely given and recorded consent before collection; separate publication choice, viewer opt-in and withdrawal, including existing members. Confirm that refusing or withdrawing consent does not disadvantage ordinary access. No reliance on blanket policy acceptance as sensitive-data consent.
+- Verify Dating-only intimate publication, both parties ID Verified, viewer opt-in, per-field and connections-only controls, blocked-member and cross-mode tests, data minimisation, encryption and restricted audited staff access; no sensitive values in discovery filters, compatibility, ranking, telemetry or unauthorised API responses.
+- Reconcile deletion, caches, profile revisions, consent-record retention (proposed maximum 24 months, subject to necessity), evidence exceptions, backup restoration and export with the retention schedule; prove the controls before making these commitments live.
+- Confirm collection notices, actual recipients and overseas processing, applicable transfer safeguards, and jurisdiction-specific obligations including EU/UK GDPR Articles 5–7, 9, 13, 17, 25, 32 and 35 where applicable, California CCPA/CPRA and applicable US state sensitive-data consent and rights. Assess whether a DPIA, state data-protection assessment, representatives or further local notices are required. Check the California preceding-12-month disclosures against actual collection/disclosure at publication. Review applicable app-store disclosures and online dating safety requirements.
+- Update privacy notice version/acceptance tests and configuration; enforce a separate server-side release gate for real-data collection and display. Existing ID and Photo Verified gates must continue to function. Do not silently activate new collection merely because a version string changes.
+- Obtain final owner/legal approval, record approver, date, decision reference, confirmed effective date and SHA-256 of the final PrivacyNotice.cs (and version source if required). Update StatusLabel and Current to the approved wording/date. Do not overwrite historical hashes. Record actual implementation evidence separately.
+
+Reference guidance: [OAIC APP guidelines](https://www.oaic.gov.au/privacy/australian-privacy-principles/australian-privacy-principles-guidelines), [GDPR](https://eur-lex.europa.eu/eli/reg/2016/679/oj), [California Privacy Protection Agency](https://cppa.ca.gov/faq.html). This entry is a review checklist, not a certification of legal compliance.

@@ -89,6 +89,7 @@ const memberToken = async (browser, member) => { const token=await codeToken(bro
   },
  });
   if(member.confirmRegisteredNames!==false)await confirmFictionalRegisteredNames(token);
+  if(member.privacyAcknowledged!==false)await acknowledgeFictionalPrivacyNotice(token);
   if(member.onboarded!==false)await markFictionalOnboarded(token);
   return token;
 };
@@ -103,6 +104,15 @@ async function markFictionalOnboarded(token) {
   const subject = claims(token).sub;
   if (!/^[0-9a-f-]{36}$/i.test(subject)) throw new Error('Unexpected subject');
   await sql(`UPDATE member_profiles SET onboarding_completed_at = now() WHERE onboarding_completed_at IS NULL AND account_id IN (SELECT id FROM accounts WHERE subject = '${subject}')`);
+}
+
+/**
+ * D474 (Issue 663): suites written before the Privacy Notice step acknowledge the notice in force through the API, the way
+ * a member who read it would. A suite that tests the step passes `privacyAcknowledged: false`.
+ */
+async function acknowledgeFictionalPrivacyNotice(token) {
+  const current = await call(token, '/api/me/privacy-notice');
+  if (current.status === 200 && !current.body.acknowledged) await call(token, '/api/me/privacy-notice/acknowledge', { method: 'POST', body: { version: current.body.version } });
 }
 
 /** Explicit completion for owned fictional fixtures only, never a runtime auto-confirmation. */
@@ -140,6 +150,7 @@ async function appToken(browser, member) {
   const token = (await response.json()).access_token;
   if (!token) throw new Error('App token exchange failed');
   if(member.confirmRegisteredNames!==false)await confirmFictionalRegisteredNames(token);
+  if(member.privacyAcknowledged!==false)await acknowledgeFictionalPrivacyNotice(token);
   if(member.onboarded!==false)await markFictionalOnboarded(token);
   return token;
 }

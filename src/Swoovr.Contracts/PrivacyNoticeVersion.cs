@@ -5,7 +5,15 @@ namespace Swoovr.Contracts;
 /// <summary>The privacy notice in force (text: Swoovr.Client.PrivacyNotice), where hosts can check it too.</summary>
 public static class PrivacyNoticeVersion
 {
-    public const string Current = "0.22, 28 November 2026";
+    public const string Current = "0.23, 29 November 2026";
+
+    /// <summary>D474 (#663): the SHA-256 of the notice text in force (Swoovr.Client.PrivacyNotice sections, see
+    /// PrivacyNoticeText.Hash). Members acknowledge exactly this text; Swoovr.Checks holds the two together.</summary>
+    public const string ContentSha256 = "cf4eb238662d38bd80b7953b29c8e64fe72ac71bc336a17aeb8104db6e799e65";
+
+    /// <summary>D474: the policy_acceptances version a member's acknowledgement of this notice is recorded under
+    /// ("privacy-0.23"). It is kept apart from the terms and guidelines versions, which never start with "privacy-".</summary>
+    public static string AcknowledgementKey => "privacy-" + Current.Split(',', 2)[0].Trim();
 
     /// <summary>Issue 488 (D413): staff may view members' ID documents only once notice 0.21 or later is in force.</summary>
     public static bool CoversIdReview(string version, DateOnly today) => InForce(version, today, new Version(0, 21));

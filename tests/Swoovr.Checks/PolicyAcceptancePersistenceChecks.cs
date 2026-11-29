@@ -58,6 +58,17 @@ static class PolicyAcceptancePersistenceChecks
             var first=await service.AcceptAsync(a,new(version.Id,true),default);var acceptedAt=first!.AcceptedAt;clock.Now=clock.Now.AddSeconds(1);
             var replay=await service.AcceptAsync(a,new(version.Id,true),default);
             check("explicit source acceptance and retry preserve server timestamp/hash",first.Accepted&&replay!.AcceptedAt==acceptedAt&&replay.ContentSha256==version.ContentSha256&&await db.Set<PolicyAcceptance>().CountAsync(p=>p.AccountId==a)==1);
+            // D474 (#663): acknowledging the Privacy Notice in force, kept apart from the terms acceptance.
+            var notice=new PrivacyNoticeService(db,clock);
+            check("privacy notice: required until the member acknowledges it",await notice.RequiredAsync(b,default));
+            check("privacy notice: only the version in force, never a staff account",await notice.AcknowledgeAsync(b,"0.22, 28 November 2026",default)==null&&await notice.AcknowledgeAsync(staff,PrivacyNoticeVersion.Current,default)==null
+                &&!await db.Set<PolicyAcceptance>().AnyAsync(p=>p.Version.StartsWith("privacy-")));
+            var acknowledged=await notice.AcknowledgeAsync(b,PrivacyNoticeVersion.Current,default);var acknowledgedAt=acknowledged!.AcknowledgedAt;clock.Now=clock.Now.AddSeconds(1);
+            var acknowledgedAgain=await notice.AcknowledgeAsync(b,PrivacyNoticeVersion.Current,default);
+            check("privacy notice: recorded once with the notice text's hash and audited by version only",acknowledged.Acknowledged&&acknowledgedAgain!.AcknowledgedAt==acknowledgedAt&&!await notice.RequiredAsync(b,default)
+                &&await db.Set<PolicyAcceptance>().CountAsync(p=>p.AccountId==b&&p.Version==PrivacyNoticeVersion.AcknowledgementKey&&p.ContentSha256==PrivacyNoticeVersion.ContentSha256)==1
+                &&await db.AuditEntries.CountAsync(e=>e.Action=="privacy-notice.acknowledged"&&e.ActorAccountId==b&&e.TargetId==PrivacyNoticeVersion.AcknowledgementKey)==1);
+            check("privacy notice: acknowledging it never counts as accepting the terms",await service.RequiredAsync(b,default));
             check("actual member gate opens after explicit matching acceptance",(await Gate()).Denied==null);
             check("one account acceptance never satisfies another",await service.RequiredAsync(b,default));
             check("staff cannot acquire a member acceptance record",await service.AcceptAsync(staff,new(version.Id,true),default)==null);
@@ -67,7 +78,7 @@ static class PolicyAcceptancePersistenceChecks
                 await using var replica=new SwoovrDbContext(options);return await new PolicyAcceptanceService(replica,catalogue,config,clock).AcceptAsync(b,new(version.Id,true),default);
             }
             var concurrent=await Task.WhenAll(Concurrent(),Concurrent());
-            check("concurrent same-account acceptance commits once",concurrent.All(r=>r is{Accepted:true})&&concurrent[0]!.AcceptedAt==concurrent[1]!.AcceptedAt&&await db.Set<PolicyAcceptance>().CountAsync(p=>p.AccountId==b)==1);
+            check("concurrent same-account acceptance commits once",concurrent.All(r=>r is{Accepted:true})&&concurrent[0]!.AcceptedAt==concurrent[1]!.AcceptedAt&&await db.Set<PolicyAcceptance>().CountAsync(p=>p.AccountId==b&&p.Version==version.Id)==1);
             await db.Database.ExecuteSqlRawAsync("CREATE FUNCTION fixture_acceptance_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='policy.accepted' THEN RAISE EXCEPTION 'Fictional acceptance rollback';END IF;RETURN NEW;END $$; CREATE TRIGGER fixture_acceptance_failure BEFORE INSERT ON audit_entries FOR EACH ROW EXECUTE FUNCTION fixture_acceptance_failure();");
             var rolledBack=false;
             await using(var replica=new SwoovrDbContext(options))
