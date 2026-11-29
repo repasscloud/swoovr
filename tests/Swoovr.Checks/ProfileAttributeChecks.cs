@@ -70,6 +70,13 @@ static class ProfileAttributeChecks
         Expect(ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), I("[\"hiking\"]", "dating"), "friends").Count == 0, "the person hasn't published theirs in this mode: nothing");
         Expect(ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), null, "friends").Count == 0 && ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), I("[\"gym\"]", "friends"), "friends").Count == 0, "no overlap: nothing");
         Expect(ProfileAttributes.SharedInterests(new() { AttributeId = "smoking", Value = "\"never\"", Modes = ["friends"] }, new() { AttributeId = "smoking", Value = "\"never\"", Modes = ["friends"] }, "friends").Count == 0, "interests only, never another detail");
+        // Issue 638 (D462): every category has one card; Astrology and anything unknown go to More details.
+        foreach (var (category, _) in ProfileAttributes.Categories)
+            Expect(Swoovr.Client.ProfileDetailText.Sections.Any(s => s.Id == Swoovr.Client.ProfileDetailText.SectionFor(category)), "a card for " + category);
+        Expect(Swoovr.Client.ProfileDetailText.SectionFor("astrology") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("beliefs") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("something-new") == "more"
+            && Swoovr.Client.ProfileDetailText.SectionFor("interests") == "interests" && Swoovr.Client.ProfileDetailText.SectionFor("more") == "more", "More details collects the rest");
+        Expect(Swoovr.Client.ProfileDetailText.Sections.Select(s => s.Id).Distinct().Count() == Swoovr.Client.ProfileDetailText.Sections.Count, "each card once");
+        Expect(Swoovr.Client.ProfileDetailText.LookingFor(["Long-term relationship", "Dating"], ["dating", "Marriage"]).SequenceEqual(["Long-term relationship", "Dating", "Marriage"]), "Looking for: each label once");
         Expect(Swoovr.Client.ProfileDetailText.BothLike(["Hiking"]) == "You both like hiking" && Swoovr.Client.ProfileDetailText.BothLike(["Hiking", "Travel"]) == "You both like hiking and travel"
             && Swoovr.Client.ProfileDetailText.BothLike(["Coffee", "TV", "Travel"]) == "You both like coffee, TV and travel", "wording");
 

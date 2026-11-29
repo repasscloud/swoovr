@@ -4,12 +4,14 @@
 @inject Swoovr.Web.Client.Notifications.UnreadNotifications Unread
 @inject MemberClient Members
 @inject NavigationManager Navigation
-@* Issue 568 (profile v2, D436): a header card with the name and published age, the badges beside the name (each with its
-   meaning on hover; selecting them opens the one explanation, D417), the online dot (D410), the facts the person chose to
-   show, where the two stand as a status line, and Message / Connect with everything else in one ⋯ menu (Report and Block
-   first, then the serious incident pathway, then managing the connection). Below: the gallery beside About me, The basics
-   and one card per shared mode (what they're here for, their own words there, and where the two stand). Only what's
-   populated shows; nothing is filled in for visitors. On a phone the actions stay at the bottom of the screen. *@
+@* Issue 638 (D462; amends D436, replaces D458's single More about me card): a balanced hero. From 760px the main photo,
+   with at most four equal slots under it, sits beside the name with the published age, the badges beside the name (each
+   with its meaning on hover; selecting them opens the one explanation, D417), the online dot (D410), the facts the person
+   chose to show, the distance band, Message or Connect with the favourite star and one ⋯ menu (Report and Block first,
+   then the serious incident pathway, then the connection), About me, the key facts and what they're looking for in the
+   viewed mode. Below, the details as small cards across the full width, one per populated category with an outline icon;
+   on a phone they fold (the first two open) and the actions stay at the bottom of the screen. Only what's populated
+   shows; nothing is filled in for visitors. *@
 <div class="page-heading person-page-head" data-person="@(loaded ? (blockedNow ? "blocked" : person is null ? "unavailable" : "ready") : "loading")">
     <p class="breadcrumb"><a href="/explore">Explore</a> / Profile</p>
     @if (!loaded) { <p role="status">Loading…</p> }
@@ -21,7 +23,69 @@
     }
     else
     {
-        <section class="card person-header" aria-labelledby="person-name">
+        <div class="person-hero@(Gallery is { Count: > 0 } || person.PictureText is not null ? "" : " is-solo")" data-person-layout data-shared-modes="@string.Join(" ", person.Modes.Select(m => m.Id))">
+        <div class="person-gallery-col">
+        @* D203: the main photo, then each shown mode's own photos (approved only, short-lived links; never another mode's).
+           Issue 445: each distinct photo once; the main photo is also in its mode's list. Issue 467: each photo is a button
+           that opens it large (PersonPhotoViewer). Right-click and drag are blocked on the images (owner): it only stops
+           casual saving; the short-lived links (D203) stay the real protection. Issue 638: previous and next step the main
+           photo in place (wrapping), and the row under it never holds more than four slots (PhotoText.Thumbnails). *@
+        @if (Gallery is { Count: > 0 } gallery)
+        {
+            var row = PhotoText.Thumbnails(gallery);
+            var leadIndex = Math.Min(leadAt, gallery.Count - 1);
+            var lead = gallery[leadIndex];
+            <section class="person-gallery" aria-label="Photos" data-person-photos="@gallery.Count">
+                <div class="person-lead" @ontouchstart="LeadTouchStart" @ontouchend="e => LeadTouchEnd(e, gallery.Count)">
+                    <button type="button" class="person-photo-open is-lead" @ref="photoButtons[0]" @onclick="() => OpenPhoto(leadIndex, 0)"
+                            aria-label="@($"Open {person.DisplayName}'s photo, {leadIndex + 1} of {gallery.Count}")" data-person-photo-open="0">
+                        <img src="@PhotoText.Web(lead.Photo.Link)" alt="@PhotoAlt(lead)" class="person-photo person-photo-lead" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-person-photo="@(lead.ModeId ?? "main")" />
+                    </button>
+                    @if (gallery.Count > 1)
+                    {
+                        <button type="button" class="person-lead-step is-prev" @onclick="() => StepLead(-1, gallery.Count)" aria-label="Previous photo" data-person-lead-prev><Icon Name="chevron-left" Size="20" /></button>
+                        <button type="button" class="person-lead-step is-next" @onclick="() => StepLead(1, gallery.Count)" aria-label="Next photo" data-person-lead-next><Icon Name="chevron-right" Size="20" /></button>
+                        <span class="person-lead-count" aria-live="polite" data-person-lead-count>@(leadIndex + 1) of @gallery.Count</span>
+                    }
+                </div>
+                @if (row.Thumbnails.Count > 0)
+                {
+                    <div class="person-thumbs" data-person-thumbs="@(row.Thumbnails.Count + (row.MoreAt is null ? 0 : 1))">
+                        @foreach (var at in row.Thumbnails)
+                        {
+                            var shown = gallery[at];
+                            <button type="button" class="person-photo-open" @ref="photoButtons[at]" @onclick="() => OpenPhoto(at, at)"
+                                    aria-label="@($"Open {person.DisplayName}'s photo, {at + 1} of {gallery.Count}")" data-person-photo-open="@at">
+                                <img src="@PhotoText.Web(shown.Photo.Link)" alt="@PhotoAlt(shown)" class="person-photo" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-person-photo="@(shown.ModeId ?? "main")" loading="lazy" />
+                            </button>
+                        }
+                        @* Issue 638: from five photos the fourth slot is photo #5, dimmed, with "+N more"; it opens the viewer there.
+                           N counts only photos this viewer may see (the gallery), never anything hidden. *@
+                        @if (row.MoreAt is { } moreAt)
+                        {
+                            <button type="button" class="person-photo-open person-photo-more" @ref="photoButtons[moreAt]" @onclick="() => OpenPhoto(moreAt, moreAt)"
+                                    aria-label="@PhotoText.MoreAccessible(row.More)" data-person-photo-open="@moreAt" data-person-photo-more="@row.More">
+                                <img src="@PhotoText.Web(gallery[moreAt].Photo.Link)" alt="" class="person-photo" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard loading="lazy" />
+                                <span class="person-photo-more-label" aria-hidden="true">@PhotoText.MoreLabel(row.More)</span>
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+            @if (viewerAt is { } open)
+            {
+                <PersonPhotoViewer Photos="gallery" Index="open" IndexChanged="i => viewerAt = i" Name="@person.DisplayName" OnClose="ClosePhoto" OnReport="ReportPhoto" />
+            }
+        }
+        else if (person.PictureText is { } words)
+        {
+            @* Issue 389 (D382): the member's own words as a text picture while no approved photo shows. *@
+            <section class="person-gallery" aria-label="Text picture" data-person-picture-text>
+                <figure class="profile-quote person-text-picture"><span class="tile-quote-mark" aria-hidden="true" data-font="quote">&ldquo;</span><p class="tile-quote" data-font="quote">@words</p></figure>
+            </section>
+        }
+        </div>
+        <section class="person-header" aria-labelledby="person-name" data-person-head>
         <div class="person-name person-head">
             <h1 id="person-name">@person.DisplayName@if (person.Age is { } age) { <span class="person-age" data-person-age>, @age</span> }</h1>
             <ProfileBadges Badges="person.Badges" Name="@person.DisplayName" Opening="() => safetyOpen = false" />
@@ -33,26 +97,17 @@
             <p class="person-facts" data-person-facts>@string.Join(" · ", facts)</p>
         }
         @if (MemberText.Distance(person.Distance) is { } distance) { <p class="person-facts person-distance" data-person-distance><Icon Name="pin" Size="13" />@distance</p> }
-        @if (Standing is { Count: > 0 } standing)
-        {
-            <p class="person-standing" data-connect-summary>
-                @foreach (var (label, state) in standing) { <span class="person-standing-item" data-standing="@state"><Icon Name="@(state == "connected" ? "check" : "clock")" Size="14" />@label</span> }
-            </p>
-        }
-        @* Issue 446/568: one primary action and a compact menu; each action opens a dialog with the existing flow. *@
+        @* Issue 446/568/638: one primary action and a compact menu; each action opens a dialog with the existing flow. The
+           button says where the two stand (Message, Request sent, Respond to request), so there's no separate status line. *@
         <div class="person-action-bar" data-person-actions>
-            @if (person.Modes.Any(m => m.Connection == "connected"))
+            @if (AnyConnected)
             {
-                @* D143: one conversation per connected pair, across modes. *@
+                @* D143: one conversation per connected pair, across modes. Connecting in another mode is in the ⋯ menu. *@
                 <button type="button" class="button person-action person-action-main" disabled="@busy" @onclick="MessageAsync" data-message-person><Icon Name="chat" Size="16" />Message</button>
-                @if (person.Modes.Any(m => m.Connection != "connected"))
-                {
-                    <button type="button" class="button button-secondary person-action" @ref="connectButton" @onclick="() => dialog = Dialogs.Connect" data-open-connect>@ConnectLabel</button>
-                }
             }
             else
             {
-                <button type="button" class="button person-action person-action-main" @ref="connectButton" @onclick="() => dialog = Dialogs.Connect" data-open-connect>@ConnectLabel</button>
+                <button type="button" class="button person-action person-action-main" @ref="connectButton" @onclick="() => dialog = Dialogs.Connect" data-open-connect data-connect-summary="@ConnectState">@ConnectLabel</button>
             }
             @* D448 (issue 572), D449 (Q195): a private favourite, the gold star beside the menu; the member is never told. *@
             <button type="button" class="person-favourite favourite-star" aria-pressed="@(person.Favourite ? "true" : "false")" disabled="@busy" @onclick="FavouriteAsync"
@@ -69,124 +124,66 @@
                         @* D190: the separate Serious Safety Incident pathway, its own page. D441 (issue 591): every row has an icon and says
                            "member", never the name; the dialogs they open keep the name. *@
                         <li><a class="safety-menu-item" href="@($"/me/safety/report?type=profile&id={Id}")" data-serious-link><Icon Name="shield" Size="16" />Report a serious safety incident</a></li>
-                        @if (AllConnected)
+                        @if (AnyConnected)
                         {
-                            <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Connect)" data-manage-connection><Icon Name="users" Size="16" />Manage connection</button></li>
+                            <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Connect)" data-manage-connection="@MenuConnectState"><Icon Name="users" Size="16" />@MenuConnectLabel</button></li>
                         }
                     </ul>
                 }
             </div>
         </div>
         <p role="status" aria-live="polite" class="field-help person-message-status" data-message-status="@messageStatus">@messageError</p>
+        @* D175: the about shown once when it's the same in every shown mode; otherwise the viewed mode's own words here and
+           each other mode's in its card below. *@
+        @if (HeroAbout is { } about)
+        {
+            <div class="person-hero-block">
+                <h2 id="about-heading" class="person-hero-title">About me</h2>
+                @if (SameAbout) { <p class="person-about" data-about="@person.Modes[0].Id">@about</p> }
+                else { <p class="person-about" data-about-mode="@Viewed!.Id">@about</p> }
+            </div>
+        }
+        @* Issue 568/638: the key facts, only what the person chose to show. Orientation is Dating's (D175), shown only when returned. *@
+        @if (Basics is { Count: > 0 } basics)
+        {
+            <dl class="person-keyfacts" aria-label="Key facts" data-person-basics>
+                @foreach (var (label, value, key) in basics) { <div data-basic="@key"><dt>@label</dt><dd>@value</dd></div> }
+            </dl>
+        }
+        @* Issue 638: what they're here for in the viewed mode, near the top: the mode's chips and the Dating "Looking for" detail, once each. *@
+        @if (Viewed is { } viewed && LookingFor is { Count: > 0 } looking)
+        {
+            <div class="person-hero-block" data-person-looking-for="@viewed.Id">
+                <h2 id="looking-heading" class="person-hero-title">Looking for</h2>
+                <ul class="chip-row" aria-label="@($"Looking for in {viewed.Label}")">@foreach (var intention in looking) { <li><span class="chip is-on">@intention</span></li> }</ul>
+            </div>
+        }
         </section>
+        </div>
     }
 </div>
 @if (person is not null)
 {
-    @* Issue 447/568: one column on a phone; gallery beside the details from tablet width up. No horizontal scrolling. *@
-    <div class="person-layout-447" data-person-layout>
-    <div class="person-gallery-col">
-    @* D203: the main photo, then each shown mode's own photos (approved only, short-lived links; never another mode's).
-       Issue 445: each distinct photo once; the main photo is also in its mode's list. *@
-    @* Issue 467: each photo is a button that opens it large (PersonPhotoViewer). Right-click and drag are blocked on the
-       images (owner): it only stops casual saving; the short-lived links (D203) stay the real protection. *@
-    @if (Gallery is { Count: > 0 } gallery)
+    @* Issue 638 (D462): the details as small cards across the full width, in the order of ProfileDetailText.Sections, then
+       the other shown modes. Issue 448 (D457): only the details the person published in the modes shown here, once each. *@
+    var cards = Cards;
+    var modes = ModeEntries;
+    @if (cards.Count > 0 || modes.Count > 0)
     {
-        <section class="person-gallery" aria-label="Photos" data-person-photos="@gallery.Count">
-            @for (var i = 0; i < gallery.Count; i++)
+        var index = 0;
+        <div class="person-sections" data-person-more>
+            @foreach (var (section, items) in cards)
             {
-                var at = i; var shown = gallery[at];
-                <button type="button" class="person-photo-open@(at == 0 ? " is-lead" : "")" @ref="photoButtons[at]" @onclick="() => OpenPhoto(at)"
-                        aria-label="@($"Open {person.DisplayName}'s photo, {at + 1} of {gallery.Count}")" data-person-photo-open="@at">
-                    @if (shown.ModeId is null) { <img src="@PhotoText.Web(shown.Photo.Link)" alt="@($"{person.DisplayName}'s photo")" class="person-photo person-photo-lead" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-person-photo="main" /> }
-                    else { <img src="@PhotoText.Web(shown.Photo.Link)" alt="@($"{person.DisplayName}'s photo in {shown.ModeLabel}")" class="person-photo@(at == 0 ? " person-photo-lead" : "")" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-person-photo="@shown.ModeId" loading="lazy" /> }
-                </button>
+                @Card(section.Id, section.Label, section.Icon, index++, CardBody(section.Id, items))
             }
-        </section>
-        @if (viewerAt is { } open)
-        {
-            <PersonPhotoViewer Photos="gallery" Index="open" IndexChanged="i => viewerAt = i" Name="@person.DisplayName" OnClose="ClosePhoto" OnReport="ReportPhoto" />
-        }
-    }
-    else if (person.PictureText is { } words)
-    {
-        @* Issue 389 (D382): the member's own words as a text picture while no approved photo shows. *@
-        <section class="person-gallery" aria-label="Text picture" data-person-picture-text>
-            <figure class="profile-quote person-text-picture"><span class="tile-quote-mark" aria-hidden="true" data-font="quote">&ldquo;</span><p class="tile-quote" data-font="quote">@words</p></figure>
-        </section>
-    }
-    </div>
-    <div class="person-details-col" data-shared-modes="@string.Join(" ", person.Modes.Select(m => m.Id))">
-    @* D175: the about shown once when it's the same in every shown mode; per-mode words go in each mode's card below. *@
-    @if (SameAbout && person.About is not null)
-    {
-        <section class="card person-card" aria-labelledby="about-heading">
-            <h2 id="about-heading">About me</h2>
-            <p class="person-about" data-about="@person.Modes[0].Id">@person.About</p>
-        </section>
-    }
-    @* Issue 568: The basics, only what the person chose to show. Orientation is Dating's (D175), shown only when returned. *@
-    @if (Basics is { Count: > 0 } basics)
-    {
-        <section class="card person-card" aria-labelledby="basics-heading" data-person-basics>
-            <h2 id="basics-heading">The basics</h2>
-            <dl class="person-basics">
-                @foreach (var (label, value, key) in basics) { <div data-basic="@key"><dt>@label</dt><dd>@value</dd></div> }
-            </dl>
-        </section>
-    }
-    @* Issue 571 (D460): their trip to your area, as your Who's visiting list shows it; city and dates only. *@
-    @if (person.Travel is { } trip)
-    {
-        <section class="card person-card" aria-labelledby="travel-heading" data-person-travel="@(trip.Visiting ? "visiting" : "upcoming")">
-            <h2 id="travel-heading">Travel</h2>
-            <p class="person-shared"><Icon Name="globe" Size="16" />@ProfileDetailText.Trip(trip)</p>
-        </section>
-    }
-    @* Issue 448 (D457): the details the person published in the modes shown here, once each, grouped; nothing else. *@
-    @if (Details is { Count: > 0 } || SharedInterests is { Count: > 0 })
-    {
-        var groups = Details ?? [];
-        <section class="card person-card" aria-labelledby="more-heading" data-person-more>
-            <h2 id="more-heading">More about me</h2>
-            @* Issue 452 (D459): only interests you both chose and both show here; never a score. *@
-            @if (SharedInterests is { Count: > 0 } both) { <p class="person-shared" data-shared-interests="@both.Count"><Icon Name="users" Size="16" />@ProfileDetailText.BothLike(both)</p> }
-            @foreach (var group in groups)
+            @if (modes.Count > 0)
             {
-                <h3 class="person-subhead" data-detail-group="@group.Key">@group.First().CategoryLabel</h3>
-                <dl class="person-basics">
-                    @foreach (var d in group) { <div data-person-detail="@d.Id"><dt>@d.Label</dt><dd>@string.Join(", ", d.Values)</dd></div> }
-                </dl>
+                @Card("modes", person.Modes.Count == 1 ? $"In {person.Modes[0].Label}" : "Here for", "users", index++, ModesBody(modes))
             }
-        </section>
-    }
-    @* Issue 447/568: one block per shared mode: where the two stand, their own words there, and what they're here for. *@
-    @if (person.Modes.Any(HasDetails))
-    {
-    <section class="card person-card" aria-labelledby="shared-heading" data-person-details>
-        <h2 id="shared-heading">@(person.Modes.Count == 1 ? $"In {person.Modes[0].Label}" : "Here for")</h2>
-        @foreach (var mode in person.Modes.Where(HasDetails))
-        {
-            <div class="person-mode" data-person-mode="@mode.Id">
-                <div class="person-mode-head">
-                    @if (person.Modes.Count > 1) { <h3 class="person-subhead">@mode.Label</h3> }
-                    @if (StandingLabel(mode) is { } state) { <span class="person-mode-state" data-mode-standing="@mode.Connection">@state</span> }
-                </div>
-                @if (mode.DisplayName is { } named && named != person.DisplayName) { <p class="person-mode-name" data-mode-public-name="@mode.Id">Goes by @named here</p> }
-                @if (mode.Intentions.Count > 0)
-                {
-                    <p class="person-mode-label">Looking for</p>
-                    <ul class="chip-row" aria-label="@($"Looking for in {mode.Label}")">@foreach (var intention in mode.Intentions) { <li><span class="chip is-on">@intention</span></li> }</ul>
-                }
-                @if (!SameAbout && mode.About is { } words) { <p class="person-about" data-about-mode="@mode.Id">@words</p> }
-            </div>
-        }
-    </section>
+        </div>
     }
     @if (person.LastUpdated is { } updated) { <p class="field-help person-updated" data-person-updated>Profile updated @updated.ToString("d MMM yyyy")</p> }
-    </div>
-    </div>
-    <MemberDialog Kind="connect" Title="@($"Connect with {person.DisplayName}")" Open="@(dialog == Dialogs.Connect)" Closed="Close" ReturnFocus="@(AllConnected ? safetyButton : connectButton)" FocusRequest="connectFocus">
+    <MemberDialog Kind="connect" Title="@($"Connect with {person.DisplayName}")" Open="@(dialog == Dialogs.Connect)" Closed="Close" ReturnFocus="@(AnyConnected ? safetyButton : connectButton)" FocusRequest="connectFocus">
         @if (connectStatus == "sent")
         {
             @* Issue 538: one short confirmation; withdrawing stays on the pending request here or in Connections. *@
@@ -284,13 +281,17 @@
     private ElementReference connectButton, safetyButton;
 
     private void Open(Dialogs which) => (dialog, safetyOpen) = (which, false);
-    /// <summary>Connected in every shown mode: no Connect button, so the connection is managed from the ⋯ menu and focus
-    /// returns there (PR 582 review).</summary>
-    private bool AllConnected => person is not null && person.Modes.Count > 0 && person.Modes.All(m => m.Connection == "connected");
+    /// <summary>Connected in at least one shown mode: Message is the one primary action, and the connection (including a
+    /// request in another mode) is managed from the ⋯ menu, so focus returns there (PR 582 review, issue 638).</summary>
+    private bool AnyConnected => person is not null && person.Modes.Any(m => m.Connection == "connected");
     private void Close() => (dialog, connectStatus, connectMessage) = (null, null, null);
+
+    /// <summary>D175, issue 638: the mode the profile was opened from, else the first one shown.</summary>
+    private SharedModeView? Viewed => person?.Modes.FirstOrDefault(m => m.Id == Mode) ?? person?.Modes.FirstOrDefault();
 
     /// <summary>D203, issue 445: the main photo, then each shown mode's own approved photos, each once.</summary>
     private IReadOnlyList<PhotoText.GalleryPhoto>? Gallery => person is null ? null : PhotoText.Gallery(person.Photo, person.Modes.Select(m => (m.Id, m.Label, m.Photos)));
+    private string PhotoAlt(PhotoText.GalleryPhoto shown) => shown.ModeId is null ? $"{person?.DisplayName}'s photo" : $"{person?.DisplayName}'s photo in {shown.ModeLabel}";
     // Issue 467: the open photo, and the gallery button that opened it (focus goes back there).
     private int? viewerAt;
     private int opener;
@@ -298,9 +299,21 @@
     private bool focusOpener;
     private readonly Dictionary<int, ElementReference> photoButtons = [];
     private ElementReference? PhotoOpener => photoButtons.TryGetValue(opener, out var button) ? button : null;
-    private void OpenPhoto(int at) => (viewerAt, opener, safetyOpen) = (at, at, false);
+    /// <summary>Opens the viewer at a photo; <paramref name="from"/> is the button focus returns to (the main photo is 0 whichever photo it shows).</summary>
+    private void OpenPhoto(int at, int from) => (viewerAt, opener, safetyOpen) = (at, from, false);
     private void ClosePhoto() => (viewerAt, focusOpener) = (null, true);
     private void ReportPhoto(Guid id) => (viewerAt, reportPhoto, dialog) = (null, id, Dialogs.ReportPhoto);
+    // Issue 638: the main photo steps through the gallery in place (wrapping), by its buttons or a 40px horizontal swipe.
+    private int leadAt;
+    private double? leadTouchX;
+    private void StepLead(int by, int count) => leadAt = ((Math.Min(leadAt, count - 1) + by) % count + count) % count;
+    private void LeadTouchStart(TouchEventArgs e) => leadTouchX = e.Touches.Length == 1 ? e.Touches[0].ClientX : null;
+    private void LeadTouchEnd(TouchEventArgs e, int count)
+    {
+        if (leadTouchX is not { } start || e.ChangedTouches.Length == 0) return;
+        var moved = e.ChangedTouches[0].ClientX - start; leadTouchX = null;
+        if (Math.Abs(moved) >= 40) StepLead(moved < 0 ? 1 : -1, count);
+    }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!focusOpener) return;
@@ -311,47 +324,143 @@
     /// <summary>Issue 568: gender and pronouns under the name (age sits with the name), each only when the API returned it (D175/D382).</summary>
     private List<string>? HeaderFacts => person is null ? null : new[] { person.Gender, person.Pronouns }.OfType<string>().Where(f => f.Length > 0).ToList();
 
-    /// <summary>Issue 568: The basics, only populated values. Orientation is Dating's and only when the person shows it (D175).</summary>
+    /// <summary>
+    /// Issue 448 (D457): each published detail once across the shown modes (a detail has one value, published per mode), in
+    /// the API's catalogue order. The API returns only what this viewer may see.
+    /// </summary>
+    private List<ProfileDetailView> AllDetails => person?.Modes.SelectMany(m => m.Details ?? []).DistinctBy(d => d.Id).ToList() ?? [];
+
+    /// <summary>Issue 568/638: the key facts beside the name, only populated values. Orientation is Dating's and only when
+    /// the person shows it (D175); height is the published detail.</summary>
     private List<(string Label, string Value, string Key)>? Basics => person is null ? null : new (string, string?, string)[]
     {
         ("Gender", person.Gender, "gender"),
         ("Orientation", person.Modes.Select(m => m.Orientation).FirstOrDefault(o => o is not null), "orientation"),
+        ("Height", AllDetails.FirstOrDefault(d => d.Id == ProfileDetailText.HeightId) is { } height ? string.Join(", ", height.Values) : null, "height"),
     }.Where(b => !string.IsNullOrWhiteSpace(b.Item2)).Select(b => (b.Item1, b.Item2!, b.Item3)).ToList();
 
-    /// <summary>
-    /// Issue 448 (D457): each published detail once across the shown modes (a detail has one value, published per mode), in
-    /// the API's catalogue order, grouped by category. The API returns only what this viewer may see.
-    /// </summary>
+    /// <summary>Issue 638: the viewed mode's Dating "Looking for" detail, shown with its chips at the top (null elsewhere).</summary>
+    private ProfileDetailView? IntentionsDetail => Viewed?.Details?.FirstOrDefault(d => d.Id == ProfileDetailText.IntentionsId);
+    private IReadOnlyList<string> LookingFor => Viewed is null ? [] : ProfileDetailText.LookingFor(Viewed.Intentions, IntentionsDetail?.Values);
+
     /// <summary>Issue 452 (D459): interests you both chose and both show in a mode shown here, once each.</summary>
     private List<string>? SharedInterests => person?.Modes.SelectMany(m => m.SharedInterests ?? []).Distinct().ToList();
 
-    private List<IGrouping<string, ProfileDetailView>>? Details => person?.Modes.SelectMany(m => m.Details ?? []).DistinctBy(d => d.Id).GroupBy(d => d.Category).ToList();
+    /// <summary>Issue 638 (D462): one card per populated section, in order; empty ones vanish. Height is a key fact and the
+    /// viewed mode's "Looking for" is at the top, so neither repeats here.</summary>
+    private List<(ProfileDetailText.Section Section, List<ProfileDetailView> Items)> Cards
+    {
+        get
+        {
+            if (person is null) return [];
+            var merged = IntentionsDetail is not null;
+            var details = AllDetails.Where(d => d.Id != ProfileDetailText.HeightId && !(merged && d.Id == ProfileDetailText.IntentionsId)).ToList();
+            return ProfileDetailText.Sections.Select(s => (Section: s, Items: details.Where(d => ProfileDetailText.SectionFor(d.Category) == s.Id).ToList()))
+                .Where(c => c.Items.Count > 0 || c.Section.Id == "interests" && SharedInterests is { Count: > 0 } || c.Section.Id == "availability" && person.Travel is not null)
+                .ToList();
+        }
+    }
 
     /// <summary>D175: one About me when every shown mode says the same; otherwise each mode's card carries its own words.</summary>
     private bool SameAbout => person is not null && person.Modes.Select(m => m.About).Distinct().Count() <= 1;
+    /// <summary>Issue 638: About me in the hero: the shared words, or the viewed mode's own.</summary>
+    private string? HeroAbout => SameAbout ? person?.About : Viewed?.About;
 
-    /// <summary>Issue 447/568: a mode is listed only with something real to show; visitors never see filler.</summary>
-    private bool HasDetails(SharedModeView mode) => mode.Intentions.Count > 0 || !SameAbout && mode.About is not null || mode.DisplayName is { } n && n != person?.DisplayName;
+    /// <summary>
+    /// Issue 447/568/638: a shown mode gets a line in the modes card only with something the hero doesn't already say: the
+    /// name it goes by, another mode's chips or words, or (with more than one mode) where the two stand in it.
+    /// </summary>
+    private List<SharedModeView> ModeEntries => person is null ? [] : person.Modes.Where(m =>
+        m.DisplayName is { } n && n != person.DisplayName
+        || m.Id != Viewed?.Id && (m.Intentions.Count > 0 || !SameAbout && m.About is not null)
+        || person.Modes.Count > 1 && StandingLabel(m) is not null).ToList();
 
-    /// <summary>Issue 568: where the two stand in a mode, for the mode card; nothing when there's nothing between them.</summary>
+    /// <summary>Issue 568: where the two stand in a mode, for the modes card; nothing when there's nothing between them.</summary>
     private static string? StandingLabel(SharedModeView mode) => mode.Connection switch
     {
         "connected" => "Connected", "sent" => "Request sent", "received" => "Wants to connect", _ => null,
     };
 
-    /// <summary>The primary button: what the viewer can do next across the shared modes.</summary>
-    private string ConnectLabel => person?.Modes switch
+    /// <summary>Issue 638: the primary button when not connected anywhere shown says where the two stand.</summary>
+    private string ConnectState => person?.Modes switch
     {
-        { } modes when modes.Any(m => m.Connection == "received") => "Respond to request",
-        { } modes when modes.All(m => m.Connection == "connected") => "Connections",
-        _ => "Connect",
+        { } modes when modes.Any(m => m.Connection == "received") => "received",
+        { } modes when modes.Any(m => m.Connection == "sent") && modes.All(m => m.Connection == "sent" || !m.CanRequest) => "sent",
+        _ => "none",
     };
+    private string ConnectLabel => ConnectState switch { "received" => "Respond to request", "sent" => "Request sent", _ => "Connect" };
 
-    /// <summary>Issue 568: where the two stand, as a status line under the facts ("Connected in Dating"), without opening the dialog.</summary>
-    private List<(string Label, string State)>? Standing => person?.Modes.Where(m => m.Connection != "none").Select(m => (m.Connection switch
+    /// <summary>Issue 638: connected somewhere, the ⋯ menu's connection row (Message stays the one primary action).</summary>
+    private string MenuConnectState => person?.Modes switch
     {
-        "connected" => $"Connected in {m.Label}", "sent" => $"Request sent in {m.Label}", "received" => $"Wants to connect in {m.Label}", _ => m.Label,
-    }, m.Connection)).ToList();
+        { } modes when modes.Any(m => m.Connection == "received") => "received",
+        { } modes when modes.Any(m => m.Connection == "none" && m.CanRequest) => "connect",
+        _ => "manage",
+    };
+    private string MenuConnectLabel => MenuConnectState switch { "received" => "Respond to request", "connect" => "Connect in another mode", _ => "Manage connection" };
+
+    // Issue 638: on a phone each card folds; the first two start open. A tap flips one from its default.
+    private readonly HashSet<string> toggled = [];
+    private void Toggle(string id) { if (!toggled.Add(id)) toggled.Remove(id); }
+
+    /// <summary>
+    /// Issue 638 (D462): one card. The heading carries a decorative outline icon (one set, Icon.razor) and the text is its
+    /// accessible name. From 760px the heading is plain and the body always shows; below that the heading is a disclosure
+    /// button (aria-expanded) and a closed body is not displayed. Only one of the two headings is ever displayed.
+    /// </summary>
+    private RenderFragment Card(string id, string label, string icon, int index, RenderFragment body) =>
+        @<section class="card person-card person-cat" aria-labelledby="@($"cat-{id}")" data-person-section="@id">
+            <h2 class="person-cat-head" id="@($"cat-{id}")">
+                <span class="person-cat-title"><Icon Name="@icon" Size="20" /><span>@label</span></span>
+                <button type="button" class="person-cat-toggle" aria-expanded="@((index < 2) != toggled.Contains(id) ? "true" : "false")" aria-controls="@($"cat-body-{id}")"
+                        @onclick="() => Toggle(id)" data-section-toggle="@id"><Icon Name="@icon" Size="20" /><span>@label</span><Icon Name="chevron-down" Size="18" /></button>
+            </h2>
+            <div id="@($"cat-body-{id}")" class="person-cat-body@((index < 2) != toggled.Contains(id) ? "" : " is-collapsed")">@body</div>
+        </section>;
+
+    private RenderFragment CardBody(string section, List<ProfileDetailView> items) =>
+        @<text>
+            @* Issue 452 (D459): only interests you both chose and both show here; never a score. *@
+            @if (section == "interests" && SharedInterests is { Count: > 0 } both) { <p class="person-shared" data-shared-interests="@both.Count"><Icon Name="users" Size="16" />@ProfileDetailText.BothLike(both)</p> }
+            @if (items.Where(d => d.Id != "interests").ToList() is { Count: > 0 } rows)
+            {
+                <dl class="person-basics person-rows">
+                    @foreach (var d in rows) { <div data-person-detail="@d.Id"><dt>@(d.Id == ProfileDetailText.IntentionsId ? $"{d.Label} in Dating" : d.Label)</dt><dd>@string.Join(", ", d.Values)</dd></div> }
+                </dl>
+            }
+            @* Issue 638: interests as chips that wrap, not a long comma list. *@
+            @if (items.FirstOrDefault(d => d.Id == "interests") is { } interests)
+            {
+                <ul class="chip-row person-interests" aria-label="@interests.Label" data-person-detail="interests">@foreach (var value in interests.Values) { <li><span class="chip">@value</span></li> }</ul>
+            }
+            @* Issue 571 (D460): their trip to your area, as your Who's visiting list shows it; city and dates only. *@
+            @if (section == "availability" && person?.Travel is { } trip)
+            {
+                <p class="person-shared person-trip" data-person-travel="@(trip.Visiting ? "visiting" : "upcoming")"><Icon Name="globe" Size="16" />@ProfileDetailText.Trip(trip)</p>
+            }
+        </text>;
+
+    /// <summary>Issue 447/568/638: one block per other shown mode: where the two stand, the name there, their own words and chips.</summary>
+    private RenderFragment ModesBody(List<SharedModeView> modes) =>
+        @<div data-person-details>
+            @foreach (var mode in modes)
+            {
+                <div class="person-mode" data-person-mode="@mode.Id">
+                    <div class="person-mode-head">
+                        @if (person!.Modes.Count > 1) { <h3 class="person-subhead">@mode.Label</h3> }
+                        @if (person.Modes.Count > 1 && StandingLabel(mode) is { } state) { <span class="person-mode-state" data-mode-standing="@mode.Connection">@state</span> }
+                    </div>
+                    @if (mode.DisplayName is { } named && named != person.DisplayName) { <p class="person-mode-name" data-mode-public-name="@mode.Id">Goes by @named here</p> }
+                    @if (mode.Id != Viewed?.Id && mode.Intentions.Count > 0)
+                    {
+                        <p class="person-mode-label">Looking for</p>
+                        <ul class="chip-row" aria-label="@($"Looking for in {mode.Label}")">@foreach (var intention in mode.Intentions) { <li><span class="chip is-on">@intention</span></li> }</ul>
+                    }
+                    @if (mode.Id != Viewed?.Id && !SameAbout && mode.About is { } words) { <p class="person-about" data-about-mode="@mode.Id">@words</p> }
+                </div>
+            }
+        </div>;
+
     private string? connectStatus, connectMessage;
     private PersonProfile? person;
 

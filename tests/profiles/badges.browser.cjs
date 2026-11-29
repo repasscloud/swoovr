@@ -63,7 +63,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     let fayProfile = await call(tokens.vic, `/api/profiles/${pid.fay}`);
     assert.deepEqual(fayProfile.body.badges.map(b => [b.badge, b.checkedAt?.slice(0, 10) ?? null]),
       [['founder', null], ['photoVerified', '2026-10-17'], ['idVerified', '2026-10-18']]); pass();
-    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'gender', 'id', 'modes', 'photo', 'pictureText', 'pronouns']); pass(); // D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
+    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'travel']); pass(); // D410 online, D436 lastUpdated, D448 favourite, D460 travel. D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
     assert.ok(!JSON.stringify(fayProfile.body).toLowerCase().includes('admin')); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Expired' WHERE account_id = '${ids.fay}'`); // rule 13: an expired check shows nothing
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified']); pass();
@@ -174,7 +174,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     await page.waitForURL(`**/people/${pid.sam}**`); pass();
     await page.goto(web + `/people/${pid.fay}`);
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    // Issue 509: larger badges at the top right, and one dialog that explains every badge; the check dates are in it.
+    // Issue 509: one dialog that explains every badge; the check dates are in it (D436: the badges beside the name).
     const held = ['founder', 'photoVerified', 'idVerified', 'staff'];
     assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), held.join(' ')); pass();
     assert.equal(await page.locator('.person-head .badge-date').count(), 0); pass();
@@ -182,8 +182,9 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
       await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
       const at = async s => page.locator(s).first().boundingBox();
       const [head, button, icon, h1] = [await at('.person-head'), await at('[data-open-badges]'), await at('[data-open-badges] svg'), await at('.person-head h1')];
-      assert.ok(icon.width >= 28 && button.height >= 44 && h1.x + h1.width <= button.x + 1 && Math.abs(button.y - head.y) < 2, 'top right, larger'); pass();
-      assert.ok(Math.abs(button.x + button.width - head.x - head.width) <= 8, 'right edge'); pass();
+      // D436 replaced D417's top-right placement: the badges sit beside the name (or wrap under it), still a 40px target.
+      assert.ok(icon.width >= 20 && button.height >= 40 && (button.x - (h1.x + h1.width) < 24 && button.x >= h1.x + h1.width - 1 || button.y >= h1.y + h1.height - 2), 'beside the name'); pass();
+      assert.ok(button.x + button.width <= head.x + head.width + 1, 'inside the header'); pass();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); pass();
       await page.click('[data-safety-menu]');
       await page.locator('[data-open-badges] svg').nth(2).click(); // any badge

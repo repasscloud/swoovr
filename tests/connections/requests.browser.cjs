@@ -201,7 +201,9 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     await page.keyboard.press('Escape');
     await page.waitForSelector('[data-member-dialog=connect]', { state: 'detached' });
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-open-connect')), true, 'Escape closes and focus returns to Connect'); pass();
-    assert.ok((await page.locator('[data-connect-summary]').innerText()).includes('request sent')); pass();
+    // Issue 638 (D462): no status line; with Friends still open to a request the button stays Connect, and the Dating
+    // line of the modes card says the request is pending.
+    assert.equal((await page.locator('[data-mode-standing=sent]').innerText()).trim(), 'Request sent'); pass();
     const halContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const halPage = await halContext.newPage();
     await signIn(halPage, members.hal);
@@ -215,8 +217,12 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     assert.equal(await halPage.locator(`[data-box=received] a[href^="/people/${pid.ann}"]`).count(), 0); pass();
     await halPage.click('[data-section=connected]'); // issue 539: one section at a time
     assert.equal(await halPage.locator(`[data-box=connected] a[href^="/people/${pid.ann}"]`).count(), 1); pass();
-    await page.reload(); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    await page.click('[data-open-connect]');
+    await page.reload(); await page.waitForSelector('[data-person=ready] [data-message-person]', { timeout: 20000 });
+    // Issue 638: connected in Dating, Message is the one primary action; Connect in Friends is in the ⋯ menu.
+    assert.equal(await page.locator('[data-open-connect]').count(), 0); pass();
+    await page.click('[data-safety-menu]');
+    assert.equal((await page.locator('[data-manage-connection]').innerText()).trim(), 'Connect in another mode'); pass();
+    await page.click('[data-manage-connection]');
     assert.equal(await page.locator('[data-connect-mode=dating]').getAttribute('data-connection'), 'connected'); pass();
     await page.click('[data-dialog-close]');
     // Issue 446: Block sits in the Report or block menu; opening its dialog blocks nobody.

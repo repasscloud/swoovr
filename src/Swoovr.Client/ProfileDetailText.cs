@@ -17,6 +17,34 @@ public static class ProfileDetailText
         return "You both like " + (lower.Count == 1 ? lower[0] : string.Join(", ", lower.Take(lower.Count - 1)) + " and " + lower[^1]);
     }
 
+    /// <summary>Issue 638 (D462): one card on the person page, with its heading and its Lucide outline icon (decorative).</summary>
+    public sealed record Section(string Id, string Label, string Icon);
+
+    /// <summary>
+    /// Issue 638 (D462): the person page's cards, in order. Each D457 category maps to one card; Astrology and anything
+    /// not listed (a category added later) goes to More details. Height is a key fact beside the name, not here.
+    /// </summary>
+    public static readonly IReadOnlyList<Section> Sections =
+    [
+        new("appearance", "Appearance", "shirt"), new("relationships", "Relationships & dating", "heart"), new("family", "Family & home", "home"),
+        new("lifestyle", "Lifestyle", "leaf"), new("personality", "Personality & social", "smile"), new("interests", "Interests", "zap"),
+        new("background", "Culture & languages", "globe"), new("work", "Education & work", "briefcase"), new("communication", "Communication", "chat"),
+        new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
+    ];
+
+    /// <summary>Issue 638: the card a detail's category belongs in.</summary>
+    public static string SectionFor(string category) => category != "more" && Sections.Any(s => s.Id == category) ? category : "more";
+
+    /// <summary>Issue 638: height shows as a key fact beside the name, not in Appearance.</summary>
+    public const string HeightId = "height";
+
+    /// <summary>Issue 638: the Dating "Looking for" detail joins the viewed mode's "Looking for" chips near the top.</summary>
+    public const string IntentionsId = "relationship-intentions";
+
+    /// <summary>Issue 638: the mode's "Looking for" chips, then the person's Dating "Looking for" detail, each label once.</summary>
+    public static IReadOnlyList<string> LookingFor(IReadOnlyList<string> intentions, IEnumerable<string>? detail) =>
+        intentions.Concat(detail ?? []).DistinctBy(l => l.Trim().ToLowerInvariant()).ToList();
+
     /// <summary>"5′10″" from centimetres, shown beside the height field (the profile itself shows both units from the API).</summary>
     public static string Height(int centimetres)
     {

@@ -31,6 +31,26 @@ public static class PhotoText
         return gallery;
     }
 
+    /// <summary>
+    /// Issue 638 (D462): the row under the main photo. At most four equal slots: photos #2–#4 (gallery indexes 1–3), and
+    /// from five photos the fourth slot shows photo #5 dimmed with "+(N−4) more", opening the viewer at photo #5. Counts
+    /// only the photos in the gallery, which are already the ones this viewer may see; nothing hidden is counted.
+    /// </summary>
+    public sealed record GalleryRow(IReadOnlyList<int> Thumbnails, int? MoreAt, int More);
+
+    public static GalleryRow Thumbnails<T>(IReadOnlyList<T> gallery) => gallery.Count switch
+    {
+        <= 1 => new([], null, 0),
+        <= 4 => new(Enumerable.Range(1, gallery.Count - 1).ToList(), null, 0),
+        _ => new([1, 2, 3], 4, gallery.Count - 4),
+    };
+
+    /// <summary>Issue 638: "+2 more" on the fourth slot.</summary>
+    public static string MoreLabel(int more) => $"+{more} more";
+
+    /// <summary>Issue 638: the fourth slot's accessible name, "View 2 additional photos".</summary>
+    public static string MoreAccessible(int more) => more == 1 ? "View 1 additional photo" : $"View {more} additional photos";
+
     /// <summary>What a member's own photo state means. Every refusal reads the same, whatever the reason.</summary>
     public static string State(string state) => state switch
     {
