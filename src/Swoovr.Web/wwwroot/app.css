@@ -1248,6 +1248,14 @@ body:has(.public-layout) { padding-bottom: 0; }
 .cx-button, .cx-more { width: auto; flex: none; min-height: 40px; padding: 0 16px; }
 .cx-more { margin-top: 12px; }
 .cx-confirm { flex-basis: 100%; }
+/* Issue 686: the whole request or connection row opens the profile. The name link's ::after covers the row (one link, no
+   nested controls); the buttons sit above it and keep working. */
+.cx-row-link { position: relative; }
+.cx-row-link .cx-name::after { content: ""; position: absolute; inset: 0; }
+.cx-row-link .cx-name:focus-visible { outline: none; }
+.cx-row-link .cx-name:focus-visible::after { outline: 3px solid var(--text); outline-offset: -3px; border-radius: 12px; }
+.cx-row-link:hover .cx-name { text-decoration: underline; }
+.cx-row-link .cx-actions { position: relative; z-index: 1; }
 /* Issue 541: a chat row is one link (thumbnail, who, mode and badges, last updated, unread count). */
 .chat-row { border-top: 1px solid var(--border); }
 .chat-row:first-child { border-top: 0; }
