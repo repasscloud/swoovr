@@ -122,7 +122,7 @@ const waitFor = async (predicate, ms = 90000) => { for (let i = 0; i < ms / 500;
     await page.waitForSelector('[data-conversation=ready]');
     await page.click('[data-attach]');
     assert.deepEqual(await page.locator('[data-attach-menu-open] .chat-menu-item').evaluateAll(es => es.map(e => e.textContent.trim())),
-      ['Image from library', 'Send a photo', 'Take a photo', 'Plan a meet-up', 'Share a location']); pass();
+      ['Image from library', 'From an album', 'Send a photo', 'Take a photo', 'Plan a meet-up', 'Share a location']); pass();
     assert.equal(await page.getAttribute('[data-chat-camera-input]', 'capture'), 'environment', 'the camera on phones'); pass();
     assert.equal(await page.getAttribute('[data-chat-camera-input]', 'accept'), 'image/jpeg,image/png,image/webp'); pass();
     await page.click('[data-attach-library]');

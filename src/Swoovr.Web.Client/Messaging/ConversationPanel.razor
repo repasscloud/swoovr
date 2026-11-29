@@ -68,7 +68,7 @@
     <ul class="chat-thread" aria-live="polite" data-messages="@messages.Count">
         @foreach (var m in messages)
         {
-            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : m.Kind == "location" && m.Location is not null ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
+            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
                 @oncontextmenu="() => OpenMessageMenu(m)" @oncontextmenu:preventDefault="@(m.Kind != "system")">
                 <span class="visually-hidden">@(m.Kind == "system" ? "Swoovr" : m.Mine ? "You" : conversation.Person.DisplayName): </span>
                 @if (m.Kind == "farewell") { <p class="field-help">Predefined farewell</p> }
@@ -110,6 +110,11 @@
                     @* Issue 544 (D455): a shared place; deleted for both or removed shows no place. *@
                     @if (m.Location is { } place) { <LocationCard Place="place" /> }
                     else { <p class="field-help" data-location-gone>@(m.Deleted ? "" : "This location is no longer available.")</p> }
+                }
+                else if (m.Kind == "album")
+                {
+                    @* D470: a shared album's card. *@
+                    @if (m.Album is { } shared) { <AlbumShareCard Card="shared" Mine="m.Mine" Busy="busy" Stop="() => StopShareAsync(m, shared)" /> }
                 }
                 else { <p>@m.Text</p> }
                 @if (m.Kind != "system")
@@ -173,6 +178,8 @@
                 <div class="chat-menu attach-menu" id="attach-menu" data-attach-menu-open>
                     @* Issue 543 (D456): a library photo, a photo from the device, or one taken now with the camera. *@
                     <button type="button" class="chat-menu-item" disabled="@awaiting" @onclick="OpenLibrary" data-attach-library><Icon Name="image" Size="16" />Image from library</button>
+                    @* D466: one photo from one of your albums (adult ones only for people who accept them). *@
+                    <button type="button" class="chat-menu-item" disabled="@awaiting" @onclick="OpenAlbums" data-attach-album><Icon Name="lock" Size="16" />From an album</button>
                     <label class="chat-menu-item" for="chat-photo" aria-disabled="@(awaiting ? "true" : "false")" data-attach-photo><Icon Name="upload" Size="16" />Send a photo</label>
                     <label class="chat-menu-item" for="chat-camera" aria-disabled="@(awaiting ? "true" : "false")" data-attach-camera><Icon Name="camera" Size="16" />Take a photo</label>
                     @* Issue 545 (D430): a private 1-on-1 meet-up. *@
@@ -206,6 +213,12 @@
         @if (picking)
         {
             <LibraryPicker Busy="busy" Message="@pickMessage" Send="SendLibraryAsync" Cancel="() => picking = false" />
+        }
+    </MemberDialog>
+    <MemberDialog Kind="album" Title="Send a photo from an album" Open="pickingAlbum" Closed="() => pickingAlbum = false">
+        @if (pickingAlbum)
+        {
+            <AlbumPicker ConversationId="Id" Busy="busy" Message="@albumMessage" Send="SendAlbumAsync" Share="ShareAlbumAsync" Cancel="() => pickingAlbum = false" />
         }
     </MemberDialog>
     <MemberDialog Kind="location" Title="@($"Share a location with {conversation.Person.DisplayName}")" Open="locating" Closed="() => locating = false">
@@ -342,6 +355,44 @@
         if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; picking = false; (status, message) = ("photo-sent", null); return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { picking = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         pickMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
+    }
+
+    private bool pickingAlbum;
+    private string? albumMessage;
+    private void OpenAlbums() => (pickingAlbum, albumMessage, attachMenu, chatMenu, menuFor) = (true, null, false, false, null);
+
+    // D466: a refusal is shown to the sender only, in the dialog; nothing reaches the other person.
+    private async Task SendAlbumAsync((Guid Album, Guid Photo) pick)
+    {
+        busy = true;
+        var result = await Members.SendAlbumPhotoAsync(Id, pick.Album, pick.Photo);
+        busy = false;
+        if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; pickingAlbum = false; (status, message) = ("photo-sent", null); return; }
+        if (result.Code == ProblemCodes.UnansweredLimit) { pickingAlbum = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
+        albumMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
+    }
+
+    // D470: share the whole album (the photos in it now). Refusals stay in the dialog, for the sender only.
+    private async Task ShareAlbumAsync(Guid album)
+    {
+        busy = true;
+        var result = await Members.ShareAlbumAsync(Id, album);
+        busy = false;
+        if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; pickingAlbum = false; (status, message) = ("album-shared", null); return; }
+        if (result.Code == ProblemCodes.UnansweredLimit) { pickingAlbum = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
+        albumMessage = PhotoText.Refusal(result.Code);
+    }
+
+    private async Task StopShareAsync(MessageView m, SharedAlbumCard card)
+    {
+        busy = true;
+        var code = await Members.StopAlbumShareAsync(card.ShareId);
+        busy = false;
+        if (code is >= 200 and < 300)
+        {
+            var index = messages.FindIndex(x => x.Id == m.Id);
+            if (index >= 0) messages[index] = m with { Album = card with { Open = false, Stopped = true } };
+        }
     }
 
     private bool locating;

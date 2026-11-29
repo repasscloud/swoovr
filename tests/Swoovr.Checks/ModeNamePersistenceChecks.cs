@@ -34,6 +34,14 @@ static class ModeNamePersistenceChecks
         check("Q118 export contains own mode aliases", ConnectionModeIds.All.Where(m => m != "dating").All(m => ownerExport.Contains("Alias " + m)));
         var viewerExport = JsonSerializer.Serialize(await DataExportBuilder.BuildAsync(db, viewer, now, default));
         check("Q118 export uses conversation origin alias without other-mode leakage", viewerExport.Contains("Alias friends") && !viewerExport.Contains("Alias business") && !viewerExport.Contains("Alias activities"));
+        // D463 (PR 649 review): a caption-only change is a new version, and the reported caption stays in the earlier one.
+        var photo = new MediaItem { Id = Guid.NewGuid(), AccountId = owner.Id, Status = MediaStatus.Passed, CreatedAt = now, Caption = "Fictional first caption" };
+        db.MediaItems.Add(photo); db.MediaPlacements.Add(new MediaPlacement { AccountId = owner.Id, Scope = "dating", Position = 0, MediaId = photo.Id, IsMain = true });
+        await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(2), default);
+        var withCaption = await db.ProfileVersions.CountAsync(v => v.AccountId == owner.Id && v.ModeId == "dating");
+        photo.Caption = "Fictional second caption"; await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(3), default);
+        var versions = await db.ProfileVersions.Where(v => v.AccountId == owner.Id && v.ModeId == "dating").OrderBy(v => v.CapturedAt).Select(v => v.ContentJson).ToListAsync();
+        check("a caption-only change is a new profile version", versions.Count == withCaption + 1 && versions[^2].Contains("Fictional first caption") && versions[^1].Contains("Fictional second caption"));
         db.Accounts.Remove(owner); await db.SaveChangesAsync();
         check("Q118 account cascade removes mode names", !await db.MemberModes.AnyAsync(m => m.AccountId == owner.Id));
         db.Accounts.Remove(viewer); await db.SaveChangesAsync();

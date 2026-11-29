@@ -38,6 +38,9 @@ static class SafetyRetentionChecks
         Expect(!ReviewMediaReferences.Read("message", "not-json").Known, "Malformed legacy provenance fails closed.");
         Expect(!ReviewMediaReferences.Read("message", "{\"messages\":[{\"photo\":\"missing-id\"}]}").Known, "Unresolved photo provenance fails closed.");
         Expect(!ReviewMediaReferences.Read("message", "{}").Known, "A missing message collection cannot prove no photos.");
+        var shared = ReviewMediaReferences.Read("album-share", "{\"photos\":[{\"photo\":\"" + media + "\"}]}");
+        Expect(shared.Known && shared.Ids.SequenceEqual([media]), "A shared album's evidence names its photos (PR 672 review).");
+        Expect(!ReviewMediaReferences.Read("album-share", "{}").Known, "A shared album's evidence without its photos fails closed.");
         Expect(ReviewMediaReferences.Read("profile", "{\"about\":\"Fictional review text\"}").Known, "Known legacy text-only snapshot is understood.");
         Expect(MediaPolicy.CaseReviewable(new MediaItem { Status = MediaStatus.Removed, ScreenedAt = closed }), "Retained screened photo stays accessible to authorised review after ordinary deletion.");
         Expect(MediaPolicy.CaseReviewable(new MediaItem { Status = MediaStatus.Rejected, ScreenedAt = closed }), "Refusal does not erase authorised case evidence.");

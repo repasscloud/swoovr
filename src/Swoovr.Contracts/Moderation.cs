@@ -43,8 +43,9 @@ public sealed record PlanView(string Tier, string? Source, DateTimeOffset? EndsA
 // Staff views (admin API, D136). Ids and the minimum needed to decide; never email, tokens or verification evidence.
 
 /// <param name="SystemFlag">Set on a case Swoovr opened itself: "returning-terminated" (D171).</param>
+/// <param name="MatchSignals">D465: returning-member matches on this case ("identity", "phone", "email").</param>
 public sealed record CaseSummaryView(Guid Id, Guid SubjectAccountId, string? SubjectName, string Status, string Queue, string Priority,
-    int Reports, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool AwaitingAcknowledgement, string? SystemFlag = null);
+    int Reports, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool AwaitingAcknowledgement, string? SystemFlag = null, IReadOnlyList<string>? MatchSignals = null);
 /// <summary>D187: an account that used a contact value, and when (never the value itself).</summary>
 public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom, DateTimeOffset ValidUntil, string Reason);
 

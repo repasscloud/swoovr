@@ -99,13 +99,13 @@ else
 }
 @if(photoWorkload is{}photos)
 {
-    <ul class="tiles" data-photo-workload><li><a href="/media"><strong>@photos.ManualReview</strong> awaiting media review</a></li><li><a href="/media"><strong>@photos.PendingScreening</strong> waiting for screening</a></li><li><a href="/media/appeals"><strong>@photos.Appeals</strong> media appeals @if(photos.AwaitingOtherAdmin>0){<span class="tile-note" data-awaiting-other-admin="@photos.AwaitingOtherAdmin">@MediaText.AwaitingOtherAdmin(photos.AwaitingOtherAdmin)</span>}</a></li></ul>
+    <ul class="tiles" data-photo-workload><li><a href="/media"><strong>@photos.ManualReview</strong> awaiting media review</a></li><li><a href="/media"><strong>@photos.PendingScreening</strong> waiting for screening</a></li><li><a href="/photo-verified" data-photo-verified-tile><strong>@(photoVerified ?? 0)</strong> Photo Verified requests</a></li><li><a href="/media/appeals"><strong>@photos.Appeals</strong> media appeals @if(photos.AwaitingOtherAdmin>0){<span class="tile-note" data-awaiting-other-admin="@photos.AwaitingOtherAdmin">@MediaText.AwaitingOtherAdmin(photos.AwaitingOtherAdmin)</span>}</a></li></ul>
 }
 }
 @code {
     private bool businessOnly;
     private int open, urgent, appeals, status;
-    private int? dobReviews;
+    private int? dobReviews, photoVerified;
     private string? refused;
     private HoldOverview? holds;
     private PhotoWorkload? photoWorkload;
@@ -120,6 +120,7 @@ else
         var workspace = (await Admin.WorkspaceAsync()).Value;
         root = workspace?.Root == true;
         dobReviews = workspace?.DobReviewsWaiting;
+        photoVerified = workspace?.PhotoVerifiedWaiting;
         businessOnly = workspace is { Business: true, MemberOperations: false, Legal: false, Administration: false };
         if (businessOnly) return;
         // Issue 223: refused (no ticket role, or the helpdesk unavailable) simply doesn't show.

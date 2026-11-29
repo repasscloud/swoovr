@@ -394,6 +394,8 @@ public sealed partial class AdminClient(HttpClient transport)
     /// <summary>D452 (#530): Photo Verified requests waiting for a person (Support and Admin), and the decision.</summary>
     public Task<ApiResult<List<PhotoIdentifiedItem>>> PhotoIdentifiedAsync(CancellationToken token = default) =>
         SendAsync<List<PhotoIdentifiedItem>>(HttpMethod.Get, "api/admin/photo-verification", null, token);
+    public Task<ApiResult<PhotoVerifiedSummary>> PhotoVerifiedSummaryAsync(CancellationToken token = default) =>
+        SendAsync<PhotoVerifiedSummary>(HttpMethod.Get, "api/admin/photo-verification/summary", null, token);
     public Task<ApiResult<bool>> DecidePhotoIdentifiedAsync(Guid id, string decision, string? reason, CancellationToken token = default) =>
         ActionAsync(HttpMethod.Post, $"api/admin/photo-verification/{id}/decision", new PhotoIdentifiedDecision(decision, reason), token);
 

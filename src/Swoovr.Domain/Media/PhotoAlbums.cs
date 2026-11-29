@@ -82,3 +82,45 @@ public static class ExplicitMediaPolicy
     /// </summary>
     public static bool AlbumApprovalAllowed(MediaItem item, MemberProfile owner) => item.AlbumId is not null && item.Purpose is null && Allowed(owner);
 }
+
+/// <summary>
+/// D470 (#653, F4 CONFIRMED by the owner 29 November 2026): a whole album shared in one chat. It covers the photos in the album
+/// at that moment (<see cref="AlbumShareItem"/>, a snapshot: photos added later aren't shared), for one mode the pair is
+/// connected in and the album is assigned to. The owner can stop it; the gate is checked again every time it is viewed.
+/// </summary>
+public sealed class AlbumShare
+{
+    public Guid Id { get; set; }
+    public Guid AlbumId { get; set; }
+    public Guid OwnerAccountId { get; set; }
+    public Guid RecipientAccountId { get; set; }
+    public Guid ConversationId { get; set; }
+    /// <summary>The chat card ("album" message) that opens it.</summary>
+    public Guid MessageId { get; set; }
+    /// <summary>The mode it was shared for: connected in, album assigned to, and (for adult photos) the recipient's switch.</summary>
+    public string ModeId { get; set; } = "";
+    /// <summary>The album's name when it was shared.</summary>
+    public string AlbumName { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? StoppedAt { get; set; }
+}
+
+/// <summary>D470: one photo in a share's snapshot. Its id is what the recipient's signed link names (variant "share").</summary>
+public sealed class AlbumShareItem
+{
+    public Guid Id { get; set; }
+    public Guid ShareId { get; set; }
+    public Guid MediaId { get; set; }
+    public int Position { get; set; }
+}
+
+public static class AlbumSharePolicy
+{
+    /// <summary>
+    /// D470: whether the recipient may see one photo of a share now. The photo is still approved, live and in the album (an
+    /// owner who removes or deletes it takes it out of every share); an adult one also needs the explicit gate (D466).
+    /// </summary>
+    public static bool Visible(MediaItem item, bool stillInAlbum, bool standardAccess, bool explicitAccess) =>
+        standardAccess && stillInAlbum && item is { Purpose: null, Status: MediaStatus.Passed, RemovedAt: null, ObjectDeletedAt: null } && item.ObjectKey is not null
+        && (AttachmentPolicy.InheritedRating(item) == ContentRating.Standard || explicitAccess);
+}

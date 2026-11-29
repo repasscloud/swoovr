@@ -14,7 +14,7 @@ static partial class PhotoGuardChecks
         var count = 0;
         foreach (var (file, expected) in new[]
         {
-            ("src/Swoovr.Web.Client/Profiles/PersonPanel.razor", 2),        // lead and other gallery photos
+            ("src/Swoovr.Web.Client/Profiles/PersonPanel.razor", 3),        // the main photo, the thumbnails and the +N slot's dimmed photo (issue 638)
             ("src/Swoovr.Web.Client/Profiles/PersonPhotoViewer.razor", 1),  // the viewer
             ("src/Swoovr.Web.Client/Messaging/ConversationPanel.razor", 4), // chat photos, adult chat photos and the sender's own in its dialog (issue 546), and the header thumbnail (issue 542)
         })
