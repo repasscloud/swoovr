@@ -41,7 +41,7 @@ else
                 </div>
                 <label class="check"><input type="checkbox" @bind="includeLocation"/><span class="box" aria-hidden="true"><Icon Name="check" Size="15" Stroke="2.5" /></span>Include a location link in the device SMS only (optional; coordinates are not sent to Swoovr)</label>
                 var smsRecipients=session.Recipients.Where(r=>!r.Revoked&&r.Consent=="confirmed"&&data.Contacts.FirstOrDefault(c=>c.Id==r.ContactId)?.Channel=="sms").ToList();
-                @if(smsRecipients.Count>0){<div class="me-actions">@foreach(var contact in smsRecipients){<button type="button" class="button button-secondary me-pill-button" disabled="@busy" @onclick="()=>ComposeAsync(session,contact.ContactId)">Alert @contact.DisplayName using my SMS composer</button>}</div>}
+                @if(smsRecipients.Count>0){<div class="me-actions">@foreach(var contact in smsRecipients){<button type="button" class="button button-secondary me-pill-button me-pill-wrap" disabled="@busy" @onclick="()=>ComposeAsync(session,contact.ContactId)" data-meeting-sms-compose>Alert @contact.DisplayName using my SMS composer</button>}</div>}
                 <p class="me-meta">The device SMS composer needs a confirmed SMS contact. Email contacts still receive eligible server alerts. @MeetingSafetyText.Composer</p>
             }
             @if(session.ShowAfterPrompt)

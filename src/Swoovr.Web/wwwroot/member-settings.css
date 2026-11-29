@@ -131,6 +131,8 @@
 .me-stack { display: grid; gap: 8px; }
 .me-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .button.me-pill-button { display: inline-flex; width: auto; min-height: 40px; padding: 0 16px; border-radius: 999px; font-size: .875rem; white-space: nowrap; }
+/* PR 647 review: a label that names a person can be long; let it wrap inside the button rather than overflow on a phone. */
+.button.me-pill-button.me-pill-wrap { white-space: normal; text-align: left; max-width: 100%; height: auto; padding-block: 8px; line-height: 1.3; border-radius: 20px; }
 .me-two-col { display: grid; gap: 16px; align-items: start; }
 /* Issue 416: Privacy & safety cards in a 2×2 grid; cards in a row stretch to the same height. */
 .me-safety-grid { display: grid; gap: 16px; align-items: stretch; }
