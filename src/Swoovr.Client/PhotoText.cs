@@ -131,6 +131,8 @@ public static class PhotoText
         "photos-off" => "This person isn't accepting photos in chat.",
         // D466 (#431 §4): neutral, as D423; never says whether it was their ID, their settings or the album's modes.
         "explicit-not-accepted" => "Recipient does not allow adult content.",
+        "album-already-shared" => "This album is already shared in this chat. Stop sharing it first to share it again.",
+        "album-empty" => "There are no approved photos in this album to share.",
         "album-not-shared" => "This album isn't shared in a mode you're connected in. Change its modes in Your photos.",
         "photo-not-approved" => "Only approved photos can be shown.",
         "invalid-placement" => "That's more photos than this mode can show. Remove one first.",

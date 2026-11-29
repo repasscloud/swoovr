@@ -173,11 +173,12 @@ public static class MediaEndpoints
             if (services.GetService<SwoovrDbContext>() is not { } db) return Results.NotFound();
             var links = services.GetRequiredService<MediaLinks>();
             if (links.Key is null || MediaPolicy.ReadLink(links.Key, token, clock.GetUtcNow()) is not var (id, variant)) return Results.NotFound();
-            var item = await db.MediaItems.FindAsync([id], cancellationToken);
+            // D470 (#653): a shared-album link names the share item; the share's gate is checked again now, for every photo served.
+            var item = variant == "share" ? await Connections.MessagingEndpoints.SharedPhotoAsync(db, id, cancellationToken) : await db.MediaItems.FindAsync([id], cancellationToken);
             if (item is null) return Results.NotFound();
             if (await MfaEvidenceAccess.CheckAsync(item.Id,item.AccountId,variant,context.User,services.GetRequiredService<AccountResolver>(),clock.GetUtcNow(),cancellationToken) is { } denied) return denied;
-            if (await services.GetRequiredService<MediaPipeline>().ServeAsync(item, variant, cancellationToken) is not { } bytes) return Results.NotFound();
-            context.Response.Headers.CacheControl = MfaEvidenceAccess.StaffVariant(variant) || variant == "explicit" ? "no-store" : "private, max-age=300";
+            if (await services.GetRequiredService<MediaPipeline>().ServeAsync(item, variant == "share" ? "member" : variant, cancellationToken) is not { } bytes) return Results.NotFound();
+            context.Response.Headers.CacheControl = MfaEvidenceAccess.StaffVariant(variant) || variant is "explicit" or "share" ? "no-store" : "private, max-age=300";
             context.Response.Headers.XContentTypeOptions = "nosniff";
             return Results.File(bytes, "image/jpeg");
         });
@@ -381,9 +382,16 @@ public static class MediaEndpoints
         // Issue 431 (D389): "contains explicit" is worked out here from the live photos, so deleting the last explicit one clears it at once.
         var explicitIds = (await db.MediaItems.Where(i => i.AccountId == me && i.ContentRating == ContentRating.Explicit && i.RemovedAt == null && i.Status == MediaStatus.Passed)
             .Select(i => i.Id).ToListAsync(cancellationToken)).ToHashSet();
+        // D470 (#653): who each album is shared with now (shares not stopped, in chats still open to both).
+        var shares = await (from s in db.AlbumShares
+                            where albumIds.Contains(s.AlbumId) && s.OwnerAccountId == me && s.StoppedAt == null
+                            join p in db.MemberProfiles on s.RecipientAccountId equals p.AccountId
+                            orderby s.CreatedAt
+                            select new { s.Id, s.AlbumId, s.CreatedAt, s.ConversationId, p.DisplayName }).ToListAsync(cancellationToken);
         var albumViews = albums.Select(a => new PhotoAlbumView(a.Id, a.Name, entries.Where(e => e.AlbumId == a.Id).Select(e => e.MediaId).ToList(),
             albumModes.Where(m => m.AlbumId == a.Id).Select(m => m.ModeId).Order().ToList(), a.CreatedAt,
-            entries.Any(e => e.AlbumId == a.Id && explicitIds.Contains(e.MediaId)))).ToList();
+            entries.Any(e => e.AlbumId == a.Id && explicitIds.Contains(e.MediaId)),
+            shares.Where(s => s.AlbumId == a.Id).Select(s => new AlbumShareView(s.Id, s.DisplayName ?? "A member", s.CreatedAt, s.ConversationId)).ToList())).ToList();
         // #231: the owner's own not-approved photo, while it can still be appealed, through an owner-only link (never a blocked one).
         string? Preview(MediaItem i) => MediaPolicy.OwnerPreview(i, now) ? links.For(i.Id, "own", now) : null;
         return new(items.Select(i => View(i, places.Where(p => p.MediaId == i.Id && p.Scope != MediaPolicy.Main).Select(p => p.Scope).ToList(), links.For(i.Id, "member", now), Preview(i))).ToList(),

@@ -351,6 +351,9 @@ public static class ProblemCodes
     public const string ExplicitNotAccepted = "explicit-not-accepted";
     /// <summary>D466: the album isn't shared in any mode the two members are connected in.</summary>
     public const string AlbumNotShared = "album-not-shared";
+    /// <summary>D470 (#653): the album is already shared in this chat (stop it first), or has no approved photos to share.</summary>
+    public const string AlbumAlreadyShared = "album-already-shared";
+    public const string AlbumEmpty = "album-empty";
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";

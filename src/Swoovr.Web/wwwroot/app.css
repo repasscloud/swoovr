@@ -1315,7 +1315,21 @@ body:has(.public-layout) { padding-bottom: 0; }
 .library-choice.is-on { border-color: var(--text); }
 .library-choice:has(input:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
 /* D466: photos from an album in chat. An adult photo the person can't receive is shown but can't be chosen. */
-.album-pick { margin: 0; padding: 0; border: 0; display: grid; gap: 8px; }
+.album-pick { margin: 0 0 12px; padding: 0; border: 0; display: grid; gap: 8px; }
 .album-pick-name { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.album-pick-share { margin: 0; }
+/* D470: who an album is shared with, on the album page. */
+.ph-shares { display: grid; gap: 8px; }
+.ph-shares h3 { margin: 0; font-size: 1rem; }
+.ph-share-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ph-share-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.ph-share-row .button { width: auto; }
+.shared-album-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 10px; }
+.shared-album-grid li { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; }
+.shared-album-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shared-album-grid .chat-explicit { width: 100%; height: 100%; max-width: none; }
+.shared-album { max-width: 960px; margin: 0 auto; padding: 16px; }
+.shared-album-back { font-weight: 600; }
+.album-pick-share .button { width: auto; }
 .library-choice .library-tag { position: absolute; left: 6px; bottom: 6px; }
 .library-choice.is-off { cursor: not-allowed; opacity: 0.45; }

@@ -130,6 +130,7 @@ public static partial class MessagingEndpoints
             var links = accounts.Services.GetRequiredService<Media.MediaLinks>();
             // Issue 545: each meet-up card with its current state.
             var meetups = await MeetupsForAsync(db, conversation, page, me, now, cancellationToken);
+            var albums = await AlbumCardsAsync(db, page, me, cancellationToken); // D470
             // D423 (182.4): their explicit photos load only while this member may receive them now, in an open conversation.
             var otherId = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
             // D466: a photo sent from an album is checked with its album (still the sender's, still in the mode the switch is on for).
@@ -145,7 +146,7 @@ public static partial class MessagingEndpoints
             return Results.Ok(new MessagePage(page.Select(m =>
                 {
                     var item = media.GetValueOrDefault(m.MediaId ?? Guid.Empty);
-                    return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item));
+                    return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item), albums.GetValueOrDefault(m.Id));
                 }).ToList(),
                 rows.Count > MessagingPolicy.PageSize, page.LastOrDefault()?.SentAt, firstUnread));
         });
@@ -309,7 +310,9 @@ public static partial class MessagingEndpoints
             var options = new List<ChatAlbumOption>();
             foreach (var album in await db.PhotoAlbums.AsNoTracking().Where(a => a.AccountId == me).OrderBy(a => a.CreatedAt).ToListAsync(cancellationToken))
                 if (await ExplicitChat.AlbumSharedAsync(db, me, other, album.Id, cancellationToken))
-                    options.Add(new ChatAlbumOption(album.Id, album.Name, await ExplicitChat.AllowedAsync(db, me, other, cancellationToken, album.Id)));
+                    options.Add(new ChatAlbumOption(album.Id, album.Name, await ExplicitChat.AllowedAsync(db, me, other, cancellationToken, album.Id),
+                        // D470: the share of this album in this chat, while it isn't stopped.
+                        await db.AlbumShares.Where(s => s.AlbumId == album.Id && s.ConversationId == id && s.StoppedAt == null).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(cancellationToken)));
             return Results.Ok(options);
         });
 
@@ -518,10 +521,10 @@ public static partial class MessagingEndpoints
     public static async Task<int> UnansweredCountAsync(SwoovrDbContext db, Guid conversation, Guid sender, Guid recipient, int cap, CancellationToken cancellationToken)
     {
         var lastReply = await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == recipient
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album))
             .MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken);
         return await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == sender
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location) && (lastReply == null || m.SentAt > lastReply))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album) && (lastReply == null || m.SentAt > lastReply))
             .Take(cap).CountAsync(cancellationToken);
     }
 
@@ -581,8 +584,9 @@ public static partial class MessagingEndpoints
     /// </summary>
     /// <param name="explicitAllowed">D423: the caller checked <see cref="ExplicitChat.AllowedAsync"/> for this viewer as the
     /// recipient now; without it an explicit photo gets no link for them (the sender always sees their own).</param>
+    /// <param name="album">D470: an "album" message's card for this viewer (<see cref="AlbumCardsAsync"/>).</param>
     public static MessageView View(Message message, Guid viewer, DateTimeOffset now, MediaItem? media = null, Media.MediaLinks? links = null, MeetupView? meetup = null,
-        bool explicitAllowed = false)
+        bool explicitAllowed = false, SharedAlbumCard? album = null)
     {
         // PR 583 review: removing a meet-up's note keeps its card and controls (the note reads "Removed by Swoovr."), so the plan
         // can still be answered and never blocks the chat's next invitation.
@@ -609,7 +613,8 @@ public static partial class MessagingEndpoints
         var text = message.Kind == MessageKind.Location ? place?.Label ?? "" : MessagingPolicy.VisibleText(message);
         return new(message.Id, message.ConversationId, message.SenderAccountId == viewer, Wire(message.Kind), text, message.SentAt,
             MessagingPolicy.MayDeleteForBoth(message, viewer, now), message.DeletedAt is not null, photo, state, meetup, explicitPhoto ? true : null,
-            place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label));
+            place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label),
+            message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null);
     }
 
     private static async Task<Dictionary<Guid, MediaItem>> MediaForAsync(SwoovrDbContext db, IEnumerable<Message> messages, CancellationToken cancellationToken)

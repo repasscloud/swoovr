@@ -12,6 +12,9 @@
             var shown = PhotosOf(album.Id);
             <fieldset class="album-pick" data-album-option="@album.Id">
                 <legend class="album-pick-name">@album.Name</legend>
+                @* D470: the whole album, as it is now (photos added later aren't shared); the owner can stop it later. *@
+                @if (album.SharedHere is not null) { <p class="field-help" data-album-shared-here>Shared in this chat. Stop sharing from its card or the album page.</p> }
+                else if (shown.Any(p => !p.AlbumOnly) || (shown.Count > 0 && album.ExplicitAccepted)) { <p class="album-pick-share"><button type="button" class="button button-secondary" disabled="@Busy" @onclick="() => Share.InvokeAsync(album.Id)" data-album-share-button="@album.Id">Share this album</button></p> }
                 @if (shown.Count == 0) { <p class="field-help">No approved photos in this album.</p> }
                 else
                 {
@@ -31,7 +34,7 @@
             </fieldset>
         }
     }
-    <p class="field-help">Approved album photos appear at once. Adult photos open blurred, and only for people who've chosen to receive them.</p>
+    <p class="field-help">Approved album photos appear at once. Sharing an album shares the photos in it now. Adult photos open blurred, and only for people who've chosen to receive them.</p>
     <div class="dialog-actions">
         <button type="button" class="button button-secondary" @onclick="() => Cancel.InvokeAsync()">Cancel</button>
         <button type="button" class="button" disabled="@(Busy || chosen is null)" @onclick="() => Send.InvokeAsync(chosen!.Value)" data-album-send>Send photo</button>
@@ -43,6 +46,7 @@
     [Parameter] public bool Busy { get; set; }
     [Parameter] public string? Message { get; set; }
     [Parameter] public EventCallback<(Guid Album, Guid Photo)> Send { get; set; }
+    [Parameter] public EventCallback<Guid> Share { get; set; }
     [Parameter] public EventCallback Cancel { get; set; }
     private List<ChatAlbumOption>? albums;
     private MyPhotosView? mine;
