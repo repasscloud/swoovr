@@ -161,25 +161,32 @@ public static class AdminEndpoints
             };
         });
 
-        // Founding membership (D63/D65). Until verification exists (Q04), an admin grants it.
-        admin.MapPost("/accounts/{id:guid}/founder", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, Founders founders, TimeProvider clock, CancellationToken cancellationToken) =>
+        // Founding membership (D63/D65/D130). #665 (D471): an Admin grants or removes it from the account's Verification section
+        // with a written reason, after a fresh sign-in (as staff badge overrides); the MFA elevation middleware also applies.
+        admin.MapPost("/accounts/{id:guid}/founder", async (Guid id, FoundingMemberRequest request, ClaimsPrincipal user, AccountResolver accounts, Founders founders,
+            TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await StaffAsync(user, accounts, AccountRole.Admin, cancellationToken);
             if (denied is not null) return denied;
-            var db = accounts.Db!;
-            var account = await db.Accounts.FindAsync([id], cancellationToken);
-            var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
-            if (account is null || profile is null) return Results.NotFound();
-            // D130: an admin exception still needs ID or Photo verification and the 1,000-place limit.
-            if (profile.IdStatus != VerificationStatus.Verified && profile.PhotoStatus != VerificationStatus.Verified)
-                return Problem(StatusCodes.Status409Conflict, ProblemCodes.FounderNotEligible, "Founding places need ID or Photo verification first.");
-            var grant = await founders.GrantAsync(account, profile, current!.Account!.Id, clock.GetUtcNow(), cancellationToken);
-            return grant.Outcome switch
+            var now = clock.GetUtcNow();
+            if (FoundingReason.Normalise(request.Reason) is null)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, $"Write a reason of {FoundingReason.Min} to {FoundingReason.Max} characters.");
+            if (!current!.RecentlyAuthenticated(now)) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.StaleSession, "Sign in again to do this.");
+            var change = await founders.ChangeByStaffAsync(id, request.Grant, request.Reason, current.Account!.Id, AccountControlEndpoints.ActingRole(current), now, cancellationToken);
+            var view = new FoundingMemberView(change.Founding, change.Place, change.Outcome is not FoundingChangeOutcome.Unchanged, change.EmailSent);
+            return change.Outcome switch
             {
-                FounderGrantOutcome.Granted => Results.Created($"/api/admin/founder-tokens?place={grant.Place}", new FounderGrantView(grant.Place!.Value, grant.EmailSent)),
-                FounderGrantOutcome.AlreadyFounder => Problem(StatusCodes.Status409Conflict, ProblemCodes.AlreadyFounder, "This account is already a founding member."),
-                FounderGrantOutcome.PlacesFull => Problem(StatusCodes.Status409Conflict, ProblemCodes.FounderPlacesFull, "All founding places are taken."),
-                FounderGrantOutcome.NoVerifiedEmail => Problem(StatusCodes.Status422UnprocessableEntity, ProblemCodes.NoVerifiedEmail, "The account has no verified email."),
+                FoundingChangeOutcome.Granted => Results.Created($"/api/admin/founder-tokens?place={change.Place}", view),
+                FoundingChangeOutcome.Reinstated or FoundingChangeOutcome.Removed or FoundingChangeOutcome.Unchanged => Results.Ok(view),
+                FoundingChangeOutcome.Forbidden => Results.Forbid(),
+                FoundingChangeOutcome.InvalidReason => Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, $"Write a reason of {FoundingReason.Min} to {FoundingReason.Max} characters."),
+                FoundingChangeOutcome.NotFound => Results.NotFound(),
+                FoundingChangeOutcome.NotMember => Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "Only member accounts can be founding members."),
+                FoundingChangeOutcome.Conflict => StaffAccessEndpoints.Conflict(),
+                FoundingChangeOutcome.Bot => Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "An official bot can't be a founding member."),
+                FoundingChangeOutcome.NotEligible => Problem(StatusCodes.Status409Conflict, ProblemCodes.FounderNotEligible, "Founding places need ID or Photo verification first."),
+                FoundingChangeOutcome.PlacesFull => Problem(StatusCodes.Status409Conflict, ProblemCodes.FounderPlacesFull, "All founding places are taken."),
+                FoundingChangeOutcome.NoVerifiedEmail => Problem(StatusCodes.Status422UnprocessableEntity, ProblemCodes.NoVerifiedEmail, "The account has no verified email."),
                 _ => Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.NotConfigured, "Founder tokens are not configured."),
             };
         });

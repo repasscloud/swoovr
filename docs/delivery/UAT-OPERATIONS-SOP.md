@@ -222,6 +222,15 @@ Open **Admin → Overview** (Support and Admin see it). The **Image processing**
 
 A waiting photo is **never** shown to other members, and is never approved because a check failed.
 
+The panel's **Malware signatures** line says when the virus scanner last checked for new virus signatures (D467). It should check every 2 hours.
+- **Up to date, last checked … ago.** Nothing to do.
+- **Not checked for over 24 hours** or **Not checked for over 4 days.** Files are still scanned and uploads continue, but the scanner may be missing new signatures. On the server run `./bin/swoovr logs clamav` and look for `freshclam failed with exit code` (usually no internet access to the ClamAV mirror). Then check straight away:
+  ```bash
+  ./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once
+  ```
+  **You should see** `daily.cld database is up-to-date` (or `updated`). Reload the Overview after a minute: the line says *Up to date*.
+- **Unknown.** Normal for a few minutes after the scanner restarts (its first check runs once it has loaded). If it stays, run the same check.
+
 ### When photos are waiting or not processing
 
 1. Note the reason shown on the panel.

@@ -88,9 +88,21 @@ public sealed record AccountLockView(Guid Id, string ReasonCode, string CaseRefe
     DateTimeOffset? ExpiresAt, DateTimeOffset? RemovedAt, string? RemovedReason, bool Active);
 
 public sealed record VerificationOverrideRequest(string Badge, bool Apply, string ReasonCode, string? Note);
-public sealed record VerificationOverrideView(Guid Id, string Badge, bool Applied, string ReasonCode, DateTimeOffset At, string ByRole);
+/// <summary>Note is the written reason of a founding change (#665), sent to Admins only.</summary>
+public sealed record VerificationOverrideView(Guid Id, string Badge, bool Applied, string ReasonCode, DateTimeOffset At, string ByRole, string? Note = null);
+/// <summary>#665 (D471): Founding is the founding flag, FounderPlace its place and FoundingManual whether a staff grant set it.</summary>
 public sealed record VerificationStateView(string PhotoStatus, bool PhotoManual, DateTimeOffset? PhotoCheckedAt, string IdStatus, bool IdManual,
-    DateTimeOffset? IdCheckedAt, IReadOnlyList<VerificationOverrideView> History);
+    DateTimeOffset? IdCheckedAt, IReadOnlyList<VerificationOverrideView> History, bool Founding = false, int? FounderPlace = null,
+    DateTimeOffset? FoundingSince = null, bool FoundingManual = false);
+
+/// <summary>#665 (D471): an Admin grants (Grant true) or removes founding membership with a written reason of 10 to 500 characters.</summary>
+public sealed record FoundingMemberRequest(bool Grant, string? Reason)
+{
+    /// <summary>The reason's length after trimming; the API's FoundingReason enforces the same limits (a check keeps them equal).</summary>
+    public const int ReasonMin = 10, ReasonMax = 500;
+}
+/// <summary>The result: Changed is false when the account already was (or wasn't) a founding member.</summary>
+public sealed record FoundingMemberView(bool Founding, int? Place, bool Changed, bool EmailSent);
 
 /// <summary>Contact and sign-in facts for staff (#190 §9): email and mobile are masked by the API, never sent whole.</summary>
 public sealed record AccountContactView(string? EmailMasked, string? MobileMasked, DateTimeOffset? MobileVerifiedAt, DateTimeOffset CreatedAt, DateTimeOffset LastSeenAt);

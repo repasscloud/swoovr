@@ -43,7 +43,7 @@ public static class AccountEndpoints
             var phone = await accounts.Db!.MemberPhones.AnyAsync(p => p.AccountId == current.Account.Id, cancellationToken);
             var policyRequired = accounts.PolicyVersionSelected&&await accounts.Services.GetRequiredService<Swoovr.Api.Policies.PolicyAcceptanceService>().RequiredAsync(current.Account.Id,cancellationToken);
             var namesRequired = !RegisteredNamePolicy.Complete(current.Account);
-            return Results.Ok(View(current.Profile!, Today(clock), await BadgeOrderAsync(accounts.Db!, cancellationToken), state) with
+            return Results.Ok(View(current.Profile!, clock.GetUtcNow(), await BadgeOrderAsync(accounts.Db!, cancellationToken), state) with
                 { PhoneVerified = phone, PhoneRequired = accounts.PhoneRequired && !phone, PhoneGateEnabled=accounts.PhoneRequired, EmailChangeProblem = current.EmailChangeProblem, PolicyRequired=policyRequired,
                     // Issue 254 (D342): one onboarding order for every client, the same order MemberAsync refuses routes in.
                     // Issue 389 (D382): then the first-sign-in profile steps until the profile's onboarding flag is set.
@@ -96,7 +96,7 @@ public static class AccountEndpoints
             var change = AgePolicy.Evaluate(profile.AgeStatus, update.DateOfBirth, update.Age, DateOnly.FromDateTime(now.UtcDateTime));
             if (change.Error != AgeChangeError.None)
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidAge, "That date of birth or age can't be used.");
-            if(profile.DateOfBirth==update.DateOfBirth)return Results.Ok(View(profile,Today(clock),await BadgeOrderAsync(db,cancellationToken)));
+            if(profile.DateOfBirth==update.DateOfBirth)return Results.Ok(View(profile,clock.GetUtcNow(),await BadgeOrderAsync(db,cancellationToken)));
             if(profile.DateOfBirth is not null&&!DobChangePolicy.Live(grant,account.Id,now))
                 return Problem(409,ProblemCodes.DateOfBirthLocked,"Your saved date of birth is locked. Request a correction at https://swoovr.com/support.");
             if(!DobChangePolicy.CanSave(profile.DateOfBirth,update.Confirmed,grant,account.Id,now))
@@ -151,7 +151,7 @@ public static class AccountEndpoints
             await transaction.CommitAsync(cancellationToken);
             return change.LocksAccount
                 ? Problem(StatusCodes.Status403Forbidden, ProblemCodes.AccountLocked, "This account is locked.")
-                : Results.Ok(View(profile, Today(clock), await BadgeOrderAsync(db, cancellationToken)));
+                : Results.Ok(View(profile, clock.GetUtcNow(), await BadgeOrderAsync(db, cancellationToken)));
         });
     }
 
@@ -200,7 +200,7 @@ public static class AccountEndpoints
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.CouponInvalid, "That code can't be used.");
             }
         }
-        return Results.Ok(View(profile, DateOnly.FromDateTime(now.UtcDateTime), await BadgeOrderAsync(db, cancellationToken)));
+        return Results.Ok(View(profile, now, await BadgeOrderAsync(db, cancellationToken)));
     }
 
     /// <summary>The caller as an active member with a profile, or the response that refuses them.</summary>
@@ -274,10 +274,9 @@ public static class AccountEndpoints
         return (current with { Enforcement = enforcement }, null);
     }
 
-    public static MemberAccount View(MemberProfile profile, DateOnly today, IReadOnlyList<Badge> badgeOrder, string accountState = "active") => new(
-        Wire(profile.AgeStatus), AgePolicy.CurrentAge(profile, today), profile.DateOfBirth, profile.DeclaredAge,
-        Swoovr.Api.Profiles.ProfileEndpoints.Badges(profile, badgeOrder), profile.DateOfBirthVerified, accountState, Wire(profile.DobCheck),
+    public static MemberAccount View(MemberProfile profile, DateTimeOffset now, IReadOnlyList<Badge> badgeOrder, string accountState = "active") => new(
+        Wire(profile.AgeStatus), AgePolicy.CurrentAge(profile, DateOnly.FromDateTime(now.UtcDateTime)), profile.DateOfBirth, profile.DeclaredAge,
+        Swoovr.Api.Profiles.ProfileEndpoints.Badges(profile, badgeOrder, now), profile.DateOfBirthVerified, accountState, Wire(profile.DobCheck),
         NameCheck: Wire(profile.NameCheck));
 
-    private static DateOnly Today(TimeProvider clock) => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
 }

@@ -148,16 +148,20 @@ public static class BadgePolicy
 {
     public static readonly IReadOnlyList<Badge> DefaultOrder = [Badge.Founder, Badge.PhotoVerified, Badge.IdVerified, Badge.Staff, Badge.Bot];
 
-    public static IReadOnlyList<ShownBadge> For(MemberProfile? profile) => For(profile, DefaultOrder);
+    public static IReadOnlyList<ShownBadge> For(MemberProfile? profile, DateTimeOffset now) => For(profile, DefaultOrder, now);
 
-    /// <summary>In the configured order; a badge missing from the configuration still shows, after the configured ones.</summary>
-    public static IReadOnlyList<ShownBadge> For(MemberProfile? profile, IReadOnlyList<Badge> order)
+    /// <summary>
+    /// In the configured order; a badge missing from the configuration still shows, after the configured ones.
+    /// D469 (#656): <paramref name="now"/> is the server's current time; a Photo Verified past its 12-month end never shows,
+    /// whether or not the retention run has recorded the expiry yet.
+    /// </summary>
+    public static IReadOnlyList<ShownBadge> For(MemberProfile? profile, IReadOnlyList<Badge> order, DateTimeOffset now)
     {
         if (profile is null) return [];
         if (profile.Bot) return [new(Badge.Bot, null)];
         var badges = new List<ShownBadge>();
         if (profile.FoundingMember) badges.Add(new(Badge.Founder, null));
-        if (profile.PhotoStatus == VerificationStatus.Verified) badges.Add(new(Badge.PhotoVerified, profile.PhotoCheckedAt));
+        if (PhotoVerificationPolicy.Current(profile, now)) badges.Add(new(Badge.PhotoVerified, profile.PhotoCheckedAt));
         // Admin verified never stands in for ID verified (D58).
         if (profile.IdStatus == VerificationStatus.Verified) badges.Add(new(Badge.IdVerified, profile.IdCheckedAt));
         if (profile.Employee) badges.Add(new(Badge.Staff, null));

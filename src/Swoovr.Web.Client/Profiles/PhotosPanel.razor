@@ -57,7 +57,7 @@
                             @if (hidden) { <span class="ph-tile-note">Hidden by your plan</span> }
                         </li>
                     }
-                    <li class="ph-tile"><button type="button" class="ph-add" disabled="@(busy || chosen.Count >= photos.MaxPerMode)" @onclick="() => dialog = Dialog.PickMode" data-add-mode-photos>@(chosen.Count >= photos.MaxPerMode ? "Mode is full" : "+ Add photos")</button></li>
+                    <li class="ph-tile"><button type="button" class="ph-add" disabled="@(busy || chosen.Count >= photos.MaxPerMode)" @onclick="OpenModePickerAsync" data-add-mode-photos>@(chosen.Count >= photos.MaxPerMode ? "Mode is full" : "+ Add photos")</button></li>
                 </ul>
                 <p class="field-help" data-mode-main="@(main is null ? "none" : "set")">@(chosen.Count == 0 ? $"No photos in {label} yet. Your {label} profile uses a placeholder." : main is null ? $"No main photo in {label}, so a placeholder shows. Open a photo and choose Make main." : $"Drag to change the order. Removing a photo from {label} keeps it in your library.")</p>
             </section>
@@ -392,6 +392,8 @@
     }
 
     private async Task RefreshAsync() { if (await Members.PhotosAsync() is { Ok: true } result) photos = result.Value; }
+    /// <summary>Issue 654: fresh photo links (they last 10 minutes) before the picker shows them.</summary>
+    private async Task OpenModePickerAsync() { busy = true; await RefreshAsync(); busy = false; dialog = Dialog.PickMode; }
 
     private async Task DeleteAsync(Guid id)
     {

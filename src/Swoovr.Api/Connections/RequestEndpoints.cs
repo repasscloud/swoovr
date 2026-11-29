@@ -119,7 +119,7 @@ public static class RequestEndpoints
             }
             // #49: the recipient hears about it unless they muted the mode, turned requests off, or either of them is barred or blocked.
             await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Request, me.AccountId, mode.Id, created.Id, now, cancellationToken);
-            return Results.Created($"/api/requests/{created.Id}", await ViewAsync(db, created, me.AccountId, cancellationToken));
+            return Results.Created($"/api/requests/{created.Id}", await ViewAsync(db, created, me.AccountId, now, cancellationToken));
         });
 
         foreach (var (route, answer) in new[] { ("accept", ConnectionRequestPolicy.Answer.Accept), ("decline", ConnectionRequestPolicy.Answer.Decline),
@@ -152,7 +152,7 @@ public static class RequestEndpoints
                 if (answer == ConnectionRequestPolicy.Answer.Accept)
                     await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(request.FromAccountId, NotificationKind.Connection, me.AccountId,
                         request.ModeId, request.Id, now, cancellationToken);
-                return Results.Ok(await ViewAsync(db, request, me.AccountId, cancellationToken));
+                return Results.Ok(await ViewAsync(db, request, me.AccountId, now, cancellationToken));
             });
         }
 
@@ -178,7 +178,7 @@ public static class RequestEndpoints
                 await db.SaveChangesAsync(cancellationToken);
                 await hub.Clients.Groups(MessagesHub.Group(closed.PairLow), MessagesHub.Group(closed.PairHigh)).SendAsync("closed", new ConversationClosed(closed.Id), cancellationToken);
             }
-            return Results.Ok(await ViewAsync(db, request, me.AccountId, cancellationToken));
+            return Results.Ok(await ViewAsync(db, request, me.AccountId, now, cancellationToken));
         });
 
         // Pending requests received or sent, newest first, paged.
@@ -289,7 +289,7 @@ public static class RequestEndpoints
         query = Listed(db, query, me);
         var rows = await query.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).Skip((page - 1) * PageSize).Take(PageSize + 1).ToListAsync(cancellationToken);
         var shown = rows.Take(PageSize).ToList();
-        var views = await ViewsAsync(db, shown, me, cancellationToken);
+        var views = await ViewsAsync(db, shown, me, now, cancellationToken);
         return new(await WithFacesAsync(db, services, shown, views, me, now, cancellationToken), page, rows.Count > PageSize);
     }
 
@@ -341,15 +341,15 @@ public static class RequestEndpoints
         return result;
     }
 
-    public static async Task<ConnectionRequestView> ViewAsync(SwoovrDbContext db, ConnectionRequest request, Guid me, CancellationToken cancellationToken) =>
-        (await ViewsAsync(db, [request], me, cancellationToken))[0];
+    public static async Task<ConnectionRequestView> ViewAsync(SwoovrDbContext db, ConnectionRequest request, Guid me, DateTimeOffset now, CancellationToken cancellationToken) =>
+        (await ViewsAsync(db, [request], me, now, cancellationToken))[0];
 
     /// <summary>
     /// The rows of a page in a few queries (PR 561 review), not several per row: the other people's profiles, their names in
     /// each mode, the badge order and any trip visits load once for the whole page. Same order as <paramref name="requests"/>.
     /// </summary>
     public static async Task<List<ConnectionRequestView>> ViewsAsync(SwoovrDbContext db, IReadOnlyList<ConnectionRequest> requests, Guid me,
-        CancellationToken cancellationToken)
+        DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (requests.Count == 0) return [];
         Guid Other(ConnectionRequest r) => r.FromAccountId == me ? r.ToAccountId : r.FromAccountId;
@@ -366,7 +366,7 @@ public static class RequestEndpoints
         {
             var other = profiles[Other(request)];
             var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(aliases.GetValueOrDefault((other.AccountId, request.ModeId)), other.DisplayName),
-                ProfileEndpoints.Badges(other, order));
+                ProfileEndpoints.Badges(other, order, now));
             var visit = request.TripId is { } tripId ? visits.GetValueOrDefault(tripId) : null;
             return new ConnectionRequestView(request.Id, request.ModeId, request.FromAccountId == me ? "sent" : "received", Wire(request.Status), person, request.CreatedAt, visit);
         }).ToList();

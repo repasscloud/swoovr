@@ -216,7 +216,7 @@ const OFFICER = 'Detective Fictional Officer';
 
     // Holds block admin deletion; purges fail closed when hold status can't be read.
     await sql(`UPDATE member_profiles SET id_status = 'Verified' WHERE account_id = '${ids.bob}'`);
-    r = await call(root, `/api/admin/accounts/${ids.bob}/founder`, { method: 'POST' });
+    r = await call(root, `/api/admin/accounts/${ids.bob}/founder`, { method: 'POST', body: { grant: true, reason: 'Fictional founder grant for this local test' } });
     if (r.status === 201) {
       const token = (await call(root, `/api/admin/founder-tokens?place=${r.body.place}`)).body[0];
       assert.deepEqual(code(await call(root, `/api/admin/founder-tokens/${token.id}`, { method: 'DELETE' })), [409, 'held-by-legal-hold']); pass();

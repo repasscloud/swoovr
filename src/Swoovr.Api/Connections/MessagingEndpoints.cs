@@ -36,7 +36,7 @@ public static partial class MessagingEndpoints
                 .Take(100).ToListAsync(cancellationToken);
             var unread = await UnreadAsync(db, me, rows.Select(c => c.Id).ToList(), cancellationToken);
             var views = new List<ConversationView>();
-            foreach (var c in rows) views.Add((await ViewAsync(db, c, me, cancellationToken)) with { Unread = unread.GetValueOrDefault(c.Id) });
+            foreach (var c in rows) views.Add((await ViewAsync(db, c, me, now, cancellationToken)) with { Unread = unread.GetValueOrDefault(c.Id) });
             return Results.Ok(await SummarizeAsync(db, accounts.Services, me, rows, views, now, cancellationToken));
         });
 
@@ -76,7 +76,7 @@ public static partial class MessagingEndpoints
                     created = false;
                 }
             }
-            var view = await ViewAsync(db, conversation!, me, cancellationToken);
+            var view = await ViewAsync(db, conversation!, me, now, cancellationToken);
             return created ? Results.Created($"/api/conversations/{conversation!.Id}", view) : Results.Ok(view);
         });
 
@@ -89,7 +89,7 @@ public static partial class MessagingEndpoints
             if (conversation is null) return NotAvailable();
             // Issue 542: the header shows the same summary as the Chats row (thumbnail, published age, mode).
             // Read before the messages are opened, so the thread can start at the first unread one.
-            var view = (await ViewAsync(db, conversation, me, cancellationToken, unanswered: true))
+            var view = (await ViewAsync(db, conversation, me, clock.GetUtcNow(), cancellationToken, unanswered: true))
                 with { Unread = (await UnreadAsync(db, me, [conversation.Id], cancellationToken)).GetValueOrDefault(conversation.Id) };
             return Results.Ok((await SummarizeAsync(db, accounts.Services, me, [conversation], [view], clock.GetUtcNow(), cancellationToken))[0]);
         });
@@ -345,7 +345,7 @@ public static partial class MessagingEndpoints
             var conversation = await ReadableAsync(db, id, me, cancellationToken);
             if (conversation is null) return NotAvailable();
             if (conversation.ClosedAt is not null)
-                return conversation.ClosedReason == ClosedReasons.MemberEnded ? Results.Ok(await ViewAsync(db, conversation, me, cancellationToken)) : NotAvailable();
+                return conversation.ClosedReason == ClosedReasons.MemberEnded ? Results.Ok(await ViewAsync(db, conversation, me, now, cancellationToken)) : NotAvailable();
             var other = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
             var events = new List<Message>();
             if (request.Closing is { } choice && MessagingPolicy.CanSend(await SendFactsAsync(db, current.Profile!.Bot, me, other, id, now, cancellationToken) with { SentLastMinute = 0, Unanswered = 0 },
@@ -374,7 +374,7 @@ public static partial class MessagingEndpoints
             }
             if (queuedNotification is { } notificationId) await notifier.DispatchClosureAsync(notificationId, now, cancellationToken);
             await PushClosedAsync(hub, [conversation], cancellationToken);
-            return Results.Ok(await ViewAsync(db, conversation, me, cancellationToken));
+            return Results.Ok(await ViewAsync(db, conversation, me, now, cancellationToken));
         });
 
         // #41: up to three starters from intention chips both picked in a mode they're connected in (never another mode, D175).
@@ -737,14 +737,14 @@ public static partial class MessagingEndpoints
     public static async Task<int> UnreadTotalAsync(SwoovrDbContext db, Guid me, CancellationToken cancellationToken) =>
         (await UnreadAsync(db, me, await Listed(db, me).Select(c => c.Id).ToListAsync(cancellationToken), cancellationToken)).Values.Sum();
 
-    private static async Task<ConversationView> ViewAsync(SwoovrDbContext db, Conversation conversation, Guid me, CancellationToken cancellationToken, bool unanswered = false)
+    private static async Task<ConversationView> ViewAsync(SwoovrDbContext db, Conversation conversation, Guid me, DateTimeOffset now, CancellationToken cancellationToken, bool unanswered = false)
     {
         var otherId = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
         var other = await db.MemberProfiles.SingleOrDefaultAsync(p => p.AccountId == otherId, cancellationToken);
         // D170: after final deletion the other member has no profile; the conversation reads "Deleted member".
         if (other is null) return new(conversation.Id, new PersonSummary(Guid.Empty, "Deleted member", []), conversation.CreatedAt, conversation.LastMessageAt, false, conversation.ClosedAt is not null);
         var alias = conversation.OriginModeId is null ? null : await db.MemberModes.Where(m => m.AccountId == otherId && m.ModeId == conversation.OriginModeId).Select(m => m.DisplayName).SingleOrDefaultAsync(cancellationToken);
-        var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(alias, other.DisplayName), ProfileEndpoints.Badges(other, await ProfileEndpoints.BadgeOrderAsync(db, cancellationToken)));
+        var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(alias, other.DisplayName), ProfileEndpoints.Badges(other, await ProfileEndpoints.BadgeOrderAsync(db, cancellationToken), now));
         var canSend = conversation.ClosedAt is null && await ConnectedAsync(db, me, otherId, cancellationToken)
             && await ParticipatesAsync(db, otherId, DateTimeOffset.UtcNow, cancellationToken);
         // #300: only for the one conversation being opened, so the chat list stays a query per row as before.

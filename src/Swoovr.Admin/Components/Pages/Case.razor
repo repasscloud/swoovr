@@ -58,7 +58,7 @@ else
     <p><a href="/cases/@Id/content">Review individual text removals and retained evidence</a></p>
     <h2>Evidence</h2>
     <ul class="list" data-evidence>
-        @foreach (var e in detail.Evidence) { <li><span class="help">@e.Kind, captured @e.CapturedAt.ToString("d MMM HH:mm")</span><pre>@e.Snapshot</pre></li> }
+        @foreach (var e in detail.Evidence) { <li><span class="help">@e.Kind, captured @e.CapturedAt.ToString("d MMM HH:mm")</span><JsonReadable Json="@e.Snapshot" /></li> }
     </ul>
     @if (ReportedPhotos.Count > 0)
     {
@@ -76,7 +76,7 @@ else
         @* #91: what others could see of the subject when the first report was made, mode by mode. *@
         <h2>Profile as shown when reported (@shown.ReportedAt.ToLocalTime().ToString("d MMM HH:mm"))</h2>
         <ul class="list" data-profile-at-report="@shown.Versions.Count">
-            @foreach (var v in shown.Versions) { <li data-profile-version="@v.Mode"><span class="help">@v.Mode, version of @v.CapturedAt.ToLocalTime().ToString("d MMM HH:mm")</span><pre>@v.ContentJson</pre></li> }
+            @foreach (var v in shown.Versions) { <li data-profile-version="@v.Mode"><span class="help">@v.Mode, version of @v.CapturedAt.ToLocalTime().ToString("d MMM HH:mm")</span><JsonReadable Json="@v.ContentJson" /></li> }
         </ul>
     }
 
