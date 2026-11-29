@@ -49,7 +49,8 @@ public sealed class ProfilePromptRemoval : Migration
                   OR (NEW.field='profile-detail' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
                     AND NEW.target IN ('ideal-first-date','deal-breakers','favourite-music','favourite-films','favourite-tv','occupation','communication-boundaries',
                       'prompt-weekend','prompt-looking-for','prompt-green-flag','prompt-ask-me','prompt-advice','prompt-learning','prompt-pleasures','prompt-together','prompt-friends-say','prompt-debate','prompt-best-at','prompt-collaborate'))
-                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
+                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL
+                    AND (r.subject_type IN ('Profile','Bot') OR (r.subject_type='Photo' AND lower(r.subject_ref)=NEW.target))
                     AND EXISTS(SELECT 1 FROM media_items i WHERE i.id::text=NEW.target AND i.account_id=NEW.subject_account_id))
                   OR (NEW.field='mode-about' AND NEW.mode_id IN ('dating','friends','activities','business') AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
                   OR (NEW.field='picture-text' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
@@ -99,7 +100,8 @@ public sealed class ProfilePromptRemoval : Migration
                 AND ((NEW.field='about' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
                   OR (NEW.field='profile-detail' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
                     AND NEW.target IN ('ideal-first-date','deal-breakers','favourite-music','favourite-films','favourite-tv','occupation','communication-boundaries'))
-                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot')
+                  OR (NEW.field='photo-caption' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL
+                    AND (r.subject_type IN ('Profile','Bot') OR (r.subject_type='Photo' AND lower(r.subject_ref)=NEW.target))
                     AND EXISTS(SELECT 1 FROM media_items i WHERE i.id::text=NEW.target AND i.account_id=NEW.subject_account_id))
                   OR (NEW.field='mode-about' AND NEW.mode_id IN ('dating','friends','activities','business') AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
                   OR (NEW.field='picture-text' AND NEW.mode_id IS NULL AND NEW.message_id IS NULL AND r.subject_type IN ('Profile','Bot'))
