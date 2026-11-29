@@ -2151,3 +2151,87 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - **Not in this slice:** the Flutter apps; a member notice for a removal. A verified email that already has a founder code for a different place (from an earlier deleted account) still can't be given a second place: restoring with that code is the way back (D65).
 - **The confirmed action (PR 674 review):** the dialog submits the action it showed (grant or remove) with the form. If another Admin or the daily allocation changed the state meanwhile, the API answers Unchanged instead of the page doing the opposite.
 - **Photo Verified that has ended (D469):** a staff grant counts Photo Verified only while it is current (`PhotoVerificationPolicy.Current`), as the daily job does; one past its end is refused like no verification. The Verification section shows it as expired.
+
+### D472 — Explore filters on profile details, including answers a member hasn't shown (Q196, #657, #682, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, on [#682](https://github.com/repasscloud/swoovr/issues/682) and in session: "As #682, viewer-only"). Amends D457 §14 ("nothing feeds discovery filters") for non-sensitive choice details only.
+- **What it does:** on `/me/matching` (and in a compact form in Explore's Review filters) a member can set **Must have** and **Must not have** on profile details. The filter uses the other member's **saved** answer, whether or not they published it: "these filters should work both ways, even if the value is not shown on the profile". "Values unset or not filtered, are not considered in the results returned": an unanswered detail never excludes anyone.
+- **Viewer-only (CONFIRMED):** a detail filter narrows only the viewer's own results. It never hides the viewer from anyone (unlike the intention "Not for me" chips, which work both ways, D390).
+- **Owner safeguards (CONFIRMED, 29 November 2026):**
+  - Profile visibility and filter eligibility are separate concerns.
+  - Sensitive and intimate answers (D457 §5, D473) are never eligible for Explore filtering; nor are restricted details (income, identity and background) or free text.
+  - Hidden answers are never returned in another member's API response.
+  - Results never say which hidden answer satisfied a filter, or why someone matched.
+  - Removing an optional answer also removes its eligibility at once.
+  - Filtering is deterministic and based only on member-selected criteria: no algorithmic ranking, boosting or suppression.
+  - Privacy Notice 0.23 and the editor say the same thing: the notice says sensitive and intimate details are never used in filters; the editor says "Filters can use this even when it's hidden" (owner chose the editor line only, no extra notice sentence).
+- **Privacy consideration (combination inference):** a viewer combining several highly specific filters, or toggling one on and off, could narrow a result set enough to guess someone's hidden answer. Mitigations: only non-sensitive, non-restricted choice details are eligible; a cap on detail criteria; no counts of excluded people; result order is unchanged by detail filters; no "why matched". Residual risk remains for non-sensitive details and is accepted by the owner's direction. Reviewed again if any detail is added to the eligible list.
+- **Build (DEFAULT):** filled in by the build PR (#682).
+
+### D473 — Expanded profile attributes: appearance, intimate, identity and background, education, work and income (Q197, #663, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, [#663 comment](https://github.com/repasscloud/swoovr/issues/663#issuecomment-7254245117)): "Implement the complete scope of #663 now." 197.1 general appearance, 197.2 intimate physical attributes with every #663 safeguard, 197.3 ethnicity, nationality, religion, spiritual beliefs and the other identity and background attributes, plus education, employment, occupation, industry and income. Supersedes the D457 §5 "unavailable" gate for these categories.
+- **Owner requirements (CONFIRMED):** every attribute optional, individually editable, removable and member-controlled per field and mode; existing attributes, ids and data preserved; intimate consent separate from explicit-media consent; visibility and authorisation enforced server-side; sensitive attributes never in discovery filters, ranking or compatibility; consent interfaces and withdrawal; privacy review and legal approval records alongside; Privacy Notice 0.23 (D474); production enablement only through the normal release approval.
+- **Intimate safeguards (CONFIRMED, from #663 §2):** a separate locked section; Dating only; hidden by default; ID Verified to publish and to view; a separate viewer opt-in; optional connections-only per field; never on Explore cards or non-Dating profiles; no anatomy inference from gender, orientation, photos or documents; viewing is not consent to sexual contact, explicit messages or images.
+- **Release gate (CONFIRMED, D474):** a server-enforced flag, on in local development and UAT (synthetic data), off in production until production release approval.
+- **Build (DEFAULT):** filled in by the build PRs (#663).
+
+### D474 — Privacy Notice 0.23 (#663, Q197, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, [#663 comment](https://github.com/repasscloud/swoovr/issues/663#issuecomment-7254651203)): apply the substantive 0.23 wording from the owner's patch, version `0.23, 29 November 2026`, status `Privacy notice — approved 29 November 2026.`. The patch's pending-publication metadata does not override D310: no pending or draft notice is shown.
+- Record the owner's publication direction in the legal approval history with #663 and the SHA-256 of the final source; keep the 0.22 entry; keep the release-evidence checklist (approval of wording is distinct from evidence of implementation and compliance). No independent legal opinion is invented or backdated.
+- Members acknowledge the new notice when it becomes operative. Acknowledgement is **not** consent to sensitive collection (D473 asks separately).
+- The notice describes the new optional features conditionally, so it doesn't claim production collection before it happens. Production keeps the operative notice until 0.23 is deployed there. If the actual publication date differs from 29 November 2026, the effective date is reconciled with the owner first.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D475 — One founding badge name, badge order and colours (Q198, #658, #690, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, #658): "Text 'Founding member' should be used everywhere. Update this globally. Supersedes any previous use of the language." Supersedes Q11 rule 15's "Swoovr Founder". Colours (CONFIRMED, as built): Founding member gold, Swoovr staff red/crimson, Swoovr bot silver/grey bird.
+- **Unknown badges:** an unrecognised badge value is never drawn as the bot; it is dropped (#658 part 2).
+- **Order (CONFIRMED, #690):** on the profile the founding bird comes after ID verified and before staff, "like the order on the card" (ID verified, Photo verified, Founding member, Swoovr staff). On the member's Account verification page, top to bottom: Photo verified, ID verified, Founding member, Swoovr staff. Founding member and Swoovr staff show no "checked" date.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D476 — Manual Photo Verified expires after 12 months and needs a photo reason (Q199, #656, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, #656: "Follow recomendations."): 199.1 A, a manual (staff) Photo Verified expires after 12 months like the photo check (D427); 199.2 A, a manual grant needs a photo-specific staff reason, and "confirmed from an approved document" (an ID reason) is not offered for the photo badge. Completes D469.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D477 — ClamAV freshness: the in-container freshclam loop is accepted (Q200, #376, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, Q200 option 1): the `clamav` container runs `freshclam` itself every 2 hours (D467), instead of freshclam's own daemon timer. Amends D379's "built-in freshclam updater, no external scheduler": the loop runs in the same container with the same configuration. The 96-hour fail-closed gate stays unbuilt until the owner has watched the status on UAT (#376 stays open for it).
+
+### D478 — Explicit album photos: the recipient's switch decides (Q201, #653, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, Q201 A): D428 stands. The recipient's Receive explicit media switch decides, with both members ID Verified and the album in that mode (D466, D470). The sender's own switch is not required. No code change.
+
+### D479 — Asking to see someone's albums (Q202, #569, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, #569: "This is good, do this"):
+- Connected members can **Ask to see albums** from the profile's ⋯ menu (202.1 A: connected in a mode an album could be shared in).
+- The album owner gets a chat card with **Share an album** (the D470 flow) and **Not now**; the asker isn't told when it's declined (202.2 A).
+- One request per pair per 30 days.
+- The explicit gate is unchanged (202.3 A): sharing still follows D466/D470.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D480 — ID Verified isn't shown while its name or date of birth is under review (#693, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, #693): "the badge should NOT appear until it's resolved. This is for both name and DOB." Amends D439 and D402 where they say "ID Verified stays" while a name or date-of-birth review is open: the Didit approval is kept, but the member is not treated or shown as ID Verified until staff resolve the review.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D481 — Recent sign-in window by staff role (#691, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026, #691): "Can this be set to 2 hours for admin, and 4 hours for staff. Legal, Trust & Safety is 2 hours too." Replaces the single 15-minute recent-sign-in window for staff actions: Admin, Legal and Trust & Safety 2 hours; Support (staff) 4 hours. A direct email/password or approved email-link sign-in is still required (AGENTS.md privileged-access rule); MFA elevation is unchanged.
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D482 — Relationship status and relationship style options (#679, #680, 29 November 2026)
+
+**CONFIRMED** (owner, 29 November 2026):
+- **Relationship status (#679):** Single, Dating, In a relationship, Engaged, Married, In a civil partnership, In a de facto relationship, Separated, Divorced, Widowed, It's complicated, On a relationship break, Prefer not to say, Not answered (default).
+- **Relationship style (#680):** Not answered (default), Monogamous, Open relationship, Consensually non-monogamous (CNM), Polyamorous, Swinging, Relationship anarchy, Exploring, Still figuring it out, Prefer not to say.
+- Existing saved answers are kept (D457 stable option ids).
+- **Build (DEFAULT):** filled in by the build PR.
+
+### D483 — Bot accounts in Admin (#683, 29 November 2026)
+
+**DEFAULT.** The owner asked how to create a bot account that "just exists in the profile system". Bots exist in the model (`MemberProfile.Bot`, bot badge only, listed only in admin-authorised modes and markets), but Admin has no controls and there is no way to create one without a member sign-in.
+- **Build (DEFAULT):** filled in by the build PR.
