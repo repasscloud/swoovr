@@ -63,7 +63,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     let fayProfile = await call(tokens.vic, `/api/profiles/${pid.fay}`);
     assert.deepEqual(fayProfile.body.badges.map(b => [b.badge, b.checkedAt?.slice(0, 10) ?? null]),
       [['founder', null], ['photoVerified', '2026-10-17'], ['idVerified', '2026-10-18']]); pass();
-    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'travel']); pass(); // D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
+    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'travel']); pass(); // D410 online, D436 lastUpdated, D448 favourite, D460 travel. D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
     assert.ok(!JSON.stringify(fayProfile.body).toLowerCase().includes('admin')); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Expired' WHERE account_id = '${ids.fay}'`); // rule 13: an expired check shows nothing
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified']); pass();
@@ -178,7 +178,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     await page.waitForURL(`**/people/${pid.sam}**`); pass();
     await page.goto(web + `/people/${pid.fay}`);
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
-    // Issue 509: larger badges at the top right, and one dialog that explains every badge; the check dates are in it.
+    // Issue 509: one dialog that explains every badge; the check dates are in it (D436: the badges beside the name).
     const held = ['founder', 'photoVerified', 'idVerified', 'staff'];
     assert.equal(await page.locator('[data-open-badges]').getAttribute('data-badges'), held.join(' ')); pass();
     assert.equal(await page.locator('.person-head .badge-date').count(), 0); pass();

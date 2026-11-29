@@ -19,7 +19,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
     private static ContentRemovalRefusal Refuse(int status,string code)=>new(status,code);
     public async Task<ContentRemovalReceipt> RemoveAsync(Guid actor,Guid caseId,ContentRemovalRequest request,DateTimeOffset now,CancellationToken token)
     {
-        if(request.CommandId==Guid.Empty||request.ReportId==Guid.Empty||!ContentRemovalPolicy.ValidTarget(request.Field,request.ModeId,request.MessageId)
+        if(request.CommandId==Guid.Empty||request.ReportId==Guid.Empty||!ContentRemovalPolicy.ValidTarget(request.Field,request.ModeId,request.MessageId,request.Target)
             ||string.IsNullOrWhiteSpace(request.Reason)||request.Reason.Trim().Length>ContentRemovalPolicy.ReasonMax)
             throw Refuse(400,"invalid-content-removal");
         var subject=await db.ModerationCases.Where(c=>c.Id==caseId).Select(c=>(Guid?)c.SubjectAccountId).SingleOrDefaultAsync(token);
@@ -47,7 +47,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         if(prior is not null)
         {
             if(prior.CaseId!=caseId||prior.ReportId!=request.ReportId||prior.ActorAccountId!=actor||prior.Field!=request.Field
-                ||prior.ModeId!=request.ModeId||prior.MessageId!=request.MessageId)throw Refuse(409,"content-command-reused");
+                ||prior.ModeId!=request.ModeId||prior.MessageId!=request.MessageId||prior.Target!=request.Target)throw Refuse(409,"content-command-reused");
             if(prior.SealedSnapshot is null||prior.EvidenceDisposedAt is not null)throw Refuse(409,"content-evidence-expired");
             Snapshot original;
             try{original=JsonSerializer.Deserialize<Snapshot>(Open(prior))
@@ -58,7 +58,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             return new(prior.Id,caseId,prior.Field,prior.RemovedAt,true);
         }
         if(review.Status==CaseStatus.Closed||review.EvidencePurgedAt is not null)throw Refuse(409,"content-review-closed");
-        MemberMode? mode=null;Message? message=null;Meetup? plan=null;string? text;
+        MemberMode? mode=null;Message? message=null;Meetup? plan=null;ProfileAttributeValue? detail=null;MediaItem? photo=null;string? text;
         if(request.Field=="meetup-venue")
         {
             // Issue 586 (D444): a meet-up's place, only for a plan whose card is in this report's evidence.
@@ -84,13 +84,30 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         }
         else
         {
-            if(report.SubjectType is not(ReportSubject.Profile or ReportSubject.Bot)||profile is null)throw Refuse(409,"profile-not-in-report");
+            // D463 (PR 662 review): a reported photo's caption can be removed from that photo report too.
+            var reportedPhoto=report.SubjectType==ReportSubject.Photo&&request.Field=="photo-caption"&&Guid.TryParse(report.SubjectRef,out var reportedId)&&reportedId.ToString("D")==request.Target;
+            if(report.SubjectType is not(ReportSubject.Profile or ReportSubject.Bot)&&!reportedPhoto||profile is null)throw Refuse(409,"profile-not-in-report");
             await db.Entry(profile).ReloadAsync(token);
             if(request.Field=="mode-about")
             {
                 mode=await db.MemberModes.SingleOrDefaultAsync(m=>m.AccountId==subject.Value&&m.ModeId==request.ModeId,token);
                 if(mode is null)throw Refuse(404,"content-not-available");
                 await db.Entry(mode).ReloadAsync(token);text=mode.About;
+            }
+            // D463 (#448): one free-text profile detail, while the member still has that text.
+            else if(request.Field=="profile-detail")
+            {
+                detail=await db.ProfileAttributeValues.SingleOrDefaultAsync(v=>v.AccountId==subject.Value&&v.AttributeId==request.Target,token);
+                if(detail is null)throw Refuse(404,"content-not-available");
+                await db.Entry(detail).ReloadAsync(token);text=ProfileAttributes.TextOf(detail.Value);
+            }
+            // D463 (#569): one photo's caption.
+            else if(request.Field=="photo-caption")
+            {
+                var photoId=Guid.Parse(request.Target!);
+                photo=await db.MediaItems.SingleOrDefaultAsync(i=>i.Id==photoId&&i.AccountId==subject.Value&&i.RemovedAt==null,token);
+                if(photo is null)throw Refuse(404,"content-not-available");
+                await db.Entry(photo).ReloadAsync(token);text=photo.Caption;
             }
             else text=request.Field=="picture-text"?profile.PictureText:profile.About;
         }
@@ -101,7 +118,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         var sealedSnapshot=EvidenceSeal.Seal(version,keys.Encryption[version],originalJson);
         await using var transaction=await db.Database.BeginTransactionAsync(token);
         var removal=new ContentRemoval{Id=request.CommandId,CaseId=caseId,ReportId=request.ReportId,SubjectAccountId=subject.Value,ActorAccountId=actor,
-            Field=request.Field,ModeId=request.ModeId,MessageId=request.MessageId,RemovedAt=now,SealedSnapshot=sealedSnapshot,SnapshotHash=EvidenceSeal.Hash(originalJson)};
+            Field=request.Field,ModeId=request.ModeId,MessageId=request.MessageId,Target=request.Target,RemovedAt=now,SealedSnapshot=sealedSnapshot,SnapshotHash=EvidenceSeal.Hash(originalJson)};
         db.Set<ContentRemoval>().Add(removal);
         ModerationTransparencyMetadata metadata;
         try{metadata=await ModerationTransparencyRecorder.ChoiceAsync(db,caseId,request.Reporting,token);}
@@ -115,10 +132,13 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         }
         else if(message is not null){message.Body="";message.ModerationRemovedAt=now;message.ModerationRemovalId=request.CommandId;}
         else if(mode is not null){mode.About=null;mode.ShareCoreAbout=false;mode.UpdatedAt=now;}
+        // D463: the removed detail is gone from every mode (the member can write a new one, screened again); a caption is cleared.
+        else if(detail is not null)db.ProfileAttributeValues.Remove(detail);
+        else if(photo is not null)(photo.Caption,photo.CaptionRevision)=(null,null);
         else if(request.Field=="picture-text")profile!.PictureText=null;
         else profile!.About=null;
         db.CaseEvidence.Add(new(){Id=Guid.NewGuid(),CaseId=caseId,ReportId=request.ReportId,Kind="content-removal",MediaIds=[],CapturedAt=now,
-            Snapshot=JsonSerializer.Serialize(new{removalId=request.CommandId,field=request.Field,modeId=request.ModeId,messageId=request.MessageId})});
+            Snapshot=JsonSerializer.Serialize(new{removalId=request.CommandId,field=request.Field,modeId=request.ModeId,messageId=request.MessageId,target=request.Target})});
         var notice=new MemberNotice{Id=Guid.NewGuid(),AccountId=subject.Value,Kind=NoticeKind.ContentRemoved,CreatedAt=now};
         db.MemberNotices.Add(notice);
         db.Notifications.Add(new(){Id=Guid.NewGuid(),AccountId=subject.Value,Kind=NotificationKind.Account,SubjectId=notice.Id,CreatedAt=now,UpdatedAt=now});
@@ -156,13 +176,22 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         var result=new List<ContentRemovalSource>();
         foreach(var report in await db.Reports.AsNoTracking().Where(r=>r.CaseId==id&&r.SubjectAccountId==subject).OrderByDescending(r=>r.CreatedAt).Take(20).ToListAsync(token))
         {
-            void Add(string field,string? mode,Guid? message,string? value){if(!string.IsNullOrEmpty(value)&&result.Count<50)result.Add(new(report.Id,field,mode,message,value,ContentRemovalPolicy.Hash(value)));}
+            void Add(string field,string? mode,Guid? message,string? value,string? target=null,string? label=null){if(!string.IsNullOrEmpty(value)&&result.Count<50)result.Add(new(report.Id,field,mode,message,value,ContentRemovalPolicy.Hash(value),target,label));}
             if(report.SubjectType is ReportSubject.Profile or ReportSubject.Bot)
             {
                 Add("about",null,null,await db.MemberProfiles.Where(p=>p.AccountId==subject).Select(p=>p.About).SingleOrDefaultAsync(token));
                 Add("picture-text",null,null,await db.MemberProfiles.Where(p=>p.AccountId==subject).Select(p=>p.PictureText).SingleOrDefaultAsync(token));
                 foreach(var mode in await db.MemberModes.AsNoTracking().Where(m=>m.AccountId==subject).OrderBy(m=>m.ModeId).ToListAsync(token))Add("mode-about",mode.ModeId,null,mode.About);
+                // D463: free-text details and photo captions (catalogue order; newest photos first).
+                var texts=ProfileAttributes.All.Where(a=>a.Kind==AttributeKind.Text).Select(a=>a.Id).ToList();
+                foreach(var v in (await db.ProfileAttributeValues.AsNoTracking().Where(v=>v.AccountId==subject&&texts.Contains(v.AttributeId)).ToListAsync(token)).OrderBy(v=>texts.IndexOf(v.AttributeId)))
+                    Add("profile-detail",null,null,ProfileAttributes.TextOf(v.Value),v.AttributeId,ProfileAttributes.Find(v.AttributeId)!.Label);
+                foreach(var c in await db.MediaItems.AsNoTracking().Where(i=>i.AccountId==subject&&i.RemovedAt==null&&i.Caption!=null).OrderByDescending(i=>i.CreatedAt).Select(i=>new{i.Id,i.Caption}).Take(20).ToListAsync(token))
+                    Add("photo-caption",null,null,c.Caption,c.Id.ToString("D"),"Photo caption");
             }
+            // D463 (PR 662 review): a photo report offers that photo's caption.
+            else if(report.SubjectType==ReportSubject.Photo&&Guid.TryParse(report.SubjectRef,out var photoRef))
+                Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),"Photo caption");
             else if(report.SubjectType is ReportSubject.Message or ReportSubject.Conversation)
             {
                 var snapshots=await db.CaseEvidence.AsNoTracking().Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")).ToListAsync(token);

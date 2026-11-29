@@ -62,6 +62,18 @@ static class ProfileAttributeChecks
         Expect(ProfileAttributes.Shown(new ProfileAttributeValue { AttributeId = "chat-first", Value = "true", Modes = ["friends"] }, "friends")!.Single() == "Yes", "yes/no label");
         Expect(ProfileAttributes.OptionIds("not json").Count == 0, "bad JSON reads as nothing");
         Expect(ProfileAttributes.Height(152) == "152 cm (5′0″)" && ProfileAttributes.Height(200) == "200 cm (6′7″)", "height in both units");
+        // D468 (#644): the viewer's units; entering feet and inches round-trips through the stored whole centimetres.
+        Expect(ProfileAttributes.Height(178, MeasurementUnits.Metric) == "178 cm" && ProfileAttributes.Height(178, MeasurementUnits.Imperial) == "5′10″", "one unit for the viewer");
+        Expect(ProfileAttributes.Shown(height, "dating", MeasurementUnits.Imperial)?.Single() == "5′10″", "shown in the viewer's units");
+        Expect(MeasurementUnits.Valid("metric") && MeasurementUnits.Valid("imperial") && !MeasurementUnits.Valid("feet") && !MeasurementUnits.Valid(null), "two units only");
+        var roundTrip = true;
+        for (var ft = 4; ft <= 7; ft++) for (var inch = 0; inch < 12; inch++)
+        {
+            var cm = Swoovr.Client.ProfileDetailText.Centimetres(ft, inch);
+            if (cm is < 120 or > 230) continue;
+            roundTrip &= Swoovr.Client.ProfileDetailText.FeetInches(cm) == (ft, inch) && ProfileAttributes.Centimetres(ft, inch) == cm && ProfileAttributes.Height(cm, MeasurementUnits.Imperial) == $"{ft}′{inch}″";
+        }
+        Expect(roundTrip, "feet and inches survive the round trip through centimetres");
 
         // Issue 452 (D459): "You both like…": both chose it and both published interests in this mode; labels, no score.
         ProfileAttributeValue I(string json, params string[] modes) => new() { AttributeId = "interests", Value = json, Modes = [.. modes] };
@@ -70,8 +82,52 @@ static class ProfileAttributeChecks
         Expect(ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), I("[\"hiking\"]", "dating"), "friends").Count == 0, "the person hasn't published theirs in this mode: nothing");
         Expect(ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), null, "friends").Count == 0 && ProfileAttributes.SharedInterests(I("[\"hiking\"]", "friends"), I("[\"gym\"]", "friends"), "friends").Count == 0, "no overlap: nothing");
         Expect(ProfileAttributes.SharedInterests(new() { AttributeId = "smoking", Value = "\"never\"", Modes = ["friends"] }, new() { AttributeId = "smoking", Value = "\"never\"", Modes = ["friends"] }, "friends").Count == 0, "interests only, never another detail");
+        // Issue 638 (D462): every category has one card; Astrology and anything unknown go to More details.
+        foreach (var (category, _) in ProfileAttributes.Categories)
+            Expect(Swoovr.Client.ProfileDetailText.Sections.Any(s => s.Id == Swoovr.Client.ProfileDetailText.SectionFor(category)), "a card for " + category);
+        Expect(Swoovr.Client.ProfileDetailText.SectionFor("astrology") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("beliefs") == "more" && Swoovr.Client.ProfileDetailText.SectionFor("something-new") == "more"
+            && Swoovr.Client.ProfileDetailText.SectionFor("interests") == "interests" && Swoovr.Client.ProfileDetailText.SectionFor("more") == "more", "More details collects the rest");
+        Expect(Swoovr.Client.ProfileDetailText.Sections.Select(s => s.Id).Distinct().Count() == Swoovr.Client.ProfileDetailText.Sections.Count, "each card once");
+        Expect(Swoovr.Client.ProfileDetailText.SectionFor("prompts") == "prompts" && Swoovr.Client.ProfileDetailText.Sections[0].Id == "prompts", "prompts have their own first card (D464)");
+        Expect(Swoovr.Client.ProfileDetailText.LookingFor(["Long-term relationship", "Dating"], ["dating", "Marriage"]).SequenceEqual(["Long-term relationship", "Dating", "Marriage"]), "Looking for: each label once");
         Expect(Swoovr.Client.ProfileDetailText.BothLike(["Hiking"]) == "You both like hiking" && Swoovr.Client.ProfileDetailText.BothLike(["Hiking", "Travel"]) == "You both like hiking and travel"
             && Swoovr.Client.ProfileDetailText.BothLike(["Coffee", "TV", "Travel"]) == "You both like coffee, TV and travel", "wording");
+
+        // D463: free-text details. Trimmed, within their length, no control characters or contact details; shown as written.
+        var texts = all.Where(a => a.Kind == AttributeKind.Text && a.Category != "prompts").ToList();
+        Expect(texts.Select(a => a.Id).Order().SequenceEqual(new[] { "communication-boundaries", "deal-breakers", "favourite-films", "favourite-music", "favourite-tv", "ideal-first-date", "occupation" }.Order()), "the free-text details");
+        Expect(texts.All(a => a.Available && a.Max is > 0 and <= 200 && a.Options.Count == 0), "free text: a length, no options");
+        // D464 (#450): twelve prompts, free text up to 300 characters, each in sensible modes; Business prompts only there.
+        var prompts = all.Where(a => a.Category == "prompts").ToList();
+        Expect(prompts.Count == 12 && prompts.All(a => a.Kind == AttributeKind.Text && a.Available && a.Max == ProfileAttributes.PromptMax && a.Id.StartsWith("prompt-")), "the prompt catalogue");
+        Expect(ProfileAttributes.MaxPrompts == 3 && ProfileAttributes.Categories[0].Id == "prompts", "three answers; prompts first");
+        Expect(prompts.Where(a => a.Modes.Contains("business")).All(a => a.Modes.SequenceEqual(["business"]) || a.Modes.SequenceEqual(ProfileAttributes.AllModes)), "Business prompts are for Business");
+        Expect(Check("prompt-green-flag", "\"Kindness\"", "friends") == AttributeRefusal.InvalidModes && Check("prompt-green-flag", "\"Kindness\"", "dating") == AttributeRefusal.None, "a Dating prompt stays in Dating");
+        Expect(ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "prompt-advice"), "a prompt answer can be removed by staff");
+        Expect(ProfileAttributes.Find("ideal-first-date")!.Modes.SequenceEqual(["dating"]) && ProfileAttributes.Find("deal-breakers")!.Modes.SequenceEqual(["dating"]), "dating answers stay in Dating");
+        Expect(ProfileAttributes.Check("occupation", J("\"  Nurse  \""), ["friends"], out var t1, out _) == AttributeRefusal.None && t1 == "\"Nurse\"", "trimmed and stored as a string");
+        Expect(ProfileAttributes.Check("deal-breakers", J("\"Smoking\\r\\n\\r\\n\\r\\nRudeness\""), [], out var t2, out _) == AttributeRefusal.None && t2 == "\"Smoking\\n\\nRudeness\"", "line breaks kept, at most one blank line");
+        Expect(Check("occupation", JsonSerializer.Serialize(new string('a', 61))) == AttributeRefusal.InvalidValue && Check("occupation", "\"   \"") == AttributeRefusal.InvalidValue, "too long or blank");
+        Expect(Check("occupation", "\"Nurse\\u0007\"") == AttributeRefusal.InvalidValue && Check("occupation", "42") == AttributeRefusal.InvalidValue, "control characters or not text");
+        foreach (var contact in new[] { "Text me on 0412 345 678", "me@example.com", "see www.example.com", "find me @fictional_handle" })
+            Expect(Check("favourite-music", JsonSerializer.Serialize(contact)) == AttributeRefusal.ContactDetails, "contact details refused: " + contact);
+        var job = new ProfileAttributeValue { AttributeId = "occupation", Value = "\"Nurse\"", Modes = ["friends"] };
+        Expect(ProfileAttributes.Shown(job, "friends")?.Single() == "Nurse" && ProfileAttributes.Shown(job, "dating") is null, "free text shown where published");
+        var someone = Guid.NewGuid();
+        Expect(ProfileAttributes.TextSourceId(someone, "occupation") == ProfileAttributes.TextSourceId(someone, "occupation")
+            && ProfileAttributes.TextSourceId(someone, "occupation") != ProfileAttributes.TextSourceId(someone, "favourite-tv")
+            && ProfileAttributes.TextSourceId(someone, "occupation") != ProfileAttributes.TextSourceId(Guid.NewGuid(), "occupation"), "one stable review source per member and detail");
+        // D463 (#569): photo captions.
+        Expect(PhotoCaptionPolicy.Clean("  Sunset   at  the beach ") == "Sunset at the beach" && PhotoCaptionPolicy.Clean("  ") is null, "caption: one tidy line");
+        Expect(PhotoCaptionPolicy.Check(new string('a', 150)) == PictureTextError.None && PhotoCaptionPolicy.Check(new string('a', 151)) == PictureTextError.TooLong, "caption: 150 characters");
+        Expect(PhotoCaptionPolicy.Check("dm me on insta @fictional_handle") == PictureTextError.ContactDetails, "caption: no contact details");
+        // D463: content removal names exactly one free-text detail or one photo; no other field takes a target.
+        Expect(ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "occupation") && !ContentRemovalPolicy.ValidTarget("profile-detail", null, null, "smoking")
+            && !ContentRemovalPolicy.ValidTarget("profile-detail", null, null, null) && !ContentRemovalPolicy.ValidTarget("profile-detail", "dating", null, "occupation"), "profile-detail: a free-text detail only");
+        var photo = Guid.NewGuid().ToString("D");
+        Expect(ContentRemovalPolicy.ValidTarget("photo-caption", null, null, photo) && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, Guid.Empty.ToString("D"))
+            && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, "not-a-photo") && !ContentRemovalPolicy.ValidTarget("photo-caption", null, null, photo.ToUpperInvariant()), "photo-caption: one photo id");
+        Expect(!ContentRemovalPolicy.ValidTarget("about", null, null, "occupation") && !ContentRemovalPolicy.ValidTarget("message", null, Guid.NewGuid(), photo), "no target on other fields");
 
         Console.WriteLine($"PASS: profile details (#448, D457) ({checks}).");
     }

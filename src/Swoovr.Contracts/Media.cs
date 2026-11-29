@@ -7,8 +7,12 @@ namespace Swoovr.Contracts;
 /// <param name="AlbumOnly">#231: an adult photo approved for private albums only; it can't go in a mode and can only be deleted.</param>
 /// <param name="AlbumId">#231: the album it was uploaded straight into.</param>
 /// <param name="Preview">#231: the owner's own not-approved photo while it can be appealed (show blurred by default).</param>
+/// <param name="Caption">D463 (#569): the member's caption for the photo.</param>
 public sealed record MyPhotoView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt, IReadOnlyList<string> Scopes, Guid? Replaces = null,
-    bool AlbumOnly = false, Guid? AlbumId = null, string? Preview = null);
+    bool AlbumOnly = false, Guid? AlbumId = null, string? Preview = null, string? Caption = null);
+
+/// <summary>D463 (#569): a profile photo's caption; blank removes it.</summary>
+public sealed record PhotoCaptionUpdate(string? Caption);
 
 /// <summary>D293 shared library, full retained mode galleries and explicitly selected mode mains. Legacy Main is always null.</summary>
 /// #231 adds private albums (MaxAlbums each holding MaxAlbumPhotos) and whether the member is ID Verified (adult album photos).
@@ -17,7 +21,11 @@ public sealed record MyPhotosView(IReadOnlyList<MyPhotoView> Photos, Guid? Main,
 
 /// <summary>#231: a private album. Photos are library photo ids in order; Modes are the profiles it may be shared in.</summary>
 /// <param name="ContainsExplicit">Issue 431 (D389): the album holds at least one live explicit photo. Derived each time; shown to its owner.</param>
-public sealed record PhotoAlbumView(Guid Id, string Name, IReadOnlyList<Guid> Photos, IReadOnlyList<string> Modes, DateTimeOffset CreatedAt, bool ContainsExplicit = false);
+public sealed record PhotoAlbumView(Guid Id, string Name, IReadOnlyList<Guid> Photos, IReadOnlyList<string> Modes, DateTimeOffset CreatedAt, bool ContainsExplicit = false,
+    IReadOnlyList<AlbumShareView>? Shares = null);
+
+/// <summary>D470 (#653): one chat the album is shared in now (not stopped): the person's display name and when.</summary>
+public sealed record AlbumShareView(Guid Id, string Person, DateTimeOffset SharedAt, Guid ConversationId);
 
 /// <summary>#231: create an album (name 1–40 characters) allowed in the given modes.</summary>
 public sealed record PhotoAlbumCreate(string? Name, IReadOnlyList<string>? Modes);
@@ -39,7 +47,8 @@ public sealed record PhotoPlacementUpdate(string Scope, IReadOnlyList<Guid> Medi
 /// <param name="UploadedAt">Issue 475 (D399): when the photo was uploaded, for "Uploaded: {date}" in the photo viewer (date only). Set on profile photos.</param>
 /// <param name="PhotoVerifiedAt">Issue 475 (D399), reserved for photo verification (#372): the date an admin verified the member, only on PUBLIC
 /// photos that were on the profile at that time. Never on later uploads or approved explicit (album-only) photos. Always null until #372 is built.</param>
-public sealed record PhotoView(Guid Id, string Link, DateTimeOffset? UploadedAt = null, DateTimeOffset? PhotoVerifiedAt = null);
+/// <remarks>D463 (#569): Caption is shown only with a photo the viewer can already see.</remarks>
+public sealed record PhotoView(Guid Id, string Link, DateTimeOffset? UploadedAt = null, DateTimeOffset? PhotoVerifiedAt = null, string? Caption = null);
 
 /// <summary>An uncertain photo waiting for review (admins only). No image: viewing needs a recorded purpose.</summary>
 /// <param name="Purpose">Null for a profile photo; "attachment" for a photo sent in chat (#41).</param>

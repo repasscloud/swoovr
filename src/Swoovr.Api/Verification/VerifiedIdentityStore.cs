@@ -83,14 +83,8 @@ public sealed class VerifiedIdentityStore(IServiceProvider services, IdentityKey
                                       && (i.RetainUntil != null || db.Sanctions.Any(s => s.AccountId == i.AccountId && s.Kind == SanctionKind.Termination && s.LiftedAt == null))
                                 select i.AccountId).AnyAsync(cancellationToken);
         if (!terminated) return;
-        if (await db.ModerationCases.AnyAsync(c => c.SubjectAccountId == account && (c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview), cancellationToken)) return;
-        var item = new ModerationCase
-        {
-            Id = Guid.NewGuid(), SubjectAccountId = account, Status = CaseStatus.Open, Queue = CaseQueue.Admin, Priority = ReportPriority.High,
-            CreatedAt = now, UpdatedAt = now, SystemFlag = "returning-terminated-identity",
-        };
-        db.ModerationCases.Add(item);
-        Audit.Record(db, now, null, "system", "account.returning-terminated", "moderation-case", item.Id.ToString(), "identity");
+        // D465 (#373): never dropped when the member already has an open case.
+        await Moderation.ReturningMatch.FlagAsync(db, account, "identity", now, cancellationToken);
     }
 
     /// <summary>Opens a record for the `legal` role, recording who, whose and why. Null when there is none.</summary>

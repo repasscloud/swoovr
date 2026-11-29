@@ -13,7 +13,9 @@ public sealed record ReviewMediaReferences(bool Known, IReadOnlyList<Guid> Ids)
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return new(false, []);
             if (kind is "profile" or "bot" or "request" or "content-removal" or "meeting-safety" or "meetup-plan" or "text-harm-review" or "text-harm-intent") return new(true, []);
-            if (kind is not ("message" or "conversation") || !root.TryGetProperty("messages", out var messages) || messages.ValueKind != JsonValueKind.Array)
+            // D470 (PR 672 review): a shared album's evidence lists its photos under "photos".
+            var list = kind is "album-share" ? "photos" : "messages";
+            if (kind is not ("message" or "conversation" or "album-share") || !root.TryGetProperty(list, out var messages) || messages.ValueKind != JsonValueKind.Array)
                 return new(false, []);
             var ids = new HashSet<Guid>();
             foreach (var message in messages.EnumerateArray())

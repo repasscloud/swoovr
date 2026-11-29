@@ -120,6 +120,39 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         }
     }
 
+    /// <summary>
+    /// D466 (#543, #431 §4): a chat copy of one of the member's own approved album photos, added to the context (the caller saves
+    /// it with its message). Not screened again (#431: an approved album photo appears at once): the stored bytes are read back
+    /// and must hash to the approved photo's, so the copy is exactly what passed the malware, known-content and screening checks.
+    /// It is published straight away (photos/), keeps the original's screening record and inherits its rating
+    /// (<see cref="AttachmentPolicy.InheritedRating"/>): an explicit album photo is explicit in chat for good (database guard
+    /// <c>media_inherited_rating_guard</c>). Null when the original can't be read or doesn't match.
+    /// </summary>
+    public async Task<MediaItem?> CopyForChatAsync(MediaItem source, Guid album, Guid conversation, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (Store is null || source.ObjectKey is null || source.ObjectKey.StartsWith("evidence/", StringComparison.Ordinal) || source.Status != MediaStatus.Passed) return null;
+        // Fail closed where a known-content check is required and this photo never had one.
+        if (settings.RequireKnownContentCheck && !source.KnownContentChecked) return null;
+        byte[]? data;
+        try { data = await Store.GetAsync(source.ObjectKey, cancellationToken); }
+        catch (Exception exception) when (exception is IOException or HttpRequestException or TaskCanceledException) { data = null; }
+        if (data is null || !MediaPolicy.Hash(data).SequenceEqual(source.Sha256)) return null;
+        var item = new MediaItem
+        {
+            Id = Guid.NewGuid(), AccountId = source.AccountId, Status = MediaStatus.Passed, CreatedAt = now, Sha256 = source.Sha256, UploadSha256 = source.Sha256,
+            ContentType = source.ContentType, Width = source.Width, Height = source.Height, Bytes = data.Length,
+            Purpose = AttachmentPolicy.Purpose, ConversationId = conversation, ContentRating = AttachmentPolicy.InheritedRating(source),
+            ScreenedAt = source.ScreenedAt ?? now, Screener = source.Screener, PolicyVersion = source.PolicyVersion, KnownContentChecked = source.KnownContentChecked,
+            SourceMediaId = source.Id, SourceAlbumId = album,
+        };
+        item.ObjectKey = MediaKeys.Photo(item.Id);
+        await Store.PutAsync(item.ObjectKey, data, item.ContentType, cancellationToken);
+        db.MediaItems.Add(item);
+        Audit.Record(db, now, source.AccountId, "account", "media.uploaded", "media", item.Id.ToString(), "album-share");
+        Audit.Record(db, now, null, "system", "media.passed", "media", item.Id.ToString(), item.ContentRating == ContentRating.Explicit ? "album-copy-explicit" : "album-copy");
+        return item;
+    }
+
     /// <summary>Queue only after an enclosing upload transaction commits, so the worker can see its row.</summary>
     public void ScheduleScreening(Guid id) => queue.Enqueue(id);
 

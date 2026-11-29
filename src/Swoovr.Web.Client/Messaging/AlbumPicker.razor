@@ -1,0 +1,70 @@
+@* D466 (issue 543, issue 431 sections 4-5): choose one photo from one of your own albums to send in this chat. Only albums
+   shared in a mode you're connected in are listed. An approved album photo isn't checked again and appears at once. Adult
+   photos can be chosen only when this person may receive them now; the API decides again on Send and on every view. *@
+@inject MemberClient Members
+<div class="stack library-picker" data-album-picker>
+    @if (albums is null) { <p class="field-help" role="status">Loading your albums…</p> }
+    else if (albums.Count == 0) { <p class="field-help" data-album-empty>None of your albums is shared in a mode you're connected in. Choose an album's modes in <a href="/me/photos">Your photos</a>.</p> }
+    else
+    {
+        @foreach (var album in albums)
+        {
+            var shown = PhotosOf(album.Id);
+            <fieldset class="album-pick" data-album-option="@album.Id">
+                <legend class="album-pick-name">@album.Name</legend>
+                @* D470: the whole album, as it is now (photos added later aren't shared); the owner can stop it later. *@
+                @if (album.SharedHere is not null) { <p class="field-help" data-album-shared-here>Shared in this chat. Stop sharing from its card or the album page.</p> }
+                else if (shown.Any(p => !p.AlbumOnly) || (shown.Count > 0 && album.ExplicitAccepted)) { <p class="album-pick-share"><button type="button" class="button button-secondary" disabled="@Busy" @onclick="() => Share.InvokeAsync(album.Id)" data-album-share-button="@album.Id">Share this album</button></p> }
+                @if (shown.Count == 0) { <p class="field-help">No approved photos in this album.</p> }
+                else
+                {
+                    @if (!album.ExplicitAccepted && shown.Any(p => p.AlbumOnly)) { <p class="field-help" data-album-explicit-off>@PhotoText.Refusal("explicit-not-accepted") Adult photos in this album can't be sent here.</p> }
+                    <div class="library-grid">
+                        @foreach (var p in shown)
+                        {
+                            var off = p.AlbumOnly && !album.ExplicitAccepted;
+                            <label class="@ChoiceClass(album.Id, p.Id, off)" data-album-photo="@p.Id" data-album-photo-explicit="@(p.AlbumOnly ? "true" : "false")">
+                                <input type="radio" class="visually-hidden" name="album-photo" value="@p.Id" checked="@Chosen(album.Id, p.Id)" disabled="@off" @onchange="() => chosen = (album.Id, p.Id)" />
+                                <img src="@PhotoText.Web(p.Link!)" alt="@(p.AlbumOnly ? "Your adult photo" : "Your photo") from @album.Name" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard />
+                                @if (p.AlbumOnly) { <span class="ph-explicit library-tag">Explicit</span> }
+                            </label>
+                        }
+                    </div>
+                }
+            </fieldset>
+        }
+    }
+    <p class="field-help">Approved album photos appear at once. Sharing an album shares the photos in it now. Adult photos open blurred, and only for people who've chosen to receive them.</p>
+    <div class="dialog-actions">
+        <button type="button" class="button button-secondary" @onclick="() => Cancel.InvokeAsync()">Cancel</button>
+        <button type="button" class="button" disabled="@(Busy || chosen is null)" @onclick="() => Send.InvokeAsync(chosen!.Value)" data-album-send>Send photo</button>
+    </div>
+    <p role="status" aria-live="polite" class="field-help" data-album-status>@Message</p>
+</div>
+@code {
+    [Parameter, EditorRequired] public Guid ConversationId { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string? Message { get; set; }
+    [Parameter] public EventCallback<(Guid Album, Guid Photo)> Send { get; set; }
+    [Parameter] public EventCallback<Guid> Share { get; set; }
+    [Parameter] public EventCallback Cancel { get; set; }
+    private List<ChatAlbumOption>? albums;
+    private MyPhotosView? mine;
+    private (Guid Album, Guid Photo)? chosen;
+
+    private string ChoiceClass(Guid album, Guid photo, bool off) => "library-choice" + (Chosen(album, photo) ? " is-on" : "") + (off ? " is-off" : "");
+
+    private bool Chosen(Guid album, Guid photo) => chosen is { } c && c.Album == album && c.Photo == photo;
+
+    private List<MyPhotoView> PhotosOf(Guid album) =>
+        (mine?.Albums?.FirstOrDefault(a => a.Id == album)?.Photos ?? []).Select(id => mine!.Photos.FirstOrDefault(p => p.Id == id))
+            .Where(p => p is { State: "approved", Link: not null }).Select(p => p!).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var options = Members.ChatAlbumsAsync(ConversationId);
+        var photos = Members.PhotosAsync();
+        mine = (await photos).Value;
+        albums = (await options).Value ?? [];
+    }
+}

@@ -105,6 +105,17 @@ public sealed class TextHarmProcessor(SwoovrDbContext db,EvidenceKeys keys,Evide
             return intent.SourceId==intent.AccountId&&intent.ModeId is null&&await db.MemberProfiles.AnyAsync(p=>p.AccountId==intent.AccountId&&p.PictureTextRevision==intent.Revision&&p.PictureText==text,token)?new(null):null;
         if(intent.Source==TextHarmSource.ModeAbout)
             return intent.SourceId==intent.AccountId&&intent.ModeId is not null&&await db.MemberModes.AnyAsync(m=>m.AccountId==intent.AccountId&&m.ModeId==intent.ModeId&&m.TextRevision==intent.Revision&&m.About==text,token)?new(null):null;
+        // D463 (#448): a free-text profile detail, while the member still has this text in it (any mode or none).
+        if(intent.Source==TextHarmSource.ProfileDetail)
+        {
+            if(intent.ModeId is not null)return null;
+            var value=await db.ProfileAttributeValues.AsNoTracking().SingleOrDefaultAsync(v=>v.AccountId==intent.AccountId&&v.TextRevision==intent.Revision,token);
+            return value is not null&&ProfileAttributes.TextSourceId(intent.AccountId,value.AttributeId)==intent.SourceId&&ProfileAttributes.TextOf(value.Value)==text?new(null):null;
+        }
+        // D463 (#569): a photo's caption, while the photo is still theirs and has this caption.
+        if(intent.Source==TextHarmSource.PhotoCaption)
+            return intent.ModeId is null&&await db.MediaItems.AnyAsync(i=>i.Id==intent.SourceId&&i.AccountId==intent.AccountId&&i.RemovedAt==null
+                &&i.CaptionRevision==intent.Revision&&i.Caption==text,token)?new(null):null;
         // Issue 586 (D444): a meet-up's place, while the plan still shows it. No message history: a place isn't a message.
         if(intent.Source==TextHarmSource.MeetupVenue)
         {

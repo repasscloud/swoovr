@@ -949,6 +949,7 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 /* D452 (issue 530): Photo Identified, the photo holding the code beside the profile photos it's compared with. */
 .photo-identified-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
 .photo-identified { display: grid; gap: 14px; }
+.photo-identified-notes { margin: 0 0 16px; padding-left: 18px; display: grid; gap: 6px; color: var(--muted); }
 .photo-identified-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
 .photo-identified-head h2 { margin: 0; font-size: 1.0625rem; }
 .photo-identified-expect { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 0; }

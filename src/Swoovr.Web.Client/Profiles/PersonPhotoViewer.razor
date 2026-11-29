@@ -21,6 +21,8 @@
                 <h2 id="person-viewer-title" tabindex="-1" @ref="heading" data-person-viewer-title>@Label</h2>
                 <button type="button" class="ph-close" @onclick="CloseAsync" aria-label="Close" data-person-viewer-close>×</button>
             </div>
+            @* D463: the member's caption, shown only with a photo the viewer can already see. *@
+            @if (Current.Photo.Caption is { Length: > 0 } caption) { <p class="person-viewer-caption" data-person-viewer-caption>@caption</p> }
             @* Issue 475 (D399): the upload date (no time) on every photo, the main one included, in place of the mode. *@
             @if (Current.Photo.UploadedAt is { } uploaded) { <p class="field-help" data-person-viewer-uploaded>Uploaded: @PhotoText.Day(uploaded)</p> }
             @* Reserved for photo verification (issue 372): only public photos on the profile when an admin verified the member. *@

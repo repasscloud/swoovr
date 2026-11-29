@@ -98,7 +98,10 @@ let checks = 0; const pass = () => checks++;
    assert.ok(withdraw < dialogWidth * 0.5, `Withdraw is compact (${withdraw} of ${dialogWidth})`); pass();
    assert.equal(await page.locator('[data-connect-mode=friends] .chip').count(), (await page.locator('[data-connect-mode]').count()) > 1 ? 1 : 0, 'the mode is named only when there is a choice'); pass();
    await page.keyboard.press('Escape'); await page.waitForSelector('[data-member-dialog=connect]', { state: 'detached' });
-   assert.ok((await page.locator('[data-connect-summary]').innerText()).includes('Request sent in Friends')); pass();
+   // Issue 638 (D462): no separate status line; the button says where the two stand.
+   assert.equal((await page.locator('[data-open-connect]').innerText()).trim(), 'Request sent'); pass();
+   assert.equal(await page.getAttribute('[data-open-connect]', 'data-connect-summary'), 'sent'); pass();
+   assert.equal(await page.locator('.person-standing, [data-standing]').count(), 0, 'no "Connected in …" line'); pass();
    // Codex (PR 463): when Message fails (the connection ended meanwhile), the reason shows beside the button.
    const received = (await call(a, '/api/requests?box=received')).body.items.find(r => r.mode === 'friends');
    assert.equal((await call(a, `/api/requests/${received.id}/accept`, { method: 'POST' })).status, 200);
@@ -146,7 +149,9 @@ let checks = 0; const pass = () => checks++;
     const facts = await page.locator('[data-person-facts]').innerText();
     assert.ok(facts.includes('Woman') && facts.includes('xe/xem'), facts); pass();
     assert.match(await page.locator('[data-person-age]').innerText(), /^, 3\d$/); pass();
-    assert.deepEqual(await page.locator(`[data-person-details] [data-person-mode=${mode}] .chip.is-on`).allInnerTexts(), chips(mode).map(c => c.label)); pass();
+    // Issue 638: the viewed mode's "Looking for" sits in the hero, once.
+    assert.deepEqual(await page.locator(`[data-person-looking-for=${mode}] .chip.is-on`).allInnerTexts(), chips(mode).map(c => c.label)); pass();
+    assert.equal(await page.locator(`[data-person-details] [data-person-mode=${mode}] .chip`).count(), 0, 'not repeated below'); pass();
     // Issue 568: orientation sits in The basics, still Dating's only (D175).
     assert.equal(await page.locator('[data-person-basics] [data-basic=orientation]').count(), mode === 'dating' ? 1 : 0); pass();
     // D436: the badges beside the name, not at the far right; the page says when the profile last changed.
@@ -163,7 +168,9 @@ let checks = 0; const pass = () => checks++;
      const [lead, other] = await page.locator('[data-person-photos] img').evaluateAll(images => images.map(i => i.getBoundingClientRect().width));
      assert.ok(lead > other * 2, 'the lead photo leads the gallery'); pass();
     }
-    if (width === 1280) { const [gallery, details] = await page.evaluate(() => ['[data-person-layout] > :first-child', '[data-person-details]'].map(q => document.querySelector(q).getBoundingClientRect())); assert.ok(details.left >= gallery.right, 'details sit beside the gallery on desktop'); pass(); }
+    // Issue 638: the header sits beside the gallery on desktop; the cards use the full width below the hero.
+    if (width === 1280) { const [gallery, head, more] = await page.evaluate(() => ['[data-person-layout] > :first-child', '[data-person-head]', '[data-person-layout]'].map(q => document.querySelector(q).getBoundingClientRect())); assert.ok(head.left >= gallery.right, 'the header sits beside the gallery on desktop'); pass();
+     if (await page.locator('[data-person-more]').count()) { const cards = await page.locator('[data-person-more]').boundingBox(); assert.ok(cards.y >= more.bottom - 1 && cards.width > more.width * 0.95, 'cards below the hero, full width'); pass(); } }
     if (output) await page.screenshot({ path: `${output}/layout-${mode}-${width}.png`, fullPage: true });
    }
    // PR 582 review: "Profile updated" follows only what the viewer can see. A core About no shown mode shares never moves
@@ -291,6 +298,50 @@ let checks = 0; const pass = () => checks++;
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'viewer at 390 does not overflow'); pass();
    if (output) await page.screenshot({ path: `${output}/person-photo-viewer-390.png` });
    await page.keyboard.press('Escape'); await page.setViewportSize({ width: 1280, height: 900 });
+   // ---- Issue 638 (D462): at most four slots under the main photo; from five photos the fourth is "+N more".
+   const more = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+   for (const [i, media] of more.entries()) {
+    const jpeg = await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 638 + i }), hash = crypto.createHash('sha256').update(jpeg).digest('hex');
+    await fs.writeFile(path.join(process.env.Media__Local__Path, 'photos', media.replaceAll('-', '')), jpeg, { mode: 0o600 });
+    await sql(`INSERT INTO media_items(id,account_id,status,object_key,sha256,upload_sha256,content_type,width,height,bytes,created_at,screen_attempts,known_content_checked,screener,screened_at) VALUES('${media}','${account}','Passed','photos/${media.replaceAll('-','')}',decode('${hash}','hex'),decode('${hash}','hex'),'image/jpeg',640,480,${jpeg.length},now()-interval '2 hours',1,false,'synthetic-fixture',now())`);
+   }
+   // Some published details in Friends, so the cards show (fictional values: the first option of each detail).
+   for (const detail of (await call(a, '/api/profile-attributes')).body.details.filter(d => d.modes.includes('friends'))) {
+    const value = { measure: 175, boolean: true, multi: detail.options.slice(0, Math.min(3, detail.maxChoices)).map(o => o.id) }[detail.kind] ?? detail.options[0]?.id;
+    if (value !== undefined) assert.equal((await call(a, `/api/me/profile-attributes/${detail.id}`, { method: 'PUT', body: { value, modes: ['friends'] } })).status, 200, detail.id);
+   }
+   for (const [count, label] of [[5, '+1 more'], [6, '+2 more']]) {
+    assert.equal((await call(a, '/api/me/photos/placement', { method: 'PUT', body: { scope: 'friends', mediaIds: [...ids, ...more].slice(0, count), mainMediaId: ids[0] } })).status, 200);
+    await page.goto(`${web}/people/${id}?mode=friends`); await page.waitForSelector('[data-person=ready] [data-person-photo-more]', { timeout: 20000 });
+    assert.equal(await page.getAttribute('[data-person-photos]', 'data-person-photos'), String(count)); pass();
+    assert.equal(await page.getAttribute('[data-person-thumbs]', 'data-person-thumbs'), '4', 'four slots, no more'); pass();
+    assert.equal(await page.locator('[data-person-photo-open]').count(), 5, 'main photo, three thumbnails, the +N slot'); pass();
+    const tile = page.locator('[data-person-photo-more]');
+    assert.equal((await tile.innerText()).trim(), label); pass();
+    assert.equal(await tile.getAttribute('aria-label'), count === 5 ? 'View 1 additional photo' : 'View 2 additional photos'); pass();
+    const slots = await page.locator('[data-person-thumbs] > *').evaluateAll(es => es.map(e => e.getBoundingClientRect()).map(r => [Math.round(r.top), Math.round(r.width), Math.round(r.height)]));
+    assert.ok(slots.every(([top, w, h]) => top === slots[0][0] && Math.abs(w - slots[0][1]) <= 1 && Math.abs(h - w) <= 1), 'one row of equal square slots: ' + JSON.stringify(slots)); pass();
+    const shown = await page.locator('[data-person-photos] img').evaluateAll(images => images.map(i => i.getAttribute('src')));
+    assert.equal(new Set(shown).size, shown.length, 'no photo shown twice, the main photo once'); pass();
+    await tile.click(); await page.waitForSelector('[data-person-photo-viewer]');
+    assert.equal(await title(), `5 of ${count}`, 'opens at the first photo not in the row'); pass();
+    if (count === 6) { await page.keyboard.press('ArrowRight'); assert.equal(await title(), '6 of 6'); pass(); }
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => document.activeElement?.hasAttribute('data-person-photo-more')); pass();
+   }
+   // The main photo steps in place (wrapping); its button still opens the viewer at the photo it shows.
+   await page.click('[data-person-lead-next]'); assert.equal((await page.innerText('[data-person-lead-count]')).trim(), '2 of 6'); pass();
+   await page.click('[data-person-lead-prev]'); await page.click('[data-person-lead-prev]'); assert.equal((await page.innerText('[data-person-lead-count]')).trim(), '6 of 6'); pass();
+   await page.click('[data-person-photo-open="0"]'); await page.waitForSelector('[data-person-photo-viewer]'); assert.equal(await title(), '6 of 6'); pass();
+   await page.keyboard.press('Escape'); await page.waitForFunction(() => document.activeElement?.getAttribute('data-person-photo-open') === '0'); pass();
+   assert.equal((await call(a, '/api/me/modes/friends', { method: 'PUT', body: { enabled: true, visible: true, intentions: chips('friends').map(c => c.id), about: 'Fictional words for Friends: coffee walks, live music and weekend markets.' } })).status, 200);
+   for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 }); await page.goto(`${web}/people/${id}?mode=friends`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 }); await page.waitForSelector('[data-person-more]');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow at ' + width); pass();
+    if (width === 1440) assert.ok(await page.locator('[data-person-section]').count() >= 5, 'several category cards'); pass();
+    assert.ok(await page.isVisible('[data-person-head] .person-about'), 'About me in the hero'); pass();
+    if (output) { await page.screenshot({ path: `${output}/person-638-${width}.png`, fullPage: true }); await page.screenshot({ path: `${output}/person-638-${width}-viewport.png` }); }
+   }
+   await page.setViewportSize({ width: 1280, height: 900 });
    // Explore cards carry the same guard.
    await page.goto(`${web}/explore?mode=friends`); await page.waitForSelector('[data-tile-photo]', { timeout: 20000 });
    assert.ok(await guarded('[data-tile-photo]'), 'Explore card photos guarded'); pass();

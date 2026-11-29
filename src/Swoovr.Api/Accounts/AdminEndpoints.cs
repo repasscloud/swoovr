@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Verification;
 using Swoovr.Contracts;
 using Swoovr.Domain;
 using static Swoovr.Api.Accounts.AccountEndpoints;
@@ -29,8 +30,11 @@ public static class AdminEndpoints
             // Issue 440: the waiting date of birth reviews, for the navigation and overview of those who may open the queue.
             var dobReviews = administration ? await accounts.Db!.DobReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             var escalations = administration ? await EscalationEndpoints.VisibleTo(accounts.Db!, current.Account.Id).CountAsync(e => e.ResolvedAt == null, token) : (int?)null;
+            // D461 (#643): Photo Verified requests this staff member can decide, for the navigation and the overview.
+            var photoVerified = administration || support ? (await PhotoVerificationEndpoints.SummaryAsync(accounts.Db!, current.Account.Id, token)).Waiting : (int?)null;
             return business || administration || support || legal
-                ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations)) : Results.Forbid();
+                ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
+                    photoVerified)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>

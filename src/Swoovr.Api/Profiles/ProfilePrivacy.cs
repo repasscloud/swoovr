@@ -48,8 +48,10 @@ public static class ProfilePrivacy
         var limit = (await Media.MediaEndpoints.LimitsAsync(db, [account], now, cancellationToken)).GetValueOrDefault(account, MediaPolicy.ModeLimit(PlanTier.Free));
         var photos = (await (from p in db.MediaPlacements join i in db.MediaItems on p.MediaId equals i.Id
                              where p.AccountId == account && p.Scope != MediaPolicy.Main && i.Status == MediaStatus.Passed && i.RemovedAt == null && !i.AlbumOnly
-                             orderby p.Position select new { p.Scope, i.Id, i.Sha256, p.IsMain }).ToListAsync(cancellationToken))
-            .GroupBy(p => p.Scope).ToDictionary(g => g.Key, g => g.Take(limit).Select(p => new { p.Id, Sha256 = Convert.ToHexStringLower(p.Sha256), p.IsMain }).ToList());
+                             orderby p.Position select new { p.Scope, i.Id, i.Sha256, p.IsMain, i.Caption }).ToListAsync(cancellationToken))
+            // D463 (PR 649 review): each photo's caption too, so a caption-only change is a new version and a reported caption
+            // stays recoverable after it's edited or cleared.
+            .GroupBy(p => p.Scope).ToDictionary(g => g.Key, g => g.Take(limit).Select(p => new { p.Id, Sha256 = Convert.ToHexStringLower(p.Sha256), p.IsMain, p.Caption }).ToList());
         var snapshots = new List<(string Mode, object Content)>
             // Issue 389 (D382): the text picture is public too; without one the snapshot keeps its earlier shape (and hash).
             { (ProfileVersions.Core, profile.PictureText is null ? (object)new { profile.DisplayName, profile.About } : new { profile.DisplayName, profile.About, profile.PictureText }) };
