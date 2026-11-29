@@ -98,12 +98,12 @@ public static class ProfileAttributeEndpoints
     /// category in catalogue order. One query for the member, whatever the number of modes.
     /// </summary>
     public static async Task<Dictionary<string, IReadOnlyList<ProfileDetailView>>> PublishedAsync(SwoovrDbContext db, Guid account, IReadOnlyCollection<string> modes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? units = null)
     {
         var values = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == account && v.Modes.Count > 0).ToListAsync(cancellationToken);
         var order = ProfileAttributes.All.Select((a, i) => (a.Id, i)).ToDictionary(x => x.Id, x => x.i);
         return modes.ToDictionary(m => m, m => (IReadOnlyList<ProfileDetailView>)values
-            .Select(v => (Value: v, Labels: ProfileAttributes.Shown(v, m))).Where(x => x.Labels is not null)
+            .Select(v => (Value: v, Labels: ProfileAttributes.Shown(v, m, units))).Where(x => x.Labels is not null)
             .OrderBy(x => order.GetValueOrDefault(x.Value.AttributeId, int.MaxValue))
             .Select(x => { var d = ProfileAttributes.Find(x.Value.AttributeId)!; return new ProfileDetailView(d.Id, d.Category, d.Label, x.Labels!, ProfileAttributes.Categories.First(c => c.Id == d.Category).Label); }).ToList());
     }

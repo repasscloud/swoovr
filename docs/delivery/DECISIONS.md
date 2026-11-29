@@ -2081,3 +2081,14 @@ Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions
 - **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The editor says "Answer up to 3" and disables the rest once three are answered.
 - **On profiles:** prompts appear with the other details, question and answer, in catalogue order. They are never used for discovery, ranking or scores.
 - **Migration** `ProfilePromptRemoval` adds the prompt ids to `content_removal_guard()`'s list of free-text details. Down restores the D463 guard.
+
+### D468 — Metric or imperial measurements (#644, 29 November 2026)
+
+[#644](https://github.com/repasscloud/swoovr/issues/644), from the owner: a setting for metric or imperial, with metric (kg, cm) as the default. Each member records and reads in their own units, and the system converts.
+- **Setting:** **Measurements** in Account settings: *Metric (cm)* or *Imperial (ft and in)*. It is stored on the account (`member_profiles.units`, default `metric`), so every device agrees. `PUT /api/me/units`, audited as a change with the unit only.
+- **What it covers today:** height, the only measured detail members can publish. Weight is a sensitive detail and stays unavailable (D457); it will follow the same rule when it is reviewed.
+- **Storage:** values are always stored as whole centimetres and never change with the setting.
+  - Profiles show each viewer heights in their own units ("178 cm" or "5′10″").
+  - Moderation snapshots and the export keep both units.
+- **Entering it:** an imperial member enters feet and inches, rounded to the nearest whole centimetre. Every feet-and-inches value in the allowed range (120–230 cm) round-trips exactly. A metric member enters centimetres, with feet and inches shown alongside as before.
+- **Migration** `MemberUnits`.

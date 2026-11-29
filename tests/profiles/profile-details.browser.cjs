@@ -60,7 +60,13 @@ const ADELAIDE = 2078025;
     const view = async (who, mode) => (await call(tk[who], `/api/profiles/${pid.ana}?mode=${mode}`)).body;
     const detailsIn = (profile, mode) => profile.modes.find(m => m.id === mode)?.details ?? [];
     const friends = await view('ben', 'friends');
-    assert.deepEqual(detailsIn(friends, 'friends').map(d => [d.id, d.values.join('|')]), [['height', '172 cm (5′8″)'], ['interests', 'Hiking|Travel']], 'Friends: only what is published there'); pass();
+    assert.deepEqual(detailsIn(friends, 'friends').map(d => [d.id, d.values.join('|')]), [['height', '172 cm'], ['interests', 'Hiking|Travel']], 'Friends: only what is published there, in metric for Ben'); pass();
+    // D468 (#644): each viewer reads heights in their own units; the stored value never changes.
+    assert.deepEqual(code(await call(tk.ben, '/api/me/units', { method: 'PUT', body: { units: 'feet' } })), [400, 'invalid-profile']); pass();
+    assert.equal((await call(tk.ben, '/api/me/units', { method: 'PUT', body: { units: 'imperial' } })).body.units, 'imperial'); pass();
+    assert.equal(detailsIn(await view('ben', 'friends'), 'friends').find(d => d.id === 'height').values[0], '5′8″', 'imperial for Ben'); pass();
+    assert.equal(await sql(`SELECT value::text FROM profile_attribute_values WHERE account_id = '${id.ana}' AND attribute_id = 'height'`), '172', 'stored metric'); pass();
+    assert.equal((await call(tk.ben, '/api/me/units', { method: 'PUT', body: { units: 'metric' } })).status, 200);
     const dating = await view('ben', 'dating');
     assert.deepEqual(detailsIn(dating, 'dating').map(d => d.id), ['relationship-status', 'interests'], 'Dating: its own'); pass();
     // Issue 452 (D459): "You both like…" only once Ben publishes his own interests in that mode.
@@ -178,7 +184,7 @@ const ADELAIDE = 2078025;
     // Issue 638 (D462): height is a key fact beside the name; each other detail once, in its card; interests are chips.
     const shown = await page.locator('dl [data-person-detail]').evaluateAll(es => es.map(e => [e.dataset.personDetail, e.querySelector('dd').textContent]));
     assert.deepEqual(shown, [['relationship-status', 'Single'], ['alcohol', 'Socially']], 'published details, in card order, once each: ' + JSON.stringify(shown)); pass();
-    assert.equal((await page.textContent('[data-person-basics] [data-basic=height] dd')).trim(), '183 cm (6′0″)'); pass();
+    assert.equal((await page.textContent('[data-person-basics] [data-basic=height] dd')).trim(), '183 cm', 'a metric viewer reads centimetres (D468)'); pass();
     // At 390 px each card folds behind its heading, the first two open; the third opens on a tap.
     assert.deepEqual(await page.locator('[data-section-toggle]').evaluateAll(es => es.map(e => e.dataset.sectionToggle + ':' + e.getAttribute('aria-expanded'))),
       ['relationships:true', 'lifestyle:true', 'interests:false', 'modes:false'], 'the shown modes card last'); pass();

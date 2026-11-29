@@ -2,6 +2,13 @@ using System.Text.Json;
 
 namespace Swoovr.Domain;
 
+/// <summary>D468 (#644): a member's measurement units. Values are always stored metric; each viewer reads their own.</summary>
+public static class MeasurementUnits
+{
+    public const string Metric = "metric", Imperial = "imperial";
+    public static bool Valid(string? units) => units is Metric or Imperial;
+}
+
 /// <summary>How an attribute's value is shaped.</summary>
 /// <summary>How an attribute's value is shaped. Text (D463) is a short free-text answer, screened like About me.</summary>
 public enum AttributeKind { Single, Multi, Boolean, Measure, Text }
@@ -282,7 +289,7 @@ public static class ProfileAttributes
     /// The labels a viewer reads for one published value, or null when it isn't shown: unknown, unavailable (a sensitive or
     /// retired detail), not published in this mode, or not valid for it. "Prefer not to say" is shown as the member chose it.
     /// </summary>
-    public static IReadOnlyList<string>? Shown(ProfileAttributeValue value, string mode)
+    public static IReadOnlyList<string>? Shown(ProfileAttributeValue value, string mode, string? units = null)
     {
         var definition = Find(value.AttributeId);
         if (definition is null || !definition.Available || !definition.Modes.Contains(mode) || !value.Modes.Contains(mode)) return null;
@@ -290,7 +297,8 @@ public static class ProfileAttributes
         {
             case AttributeKind.Boolean: return value.Value == "true" ? ["Yes"] : value.Value == "false" ? ["No"] : null;
             case AttributeKind.Measure:
-                return int.TryParse(value.Value, out var n) ? [definition.Unit == "cm" ? Height(n) : $"{n} {definition.Unit}"] : null;
+                // D468: in the viewer's units; with none given (moderation snapshots), both.
+                return int.TryParse(value.Value, out var n) ? [definition.Unit == "cm" ? Height(n, units) : $"{n} {definition.Unit}"] : null;
             case AttributeKind.Text: return TextOf(value.Value) is { Length: > 0 } text ? [text] : null;
             default:
                 var labels = OptionIds(value.Value).Select(id => definition.Options.FirstOrDefault(o => o.Id == id)?.Label).Where(l => l is not null).Select(l => l!).ToList();
@@ -312,9 +320,17 @@ public static class ProfileAttributes
     }
 
     /// <summary>"178 cm (5′10″)": both units from the canonical centimetres.</summary>
-    public static string Height(int centimetres)
+    public static string Height(int centimetres, string? units = null)
     {
         var inches = (int)Math.Round(centimetres / 2.54);
-        return $"{centimetres} cm ({inches / 12}′{inches % 12}″)";
+        return units switch
+        {
+            MeasurementUnits.Metric => $"{centimetres} cm",
+            MeasurementUnits.Imperial => $"{inches / 12}′{inches % 12}″",
+            _ => $"{centimetres} cm ({inches / 12}′{inches % 12}″)",
+        };
     }
+
+    /// <summary>D468: feet and inches entered by an imperial member, as the stored whole centimetres.</summary>
+    public static int Centimetres(int feet, int inches) => (int)Math.Round((feet * 12 + inches) * 2.54);
 }

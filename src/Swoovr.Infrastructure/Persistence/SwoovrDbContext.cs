@@ -661,6 +661,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         });
         model.Entity<MemberProfile>(profile =>
         {
+            // D468 (#644): existing members read metric, as before.
+            profile.Property(p => p.Units).HasMaxLength(8).HasDefaultValue(MeasurementUnits.Metric);
             profile.HasKey(p => p.AccountId);
             profile.HasOne<Account>().WithOne().HasForeignKey<MemberProfile>(p => p.AccountId).OnDelete(DeleteBehavior.Cascade);
             profile.HasIndex(p => p.FounderPlace).IsUnique().HasFilter("founder_place IS NOT NULL");

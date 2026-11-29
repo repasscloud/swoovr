@@ -76,6 +76,19 @@
                                                   @oninput="e => drafts[d.Id] = e.Value as string" @onchange="e => TextAsync(d, e.Value as string)" data-detail-text="@d.Id">@written</textarea>
                                     </div>
                                     break;
+                                case "measure" when d.Unit == "cm" && Units == "imperial":
+                                    @* D468: an imperial member enters feet and inches; the API still stores whole centimetres. *@
+                                    var (feet, inch) = current?.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(current.Value.GetInt32()) : (0, 0);
+                                    <fieldset class="profile-detail-imperial" data-detail-feet-inches="@d.Id">
+                                        <legend>@d.Label</legend>
+                                        <div class="field"><label for="@($"detail-{d.Id}-ft")">Feet</label>
+                                            <input id="@($"detail-{d.Id}-ft")" type="number" inputmode="numeric" min="3" max="7" step="1" disabled="@busy" value="@(feet > 0 ? feet.ToString() : "")"
+                                                   @onchange="e => ImperialAsync(d, e.Value as string, null)" data-detail-feet="@d.Id" /></div>
+                                        <div class="field"><label for="@($"detail-{d.Id}-in")">Inches</label>
+                                            <input id="@($"detail-{d.Id}-in")" type="number" inputmode="numeric" min="0" max="11" step="1" disabled="@busy" value="@(feet > 0 ? inch.ToString() : "")"
+                                                   @onchange="e => ImperialAsync(d, null, e.Value as string)" data-detail-inches="@d.Id" /></div>
+                                    </fieldset>
+                                    break;
                                 default:
                                     <div class="field">
                                         <label for="@($"detail-{d.Id}")">@d.Label (@d.Unit)</label>
@@ -142,6 +155,15 @@
         string.IsNullOrEmpty(option) ? RemoveAsync(d) : SaveAsync(d, JsonSerializer.SerializeToElement(option));
     private Task BooleanAsync(ProfileDetailDefinition d, string? value) =>
         value is "true" or "false" ? SaveAsync(d, JsonSerializer.SerializeToElement(value == "true")) : RemoveAsync(d);
+    /// <summary>D468: "metric" or "imperial", from the member's settings.</summary>
+    [Parameter] public string Units { get; set; } = "metric";
+    private Task ImperialAsync(ProfileDetailDefinition d, string? feetText, string? inchText)
+    {
+        var (feet, inch) = values.GetValueOrDefault(d.Id) is { } v && v.Value.ValueKind == JsonValueKind.Number ? ProfileDetailText.FeetInches(v.Value.GetInt32()) : (0, 0);
+        if (feetText is not null) { if (string.IsNullOrWhiteSpace(feetText)) return RemoveAsync(d); if (!int.TryParse(feetText, out feet)) return Fail("Use whole feet."); }
+        if (inchText is not null) { if (!int.TryParse(string.IsNullOrWhiteSpace(inchText) ? "0" : inchText, out inch) || inch is < 0 or > 11) return Fail("Use 0 to 11 inches."); }
+        return feet <= 0 ? Fail("Enter your height in feet first.") : SaveAsync(d, JsonSerializer.SerializeToElement(ProfileDetailText.Centimetres(feet, inch)));
+    }
     private Task MeasureAsync(ProfileDetailDefinition d, string? text) =>
         string.IsNullOrWhiteSpace(text) ? RemoveAsync(d) : int.TryParse(text, out var n) ? SaveAsync(d, JsonSerializer.SerializeToElement(n)) : Fail("Use a whole number.");
     private Task ToggleAsync(ProfileDetailDefinition d, List<string> picked, string option)

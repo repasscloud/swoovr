@@ -5341,6 +5341,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("text_revision");
 
+                    b.Property<string>("Units")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasDefaultValue("metric")
+                        .HasColumnName("units");
+
                     b.HasKey("AccountId")
                         .HasName("pk_member_profiles");
 
