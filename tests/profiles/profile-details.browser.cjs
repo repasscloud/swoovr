@@ -107,6 +107,11 @@ const ADELAIDE = 2078025;
       ["The best advice I've been given…", 'Fictional: be kinder']], 'question and answer, in catalogue order'); pass();
     assert.equal((await call(tk.ben, '/api/me/profile-attributes/prompt-weekend', { method: 'DELETE' })).status, 200);
     assert.equal((await put('ben', 'prompt-debate', 'Fictional pineapple pizza', ['friends'])).status, 200, 'room again after removing one'); pass();
+    // PR 662 review: two new answers sent at once with room for one: exactly one is kept.
+    assert.equal((await call(tk.ben, '/api/me/profile-attributes/prompt-advice', { method: 'DELETE' })).status, 200);
+    const racing = await Promise.all([put('ben', 'prompt-learning', 'Fictional pottery', ['friends']), put('ben', 'prompt-pleasures', 'Fictional tea', ['friends'])]);
+    assert.deepEqual(racing.map(r => r.status).sort(), [200, 409], 'one saved, one refused: ' + racing.map(r => r.status)); pass();
+    assert.equal(await sql(`SELECT count(*) FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id LIKE 'prompt-%'`), '3', 'still three answers'); pass();
     // D463 (#569): captions are validated before anything else and only for the member's own photos.
     const caption = (photo, text) => call(tk.ben, `/api/me/photos/${photo}/caption`, { method: 'PUT', body: { caption: text } });
     assert.deepEqual(code(await caption(crypto.randomUUID(), 'see www.example.com')), [400, 'profile-text-contact']); pass();

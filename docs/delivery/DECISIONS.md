@@ -2064,6 +2064,7 @@ Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions
 - With no open case, behaviour is unchanged: a new case with the same flag, now also carrying its signal.
 - Migration `ReturningMatchSignals`: `moderation_cases.match_signals text[]`, default empty, backfilled from existing returning-member flags.
 - Still nothing automatic: no ban, block, score or hidden ranking. Weaker signals (similar names, device or network data) are not used.
+- **Racing a close (PR 650 review):** joining an open case is one conditional update that applies only while the case is still open, so a match arriving as staff close the case opens a new case instead of landing on the closed one. A close locks the case row in its transaction (waiting for a match still being added) and refuses with "A returning-member match was just added to this case. Review it before closing." while the row holds a signal it hadn't loaded. A staff action on the case (dismiss, warn, restrict, suspend or terminate, which marks it Reviewed) does the same and refuses with "… Review it before acting.", so a match is never moved out of the open queue unseen, nor acted on under the queue the case had before the match raised it to Admin.
 
 ### D464 — Profile prompts (#450, 29 November 2026)
 
@@ -2078,7 +2079,7 @@ Builds the free-text parts that #448 (§ "controlled free text"), #569 (captions
   | All modes | "Ask me about…", "The best advice I've been given…", "Right now I'm learning…" |
   | Business only | "At work, I'm best at…", "I'd love to collaborate on…" |
 
-- **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The editor says "Answer up to 3" and disables the rest once three are answered.
+- **At most 3 answered** (409 `profile-prompt-limit`). Editing an answer you already have is always allowed. The count and the save run under the member's lifecycle lease (PR 662 review), so two new answers sent at once from two devices can't pass the limit together. The editor says "Answer up to 3" and disables the rest once three are answered.
 - **On profiles:** prompts appear with the other details, question and answer, in catalogue order. They are never used for discovery, ranking or scores.
 - **Migration** `ProfilePromptRemoval` adds the prompt ids to `content_removal_guard()`'s list of free-text details. Down restores the D463 guard.
 

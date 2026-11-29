@@ -33,6 +33,9 @@ public static class ProfileAttributeEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+            // D464 (PR 662 review): a prompt answer is read, counted and saved under the member's lifecycle lease, so two new
+            // answers sent at once (two devices) are checked one after the other and can't pass the limit of three together.
+            await using var answers = ProfileAttributes.Find(id)?.Category == "prompts" ? await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken) : null;
             var existing = await db.ProfileAttributeValues.SingleOrDefaultAsync(v => v.AccountId == me && v.AttributeId == id, cancellationToken);
             var refusal = ProfileAttributes.Check(id, request.Value, request.Modes, out var canonical, out var modes,
                 existing is null ? null : ProfileAttributes.OptionIds(existing.Value).ToHashSet());
