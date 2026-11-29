@@ -1,10 +1,19 @@
-<section class="card account-section stack" aria-label="Support after a report" data-report-support>
+@* Issue 670: each way to get help is a natural-width pill button under the sentence that explains it (same targets as
+   before), and the availability note's two sentences sit on separate lines. *@
+<section class="card account-section report-support" aria-label="Support after a report" data-report-support>
     <h2>Support and complaints</h2>
-    <p>@ReportFollowUpText.SafetyHelp <a class="link" href="@ReportFollowUpText.SafetyPath">Safety &amp; Support</a></p>
-    <p>@ReportFollowUpText.ComplaintHelp</p>
-    <p><a class="link" href="/me/notices">Notices and reports</a> · <a class="link" href="/me/standing">Account standing</a></p>
-    @if(!HideChannels){<p><a class="link" href="@SupportTicketText.MemberPath">Contact Support</a> · <a class="link" href="@("mailto:"+StandingText.SupportEmail)">Email Support</a></p>}
-    <p class="field-help">@ReportFollowUpText.Availability</p>
+    <div class="report-support-block">
+        <p>@ReportFollowUpText.SafetyHelp</p>
+        <div class="button-row"><a class="button button-secondary me-pill-button" href="@ReportFollowUpText.SafetyPath">Safety &amp; Support</a></div>
+    </div>
+    <div class="report-support-block">
+        <p>@ReportFollowUpText.ComplaintHelp</p>
+        <div class="button-row">
+            @if(!HideChannels){<a class="button button-secondary me-pill-button" href="@SupportTicketText.MemberPath">Contact Support</a><a class="button button-secondary me-pill-button" href="@("mailto:"+StandingText.SupportEmail)">Email Support</a>}
+            <a class="button button-secondary me-pill-button" href="/me/notices">Notices and reports</a><a class="button button-secondary me-pill-button" href="/me/standing">Account standing</a>
+        </div>
+    </div>
+    <div class="report-support-note">@foreach(var line in ReportFollowUpText.AvailabilityLines){<p class="field-help">@line</p>}</div>
 </section>
 
 @code{[Parameter]public bool HideChannels{get;set;}}

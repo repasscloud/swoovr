@@ -9,7 +9,9 @@ public static class StandingText
     public const string Intro = "Your verification, anything you need to do, actions on your account and the reports you've made.";
     public const string SupportUrl = "https://swoovr.com/support";
     public const string SupportEmail = "support@swoovr.com";
-    public const string SupportHelp = "Support requests are prioritised by urgency. No fixed response or resolution time is promised.";
+    public const string SupportPriority = "Support requests are prioritised by urgency.";
+    public const string SupportNoTimes = "No fixed response or resolution time is promised.";
+    public const string SupportHelp = SupportPriority + " " + SupportNoTimes;
     public static string SupportLink(string reference) => SupportUrl + "?reference=" + Uri.EscapeDataString(reference);
     /// <summary>CONFIRMED Q86/D214: the official web and email channels.</summary>
     public const string ReferenceHelp = "Quote the reference if you contact Swoovr support about a report.";

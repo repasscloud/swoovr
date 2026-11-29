@@ -8,31 +8,35 @@
 </div>
 @if (loaded)
 {
+    @* Issue 669: each notice is a card row whose Appeal action sits in its head, beside the title (not after the reason);
+       the appeal form opens in the member dialog, and a sent appeal shows as a clear status panel. *@
     <section class="card account-section" aria-labelledby="notices-heading">
-        <h2 id="notices-heading">About your account</h2>
+        <h2 id="notices-heading" tabindex="-1" @ref="noticesHeading">About your account</h2>
         @if (notices.Count == 0) { <p class="field-help" data-notice-list="none">No notices.</p> }
         else
         {
-            <ul class="request-list" data-notice-list="@notices.Count">
+            <ul class="notice-list" data-notice-list="@notices.Count">
                 @foreach (var n in notices)
                 {
-                    <li data-notice="@n.Id" data-notice-kind="@n.Kind">
-                        <p><strong>@MemberText.NoticeTitle(n.Kind)</strong> <span class="field-help">@n.CreatedAt.ToString("d MMM yyyy")</span></p>
+                    <li class="notice-item" data-notice="@n.Id" data-notice-kind="@n.Kind">
+                        <div class="notice-head">
+                            <div class="notice-title">
+                                <h3>@MemberText.NoticeTitle(n.Kind)</h3>
+                                <p class="me-meta">@n.CreatedAt.ToString("d MMM yyyy")@(n.Sanction is { EndsAt: { } end, Live: true } ? $" · Until {end:d MMM yyyy}" : "")</p>
+                            </div>
+                            @if (n.Sanction is { } open && open.AppealStatus is null && MemberText.Appealable(n))
+                            {
+                                <button type="button" class="button button-secondary me-pill-button" @onclick="() => OpenAppeal(n)" @ref="openers[open.Id]" data-appeal-open="@open.Id">Appeal</button>
+                            }
+                        </div>
                         @if (n.Sanction is { } s)
                         {
-                            <p>@s.Reason</p>
-                            @if (s.EndsAt is { } end && s.Live) { <p class="field-help">Until @end.ToString("d MMM yyyy").</p> }
-                            @if (s.AppealStatus is { } appeal) { <p class="field-help" data-appeal-status="@appeal">Appeal: @MemberText.AppealStatus(appeal)</p> }
-                            else if (MemberText.Appealable(n))
+                            <p class="notice-reason">@s.Reason</p>
+                            @if (s.AppealStatus is { } appeal)
                             {
-                                @if (appealing == s.Id)
-                                {
-                                    <form class="stack" @onsubmit="() => AppealAsync(s.Id)" data-appeal-form>
-                                        <div class="field"><label for="appeal-@s.Id">Why should we look again? (optional)</label><textarea id="appeal-@s.Id" maxlength="2000" rows="3" @bind="appealText"></textarea></div>
-                                        <button type="submit" class="button" disabled="@busy">Send appeal</button>
-                                    </form>
-                                }
-                                else { <button type="button" class="button button-secondary" @onclick="() => appealing = s.Id" data-appeal-open="@s.Id">Appeal</button> }
+                                <div class="me-appeal notice-appeal" data-appeal-status="@appeal">
+                                    <div class="me-appeal-text"><strong>Appeal @MemberText.AppealStatus(appeal)</strong><span>@AppealDetail(appeal)</span></div>
+                                </div>
                             }
                         }
                     </li>
@@ -41,6 +45,20 @@
         }
         <p role="status" aria-live="polite" class="field-help" data-notices-status="@status">@message</p>
     </section>
+    <MemberDialog Kind="appeal" Title="@appealTitle" Open="@(appealing is not null)" Closed="CloseAppeal" ReturnFocus="returnTo" FocusRequest="appealFocus">
+        @if (appealing is { } id)
+        {
+            <form class="stack appeal-form" @onsubmit="() => AppealAsync(id)" data-appeal-form>
+                <p class="field-help">You can appeal once. Someone who wasn't involved in the decision reviews it, and you'll get a notice with the result.</p>
+                <div class="field"><label for="appeal-@id">Why should we look again? (optional)</label><textarea id="appeal-@id" maxlength="2000" rows="5" @bind="appealText"></textarea></div>
+                <p role="status" aria-live="polite" class="field-help" data-appeal-dialog-status="@dialogStatus">@dialogMessage</p>
+                <div class="dialog-actions">
+                    <button type="button" class="button button-secondary" @onclick="CloseAppeal">Cancel</button>
+                    <button type="submit" class="button" disabled="@busy" data-appeal-send>Send appeal</button>
+                </div>
+            </form>
+        }
+    </MemberDialog>
     <section class="card account-section" aria-labelledby="reports-heading">
         <h2 id="reports-heading">Your reports</h2>
         @if (reports.Count == 0) { <p class="field-help" data-my-reports="none">You haven't reported anything.</p> }
@@ -54,17 +72,30 @@
 }
 <ReportSupport />
 @code {
-    private bool loaded, busy;
+    private bool loaded, busy, focusHeading;
     private List<NoticeView> notices = [];
     private List<MyReportView> reports = [];
     private Guid? appealing;
-    private string? appealText, status, message;
+    private string appealTitle = "Appeal";
+    private int appealFocus;
+    private string? appealText, status, message, dialogStatus, dialogMessage;
+    private ElementReference noticesHeading;
+    private readonly Dictionary<Guid, ElementReference> openers = [];
+    // The opener disappears once an appeal is sent, so focus only returns to it when the dialog is cancelled.
+    private ElementReference? returnTo;
 
     protected override async Task OnInitializedAsync()
     {
         await LoadAsync();
         loaded = true;
         foreach (var n in notices.Where(n => !n.Read)) await Members.ReadNoticeAsync(n.Id);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusHeading) return;
+        focusHeading = false;
+        try { await noticesHeading.FocusAsync(); } catch (InvalidOperationException) { }
     }
 
     private async Task LoadAsync()
@@ -74,13 +105,39 @@
         reports = (await Members.MyReportsAsync()).Value ?? [];
     }
 
+    private static string AppealDetail(string appeal) => appeal == "pending"
+        ? "Someone who wasn't involved in the decision is reviewing it. You'll get a notice with the result."
+        : "The review is finished. The notice about the result explains what happens next.";
+
+    private void OpenAppeal(NoticeView notice)
+    {
+        appealing = notice.Sanction!.Id;
+        returnTo = openers.TryGetValue(appealing.Value, out var opener) ? opener : null;
+        appealTitle = notice.Kind == "warning" ? "Appeal this warning" : "Appeal this decision";
+        (appealText, dialogStatus, dialogMessage) = (null, null, null);
+    }
+
+    private void CloseAppeal()
+    {
+        (appealing, appealText, dialogStatus, dialogMessage) = (null, null, null, null);
+    }
+
     private async Task AppealAsync(Guid sanctionId)
     {
         busy = true;
         var result = await Members.AppealAsync(sanctionId, appealText);
         busy = false;
-        (status, message) = result.Ok ? ("appealed", "Your appeal was sent. Someone who wasn't involved will review it.") : (result.Code ?? "failed", "That appeal couldn't be sent.");
-        (appealing, appealText) = (null, null);
+        if (!result.Ok)
+        {
+            // The dialog stays open with the reason, so the member's text isn't lost.
+            (dialogStatus, dialogMessage) = (result.Code ?? "failed", "That appeal couldn't be sent. Try again in a moment.");
+            appealFocus++;
+            return;
+        }
+        (status, message) = ("appealed", "Your appeal was sent. Someone who wasn't involved will review it.");
+        (appealing, appealText, returnTo) = (null, null, null);
+        openers.Remove(sanctionId);
+        focusHeading = true;
         await LoadAsync();
     }
 }

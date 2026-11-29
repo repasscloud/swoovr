@@ -250,7 +250,7 @@ const ADELAIDE = 2078025;
     await adminPage.fill('#username', staff.adm.email); await adminPage.fill('#password', staff.adm.password); await adminPage.click('#kc-login');
     await adminPage.waitForSelector('[data-holds-overview]', { timeout: 20000 }); pass();
     await adminPage.goto(admin + `/cases/${caseId}`);
-    await adminPage.fill('input[name="PreserveForm.Reason"]', 'Fictional preservation from the case page');
+    await adminPage.fill('textarea[name="PreserveForm.Reason"]', 'Fictional preservation from the case page');
     await adminPage.click('[data-preserve]');
     await adminPage.waitForSelector('[data-result="ok"]'); pass();
     await adminPage.goto(admin + '/holds');
