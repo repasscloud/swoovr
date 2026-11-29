@@ -308,10 +308,11 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     }
     let asked = await requestCard('off', chat.off);
     assert.deepEqual([asked?.mine, asked?.albumRequest?.pending, asked?.text], [true, false, ''], 'the asker\'s card'); pass();
+    // Before the owner opens the chat (reading it marks it read).
+    assert.equal(await unread('snd', chat.off), sndUnread + 1, 'and it counts as unread for them'); pass();
     const offAsked = await requestCard('snd', chat.off);
     assert.deepEqual([offAsked?.mine, offAsked?.albumRequest?.pending, offAsked?.albumRequest?.id], [false, true, asked.albumRequest.id], 'the owner\'s card has the buttons'); pass();
     assert.equal(Number(await sql(`SELECT count(*) FROM notifications WHERE account_id = '${id.snd}' AND kind = 'Message'`)), Number(sndNotes) + 1, 'the owner is notified'); pass();
-    assert.equal(await unread('snd', chat.off), sndUnread + 1, 'and it counts as unread for them'); pass();
     assert.deepEqual(code(await ask('off', 'snd')), [409, 'album-request-limit'], 'once per pair per 30 days'); pass();
     assert.deepEqual(code(await ask('snd', 'off')), [409, 'album-request-limit'], 'either way round'); pass();
     assert.deepEqual(code(await ask('yes', 'snd')), [404, 'not-available'], 'disconnected: refused'); pass();
