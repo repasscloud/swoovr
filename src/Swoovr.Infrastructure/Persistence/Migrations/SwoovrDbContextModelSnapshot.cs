@@ -5989,6 +5989,13 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("evidence_purged_at");
 
+                    b.PrimitiveCollection<List<string>>("MatchSignals")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("match_signals")
+                        .HasDefaultValueSql("'{}'::text[]");
+
                     b.Property<string>("Priority")
                         .IsRequired()
                         .HasMaxLength(32)
