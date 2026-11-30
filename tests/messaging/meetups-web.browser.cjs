@@ -179,13 +179,41 @@ const ADELAIDE = 2078025;
     assert.equal((await answer('ada', webId, 'accept')).status, 200);
     const accepted = page.locator(`[data-meetup="${webId}"][data-meetup-state=accepted]`);
     await accepted.waitFor({ timeout: 15000 }); pass(); // live, without a reload
-    assert.equal(await accepted.locator('[data-meetup-safety]').getAttribute('href'), '/me/meeting-safety', 'offered, never started'); pass();
+    assert.equal(await accepted.locator('[data-meetup-safety]').getAttribute('href'), `/me/meeting-safety?meetup=${webId}`, 'offered, never started'); pass();
     assert.equal(await sql(`SELECT count(*) FROM meeting_safety_sessions s JOIN accounts a ON a.id = s.member_id WHERE a.email = '${members.me.email}'`), '0', 'no meeting safety started'); pass();
     const [download] = await Promise.all([page.waitForEvent('download'), accepted.locator('[data-meetup-calendar]').click()]);
     const ics = require('node:fs').readFileSync(await download.path(), 'utf8');
     assert.ok(download.suggestedFilename().endsWith('.ics') && ics.includes('BEGIN:VEVENT') && ics.includes('SUMMARY:Coffee with Fictional MTW ada') && ics.includes('LOCATION:Fictional Cafe\\, Norwood'), ics); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the cards'); pass();
     if (output) await page.screenshot({ path: output + '/meetup-card-1280.png' });
+    // D488 (issue 711): I'm meeting someone opens with the meet-up's date, start, finish and place filled in; only its two
+    // members can read it for that (anyone else gets 404), and nothing starts until the member submits.
+    assert.equal((await call(tokens.eve, `/api/meetups/${webId}`)).status, 404, 'not a party: 404'); pass();
+    const one = await call(tokens.me, `/api/meetups/${webId}`);
+    assert.deepEqual([one.status, one.body.state, one.body.venue, one.body.durationMinutes, one.body.note, one.body.withName], [200, 'accepted', 'Fictional Cafe, Norwood', 60, null, null]); pass();
+    assert.equal((await call(tokens.ada, `/api/meetups/${webId}`)).status, 200, 'the other member too'); pass();
+    await Promise.all([page.waitForURL(url => url.pathname === '/me/meeting-safety'), accepted.locator('[data-meetup-safety]').click()]);
+    await page.waitForSelector('[data-meeting-prefilled=meetup]');
+    const dayText = day.toISOString().slice(0, 10);
+    assert.deepEqual([await page.inputValue('#meeting-start'), await page.inputValue('#meeting-end'), await page.inputValue('#meeting-place')],
+      [`${dayText}T10:30`, `${dayText}T11:30`, 'Fictional Cafe, Norwood'], 'date, start, finish and place filled in'); pass();
+    await page.fill('#meeting-place', 'Fictional Cafe, Norwood (front tables)');
+    assert.equal(await page.inputValue('#meeting-place'), 'Fictional Cafe, Norwood (front tables)', 'still editable'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM meeting_safety_sessions s JOIN accounts a ON a.id = s.member_id WHERE a.email = '${members.me.email}'`), '0', 'prefilled, not started'); pass();
+    if (output) { await page.locator('[data-meeting-plan-form]').scrollIntoViewIfNeeded(); await page.screenshot({ path: output + '/meeting-safety-prefilled-1280.png' }); }
+    // Someone else's meet-up (or an unknown id) leaves the usual defaults.
+    await page.goto(web + `/me/meeting-safety?meetup=${crypto.randomUUID()}`);
+    await page.waitForSelector('[data-meeting-prefilled=none]');
+    assert.equal(await page.inputValue('#meeting-place'), '', 'no place without a meet-up'); pass();
+    // PR 730 review: an accepted meet-up beyond the 30-day safety window fills nothing in and says to come back nearer the day.
+    const farId = crypto.randomUUID(), farMsg = crypto.randomUUID();
+    await sql(`WITH src AS (SELECT conversation_id, mode_id, proposer_account_id p, recipient_account_id r FROM meetups WHERE id = '${webId}'),
+      msg AS (INSERT INTO messages (id, conversation_id, sender_account_id, kind, body, sent_at, meetup_id) SELECT '${farMsg}', conversation_id, p, 'Meetup', '', now() - interval '1 day', '${farId}' FROM src RETURNING id)
+      INSERT INTO meetups (id, conversation_id, message_id, mode_id, proposer_account_id, recipient_account_id, category, venue, starts_at, duration_minutes, status, created_at)
+      SELECT '${farId}', conversation_id, '${farMsg}', mode_id, p, r, 'coffee', 'Fictional Far Cafe', now() + interval '40 days', 60, 'Accepted', now() - interval '1 day' FROM src`);
+    await page.goto(web + `/me/meeting-safety?meetup=${farId}`);
+    assert.match(await page.locator('[data-meeting-prefilled=too-far]').innerText(), /more than 30 days away\. Come back closer to the day/); pass();
+    assert.equal(await page.inputValue('#meeting-place'), '', 'nothing filled in for a far meet-up'); pass();
     await page.goto(web + '/me/meetups');
     await page.waitForSelector('[data-meetups=ready]');
     assert.equal(await page.locator(`[data-meetups-section=upcoming] [data-meetups-row="${webId}"]`).count(), 1); pass();

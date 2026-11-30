@@ -33,6 +33,29 @@ public static partial class MessagingEndpoints
         });
         api.MapPost("/meetups/{id:guid}/{action:regex(^(accept|decline|withdraw|cancel)$)}", AnswerAsync);
         api.MapGet("/me/meetups", ListAsync);
+        api.MapGet("/meetups/{id:guid}", OneForSafetyAsync);
+    }
+
+    /// <summary>
+    /// D488 (DEFAULT, issue 711): one accepted, upcoming meet-up for the member's own I'm meeting someone form (its time,
+    /// length and place fill the new session). Only a member of it, in a chat they still list, gets it; anything else is
+    /// 404. No other participant's name, and not the note: the form needs neither. PR 730 review: one further ahead than a
+    /// safety session may start (<see cref="MeetingSafetyPolicy.StartDaysAhead"/> days; <see cref="MeetupPolicy.SafetyWindowOpen"/>)
+    /// is still returned so the form can say "come back closer to the day"; the client fills nothing in for it, and the
+    /// session API refuses such a start on its own (MeetingSafetyPolicy.ValidWindow, same constant).
+    /// </summary>
+    private static async Task<IResult> OneForSafetyAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+        if (denied is not null) return denied;
+        var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+        var found = await (from m in db.Meetups.AsNoTracking()
+                           join c in Listed(db, me) on m.ConversationId equals c.Id
+                           join msg in db.Messages.AsNoTracking() on m.MessageId equals msg.Id
+                           where m.Id == id && (m.ProposerAccountId == me || m.RecipientAccountId == me)
+                           select new { m, msg, Open = c.ClosedAt == null }).SingleOrDefaultAsync(cancellationToken);
+        if (found is null || !found.Open || !MeetupPolicy.MayPrefillSafety(found.m, me, now)) return NotAvailable();
+        return Results.Ok(Card(found.m, found.msg, me, now, found.Open) with { Note = null });
     }
 
     private static async Task<IResult> ProposeAsync(Guid id, Guid? supersedes, MeetupRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,

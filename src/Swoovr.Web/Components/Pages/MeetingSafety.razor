@@ -1,10 +1,11 @@
 @page "/me/meeting-safety"
-@* Issue 641: I'm meeting someone sits inside the settings shell under Privacy & safety, laid out like /me/safety. *@
+@* Issue 641: I'm meeting someone sits inside the settings shell under Privacy & safety, laid out like /me/safety.
+   D488 (DEFAULT, issue 711): ?meetup= (from an accepted meet-up's card) fills in the new session; the API decides. *@
 <PageTitle>Meeting safety — Swoovr</PageTitle>
 <SettingsShell Current="privacy">
 <div class="reading-page me-page">
-@if(HttpContext.User.Identity?.IsAuthenticated==true){<Swoovr.Web.Client.Moderation.MeetingSafetyPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender:false)"/>}
+@if(HttpContext.User.Identity?.IsAuthenticated==true){<Swoovr.Web.Client.Moderation.MeetingSafetyPanel Meetup="@Meetup" @rendermode="new InteractiveWebAssemblyRenderMode(prerender:false)"/>}
 else{<div class="page-heading"><h1>Meeting safety</h1><p>@MeetingSafetyText.Disclaimer</p></div><p class="account-actions"><a class="primary-link" href="/account/sign-in" data-enhance-nav="false">Sign in</a> <a class="link" href="/safety">Safety &amp; Support</a></p>}
 </div>
 </SettingsShell>
-@code{[CascadingParameter]private HttpContext HttpContext{get;set;}=default!;}
+@code{[CascadingParameter]private HttpContext HttpContext{get;set;}=default!;[SupplyParameterFromQuery(Name="meetup")]private Guid? Meetup{get;set;}}
