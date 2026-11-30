@@ -55,6 +55,8 @@ public sealed class MessagesRelays(IHubContext<MessagesRelayHub> browsers, IConf
             .WithAutomaticReconnect([TimeSpan.FromSeconds(30)]).Build();
         foreach (var name in new[] { "message", "deleted", "closed", "released" })
             api.On<JsonElement>(name, payload => browsers.Clients.Client(browser).SendAsync(name, payload));
+        // D493 (issue 733): "counts" carries nothing; forward it as it is.
+        api.On("counts", () => browsers.Clients.Client(browser).SendAsync("counts"));
         api.Reconnecting += _ =>
         {
             if (open.ContainsKey(browser)) reconnectBrowser();

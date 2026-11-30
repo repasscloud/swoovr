@@ -95,7 +95,7 @@ public static partial class MessagingEndpoints
         });
 
         api.MapGet("/conversations/{id:guid}/messages", async (Guid id, DateTimeOffset? before, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
-            CancellationToken cancellationToken) =>
+            IHubContext<MessagesHub> hub, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
@@ -125,6 +125,7 @@ public static partial class MessagingEndpoints
                 await MarkReadAsync(db, id, me, now, cancellationToken);
                 await db.Notifications.Where(n => n.AccountId == me && (n.Kind == NotificationKind.Message || n.Kind == NotificationKind.ConversationEnded) && n.SubjectId == id && n.ReadAt == null)
                     .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), cancellationToken);
+                await Swoovr.Api.Notifications.CountsSignalInterceptor.SendAsync(hub, me); // D493
             }
             var media = await MediaForAsync(db, page, cancellationToken);
             var links = accounts.Services.GetRequiredService<Media.MediaLinks>();
@@ -154,7 +155,7 @@ public static partial class MessagingEndpoints
         });
 
         // Issue 541: a message that arrived live while the member had the conversation open is read too.
-        api.MapPost("/conversations/{id:guid}/read", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        api.MapPost("/conversations/{id:guid}/read", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, IHubContext<MessagesHub> hub, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
@@ -163,6 +164,8 @@ public static partial class MessagingEndpoints
             await MarkReadAsync(db, id, me, now, cancellationToken);
             await db.Notifications.Where(n => n.AccountId == me && (n.Kind == NotificationKind.Message || n.Kind == NotificationKind.ConversationEnded) && n.SubjectId == id && n.ReadAt == null)
                 .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), cancellationToken);
+            // D493 (issue 733): the member's other tabs and devices drop the Chats badge now.
+            await Swoovr.Api.Notifications.CountsSignalInterceptor.SendAsync(hub, me);
             return Results.NoContent();
         });
 

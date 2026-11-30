@@ -51,6 +51,8 @@ if(persistence && builder.Configuration.GetValue("MeetingSafety:Enabled",false) 
 if(persistence&&builder.Configuration.GetValue("TextHarm:Enabled",false)&&builder.Configuration.GetValue("TextHarm:Worker",true))builder.Services.AddHostedService<Swoovr.Api.Moderation.TextHarmWorker>();
 builder.Services.AddProblemDetails();
 builder.Services.AddSignalR();
+// D493 (issue 733): a save that changes a member's notifications, requests or chat reads pushes "counts" to them.
+builder.Services.AddScoped<Microsoft.EntityFrameworkCore.Diagnostics.ISaveChangesInterceptor, Swoovr.Api.Notifications.CountsSignalInterceptor>();
 // #198: open messaging connections close when their account's sessions are retired (at once for staff actions, else by the sweep).
 builder.Services.AddSingleton<Swoovr.Api.Connections.MessagesConnections>();
 if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.MessagesSessionSweep>();
