@@ -285,6 +285,15 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     // (Its unread count is read on opening; the Chats badge leaving out archived unread messages is a persistence check.)
     assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 1, 'Archived chats lists it'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'archived chats accessibility floor'); pass();
+    // PR 755 review: a slow main-list load that lands after the member switched to Archived must not replace that list.
+    const slowMain = async route => { await new Promise(resolve => setTimeout(resolve, 2500)); await route.continue().catch(() => {}); };
+    await page.route('**/bff/api/conversations', slowMain);
+    await page.evaluate(() => { Blazor.navigateTo('/chats'); Blazor.navigateTo('/chats?archived=1'); });
+    await page.waitForTimeout(3500);
+    await page.unroute('**/bff/api/conversations', slowMain);
+    assert.equal(await page.locator('[data-chats=ready][data-chats-view=archived]').count(), 1, 'still the archived view'); pass();
+    assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 1, 'the late main-list answer did not replace the archived list'); pass();
+    assert.equal(await page.locator(`[data-chat="${withBea}"]`).count(), 0, 'no main-list chat shown as archived'); pass();
     const archivedApi = await call(tokens.me, '/api/conversations?archived=true');
     assert.ok(archivedApi.status === 200 && archivedApi.body.length === 1 && archivedApi.body[0].id === withAda && archivedApi.body[0].archived === true, 'the API archived list'); pass();
     assert.equal((await send('ada', withAda, 'Fictional message brings it back')).status, 201);

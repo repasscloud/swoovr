@@ -89,9 +89,15 @@
         _ = InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); });
     }
 
+    private int generation;
+
     private async Task LoadAsync()
     {
-        var result = await Members.ConversationsAsync(archived);
+        // PR 755 review: a reload or poll can still be in flight when the member switches lists; only the newest load for
+        // the list on screen may fill it.
+        var (view, mine) = (archived, ++generation);
+        var result = await Members.ConversationsAsync(view);
+        if (mine != generation || view != archived) return;
         (conversations, refused, loaded) = (result.Value ?? [], result.Ok ? null : result.Code ?? "unavailable", true);
         lastTotal = conversations.Sum(c => c.Unread);
     }
