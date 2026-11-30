@@ -42,3 +42,12 @@ Coordinated current-source verification: `integrated-check-8` passed690 PostgreS
 Observed owned phone browser pass:43 checks against actual local API/Keycloak/PostgreSQL, with simulated SMS and the phone-required registration gate off. The encrypted request receipt was persisted and asserted. Evidence `e01430e008f64c3aa796ed74de35635f/suite-phone.log`; this runner later stopped at an unrelated mocked-Didit fixture assertion and cleaned up without errors. No real SMS, installed email listener or live mailbox acceptance is claimed.
 
 Pre-commit integrated `./scripts/check.sh` passed (exit0), including the actual disposable PostgreSQL suite and all three HTTP smoke stages. This is combined-branch validation; issue-specific browser/native/provider gaps remain explicitly identified above.
+
+## Email change: fresh sign-in and other sessions (D496, 1 December 2026)
+
+Item (b) of #87. Changing the sign-in email now works like changing the mobile number:
+
+- **Fresh sign-in first.** Security & access → Email opens Keycloak's `UPDATE_EMAIL` step with `max_age=0` and `prompt=login`, the same as setting up two-factor authentication. A signed-in browser left open can't change the address without the password (or approved sign-in) again.
+- **Other sessions end once it's confirmed.** When the API first sees the new, verified address (`AccountResolver`), it signs out every other Keycloak session of the account through `IIdentityAdmin.SignOutOtherSessionsAsync`, keeping the session that made the change (the token's `sid`). Without a `sid`, every session ends. The old address is still told, without the new one (D187). The audit entry `email.change-secured` records `sessions-ended` or `sessions-not-ended`.
+- **Checks:** `WebKeycloakActionChecks` (authorize parameters for `UPDATE_EMAIL` and the two-factor actions; password and unknown actions unchanged) and `EmailChangeSessionPersistenceChecks` (real PostgreSQL and the real `AccountResolver`: other sessions end and the current one is kept; nothing more on a repeat; no `sid` ends all; a Keycloak outage is audited and doesn't block the member).
+- **Not verified here:** an actual Keycloak email change in a browser (the owned accounts suite wasn't run for this change).

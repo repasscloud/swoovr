@@ -205,6 +205,10 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
                 await SyncEntraRolesAsync(account, EntraRoleSync.Parse(user.FindAll(EntraRolesClaim).Select(c => c.Value)), now, cancellationToken);
         }
         if (identifierAuthority is not null) await identifierAuthority.DisposeAsync();
+        // #87 (D496, policy §4): like a mobile change (PhoneEndpoints), end every other session of the account. The session
+        // that brings the new address (its token's `sid`, the fresh sign-in the email step required) stays signed in.
+        if (previousEmail is not null && facts.Realm == AccountRealm.Members)
+            await SignOutOtherSessionsAfterEmailChangeAsync(account, user.FindFirstValue("sid"), now, cancellationToken);
         // #87 (policy §4, §14): the previous address hears that it changed, never what to.
         if (previousEmail is not null && facts.Realm == AccountRealm.Members)
             await services.GetRequiredService<Swoovr.Infrastructure.Email.IEmailSender>().SendAsync(new Swoovr.Infrastructure.Email.EmailMessage(previousEmail,
@@ -228,6 +232,19 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
         var roles = await Db.RoleGrants.Where(r => r.AccountId == account.Id).ToListAsync(cancellationToken);
         var beta = await BetaAsync(account, facts, email, now, cancellationToken);
         return new(facts, result, email, account, roles, profile, beta) { LocalPasswordStaff = LocalPasswordStaff, EmailChangeProblem = emailChangeProblem, SessionMaxAge = evidence.MaxAge };
+    }
+
+    /// <summary>
+    /// #87 (D496): after a confirmed email change, the same session revocation as a mobile change. Without a `sid` claim the
+    /// current session can't be told apart, so every session ends (DEFAULT, D496). Failure is logged and audited, never fatal.
+    /// </summary>
+    private async Task SignOutOtherSessionsAfterEmailChangeAsync(Account account, string? keepSessionId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var identity = services.GetService<IIdentityAdmin>();
+        var ended = identity is not null && await identity.SignOutOtherSessionsAsync(account.Subject, keepSessionId, cancellationToken);
+        if (!ended) log.LogWarning("Email change: other sessions could not be signed out.");
+        Audit.Record(Db!, now, account.Id, "account", "email.change-secured", "account", account.Id.ToString(), ended ? "sessions-ended" : "sessions-not-ended");
+        await Db!.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<Account> CreateMemberAsync(string issuer,ValidatedSessionFacts facts,string? email,DateTimeOffset now,DateTimeOffset emailAcceptedClock,CancellationToken token)

@@ -149,6 +149,7 @@ static class PersistenceChecks
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);
             await EmailRetirementPersistenceChecks.Run(options, Check);
+            await EmailChangeSessionPersistenceChecks.Run(options, Check);
             await OperationalRetentionChecks.Run(options, Check);
             await MeetingSafetyPersistenceChecks.Run(options, Check);
             await ContentRemovalPersistenceChecks.Run(options, Check);
