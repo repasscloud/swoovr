@@ -2,6 +2,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Swoovr.Admin\Swoovr.Admin.csproj" Aliases="AdminHost" />
+    <!-- #87 (D496): the web sign-in's Keycloak action parameters. Aliased like Admin: both are web hosts. -->
+    <ProjectReference Include="..\..\src\Swoovr.Web\Swoovr.Web.csproj" Aliases="WebHost" />
     <!-- Actual provider configuration regression checks; tests may reference the layer under test. -->
     <ProjectReference Include="..\..\src\Swoovr.Api\Swoovr.Api.csproj" />
     <ProjectReference Include="..\..\src\Swoovr.Contracts\Swoovr.Contracts.csproj" />

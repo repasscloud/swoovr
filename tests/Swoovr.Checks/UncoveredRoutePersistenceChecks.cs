@@ -1,0 +1,359 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Swoovr.Api;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Auth;
+using Swoovr.Infrastructure.Email;
+using Swoovr.Api.Connections;
+using Swoovr.Api.Media;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+
+/// <summary>
+/// HTTP checks for API routes no other check reached (1 December 2026 audit): admin registration availability, the image
+/// processing status and its public health probe, staff account search, the account permissions view, the account action
+/// history and a member's "sign out of other devices". The routes run in an in-process host with the API's own route maps and
+/// the same middleware order (authentication, authorisation, member mutation authority, MFA elevation, D322/D366), against a
+/// real PostgreSQL. Callers are fictional, already validated principals; only the token validation is replaced.
+/// </summary>
+static class UncoveredRoutePersistenceChecks
+{
+    const string Scheme = "route-checks";
+    const string Secret = "fictional-screening-secret-7f3a";
+    const string ApiKey = "fictional-screening-api-key-91c4";
+
+    public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
+    {
+        await using var db = new SwoovrDbContext(options); await db.Database.MigrateAsync();
+        var now = DateTimeOffset.UtcNow;
+        var keycloak = new KeycloakOptions { BaseUrl = "https://routes.example.test" };
+        var surname = "Routecheck" + Guid.NewGuid().ToString("N")[..8];
+        Account A(AccountRealm realm, bool root = false, string? email = null) => new()
+        {
+            Id = Guid.NewGuid(), Realm = realm, Issuer = keycloak.Issuer(realm == AccountRealm.Staff ? keycloak.StaffRealm : keycloak.MembersRealm),
+            Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active, CreatedAt = now.AddDays(-3), LastSeenAt = now, IsRootAdmin = root,
+            Email = email, EmailAcceptedAt = email is null ? null : now.AddDays(-3),
+        };
+        var memberA = A(AccountRealm.Members, email: "fictional.routes.a." + surname.ToLowerInvariant() + "@example.test");
+        memberA.RegisteredFirstName = "Fictional"; memberA.RegisteredLastName = surname; memberA.RegisteredNamesConfirmedAt = now.AddDays(-3);
+        var memberB = A(AccountRealm.Members, email: "fictional.routes.b." + surname.ToLowerInvariant() + "@example.test");
+        var support = A(AccountRealm.Staff); var business = A(AccountRealm.Staff); var legal = A(AccountRealm.Staff);
+        var admin = A(AccountRealm.Staff); var root = A(AccountRealm.Staff, root: true, email: "fictional.root." + surname.ToLowerInvariant() + "@example.test");
+        db.Accounts.AddRange(memberA, memberB, support, business, legal, admin, root);
+        foreach (var m in new[] { memberA, memberB })
+        {
+            db.MemberProfiles.Add(new MemberProfile { AccountId = m.Id, PublicId = Guid.NewGuid(), AgeStatus = AgeStatus.Attested, DateOfBirth = new DateOnly(1990, 1, 1), DisplayName = "Fictional " + surname });
+            db.BetaEnrolments.Add(new BetaEnrolment { Id = Guid.NewGuid(), Email = m.Email!, AccountId = m.Id, CreatedAt = now, ActivatedAt = now });
+        }
+        RoleGrant Grant(Account a, AccountRole role) => new() { Id = Guid.NewGuid(), AccountId = a.Id, Role = role, GrantedAt = now };
+        db.RoleGrants.AddRange(Grant(support, AccountRole.Support), Grant(business, AccountRole.Business), Grant(legal, AccountRole.Legal), Grant(admin, AccountRole.Admin));
+        await db.SaveChangesAsync();
+
+        // Fictional validated principals. Staff sign in with password + OTP from the admin client; D366 counts an MFA sign-in
+        // within 60 minutes as elevation, so an older (but still recent, D481) MFA sign-in is "Admin without elevation".
+        ClaimsPrincipal User(Account a, DateTimeOffset signedIn, bool otp = true, string? sid = "route-check-session") => new(new ClaimsIdentity(
+            new[] { new Claim("iss", a.Issuer), new Claim("sub", a.Subject), new Claim("email_verified", "true"), new Claim("auth_time", signedIn.ToUnixTimeSeconds().ToString()),
+                new Claim("iat", now.ToUnixTimeSeconds().ToString()), new Claim("amr", "pwd"), new Claim("azp", a.Realm == AccountRealm.Staff ? "swoovr-admin-web" : "swoovr-web") }
+            .Concat(a.Email is null ? [] : [new Claim("email", a.Email)])
+            .Concat(sid is null ? [] : [new Claim("sid", sid)])
+            .Concat(otp ? [new Claim("amr", "otp")] : []), Scheme));
+        var principals = new Dictionary<string, ClaimsPrincipal>
+        {
+            ["memberA"] = User(memberA, now.AddMinutes(-5), otp: false, sid: "member-a-current"),
+            ["memberA-no-sid"] = User(memberA, now.AddMinutes(-5), otp: false, sid: null),
+            ["memberB"] = User(memberB, now.AddMinutes(-5), otp: false, sid: "member-b-current"),
+            ["support"] = User(support, now.AddMinutes(-5)),
+            ["business"] = User(business, now.AddMinutes(-5)),
+            ["legal"] = User(legal, now.AddMinutes(-5)),
+            ["admin"] = User(admin, now.AddMinutes(-5)),
+            ["root"] = User(root, now.AddMinutes(-5)),
+            ["root-unelevated"] = User(root, now.AddMinutes(-90)),
+            ["root-password-only"] = User(root, now.AddMinutes(-5), otp: false),
+        };
+        var identity = new FakeIdentity();
+        identity.Sessions[memberA.Subject] = ["member-a-current", "member-a-phone", "member-a-tablet"];
+        identity.Sessions[memberB.Subject] = ["member-b-current", "member-b-laptop"];
+
+        await using var host = await Host.StartAsync(options, keycloak, principals, identity);
+        async Task<(HttpStatusCode Status, JsonElement Body, string Raw, bool NoStore)> Send(HttpMethod method, string path, string? who, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (who is not null) request.Headers.Add("X-Route-Check-User", who);
+            if (body is not null) request.Content = JsonContent.Create(body);
+            using var response = await host.Http.SendAsync(request);
+            var raw = await response.Content.ReadAsStringAsync();
+            var json = raw.TrimStart() is ['{' or '[', ..] ? JsonDocument.Parse(raw).RootElement.Clone() : default;
+            return (response.StatusCode, json, raw, response.Headers.CacheControl?.NoStore == true);
+        }
+        static string[] Keys(JsonElement e) => e.ValueKind == JsonValueKind.Object ? e.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal).ToArray() : [];
+        static bool Same(string[] keys, params string[] expected) => keys.SequenceEqual(expected.Order(StringComparer.Ordinal));
+
+        // ---- /api/admin/registration (GET: Admin, Support, Legal; PUT: root admin, recent sign-in and MFA elevation) ----
+        check("routes: registration read refuses anonymous callers", (await Send(HttpMethod.Get, "/api/admin/registration", null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: registration read refuses members", (await Send(HttpMethod.Get, "/api/admin/registration", "memberA")).Status == HttpStatusCode.Forbidden);
+        check("routes: registration read refuses staff without Admin, Support or Legal", (await Send(HttpMethod.Get, "/api/admin/registration", "business")).Status == HttpStatusCode.Forbidden);
+        var read = await Send(HttpMethod.Get, "/api/admin/registration", "support");
+        check("routes: Support reads registration without the change control", read.Status == HttpStatusCode.OK && !read.Body.GetProperty("canChange").GetBoolean()
+            && Same(Keys(read.Body), "betaEnabled", "publicEnabled", "revision", "state", "canChange") && read.NoStore);
+        check("routes: Legal and ordinary Admin read registration without the change control",
+            (await Send(HttpMethod.Get, "/api/admin/registration", "legal")) is { Status: HttpStatusCode.OK } l && !l.Body.GetProperty("canChange").GetBoolean()
+            && (await Send(HttpMethod.Get, "/api/admin/registration", "admin")) is { Status: HttpStatusCode.OK } o && !o.Body.GetProperty("canChange").GetBoolean());
+        var rootRead = await Send(HttpMethod.Get, "/api/admin/registration", "root");
+        check("routes: the root admin's registration read offers the change control", rootRead.Status == HttpStatusCode.OK && rootRead.Body.GetProperty("canChange").GetBoolean());
+        var before = (Beta: rootRead.Body.GetProperty("betaEnabled").GetBoolean(), Public: rootRead.Body.GetProperty("publicEnabled").GetBoolean(), Revision: rootRead.Body.GetProperty("revision").GetInt64());
+        object Change(bool beta, bool open, long revision, bool confirm = true, string reason = "Fictional route check change.") =>
+            new RegistrationAvailabilityUpdate(beta, open, revision, confirm, reason);
+        int Audits() { using var fresh = new SwoovrDbContext(options); return fresh.AuditEntries.Count(e => e.Action == "registration.changed"); }
+        var auditsBefore = Audits();
+        check("routes: registration change refuses anonymous callers", (await Send(HttpMethod.Put, "/api/admin/registration", null, Change(true, true, before.Revision))).Status == HttpStatusCode.Unauthorized);
+        check("routes: registration change refuses members", (await Send(HttpMethod.Put, "/api/admin/registration", "memberA", Change(true, true, before.Revision))).Status == HttpStatusCode.Forbidden);
+        check("routes: registration change refuses Support", (await Send(HttpMethod.Put, "/api/admin/registration", "support", Change(true, true, before.Revision))).Status == HttpStatusCode.Forbidden);
+        check("routes: registration change refuses an elevated Admin who is not the root admin", (await Send(HttpMethod.Put, "/api/admin/registration", "admin", Change(true, true, before.Revision))).Status == HttpStatusCode.Forbidden);
+        var unelevated = await Send(HttpMethod.Put, "/api/admin/registration", "root-unelevated", Change(true, true, before.Revision));
+        check("routes: registration change refuses the root admin without a current MFA elevation", unelevated.Status == HttpStatusCode.Forbidden && unelevated.Raw.Contains("mfa-elevation-required"));
+        check("routes: registration change refuses the root admin signed in without MFA", (await Send(HttpMethod.Put, "/api/admin/registration", "root-password-only", Change(true, true, before.Revision))).Status == HttpStatusCode.Forbidden);
+        var unconfirmed = await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(true, true, before.Revision, confirm: false));
+        check("routes: registration change needs explicit confirmation", unconfirmed.Status == HttpStatusCode.BadRequest && unconfirmed.Raw.Contains("confirmation-required"));
+        check("routes: registration change needs a reason", (await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(true, true, before.Revision, reason: "   "))).Status == HttpStatusCode.BadRequest);
+        check("routes: registration change refuses an over-long reason", (await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(true, true, before.Revision, reason: new string('x', 501)))).Status == HttpStatusCode.BadRequest);
+        check("routes: registration change refuses a stale revision", (await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(true, true, before.Revision + 7))).Status == HttpStatusCode.Conflict);
+        check("routes: refused registration changes are never audited as changes and leave the policy alone", Audits() == auditsBefore
+            && (await Send(HttpMethod.Get, "/api/admin/registration", "root")).Body.GetProperty("revision").GetInt64() == before.Revision);
+        var changed = await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(!before.Beta, before.Public, before.Revision));
+        check("routes: the elevated root admin changes registration", changed.Status == HttpStatusCode.OK && changed.Body.GetProperty("revision").GetInt64() == before.Revision + 1
+            && changed.Body.GetProperty("betaEnabled").GetBoolean() == !before.Beta);
+        await using (var fresh = new SwoovrDbContext(options))
+        {
+            var entry = await fresh.AuditEntries.Where(e => e.Action == "registration.changed").OrderByDescending(e => e.Id).FirstAsync();
+            check("routes: a registration change is audited once, by account id, without identity details", Audits() == auditsBefore + 1 && entry.ActorAccountId == root.Id
+                && entry.TargetType == "registration-policy" && entry.TargetId == "1"
+                && !(entry.Detail ?? "").Contains(root.Email!, StringComparison.OrdinalIgnoreCase) && !(entry.Detail ?? "").Contains(root.Subject, StringComparison.Ordinal));
+        }
+        var restored = await Send(HttpMethod.Put, "/api/admin/registration", "root", Change(before.Beta, before.Public, before.Revision + 1, reason: "Fictional route check restores the previous policy."));
+        check("routes: the registration policy is restored after the check", restored.Status == HttpStatusCode.OK && restored.Body.GetProperty("betaEnabled").GetBoolean() == before.Beta);
+
+        // ---- /api/admin/media/processing (Support and Admin) and the public /health/screening probe ----
+        // The credentialed screening address and key really reach the API's screening configuration and the screener the
+        // health check uses, so the leak checks below test a configured secret, not an absent one.
+        var screeningOptions = host.App.Services.GetRequiredService<Swoovr.Infrastructure.Media.ScreeningOptions>();
+        check("routes: the fixture's screening secret is in the API's screening options and the screener in use",
+            screeningOptions.BaseUrl?.UserInfo == "screener:" + Secret && screeningOptions.ApiKey == ApiKey
+            && host.App.Services.GetRequiredService<IMediaScreening>() is ReadyScreening { Options: var used } && ReferenceEquals(used, screeningOptions));
+        check("routes: image processing status refuses anonymous callers", (await Send(HttpMethod.Get, "/api/admin/media/processing", null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: image processing status refuses members", (await Send(HttpMethod.Get, "/api/admin/media/processing", "memberA")).Status == HttpStatusCode.Forbidden);
+        check("routes: image processing status refuses Business and Legal staff",
+            (await Send(HttpMethod.Get, "/api/admin/media/processing", "business")).Status == HttpStatusCode.Forbidden && (await Send(HttpMethod.Get, "/api/admin/media/processing", "legal")).Status == HttpStatusCode.Forbidden);
+        var supportStatus = await Send(HttpMethod.Get, "/api/admin/media/processing", "support");
+        var adminStatus = await Send(HttpMethod.Get, "/api/admin/media/processing", "admin");
+        check("routes: Support sees image processing without the blocked count", supportStatus.Status == HttpStatusCode.OK && supportStatus.Body.GetProperty("blocked").ValueKind == JsonValueKind.Null
+            && supportStatus.Body.GetProperty("screeningReady").GetBoolean() && supportStatus.Body.GetProperty("malwareScannerReady").GetBoolean());
+        check("routes: Admin sees image processing with the blocked count", adminStatus.Status == HttpStatusCode.OK && adminStatus.Body.GetProperty("blocked").ValueKind == JsonValueKind.Number);
+        check("routes: image processing status is the documented shape and carries no provider secrets or addresses",
+            Same(Keys(adminStatus.Body), "state", "screeningReady", "malwareScannerReady", "pending", "pendingOverHour", "stalled", "oldestPendingAt", "reasons", "passed", "review", "blocked", "since", "checkedAt", "paused", "signatures")
+            && !adminStatus.Raw.Contains(Secret) && !adminStatus.Raw.Contains(ApiKey) && !adminStatus.Raw.Contains("screening.example.test") && !adminStatus.Raw.Contains("://"));
+        var probe = await Send(HttpMethod.Get, "/health/screening", null);
+        var probeState = probe.Body.ValueKind == JsonValueKind.Object ? probe.Body.GetProperty("status").GetString() : null;
+        check("routes: the screening probe answers without signing in, 200 only when healthy", (probe.Status == HttpStatusCode.OK) == (probeState == "healthy")
+            && probeState is "healthy" or "degraded" or "unavailable" && probe.NoStore);
+        check("routes: the screening probe returns counts and reason codes only",
+            Same(Keys(probe.Body), "status", "screening", "malware", "pending", "stalled", "paused", "pendingOverHour", "reasons")
+            && probe.Body.GetProperty("reasons").EnumerateArray().All(r => Same(Keys(r), "code", "count", "stalled") && r.GetProperty("code").GetString()!.Length <= 32));
+        check("routes: the screening probe never leaks provider secrets, credentialed URLs or the blocked count",
+            !probe.Raw.Contains(Secret) && !probe.Raw.Contains(ApiKey) && !probe.Raw.Contains("screening.example.test") && !probe.Raw.Contains("://") && !probe.Raw.Contains("@") && !probe.Raw.Contains("blocked"));
+
+        // ---- /api/admin/accounts/search (Support and Admin) ----
+        var path = "/api/admin/accounts/search?q=" + Uri.EscapeDataString(surname);
+        check("routes: account search refuses anonymous callers", (await Send(HttpMethod.Get, path, null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: account search refuses members", (await Send(HttpMethod.Get, path, "memberA")).Status == HttpStatusCode.Forbidden);
+        check("routes: account search refuses Business and Legal staff", (await Send(HttpMethod.Get, path, "business")).Status == HttpStatusCode.Forbidden && (await Send(HttpMethod.Get, path, "legal")).Status == HttpStatusCode.Forbidden);
+        check("routes: account search refuses an empty query", (await Send(HttpMethod.Get, "/api/admin/accounts/search?q=%25", "support")).Status == HttpStatusCode.BadRequest);
+        var found = await Send(HttpMethod.Get, path, "support");
+        var hit = found.Body.ValueKind == JsonValueKind.Object ? found.Body.GetProperty("items").EnumerateArray().FirstOrDefault() : default;
+        check("routes: Support finds a member by registered name", found.Status == HttpStatusCode.OK && found.Body.GetProperty("total").GetInt32() == 1
+            && hit.ValueKind == JsonValueKind.Object && hit.GetProperty("id").GetGuid() == memberA.Id && Same(Keys(found.Body), "kind", "items", "total"));
+        check("routes: an account search hit is the minimal D307 shape with no restricted identity fields",
+            Same(Keys(hit), "id", "kind", "firstName", "lastName", "age", "city", "idVerified", "email", "phone", "status", "displayName")
+            && !found.Raw.Contains("1990-01-01") && !found.Raw.Contains(memberA.Subject) && !found.Raw.Contains("dateOfBirth", StringComparison.OrdinalIgnoreCase)
+            && !found.Raw.Contains("issuer", StringComparison.OrdinalIgnoreCase));
+        check("routes: Admin can search accounts too", (await Send(HttpMethod.Get, path, "admin")).Status == HttpStatusCode.OK);
+        await using (var fresh = new SwoovrDbContext(options))
+            check("routes: account searches are audited by kind and count, never the query",
+                await fresh.AuditEntries.CountAsync(e => e.Action == "account.searched" && e.ActorAccountId == support.Id) == 1
+                && !await fresh.AuditEntries.AnyAsync(e => e.Action == "account.searched" && e.Detail != null && e.Detail.Contains(surname)));
+
+        // ---- /api/admin/accounts/{id}/permissions (any moderation role: Support, Trust & Safety, Legal, Admin) ----
+        var permissions = $"/api/admin/accounts/{memberA.Id}/permissions";
+        check("routes: account permissions refuse anonymous callers", (await Send(HttpMethod.Get, permissions, null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: account permissions refuse members", (await Send(HttpMethod.Get, permissions, "memberA")).Status == HttpStatusCode.Forbidden);
+        check("routes: account permissions refuse Business staff", (await Send(HttpMethod.Get, permissions, "business")).Status == HttpStatusCode.Forbidden);
+        check("routes: account permissions answer 404 for an unknown account", (await Send(HttpMethod.Get, $"/api/admin/accounts/{Guid.NewGuid()}/permissions", "support")).Status == HttpStatusCode.NotFound);
+        var supportPermissions = await Send(HttpMethod.Get, permissions, "support");
+        check("routes: Support's account permissions are Support's, with no Admin powers", supportPermissions.Status == HttpStatusCode.OK
+            && supportPermissions.Body.GetProperty("role").GetString() == "support" && !supportPermissions.Body.GetProperty("terminate").GetBoolean()
+            && !supportPermissions.Body.GetProperty("verify").GetBoolean() && !supportPermissions.Body.GetProperty("inspectMedia").GetBoolean()
+            && Same(Keys(supportPermissions.Body), "role", "warn", "restrict", "maxRestrictionDays", "suspend", "terminate", "verify", "membership", "staffBadge", "lock", "legalLock", "inspectMedia", "conversations", "editLocation", "bot"));
+        var legalPermissions = await Send(HttpMethod.Get, permissions, "legal");
+        check("routes: Legal's account permissions take no member sanctions", legalPermissions.Status == HttpStatusCode.OK && legalPermissions.Body.GetProperty("role").GetString() == "legal"
+            && !legalPermissions.Body.GetProperty("warn").GetBoolean() && !legalPermissions.Body.GetProperty("suspend").GetBoolean() && legalPermissions.Body.GetProperty("legalLock").GetBoolean());
+        var adminPermissions = await Send(HttpMethod.Get, permissions, "admin");
+        check("routes: Admin's account permissions include termination and verification", adminPermissions.Status == HttpStatusCode.OK && adminPermissions.Body.GetProperty("role").GetString() == "admin"
+            && adminPermissions.Body.GetProperty("terminate").GetBoolean() && adminPermissions.Body.GetProperty("verify").GetBoolean());
+
+        // ---- /api/admin/accounts/{id}/action-history (Support and Admin; preview-level, so not Legal) ----
+        await using (var fresh = new SwoovrDbContext(options))
+        {
+            Audit.Record(fresh, now, support.Id, "account", "moderation.warn", "account", memberA.Id.ToString(), "fictional route check detail");
+            await fresh.SaveChangesAsync();
+        }
+        var history = $"/api/admin/accounts/{memberA.Id}/action-history";
+        check("routes: action history refuses anonymous callers", (await Send(HttpMethod.Get, history, null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: action history refuses members, including about themselves", (await Send(HttpMethod.Get, history, "memberA")).Status == HttpStatusCode.Forbidden);
+        check("routes: action history refuses Business and Legal staff", (await Send(HttpMethod.Get, history, "business")).Status == HttpStatusCode.Forbidden && (await Send(HttpMethod.Get, history, "legal")).Status == HttpStatusCode.Forbidden);
+        check("routes: action history refuses an invalid cursor", (await Send(HttpMethod.Get, history + "?before=0", "support")).Status == HttpStatusCode.BadRequest);
+        var actions = await Send(HttpMethod.Get, history, "support");
+        check("routes: action history is the minimal shape: id, time and action, never actor or detail", actions.Status == HttpStatusCode.OK
+            && Same(Keys(actions.Body), "items", "nextCursor") && actions.Body.GetProperty("items").EnumerateArray().All(e => Keys(e).All(k => k is "id" or "at" or "action" or "verificationMethod"))
+            && !actions.Raw.Contains("fictional route check detail") && !actions.Raw.Contains(support.Id.ToString()));
+        check("routes: Admin reads action history too", (await Send(HttpMethod.Get, history, "admin")).Status == HttpStatusCode.OK);
+
+        // ---- /api/me/sign-ins/sessions/sign-out-others (members only; the caller's other sessions only) ----
+        const string others = "/api/me/sign-ins/sessions/sign-out-others";
+        check("routes: sign out of other devices refuses anonymous callers", (await Send(HttpMethod.Post, others, null)).Status == HttpStatusCode.Unauthorized);
+        check("routes: sign out of other devices refuses staff", (await Send(HttpMethod.Post, others, "admin")).Status == HttpStatusCode.Forbidden && identity.Ended.Count == 0);
+        check("routes: sign out of other devices refuses a session it can't identify",
+            (await Send(HttpMethod.Post, others, "memberA-no-sid")).Status == HttpStatusCode.Conflict && identity.Ended.Count == 0);
+        var signedOut = await Send(HttpMethod.Post, others, "memberA");
+        check("routes: sign out of other devices ends only the caller's other sessions", signedOut.Status == HttpStatusCode.OK
+            && identity.Ended.OrderBy(e => e.Session, StringComparer.Ordinal).SequenceEqual(new[] { (memberA.Subject, "member-a-phone"), (memberA.Subject, "member-a-tablet") }));
+        check("routes: sign out of other devices keeps the current session", identity.Sessions[memberA.Subject].SequenceEqual(["member-a-current"])
+            && signedOut.Body.GetProperty("sessions").GetArrayLength() == 1 && signedOut.Body.GetProperty("sessions")[0].GetProperty("current").GetBoolean());
+        check("routes: another member's sessions are untouched", identity.Sessions[memberB.Subject].SequenceEqual(["member-b-current", "member-b-laptop"])
+            && identity.Ended.All(e => e.Subject == memberA.Subject));
+        check("routes: the sign-in view never returns provider session ids", !signedOut.Raw.Contains("member-a-current") && !signedOut.Raw.Contains(memberA.Subject));
+        await using (var fresh = new SwoovrDbContext(options))
+            check("routes: ending other sessions is audited against the caller only",
+                await fresh.AuditEntries.CountAsync(e => e.Action == "sessions.ended" && e.ActorAccountId == memberA.Id) == 1
+                && !await fresh.AuditEntries.AnyAsync(e => e.Action == "sessions.ended" && e.ActorAccountId == memberB.Id));
+    }
+
+    /// <summary>The API's route maps and middleware order, in-process on a loopback port; authentication reads a fixture key.</summary>
+    sealed class Host : IAsyncDisposable
+    {
+        public required WebApplication App { get; init; }
+        public required HttpClient Http { get; init; }
+
+        public static async Task<Host> StartAsync(DbContextOptions<SwoovrDbContext> options, KeycloakOptions keycloak, IReadOnlyDictionary<string, ClaimsPrincipal> principals, FakeIdentity identity)
+        {
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+            builder.Logging.ClearProviders();
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false",
+                // A credentialed provider address the status routes must never repeat.
+                // Under the keys MediaSetup.AddSwoovrMedia reads, so the registered ScreeningOptions hold them (checked below).
+                ["Media:Screening:BaseUrl"] = $"https://screener:{Secret}@screening.example.test/",
+                ["Media:Screening:ApiKey"] = ApiKey,
+                // No screening worker in this host: it must not process other checks' pending photos (as Cli.cs does).
+                ["Media:Screening:Worker"] = "false",
+            });
+            using (var probe = new SwoovrDbContext(options)) builder.Configuration["ConnectionStrings:Swoovr"] = probe.Database.GetConnectionString();
+            // The API's own registrations (Program.cs), without its workers; then fixture providers replace the outside services.
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton(keycloak);
+            builder.Services.AddSingleton(new SessionEvidencePolicy(new SessionEvidenceOptions(keycloak.AppleAlias, keycloak.GoogleAlias, keycloak.StaffSsoAlias)));
+            builder.Services.AddSwoovrPersistence(builder.Configuration.GetConnectionString("Swoovr"));
+            builder.Services.AddScoped<AccountResolver>();
+            builder.Services.AddScoped<Swoovr.Api.Ticketing.TicketingActorFactory>();
+            builder.Services.AddSingleton<Swoovr.Api.Ticketing.TicketingStaffSignal>();
+            builder.Services.AddScoped<Swoovr.Api.Ticketing.TicketingStaffSync>();
+            builder.Services.AddHttpContextAccessor();
+            builder.Services.AddScoped<Founders>();
+            builder.Services.AddSwoovrProviders(builder.Configuration);
+            MediaSetup.AddSwoovrMedia(builder.Services, builder.Configuration, builder.Environment, true);
+            Swoovr.Api.Ticketing.AttachmentScanningSetup.AddSwoovrAttachmentScanning(builder.Services, builder.Configuration, builder.Environment, true);
+            builder.Services.AddSwoovrApplicationEmail(builder.Configuration, true, builder.Environment.EnvironmentName);
+            builder.Services.AddSingleton<ImageProcessingHealth>();
+            builder.Services.AddSingleton<IMediaScreening, ReadyScreening>();
+            builder.Services.AddSingleton<IAttachmentMalwareScanner, ReadyScanner>();
+            builder.Services.AddSingleton<IIdentityAdmin>(identity);
+            builder.Services.AddSingleton<MessagesConnections>();
+            builder.Services.AddSingleton(principals);
+            builder.Services.AddAuthentication(Scheme).AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>(Scheme, null);
+            builder.Services.AddAuthorization();
+            var app = builder.Build();
+            app.UseAuthentication();
+            app.UseAuthorization();
+            app.UseMiddleware<MemberMutationAuthority>();
+            app.UseMiddleware<MfaPrivilegedMiddleware>();
+            RegistrationEndpoints.Map(app);
+            ImageProcessingStatusEndpoints.Map(app);
+            AccountInspectionEndpoints.Map(app);
+            AccountControlEndpoints.Map(app);
+            SignInEndpoints.Map(app);
+            AdminEndpoints.Map(app);
+            await app.StartAsync();
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            return new Host { App = app, Http = new HttpClient { BaseAddress = new Uri(address) } };
+        }
+
+        public async ValueTask DisposeAsync() { Http.Dispose(); await App.StopAsync(); await App.DisposeAsync(); }
+    }
+
+    sealed class FixtureAuthentication(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
+        IReadOnlyDictionary<string, ClaimsPrincipal> principals) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
+            Task.FromResult(Request.Headers["X-Route-Check-User"].ToString() is { Length: > 0 } key && principals.TryGetValue(key, out var user)
+                ? AuthenticateResult.Success(new AuthenticationTicket(user, Scheme.Name)) : AuthenticateResult.NoResult());
+    }
+
+    /// <summary>Holds the configured <see cref="Swoovr.Infrastructure.Media.ScreeningOptions"/> like the real screener; always ready.</summary>
+    sealed class ReadyScreening(Swoovr.Infrastructure.Media.ScreeningOptions options) : IMediaScreening
+    {
+        public Swoovr.Infrastructure.Media.ScreeningOptions Options => options;
+        public string Name => "image-moderation-api";
+        public Task<ScreeningResponse> ScreenAsync(byte[] image, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<bool?> ReadyAsync(CancellationToken cancellationToken) => Task.FromResult<bool?>(true);
+    }
+
+    sealed class ReadyScanner : IAttachmentMalwareScanner
+    {
+        public string Name => "clamav";
+        public Task<MalwareScanResult> ScanAsync(Stream content, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> HealthyAsync(CancellationToken cancellationToken = default) => Task.FromResult(true);
+    }
+
+    /// <summary>Keycloak sessions per subject; records every session ended and by whom.</summary>
+    sealed class FakeIdentity : IIdentityAdmin
+    {
+        public Dictionary<string, List<string>> Sessions { get; } = [];
+        public List<(string Subject, string Session)> Ended { get; } = [];
+        public bool Configured => true;
+        public Task<IdentitySignIns?> SignInsAsync(string subject, CancellationToken ct) => Task.FromResult<IdentitySignIns?>(Sessions.TryGetValue(subject, out var ids)
+            ? new IdentitySignIns(ids.Select(id => new IdentitySession(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, ["swoovr-web"])).ToList(), [], true, false) : null);
+        public Task<bool> EndSessionAsync(string subject, string sessionId, CancellationToken ct)
+        {
+            Ended.Add((subject, sessionId));
+            return Task.FromResult(Sessions.TryGetValue(subject, out var ids) && ids.Remove(sessionId));
+        }
+        public Task<bool> SignOutEverywhereAsync(string subject, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> SignOutOtherSessionsAsync(string subject, string? keep, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DeleteUserAsync(string subject, CancellationToken ct) => throw new NotSupportedException();
+        public Task<UnlinkOutcome> UnlinkProviderAsync(string subject, string alias, CancellationToken ct) => throw new NotSupportedException();
+    }
+}

@@ -12,6 +12,17 @@ public static class AccountEndpoints
     public static IResult Problem(int status, string code, string title) =>
         Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?> { ["code"] = code });
 
+    /// <summary>
+    /// D495 (#197): a restricted member used a paused feature. The 403 keeps its code and title, and also names the paused
+    /// feature (<paramref name="limit"/>: requests, messages, photos or discovery) and when the restriction ends (null when
+    /// it has no end date), the same <c>restrictedUntil</c> that <c>GET /api/me</c> gives.
+    /// </summary>
+    public static IResult RestrictedProblem(Enforcement enforcement, string limit, string title) =>
+        Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: title, extensions: new Dictionary<string, object?>
+        {
+            ["code"] = ProblemCodes.Restricted, [RestrictedFeatureProblem.LimitField] = limit, [RestrictedFeatureProblem.UntilField] = enforcement.RestrictedUntil,
+        });
+
     public static string Wire<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
     public static void Map(WebApplication app)

@@ -4,6 +4,8 @@
 @inject NavigationManager Navigation
 @inject SiteBannerSource Banners
 <div class="@(SignedIn ? "member-layout" : "public-layout")">
+@* D495 (issue 197, DEFAULT): a restricted member's notice comes first in the banner slot, with any site banner below it; both show. *@
+@if (SignedIn) { <Swoovr.Web.Client.Account.RestrictionBanner @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" /> }
 @* Issue 588 (D445): the site-wide announcement, signed in and signed out. It can't be dismissed. *@
 @if (banner is not null) { <div class="site-banner" role="region" aria-label="Announcement" data-tone="@banner.Tone" data-site-banner="@banner.Tone"><p>@banner.Text</p></div> }
 <header class="app-header">

@@ -12,14 +12,14 @@ public enum ScannerFreshnessState { Fresh, Stale, Expired, Unknown }
 public sealed record ScannerFreshnessReading(DateTimeOffset? LastCheckAt, string? DailyVersion, string? Result, DateTimeOffset? LastErrorAt, string? LastErrorCode);
 
 /// <summary>
-/// D379 thresholds, measured from the last successful update check (an unchanged database is fine). D467: observe-only.
-/// <see cref="ScannerFreshnessState.Expired"/> is the future fail-closed point and is reported, never enforced, here.
+/// D379 thresholds, measured from the last successful update check (an unchanged database is fine). D467 reports them;
+/// D497 adds the switchable fail-closed gate (<see cref="ShouldHold"/>, <see cref="MayResume"/>), off by default.
 /// </summary>
 public static class ScannerFreshness
 {
     /// <summary>D379: raise an operational alert after this long without a successful check.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromHours(24);
-    /// <summary>D379: the fail-closed point (not enforced yet, D467).</summary>
+    /// <summary>D379: the fail-closed point (enforced only when the D497 gate is switched on).</summary>
     public static readonly TimeSpan ExpiredAfter = TimeSpan.FromHours(96);
     /// <summary>A check time this far in the future is a bad clock or a bad file, not a fresh check.</summary>
     public static readonly TimeSpan FutureTolerance = TimeSpan.FromMinutes(5);
@@ -41,6 +41,29 @@ public static class ScannerFreshness
         return new(Time(check, "checked_at"), Token(check, "daily", digitsOnly: true), Token(check, "result", digitsOnly: false),
             Time(error, "failed_at"), Token(error, "exit_code", digitsOnly: true));
     }
+
+    /// <summary>D497: the scan failure code while the gate holds scans. A held file is never treated as scanned.</summary>
+    public const string HoldFailure = "signatures-expired";
+
+    /// <summary>
+    /// D497: whether the gate (when switched on) starts holding scans. Expired always holds. Unknown (no readable marker)
+    /// holds only once the API has been up for the expiry window, so a fresh deploy whose scanner hasn't written its first
+    /// marker yet isn't blocked, while a marker that never appears still fails closed after 96 hours (DEFAULT, D497).
+    /// </summary>
+    public static bool ShouldHold(ScannerFreshnessState state, TimeSpan uptime) =>
+        state == ScannerFreshnessState.Expired || state == ScannerFreshnessState.Unknown && uptime >= ExpiredAfter;
+
+    /// <summary>D497: a holding gate resumes only after a new successful check (fresh) and a passing scanner health check.</summary>
+    public static bool MayResume(ScannerFreshnessState state, bool scannerHealthy) => state == ScannerFreshnessState.Fresh && scannerHealthy;
+
+    /// <summary>The state from its <see cref="Name"/>; anything else is unknown.</summary>
+    public static ScannerFreshnessState FromName(string? name) => name switch
+    {
+        "fresh" => ScannerFreshnessState.Fresh,
+        "stale" => ScannerFreshnessState.Stale,
+        "expired" => ScannerFreshnessState.Expired,
+        _ => ScannerFreshnessState.Unknown,
+    };
 
     public static string Name(ScannerFreshnessState state) => state switch
     {

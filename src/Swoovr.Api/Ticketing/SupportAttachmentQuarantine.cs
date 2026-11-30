@@ -80,6 +80,9 @@ public sealed class SupportAttachmentQuarantine(SwoovrDbContext db, IServiceProv
     public async Task<int> ScanDueAsync(int limit, CancellationToken ct)
     {
         var scanned = 0;
+        // D497: while the freshness gate holds, nothing is claimed: files stay pending with their attempts untouched, and
+        // are scanned one by one as usual once it resumes (fresh signatures and a passing scanner health check).
+        if (services.GetService<ScannerFreshnessGate>() is { } gate && await gate.HoldingAsync(ct)) return 0;
         for (var i = 0; i < limit; i++)
         {
             var now = clock.GetUtcNow();
@@ -114,6 +117,12 @@ public sealed class SupportAttachmentQuarantine(SwoovrDbContext db, IServiceProv
 
     private static void Apply(SupportAttachmentHold hold, MalwareScanResult result, DateTimeOffset now)
     {
+        if (result is { State: AttachmentScanState.Failed, Failure: ScannerFreshness.HoldFailure })
+        {
+            // D497: the gate started holding during this claim. Not a scan: back to pending, no attempt used, never clean.
+            (hold.State, hold.FailureCode, hold.NextAttemptAt) = (AttachmentScanState.Pending, result.Failure, now + TimeSpan.FromMinutes(5));
+            return;
+        }
         (hold.State, hold.Scanner, hold.EngineVersion, hold.SignatureVersion, hold.Detection, hold.FailureCode, hold.ScanCompletedAt) =
             (result.State, result.Scanner, result.EngineVersion, result.SignatureVersion, result.Detection, result.Failure, now);
         if (result.State == AttachmentScanState.Failed)

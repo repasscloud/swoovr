@@ -3170,3 +3170,14 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 - Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: OPEN.
 - **211.1** **A (recommended):** remove `src/Swoovr.Mobile`, `tests/mobile`, the solution entry, mobile build scripts and steps, and the docs that describe them, in one PR. Shared `Swoovr.Client` and `Swoovr.Contracts` stay. **B:** leave them until the Flutter work starts.
+
+### Q212 — Privacy Notice wording for images attached to a report
+
+- Issue: [#758](https://github.com/repasscloud/swoovr/issues/758) (for #86, D499, PR #757; D288, D310). Status: OPEN.
+- **212.1** **A (recommended):** add one sentence at the next notice revision: report images are screened, seen only by the safety team and kept with the report. #757 then gains a switch, off until that revision is in force. **B:** the current wording covers it; ship as built. **C:** hold #757 for legal review.
+
+### Q213 — A blocked report image: whose case
+
+- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: OPEN.
+- **Why:** a known-content match on an upload opens a Serious Safety Incident and a hold over the uploader. For a report image, the uploader is the reporter, who may be a victim sending evidence.
+- **213.1** **A (recommended):** the case and hold are about the reported member, with the reporter recorded as the source; the image is still sealed and never viewable; the reporter isn't restricted automatically. **B:** keep the standard route; staff decide by hand. #757 keeps B until answered.
