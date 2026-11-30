@@ -4,6 +4,8 @@ using Swoovr.Client;
 using Swoovr.Contracts;
 using System.Text.Json;
 
+// The HTTP route checks for the 1 December 2026 coverage audit on their own (PostgreSQL required).
+if(args is ["--route-checks"]){await PersistenceChecks.Run(routesOnly:true);return;}
 if(args is ["--staff-management-checks"]){MfaChecks.Run();StaffManagementChecks.Run();EntraRoleSyncChecks.Run();await IdentityDirectoryChecks.Run();await PersistenceChecks.Run(staffOnly:true);return;}
 
 if(args is ["--ticketing-lifecycle-live",var lifecyclePath]){await TicketingLifecycleLiveChecks.Run(lifecyclePath);return;}
@@ -89,6 +91,7 @@ AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 DetailFilterChecks.Run();
 RestrictedDetailChecks.Run();
+await RestrictedFeatureChecks.Run();
 IntimateDetailChecks.Run();
 SessionRetirementChecks.Run();
 DobCorrectionChecks.Run();
@@ -118,6 +121,7 @@ SafetyResourceChecks.Run();
 NotificationChecks.Run();
 ReportDialogChecks.Run();
 ReportAttachmentChecks.Run();
+DialogFocusChecks.Run();
 StandingChecks.Run();
 ChatAttachmentChecks.Run();
 PhotoAlbumChecks.Run();
@@ -141,6 +145,7 @@ await AppearanceCoordinatorChecks.Run();
 await PrototypeClientChecks.Run();
 await PrototypeConversationClientChecks.Run();
 await NativeSignInChecks.Run();
+WebKeycloakActionChecks.Run();
 await RegistryClientChecks.Run();
 await StaffSessionRenewalChecks.Run();
 StaffNameChecks.Run();

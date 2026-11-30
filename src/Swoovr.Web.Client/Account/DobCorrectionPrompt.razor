@@ -4,9 +4,11 @@
 @inject MemberClient Members
 @if (Account.DobCheck == "correctionNeeded" && !closed)
 {
-    <div class="dialog-backdrop" data-dob-correction="open">
+    @* D502: focus moves to the heading and Tab stays inside. The member must answer (D166), so there is no Escape and no
+       "later": the prompt closes only once the date is saved. *@
+    <ModalFocus Class="dialog-backdrop" data-dob-correction="open">
         <section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="dob-correction-heading">
-            <h2 id="dob-correction-heading">Your date of birth doesn't match your ID</h2>
+            <h2 id="dob-correction-heading" tabindex="-1" data-dialog-initial>Your date of birth doesn't match your ID</h2>
             <p>Your ID check passed, but the date of birth on your ID is different from the one on your Swoovr account. Set your date of birth to the one shown on your ID to finish verification. You can do this once; if it still doesn't match, Swoovr's team will check it.</p>
             <form class="stack dob-correction-form" @onsubmit="SaveAsync" data-dob-correction-form>
                 <div class="field"><label for="dob-correction">Date of birth on your ID</label><input id="dob-correction" type="date" required @bind="date" max="@DateTime.UtcNow.ToString("yyyy-MM-dd")" /></div>
@@ -15,7 +17,7 @@
                 <p role="status" aria-live="polite" class="field-help" data-dob-correction-status="@status">@message</p>
             </form>
         </section>
-    </div>
+    </ModalFocus>
 }
 else if (Account.DobCheck == "manualReview")
 {

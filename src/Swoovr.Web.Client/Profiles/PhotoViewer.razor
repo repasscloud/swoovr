@@ -1,5 +1,6 @@
 @* Issue 231: a photo shown large, with previous/next, its facts and the actions that apply where it was opened. *@
-<div class="ph-overlay ph-viewer" @onclick="Close" @onkeydown="KeyAsync" tabindex="-1" data-photo-viewer="@Photo.Id">
+@* D502: ModalFocus moves focus to the title, keeps Tab inside, closes on Escape and returns focus to the photo that opened it. *@
+<ModalFocus Class="ph-overlay ph-viewer" OnBackdrop="Close" OnEscape="Close" OnKey="KeyAsync" data-photo-viewer="@Photo.Id">
     <div class="ph-viewer-panel" role="dialog" aria-modal="true" aria-labelledby="ph-viewer-title" @onclick:stopPropagation="true">
         <div class="ph-viewer-stage">
             <PhotoShot Photo="Photo" Revealed="Revealed" Alt="@Title" />
@@ -11,12 +12,12 @@
             <button type="button" class="ph-step ph-next" disabled="@(Index >= Count - 1)" @onclick="() => Step(1)" aria-label="Next photo">›</button>
         </div>
         <div class="ph-viewer-side">
-            <div class="ph-dialog-head"><h2 id="ph-viewer-title">@Title</h2><button type="button" class="ph-close" @onclick="Close" aria-label="Close">×</button></div>
+            <div class="ph-dialog-head"><h2 id="ph-viewer-title" tabindex="-1" data-dialog-initial>@Title</h2><button type="button" class="ph-close" @onclick="Close" aria-label="Close">×</button></div>
             @Facts
             <div class="ph-viewer-actions">@Actions</div>
         </div>
     </div>
-</div>
+</ModalFocus>
 @code {
     [Parameter, EditorRequired] public MyPhotoView Photo { get; set; } = default!;
     [Parameter] public int Index { get; set; }
@@ -34,8 +35,7 @@
     private Task ToggleReveal() => RevealedChanged.InvokeAsync(!Revealed);
     private async Task KeyAsync(KeyboardEventArgs e)
     {
-        if (e.Key == "Escape") await Close();
-        else if (e.Key == "ArrowLeft" && Index > 0) await Step(-1);
+        if (e.Key == "ArrowLeft" && Index > 0) await Step(-1);
         else if (e.Key == "ArrowRight" && Index < Count - 1) await Step(1);
     }
 }

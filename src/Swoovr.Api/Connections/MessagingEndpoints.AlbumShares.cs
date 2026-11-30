@@ -97,8 +97,8 @@ public static partial class MessagingEndpoints
     {
         var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
         if (denied is not null) return denied;
-        if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
-        if (current.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+        if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+        if (current.Enforcement.NoPhotoUploads) return RestrictedProblem(current.Enforcement, "photos", "You can't send photos right now.");
         var (db, me, now) = (accounts.Db!, current.Account!.Id, clock.GetUtcNow());
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
         if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return NotAvailable();

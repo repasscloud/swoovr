@@ -328,6 +328,8 @@ a.tab:hover { color: var(--text); }
 /* D445 (issue 588): the site-wide banner above the top bar. It can't be dismissed; each tone is a fixed, checked pair. */
 .site-banner { padding: 10px max(var(--gutter), calc((100vw - 1100px) / 2)); background: var(--primary); color: var(--onPrimary); font: 600 .875rem/1.4 var(--font); text-align: center; }
 .site-banner p { max-width: none; margin: 0; overflow-wrap: anywhere; }
+/* D495 (issue 197): the restriction notice links to Notices; the link keeps the tone's checked text colour. */
+.site-banner a { color: inherit; text-decoration: underline; }
 .site-banner[data-tone=warning] { background: var(--banner-warning); color: var(--banner-warning-text); }
 .site-banner[data-tone=critical] { background: var(--emergency); color: var(--emergency-text); }
 /* D442 (issue 584): signed in, the top bar never slides up; pages scroll behind it. --header-offset keeps sticky panels
@@ -441,7 +443,7 @@ legend { padding: 0; margin-bottom: 4px; font: var(--type-section); font-size: 1
 @media (min-width: 760px) {
   .explore { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 32px; }
   .filters-open, .sheet-handle, .sheet-close { display: none !important; }
-  .sheet[popover] { display: block; position: sticky; top: calc(var(--header-offset) + 24px); inset: auto; width: auto; max-height: none; margin: 0; padding: 20px; overflow: visible; border: 1px solid var(--border); border-radius: 16px; animation: none; }
+  .sheet[popover] { display: block; position: sticky; inset: auto; top: calc(var(--header-offset) + 24px); width: auto; max-height: none; margin: 0; padding: 20px; overflow: visible; border: 1px solid var(--border); border-radius: 16px; animation: none; }
   .sheet-title { font-size: 1.0625rem; letter-spacing: 0; margin-bottom: 10px; }
   .people-grid { justify-content: start; }
 }
@@ -786,7 +788,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .policy-help h2 { font: 700 1.25rem/1.3 var(--font); margin-bottom: 6px; }
 .policy-help p { margin: 0; color: var(--muted); font: 400 .9375rem/1.5 var(--font); }
 .policy-help-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-.policy-help-actions a { gap: 8px; width: auto; flex: 1 1 13rem; }
+/* D502 (WCAG 1.4.10): at 200% text on a 320px screen the support address breaks inside its button instead of pushing the
+   page sideways. */
+.policy-help-actions a { gap: 8px; width: auto; flex: 1 1 13rem; min-width: 0; overflow-wrap: anywhere; }
 .policy-help-actions .icon { width: 18px; height: 18px; }
 .policy-related { margin-top: 40px; }
 .policy-related h2 { font: var(--type-label); letter-spacing: .3px; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
@@ -949,7 +953,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .safety-menu-item:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
 .person-message-status { margin: 8px 0 0; }
 .person-message-status:empty { display: none; }
-.dialog-backdrop[data-member-dialog]:focus { outline: none; }
+/* D502: a dialog's backdrop and the heading focus moves to on open take focus only to keep it inside the dialog; they
+   aren't controls, so they draw no ring. */
+.dialog-backdrop:focus, .ph-overlay:focus, [data-dialog-initial][tabindex="-1"]:focus, [role=dialog][tabindex="-1"]:focus { outline: none; }
 /* On a phone the menu spans the action bar, wherever the button wrapped to, so it never runs off the screen. */
 @media (max-width: 559px) {
   .safety-menu { position: static; }

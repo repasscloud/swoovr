@@ -1,0 +1,62 @@
+@* D502: the backdrop of a modal dialog, with the one shared focus behaviour (dialog-focus.js). Render it only while the
+   dialog is open. Opening moves focus in (to [data-dialog-initial], else the first control, else the dialog); Tab stays
+   inside; closing returns focus to ReturnFocus, or else to whatever had focus before. Escape closes only when OnEscape
+   is set: a prompt the member must answer (D166, D429) passes none. A click on the backdrop itself calls OnBackdrop.
+   tabindex=-1: a click on the dimmed page focuses the backdrop (not <body>), so Escape and Tab still work. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+<div @ref="root" class="@Class" tabindex="-1" @onkeydown="KeyAsync" @onclick="BackdropAsync" @attributes="Attributes">@ChildContent</div>
+@code {
+    [Parameter] public string? Class { get; set; }
+    /// <summary>Closes the dialog on Escape. Leave unset where the dialog can't be dismissed.</summary>
+    [Parameter] public EventCallback OnEscape { get; set; }
+    /// <summary>Any other key (for example a photo viewer's arrows).</summary>
+    [Parameter] public EventCallback<KeyboardEventArgs> OnKey { get; set; }
+    /// <summary>A click on the backdrop itself (the dialog inside stops its own clicks).</summary>
+    [Parameter] public EventCallback OnBackdrop { get; set; }
+    /// <summary>Where focus goes on close; otherwise the element focused before the dialog opened, when it is still there.</summary>
+    [Parameter] public ElementReference? ReturnFocus { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private ElementReference root;
+    private IJSObjectReference? handle;
+    private bool disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            handle = await JS.InvokeAsync<IJSObjectReference>("swoovrDialog.open", root);
+            if (disposed) await ReleaseAsync();
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private async Task KeyAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape" && OnEscape.HasDelegate) await OnEscape.InvokeAsync();
+        else if (OnKey.HasDelegate) await OnKey.InvokeAsync(e);
+    }
+
+    private Task BackdropAsync() => OnBackdrop.HasDelegate ? OnBackdrop.InvokeAsync() : Task.CompletedTask;
+
+    private async Task ReleaseAsync()
+    {
+        if (handle is not { } h) return;
+        handle = null;
+        try { await h.InvokeVoidAsync("release", ReturnFocus); await h.DisposeAsync(); }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        await ReleaseAsync();
+    }
+}

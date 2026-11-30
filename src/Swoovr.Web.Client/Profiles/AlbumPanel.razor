@@ -18,7 +18,7 @@
             </div>
         </div>
         <p class="ph-rules"><Icon Name="shield" Size="18" /><span>@PhotoText.AlbumRules(photos.IdVerified)</span></p>
-        <p role="status" aria-live="polite" class="ph-status" data-album-status="@status">@message</p>
+        <p role="status" aria-live="polite" class="ph-status" data-album-status="@status">@message<RestrictedNoticeLink Status="@status" /></p>
         <div class="ph-cols">
             <section class="card ph-card" aria-labelledby="album-photos-title" data-album-photos="@album.Photos.Count">
                 <div class="ph-subhead"><h2 id="album-photos-title">Photos</h2><span class="ph-count">@album.Photos.Count of @photos.MaxAlbumPhotos</span></div>
@@ -137,25 +137,26 @@
 
 @if (photos is not null && deleting is { } doomedId && photos.Photos.FirstOrDefault(p => p.Id == doomedId) is { } doomed)
 {
-    <div class="ph-overlay" @onclick="() => deleting = null">
+    @* D502: the confirmations share ModalFocus: focus in, Tab kept inside, Escape closes, focus back where it was. *@
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => deleting = null" OnEscape="() => deleting = null">
         <div class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-del" @onclick:stopPropagation="true">
             <div class="ph-dialog-head"><h2 id="ph-del">Delete this photo?</h2><button type="button" class="ph-close" @onclick="() => deleting = null" aria-label="Close">×</button></div>
             <p>@(doomed.AlbumOnly ? "It's removed from this album and your library." : "It's removed from every mode, every album and your library.") This can't be undone.</p>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => deleting = null">Keep</button><button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="() => DeleteAsync(doomed.Id)" data-confirm-delete-photo="@doomed.Id">Delete</button></div>
         </div>
-    </div>
+    </ModalFocus>
 }
 
 @if (album is not null && confirmAlbumDelete)
 {
     var adult = Entries.Count(p => p.AlbumOnly);
-    <div class="ph-overlay" @onclick="() => confirmAlbumDelete = false">
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => confirmAlbumDelete = false" OnEscape="() => confirmAlbumDelete = false">
         <div class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-del-album" @onclick:stopPropagation="true">
             <div class="ph-dialog-head"><h2 id="ph-del-album">Delete @album.Name?</h2><button type="button" class="ph-close" @onclick="() => confirmAlbumDelete = false" aria-label="Close">×</button></div>
             <p>@(adult > 0 ? $"Its library photos stay in your library. Its {adult} adult photo{(adult == 1 ? "" : "s")} will be deleted." : "Its photos stay in your library.") This can't be undone.</p>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => confirmAlbumDelete = false">Keep</button><button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="DeleteAlbumAsync" data-confirm-delete-album>Delete album</button></div>
         </div>
-    </div>
+    </ModalFocus>
 }
 
 @code {
@@ -266,15 +267,19 @@
         {
             var room = photos!.MaxAlbumPhotos - album!.Photos.Count;
             if (e.FileCount > room) { (status, message) = ("album-full", $"This album has room for {room} more photo{(room == 1 ? "" : "s")}."); return; }
-            var failures = 0; var files = e.GetMultipleFiles(PhotoAlbumLimit);
+            var failures = 0; var files = e.GetMultipleFiles(PhotoAlbumLimit); RestrictedFeatureProblem? restriction = null;
             for (var index = 0; index < files.Count; index++)
             {
                 var file = files[index]; message = $"Uploading {index + 1} of {files.Count}…"; StateHasChanged();
                 if (file.Size > 10 * 1024 * 1024) { failures++; continue; }
                 using var stream = file.OpenReadStream(10 * 1024 * 1024); using var buffer = new MemoryStream(); await stream.CopyToAsync(buffer);
-                if (!(await Members.UploadPhotoAsync(buffer.ToArray(), file.Name, file.ContentType, null, AlbumId)).Ok) failures++;
+                var uploaded = await Members.UploadPhotoAsync(buffer.ToArray(), file.Name, file.ContentType, null, AlbumId);
+                // D495 (issue 197): a photos restriction refuses every upload alike; say which feature is paused and until when.
+                if (uploaded.Code == ProblemCodes.Restricted) { restriction = uploaded.Restriction ?? new(null, null); break; }
+                if (!uploaded.Ok) failures++;
             }
-            (status, message) = failures == 0 ? ("checking", "Uploaded to the album. Photos show here once they're checked.") : ("error", $"{failures} upload(s) weren't accepted. Use JPEG, PNG or WebP up to 10 MB.");
+            (status, message) = restriction is { } paused ? (ProblemCodes.Restricted, MemberText.RestrictedFeature(paused.Limit ?? "photos", paused.Until))
+                : failures == 0 ?("checking", "Uploaded to the album. Photos show here once they're checked.") : ("error", $"{failures} upload(s) weren't accepted. Use JPEG, PNG or WebP up to 10 MB.");
             Apply((await Members.PhotosAsync()).Value);
         }
         finally { busy = false; }

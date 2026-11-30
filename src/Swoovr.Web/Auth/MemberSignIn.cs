@@ -26,6 +26,21 @@ public static class MemberSignIn
         ["passkey"] = "webauthn-register-passwordless",
         ["email"] = "UPDATE_EMAIL", // Q126 A: Keycloak runs with --features=update-email; the API re-checks the new address.
     };
+    /// <summary>
+    /// #193: credential changes always require interactive provider verification. #87 (D496): so does changing the sign-in
+    /// email, the same way (`max_age=0` and `prompt=login`).
+    /// </summary>
+    public static readonly IReadOnlySet<string> FreshSignInActions = new HashSet<string>(StringComparer.Ordinal)
+        { "CONFIGURE_TOTP", "CONFIGURE_RECOVERY_AUTHN_CODES", "UPDATE_EMAIL" };
+
+    /// <summary>Adds an allow-listed Keycloak action to the authorize request; anything else is ignored.</summary>
+    public static void ApplyKeycloakAction(OpenIdConnectMessage message, string action)
+    {
+        if (!KeycloakActions.Values.Contains(action)) return;
+        message.SetParameter("kc_action", action);
+        if (FreshSignInActions.Contains(action)) { message.MaxAge = "0"; message.Prompt = "login"; }
+    }
+
     /// <summary>Session cookie marking that this browser session has seen the launch splash.</summary>
     public const string IntroCookie = "swoovr.intro";
     public static bool IsConfigured(IConfiguration configuration) =>
@@ -82,12 +97,8 @@ public static class MemberSignIn
             // the allow-listed actions set by /account/action/{kind} are forwarded; nothing comes from the query string.
             options.Events.OnRedirectToIdentityProvider = context =>
             {
-                if (context.Properties.Items.TryGetValue(KeycloakActionItem, out var action) && action is not null && KeycloakActions.Values.Contains(action))
-                {
-                    context.ProtocolMessage.SetParameter("kc_action", action);
-                    // #193: credential changes always require interactive provider verification.
-                    if (action is "CONFIGURE_TOTP" or "CONFIGURE_RECOVERY_AUTHN_CODES") { context.ProtocolMessage.MaxAge = "0"; context.ProtocolMessage.Prompt = "login"; }
-                }
+                if (context.Properties.Items.TryGetValue(KeycloakActionItem, out var action) && action is not null)
+                    ApplyKeycloakAction(context.ProtocolMessage, action);
                 return Task.CompletedTask;
             };
             options.Scope.Clear();
