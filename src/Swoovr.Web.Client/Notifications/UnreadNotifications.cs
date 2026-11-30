@@ -116,6 +116,8 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
             await live.StartAsync(cancellationToken);
             if (cancellationToken.IsCancellationRequested) { await live.DisposeAsync(); return; }
             hub = live;
+            // PR 738 review: anything that changed between the first poll and the connection opening wasn't pushed.
+            Pushed();
         }
         catch (Exception error) when (error is HttpRequestException or InvalidOperationException or OperationCanceledException or TaskCanceledException)
         {

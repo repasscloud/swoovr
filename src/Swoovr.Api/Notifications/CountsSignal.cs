@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -13,10 +14,14 @@ namespace Swoovr.Api.Notifications;
 /// push on the messaging hub, and their badges read GET /api/me/notifications again. The push carries nothing: no count,
 /// no name, no content, so it needs no audience check beyond the hub's own sign-in. New messages already arrive as
 /// "message" pushes, which the badges listen to as well. Writes made by bulk updates or by another process (the worker)
-/// aren't seen here; the badges' 30-second refresh still covers them.
+/// aren't seen here; the badges' 30-second refresh still covers them. PR 738 review: a save inside an explicit transaction
+/// is signalled only once that transaction commits (and never if it rolls back), so the badges never re-read before the
+/// change is visible.
 /// </summary>
-public sealed class CountsSignalInterceptor(IHubContext<MessagesHub> hub, ILogger<CountsSignalInterceptor> log) : SaveChangesInterceptor
+public sealed class CountsSignalInterceptor(IHubContext<MessagesHub> hub, ILogger<CountsSignalInterceptor> log) : SaveChangesInterceptor, IDbTransactionInterceptor
 {
+    /// <summary>Members to signal when the open transaction commits, by transaction.</summary>
+    private readonly ConcurrentDictionary<Guid, HashSet<Guid>> afterCommit = new();
     public const string Event = "counts";
 
     private readonly ConcurrentDictionary<DbContext, HashSet<Guid>> pending = new();
@@ -57,6 +62,17 @@ public sealed class CountsSignalInterceptor(IHubContext<MessagesHub> hub, ILogge
     private async Task SignalAsync(DbContext? context)
     {
         if (context is null || !pending.TryRemove(context, out var members)) return;
+        // Inside an explicit transaction: wait for its commit (TransactionCommitted below).
+        if (context.Database.CurrentTransaction is { } open)
+        {
+            afterCommit.AddOrUpdate(open.TransactionId, members, (_, existing) => { existing.UnionWith(members); return existing; });
+            return;
+        }
+        await SendAllAsync(members);
+    }
+
+    private async Task SendAllAsync(IEnumerable<Guid> members)
+    {
         foreach (var member in members)
         {
             try { await hub.Clients.Group(MessagesHub.Group(member)).SendAsync(Event, CancellationToken.None); }
@@ -77,5 +93,17 @@ public sealed class CountsSignalInterceptor(IHubContext<MessagesHub> hub, ILogge
     public override void SaveChangesFailed(DbContextErrorEventData data) => Forget(data.Context);
     public override Task SaveChangesFailedAsync(DbContextErrorEventData data, CancellationToken token = default) { Forget(data.Context); return Task.CompletedTask; }
     public override void SaveChangesCanceled(DbContextEventData data) => Forget(data.Context);
+
+    // IDbTransactionInterceptor: the rest keep their default (pass-through) implementations.
+    public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData data)
+    { if (afterCommit.TryRemove(data.TransactionId, out var members)) _ = SendAllAsync(members); }
+    public async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData data, CancellationToken token = default)
+    { if (afterCommit.TryRemove(data.TransactionId, out var members)) await SendAllAsync(members); }
+    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData data) => afterCommit.TryRemove(data.TransactionId, out _);
+    public Task TransactionRolledBackAsync(DbTransaction transaction, TransactionEndEventData data, CancellationToken token = default)
+    { afterCommit.TryRemove(data.TransactionId, out _); return Task.CompletedTask; }
+    public void TransactionFailed(DbTransaction transaction, TransactionErrorEventData data) => afterCommit.TryRemove(data.TransactionId, out _);
+    public Task TransactionFailedAsync(DbTransaction transaction, TransactionErrorEventData data, CancellationToken token = default)
+    { afterCommit.TryRemove(data.TransactionId, out _); return Task.CompletedTask; }
     public override Task SaveChangesCanceledAsync(DbContextEventData data, CancellationToken token = default) { Forget(data.Context); return Task.CompletedTask; }
 }
