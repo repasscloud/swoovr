@@ -12,7 +12,8 @@
 @implements IAsyncDisposable
 @* Issue 542 (26 November 2026 UAT review): a compact header (thumbnail, name and published age, the chat's mode, badges; it
    opens their profile in that mode) with Report always visible and the other conversation actions in one menu; the thread
-   scrolls on its own between the sticky header and composer, opening at the first unread message or the newest; each
+   scrolls on its own between the sticky header and composer, opening at the newest message (D492, issue 734: unread
+   messages are marked by a New messages divider, and older pages load on their own at the top); each
    message's actions sit in its own menu (the ⋯ button, right-click, or a long press), not on every bubble; and a + menu for
    attachments (today: a photo). Urgent safety actions stay one tap away: Report in the header, Block and Serious safety
    incident first in the menu. *@
@@ -64,10 +65,15 @@
             <p class="field-help">@PhotoText.ClosedSafety</p>
         </section>
     }
-    @if (more) { <button type="button" class="link-button chat-older" @onclick="OlderAsync" data-older>Earlier messages</button> }
+    @* D492 (issue 734): scrolling to the top loads the earlier page on its own (SwoovrChat.watchOlder); the button stays. *@
+    @if (more) { <button type="button" class="link-button chat-older" @onclick="OlderAsync" disabled="@loadingOlder" data-older>Earlier messages</button> }
     <ul class="chat-thread" aria-live="polite" data-messages="@messages.Count">
         @foreach (var m in messages)
         {
+            @if (firstUnread == m.Id.ToString())
+            {
+                <li class="chat-unread-divider" role="separator" aria-label="New messages" data-unread-divider><span>New messages</span></li>
+            }
             <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) || (m.Kind == "albumRequest" && m.AlbumRequest is not null) ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
                 @oncontextmenu="() => OpenMessageMenu(m)" @oncontextmenu:preventDefault="@(m.Kind != "system")">
                 <span class="visually-hidden">@(m.Kind == "system" ? "Swoovr" : m.Mine ? "You" : conversation.Person.DisplayName): </span>
@@ -289,7 +295,8 @@
     private bool planning;
     private MeetupView? suggesting;
     private string? planMessage;
-    private bool chatMenu, attachMenu, started, followNew;
+    private bool chatMenu, attachMenu, started, followNew, loadingOlder;
+    private DotNetObjectReference<ConversationPanel>? self;
     private Guid? menuFor, menuShown;
     // Issue 546: explicit photos this member chose to show (for this visit only), and their own undelivered one in the dialog.
     private readonly HashSet<Guid> revealed = [];
@@ -331,19 +338,10 @@
             if (await Members.ModesAsync() is { Ok: true } catalogue) modes = catalogue.Value!.ToList();
             var page = (await Members.MessagesAsync(Id)).Value;
             (messages, more, before) = (page?.Items.Reverse().Select(Project).ToList() ?? [], page?.More ?? false, page?.Before);
-            // Issue 542: open at the first message that was unread, else the newest. PR 579 review: the API names it (a
-            // photo that passed late can sit above messages already read); when it's on an earlier page, load earlier
-            // pages until it's in (up to MaxUnreadPages more); past that, open at the oldest loaded message.
-            var unreadId = page?.FirstUnread;
-            for (var pages = 0; unreadId is { } wanted && messages.All(m => m.Id != wanted) && more && pages < MaxUnreadPages; pages++)
-            {
-                var older = (await Members.MessagesAsync(Id, before)).Value;
-                if (older is null) break;
-                messages.InsertRange(0, older.Items.Reverse().Select(Project));
-                (more, before) = (older.More, older.Before);
-            }
-            firstUnread = unreadId is not { } found || messages.Count == 0 ? null
-                : messages.Any(m => m.Id == found) ? found.ToString() : messages[0].Id.ToString();
+            // D492 (issue 734): the chat opens at the newest message. The first unread one (the API names it: PR 579 review, a
+            // photo that passed late can sit above messages already read) gets a New messages divider above it; when it's on
+            // an earlier page, the divider appears once that page loads.
+            firstUnread = page?.FirstUnread?.ToString();
             hub = new MessagesHubClient(new Uri(Navigation.BaseUri + "bff/hubs/messages"));
             // A photo's state changes arrive as the same message again (#41): replace it in place.
             // PR 583 review: a meet-up card re-sent for a state change isn't a new reply; only a card new to this chat ends the wait.
@@ -372,7 +370,7 @@
         if (conversation is null) return;
         try
         {
-            if (!started && loaded) { started = true; await JS.InvokeVoidAsync("SwoovrChat.start", thread, firstUnread); }
+            if (!started && loaded) { started = true; self ??= DotNetObjectReference.Create(this); await JS.InvokeVoidAsync("SwoovrChat.start", thread, self); }
             else if (keepFrom is { } height) { keepFrom = null; await JS.InvokeVoidAsync("SwoovrChat.keep", thread, height); }
             else if (followNew) { followNew = false; await JS.InvokeVoidAsync("SwoovrChat.toEnd", thread); }
             if (focusPhoto is { } back) { focusPhoto = null; if (photoButtons.TryGetValue(back, out var button)) await button.FocusAsync(); }
@@ -389,7 +387,6 @@
         catch (Exception error) when (error is JSException or InvalidOperationException or TaskCanceledException) { return true; }
     }
 
-    private const int MaxUnreadPages = 10;
     private void ReportConversation() => OpenReport("conversation", Id);
     private void OpenEnding() { (ending, chatMenu, reveal) = (true, false, "[data-end-form]"); }
     private void ReportMessage(MessageView m) => OpenReport("message", m.Id);
@@ -543,13 +540,24 @@
 
     private async Task OlderAsync()
     {
-        var page = (await Members.MessagesAsync(Id, before)).Value;
-        if (page is null) return;
-        // Issue 542: stay on the message the member was reading while the older ones are added above it.
-        try { keepFrom = await JS.InvokeAsync<int>("SwoovrChat.height", thread); } catch (JSException) { }
-        messages.InsertRange(0, page.Items.Reverse().Select(Project));
-        (more, before) = (page.More, page.Before);
+        // D492: the top of the thread coming into view and the button can both ask; one page at a time.
+        if (loadingOlder || !more) return;
+        loadingOlder = true;
+        try
+        {
+            var page = (await Members.MessagesAsync(Id, before)).Value;
+            if (page is null) return;
+            // Issue 542: stay on the message the member was reading while the older ones are added above it.
+            try { keepFrom = await JS.InvokeAsync<int>("SwoovrChat.height", thread); } catch (JSException) { }
+            messages.InsertRange(0, page.Items.Reverse().Select(Project).Where(m => messages.All(x => x.Id != m.Id)).ToList());
+            (more, before) = (page.More, page.Before);
+        }
+        finally { loadingOlder = false; }
     }
+
+    /// <summary>D492 (issue 734): the top of the thread scrolled into view (chat.js); load the earlier page.</summary>
+    [JSInvokable]
+    public Task LoadOlder() => InvokeAsync(async () => { if (disposed) return; await OlderAsync(); StateHasChanged(); });
 
     private async Task SendAsync()
     {
@@ -693,6 +701,7 @@
     public async ValueTask DisposeAsync()
     {
         disposed=true;
+        self?.Dispose();
         if (hub is not null) await hub.DisposeAsync();
     }
 }

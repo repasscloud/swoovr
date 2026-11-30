@@ -526,6 +526,9 @@ legend { padding: 0; margin-bottom: 4px; font: var(--type-section); font-size: 1
 /* D213: system events are neutral notices, visually separate from either member's message bubbles. */
 .chat-thread .chat-system { align-self: center; max-width: 100%; padding: 16px 0; color: var(--muted); text-align: center; border-block: 1px solid var(--border); font: var(--type-small); }
 .chat-thread .chat-system p { margin: 0; }
+/* D492 (issue 734): the line above the first unread message. */
+.chat-thread .chat-unread-divider { align-self: stretch; display: flex; align-items: center; gap: 12px; margin: 8px 0; color: var(--muted); font: var(--type-small); list-style: none; }
+.chat-thread .chat-unread-divider::before, .chat-thread .chat-unread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 
 /* Member web responsive composition. Form columns retain the confirmed 420px measure;
    browsing pages opt into the shell instead of inheriting the phone-sized column. */
