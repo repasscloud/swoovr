@@ -67,6 +67,12 @@ static class ReportAttachmentChecks
         Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.ObjectKey) = (MediaStatus.Blocked, MediaKeys.Evidence(i.Id)))) == "withheld", "staff: a blocked one is withheld");
         Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.ObjectKey, i.RemovedAt) = (MediaStatus.Blocked, MediaKeys.Evidence(i.Id), now))) == "withheld", "staff: withheld even once removed");
         Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.ObjectKey) = (MediaStatus.Removed, null))) == "removed" && ReportEvidencePolicy.StaffState(null) == "removed", "staff: removed under retention");
+        // PR 757 review: removed (say, the reporter deleted their account) but screened and still kept for the case: staff can open it.
+        Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.ObjectKey, i.RemovedAt, i.ScreenedAt) = (MediaStatus.Removed, MediaKeys.ReportEvidence(i.Id), now, now))) == "retained",
+            "staff: a screened image kept for the case after removal is retained and openable");
+        Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.RemovedAt) = (MediaStatus.Removed, now))) == "removed", "staff: one removed before screening never opens");
+        Expect(ReportEvidencePolicy.StaffState(Upload(i => (i.Status, i.ObjectKey, i.RemovedAt, i.ScreenedAt) = (MediaStatus.Passed, MediaKeys.ReportEvidence(i.Id), now, now))) == "retained",
+            "staff: a passed one whose removal is still being processed is retained, not ready");
         Expect(!MediaPolicy.CaseReviewable(Upload()) && !MediaPolicy.CaseReviewable(Upload(i => (i.Status, i.ScreenedAt) = (MediaStatus.Blocked, now))),
             "the case view never opens a pending or blocked image");
 

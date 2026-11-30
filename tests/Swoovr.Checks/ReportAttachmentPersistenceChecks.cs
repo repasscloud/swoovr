@@ -72,9 +72,9 @@ static class ReportAttachmentPersistenceChecks
         var now = DateTimeOffset.UtcNow;
         var token = CancellationToken.None;
 
-        Guid reporter = Guid.NewGuid(), subject = Guid.NewGuid(), stranger = Guid.NewGuid(), flagger = Guid.NewGuid(), held = Guid.NewGuid(), victim = Guid.NewGuid(), offender = Guid.NewGuid(), staff = Guid.NewGuid();
+        Guid reporter = Guid.NewGuid(), subject = Guid.NewGuid(), stranger = Guid.NewGuid(), flagger = Guid.NewGuid(), held = Guid.NewGuid(), victim = Guid.NewGuid(), offender = Guid.NewGuid(), staff = Guid.NewGuid(), leaver = Guid.NewGuid(), leaverSubject = Guid.NewGuid();
         var n = 0;
-        foreach (var id in new[] { reporter, subject, stranger, flagger, held, victim, offender })
+        foreach (var id in new[] { reporter, subject, stranger, flagger, held, victim, offender, leaver, leaverSubject })
         {
             db.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "report-images-" + id, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
             db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional report images person " + n++, AgeStatus = AgeStatus.Attested, DateOfBirth = new DateOnly(1990, 1, 1) });
@@ -249,6 +249,42 @@ static class ReportAttachmentPersistenceChecks
         check("D499 a named image goes once its case content's retention ends", await Fresh(passed.Id) is null or { ObjectKey: null }
             && await store.GetAsync(MediaKeys.ReportEvidence(passed.Id), token) is null);
         check("D499 the held serious-case image is untouched by every sweep", await Fresh(evidenceImage.Id) is { RemovedAt: null, ObjectKey: not null });
+
+        // PR 757 review: a hold over the reported account only still seals the reporter's images named in that case's evidence.
+        var subjectOnly = await LegalHoldEndpoints.PlaceAsync(db, evidence, AccountRole.Legal, staff, "Fictional hold over the reported account only", [offender], [], null, null, null, null, null, "staff", now, token);
+        check("PR 757 a hold over the reported account only seals the reporter's image record", await db.EvidenceItems.AnyAsync(e => e.HoldId == subjectOnly.Id && e.Kind == "media-item"
+            && e.RecordId == evidenceImage.Id.ToString() && e.AccountId == victim));
+        check("PR 757 with the case evidence naming it", await db.EvidenceItems.AnyAsync(e => e.HoldId == subjectOnly.Id && e.Kind == "case-evidence" && e.RecordId == seriousEvidence.Id.ToString()));
+        var sealedRecord = await db.EvidenceItems.AsNoTracking().SingleAsync(e => e.HoldId == subjectOnly.Id && e.Kind == "media-item" && e.RecordId == evidenceImage.Id.ToString());
+        var opened = evidence.Open(sealedRecord);
+        check("PR 757 the sealed record carries the image's hashes and screening, never the bytes", opened.Contains(Convert.ToHexStringLower(evidenceImage.Sha256)) && opened.Contains("\"screener\":\"fake\"")
+            && opened.Length < 4096);
+
+        // PR 757 review: a reporter who deletes their account after reporting. Final deletion marks their images removed; the case
+        // keeps them, so staff can still open the screened one until the case content's retention ends.
+        var leaverCase = new ModerationCase { Id = Guid.NewGuid(), SubjectAccountId = leaverSubject, Status = CaseStatus.Open, Queue = CaseQueue.Support, Priority = ReportPriority.Normal, CreatedAt = now, UpdatedAt = now };
+        var leaverReport = new Report { Id = Guid.NewGuid(), ReporterAccountId = leaver, SubjectAccountId = leaverSubject, SubjectType = ReportSubject.Profile, SubjectRef = Guid.NewGuid().ToString(),
+            CategoryId = "spam", Priority = ReportPriority.Normal, CaseId = leaverCase.Id, CreatedAt = now };
+        var leaverImage = await Upload(leaver, ScreeningVerdict.Passed);
+        var leaverPending = await Upload(leaver, null);
+        db.ModerationCases.Add(leaverCase); db.Reports.Add(leaverReport);
+        ReportAttachmentEndpoints.Link(db, leaverReport, leaverCase.Id, [leaverImage, leaverPending], now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await db.SaveChangesAsync();
+        await MediaPipeline.RemoveAllAsync(db, leaver, now, token);
+        await db.Accounts.Where(a => a.Id == leaver).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.Deleted));
+        await pipeline.SweepAsync(now, token);
+        var retained = await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == leaverImage.Id);
+        check("PR 757 after the reporter's deletion the screened image is marked removed but kept for the case", retained is { Status: MediaStatus.Removed, ObjectKey: not null }
+            && await store.GetAsync(retained.ObjectKey!, token) is not null);
+        var leaverView = (await ReportAttachmentEndpoints.ForCaseAsync(db, [leaverReport.Id], token))[leaverReport.Id];
+        check("PR 757 staff see it as retained (openable); the never-screened one as removed", leaverView.Select(a => a.State).SequenceEqual(["retained", "removed"]));
+        check("PR 757 the case link still serves the retained image to staff", await pipeline.ServeAsync(retained, "case", token) is { Length: > 0 }
+            && await pipeline.ServeAsync(retained, "member", token) is null);
+        await db.ModerationCases.Where(c => c.Id == leaverCase.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.EvidencePurgedAt, now).SetProperty(c => c.Status, CaseStatus.Closed));
+        await db.CaseEvidence.Where(e => e.CaseId == leaverCase.Id).ExecuteDeleteAsync();
+        await pipeline.SweepAsync(now, token);
+        check("PR 757 once the case content's retention ends the retained image goes", await Fresh(leaverImage.Id) is null or { ObjectKey: null }
+            && await store.GetAsync(MediaKeys.ReportEvidence(leaverImage.Id), token) is null);
     }
 
     private sealed class SwitchScreening : IMediaScreening

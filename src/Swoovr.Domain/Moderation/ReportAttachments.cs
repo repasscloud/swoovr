@@ -40,17 +40,24 @@ public static class ReportEvidencePolicy
 
     /// <summary>
     /// What staff see on the case: "checking", "ready" (passed), "flagged" (screening flagged it; opens like other case
-    /// photos, with care), "withheld" (blocked: no image, no download) or "removed" (gone under retention).
+    /// photos, with care), "withheld" (blocked: no image, no download), "retained" (screened, then marked removed, for example
+    /// when the reporter deleted their account, but its image is still kept as case evidence: it opens like the others) or
+    /// "removed" (gone under retention, or never screened).
     /// </summary>
     public static string StaffState(MediaItem? item) => item switch
     {
         null => "removed",
         { Status: MediaStatus.Blocked } => "withheld",
         { Status: MediaStatus.Pending, RemovedAt: null } => "checking",
-        { Status: MediaStatus.Passed, ObjectKey: not null } => "ready",
-        { Status: MediaStatus.Uncertain, ObjectKey: not null } => "flagged",
+        { Status: MediaStatus.Passed, RemovedAt: null, ObjectKey: not null } => "ready",
+        { Status: MediaStatus.Uncertain, RemovedAt: null, ObjectKey: not null } => "flagged",
+        // PR 757 review: the same rule as the case view itself (MediaPolicy.CaseReviewable): screened and its image still kept.
+        { ObjectKey: not null } when Openable(item) => "retained",
         _ => "removed",
     };
+
+    /// <summary>Whether staff may open it through the case view: screened, not blocked, and its image still kept outside the sealed store.</summary>
+    public static bool Openable(MediaItem item) => MediaPolicy.CaseReviewable(item) && item.ObjectKey is { } key && !key.StartsWith("evidence/", StringComparison.Ordinal);
 
     /// <summary>
     /// Whether this upload may be named in a new report by <paramref name="reporter"/> now: their own report image, kept, uploaded

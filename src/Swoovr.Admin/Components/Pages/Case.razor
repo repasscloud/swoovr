@@ -53,7 +53,7 @@ else
                 @if (r.Text is not null) { <blockquote>@r.Text</blockquote> }
                 @if (r.Attachments is { Count: > 0 } images)
                 {
-                    @* D499 (#86): the reporter's images. Only ready or flagged ones open (below, with a recorded purpose); a withheld one
+                    @* D499 (#86): the reporter's images. Only ready, flagged or retained ones open (below, with a recorded purpose); a withheld one
                        was blocked by screening and has no view or download for anyone. *@
                     <ul class="list" data-report-attachments="@images.Count">
                         @foreach (var a in images) { <li data-report-attachment="@a.MediaId" data-attachment-state="@a.State">Image @a.Position: @AttachmentText(a.State)</li> }
@@ -147,13 +147,14 @@ else
     // #41: chat photos named in this case's evidence snapshots (media ids only). D499: a report image only while it can be opened.
     private List<Guid> ReportedPhotos => detail?.Evidence.SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Snapshot, "\"photo\":\"([0-9a-f-]{36})\"")
         .Select(m => Guid.Parse(m.Groups[1].Value))).Distinct().Where(id => !Unopenable.Contains(id)).ToList() ?? [];
-    private HashSet<Guid> Unopenable => detail?.Reports.SelectMany(r => r.Attachments ?? []).Where(a => a.State is not ("ready" or "flagged")).Select(a => a.MediaId).ToHashSet() ?? [];
+    private HashSet<Guid> Unopenable => detail?.Reports.SelectMany(r => r.Attachments ?? []).Where(a => a.State is not ("ready" or "flagged" or "retained")).Select(a => a.MediaId).ToHashSet() ?? [];
 
     /// <summary>D499 (#86): what staff read about each report image.</summary>
     private static string AttachmentText(string state) => state switch
     {
         "ready" => "passed screening; open it below with a purpose",
         "flagged" => "flagged by screening; open it below with a purpose, with care",
+        "retained" => "kept as case evidence after the reporter's image was removed (for example, they deleted their account); open it below with a purpose",
         "checking" => "checking (screening hasn't finished)",
         "withheld" => "withheld: blocked by screening and sent to the serious-incident route; no view or download",
         _ => "removed under retention",

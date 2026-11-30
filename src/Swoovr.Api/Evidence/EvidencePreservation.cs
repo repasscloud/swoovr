@@ -212,7 +212,14 @@ public sealed class EvidencePreservation(IServiceProvider services, EvidenceKeys
             {
                 Add("case", "moderation_cases", item.Id.ToString(), id, item);
                 foreach (var evidence in await db.CaseEvidence.Where(e => e.CaseId == item.Id).ToListAsync(cancellationToken))
+                {
                     Add("case-evidence", "case_evidence", evidence.Id.ToString(), id, evidence);
+                    // PR 757 review (D499, D189): the media the evidence names (a reporter's images, a reported chat or profile
+                    // photo) is sealed with it, even when its owner isn't in the hold's scope.
+                    if (evidence.MediaIds is { Length: > 0 } evidenceMedia)
+                        foreach (var media in await db.MediaItems.Where(m => evidenceMedia.Contains(m.Id)).ToListAsync(cancellationToken))
+                            await AddMediaAsync(media, Add, cancellationToken);
+                }
             }
             foreach(var removal in await db.Set<ContentRemoval>().AsNoTracking().Where(r=>r.SubjectAccountId==id||db.Reports.Any(report=>report.Id==r.ReportId&&report.ReporterAccountId==id)).ToListAsync(cancellationToken))
             {
