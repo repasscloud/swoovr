@@ -182,9 +182,12 @@ const { web, createMember, createStaff, staffToken, memberToken, rootAdminToken,
     session = await call(carolToken, '/api/session');
     assert.deepEqual([session.body.memberArea, session.body.beta], [true, 'enrolled']); pass();
     assert.equal((await call(carolToken, '/api/me')).status, 200); pass();
-    await webPage.reload(); await webPage.waitForSelector('[data-account-panel=ready]', { timeout: 20000 });
+    // Issue 254 (D342): now in the member area with no date of birth yet, every signed-in page (the account page too)
+    // goes to the onboarding screens at /welcome, on the date-of-birth step. The private-beta notice is gone.
+    await webPage.reload(); await webPage.waitForURL(web + '/welcome', { timeout: 20000 });
+    await webPage.waitForSelector('[data-onboarding-step=dob]', { timeout: 20000 });
     assert.equal(await webPage.locator('[data-beta]').count(), 0); pass();
-    assert.equal(await webPage.locator('[data-member-area=true]').count(), 1); pass();
+    assert.equal(await webPage.locator('[data-onboarding-step=dob]').count(), 1, 'the enrolled member is in the member area, on onboarding'); pass();
     await webContext.close();
     const enrolments = await call(rootToken, '/api/admin/beta');
     assert.equal(enrolments.body.find(e => e.id === added.body.id).state, 'activated'); pass();
@@ -250,6 +253,11 @@ const { web, createMember, createStaff, staffToken, memberToken, rootAdminToken,
     assert.deepEqual(tokens.map(t => [t.status, t.invalidatedReason, t.secretVersion]), [['invalidated', 'email-changed', 1], ['valid', null, 1]]); pass();
     assert.equal(JSON.stringify(tokens).includes('FOUNDER-'), false, 'admins never see the code'); pass();
     // Deletion and return: the account row goes, the token row stays; a new account restores the same place.
+    // D316: creating the account recorded its registration policy acceptances, which only a finalising deletion may
+    // dispose of (policy_acceptance_guard checks the account row, so not through the cascade). The fixture finalises the
+    // deletion as retention/schedule does, disposes of the acceptances, then deletes the row.
+    await sql(`UPDATE accounts SET status='PendingDeletion', deletion_requested_at=now(), deletion_due_at=now(), deletion_finalizing_at=now() WHERE id = '${daveId}'`);
+    await sql(`DELETE FROM policy_acceptances WHERE account_id = '${daveId}'`);
     await sql(`DELETE FROM accounts WHERE id = '${daveId}'`);
     await realmApi('/users/' + daveUser.id, 'DELETE');
     const returning = { email: changedEmail, password: 'Correct-horse-' + Date.now() };
@@ -321,13 +329,16 @@ const { web, createMember, createStaff, staffToken, memberToken, rootAdminToken,
     await youngPage.goto(web + '/account/sign-in?intro=done');
     await youngPage.fill('#username', young.email); await youngPage.fill('#password', young.password); await youngPage.click('#kc-login');
     // First sign-in of an admin-created member stops at the 18+ terms action.
-    await youngPage.waitForURL(u => u.href.includes('TERMS_AND_CONDITIONS') || u.href === web + '/explore');
+    await youngPage.waitForURL(u => u.href.includes('TERMS_AND_CONDITIONS') || u.href === web + '/explore' || u.href === web + '/welcome');
     if (youngPage.url().includes('TERMS_AND_CONDITIONS')) await youngPage.click('[name=accept]');
-    await youngPage.waitForURL(web + '/explore');await youngPage.goto(web+'/account'); await youngPage.waitForSelector('[data-account-panel=ready]', { timeout: 20000 });
-    await youngPage.fill('#dob', new Date(Date.now() - 16.5 * 365.25 * 86400000).toISOString().slice(0, 10));await youngPage.locator('[data-age-form] [type=checkbox]').check(); await youngPage.click('[data-age-form] [type=submit]');
-    await youngPage.waitForSelector('[data-account-locked=true]');
-    assert.equal(await youngPage.locator('[data-age-form]').count(), 0); pass();
-    await youngPage.reload(); await youngPage.waitForSelector('[data-account-panel=ready]', { timeout: 20000 });
+    // Issue 254 (D342): with no date of birth yet, every signed-in page (the account page too) goes to the onboarding
+    // screens at /welcome, so the under-18 date is entered on its date-of-birth step.
+    await youngPage.waitForURL(u => u.href === web + '/explore' || u.href === web + '/welcome');await youngPage.goto(web+'/account');
+    await youngPage.waitForURL(web + '/welcome', { timeout: 20000 }); await youngPage.waitForSelector('[data-onboarding-step=dob]', { timeout: 20000 });
+    await youngPage.fill('#onboarding-dob', new Date(Date.now() - 16.5 * 365.25 * 86400000).toISOString().slice(0, 10));await youngPage.locator('[data-onboarding-dob-confirm]').check(); await youngPage.click('[data-onboarding-step=dob] [type=submit]');
+    await youngPage.waitForSelector('[data-onboarding=locked]');
+    assert.equal(await youngPage.locator('[data-onboarding-step=dob]').count(), 0); pass();
+    await youngPage.goto(web + '/account'); await youngPage.waitForSelector('[data-account-panel=ready]', { timeout: 20000 });
     assert.equal(await youngPage.locator('[data-account-locked=true]').count(), 1, 'still locked after reload'); pass();
     assert.equal(await youngPage.locator('[data-member-area=false]').count(), 1); pass();
     await ui.close();

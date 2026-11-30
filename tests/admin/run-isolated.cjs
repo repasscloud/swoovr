@@ -4,6 +4,8 @@ const net=require('node:net');
 const fs=require('node:fs/promises'),{execFile,spawn}=require('node:child_process'),crypto=require('node:crypto'),assert=require('node:assert/strict');
 const path=require('node:path');
 const root=path.resolve(__dirname,'../..');
+// D501: each scenario's suite comes from the one registry (adminScenario in tests/browser-suites.cjs).
+const scenario=name=>path.join(root,require('../browser-suites.cjs').adminScenario(name));
 const privateConfig=process.env.SWOOVR_ADMIN_TEST_ENV;
 if(!privateConfig||!path.isAbsolute(privateConfig))throw Error('Set SWOOVR_ADMIN_TEST_ENV to the existing managed local docker.env absolute path.');
 const currentPublish=process.env.SWOOVR_ADMIN_TEST_PUBLISH;
@@ -63,8 +65,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   await page.waitForURL('http://localhost:'+port+'/cases');
  };
  await login(15882);
- if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='accounts') await require('./accounts.browser.cjs').refused(page);
- if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='beta') await require('./beta.browser.cjs').refused(page);
+ if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='accounts') await require(scenario('accounts')).refused(page);
+ if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='beta') await require(scenario('beta')).refused(page);
  // Local fixture authority only in the disposable database. Production permissions are untouched.
  const staffId=await sql(`SELECT id FROM accounts WHERE subject='${userId}'`);assert(staffId);
  await sql(`INSERT INTO role_grants (id,account_id,role,granted_at) VALUES ('${crypto.randomUUID()}','${staffId}','Admin',now())`);
@@ -88,13 +90,13 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  if(process.env.SWOOVR_ADMIN_BASELINE_PUBLISH){await login(15883);await page.reload();await page.screenshot({path:out+'/before-queue-1440.png',fullPage:true});
  await page.goto('http://localhost:15883/access');await page.screenshot({path:out+'/before-access-1440.png',fullPage:true});}
  await login(15882);await page.reload();await page.screenshot({path:out+'/after-queue-1440.png',fullPage:true});
- if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='accounts') await require('./accounts.browser.cjs').found(page);
- else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='sessions') await require('./sessions.browser.cjs')({page,kc,userId});
- else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='beta') await require('./beta.browser.cjs')({page,base:'http://localhost:15882'});
- else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='registration') await require('./registration.browser.cjs')({page,base:'http://localhost:15882',sql,staffId});
- else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='media') await require('./media-review.browser.cjs')({page,base:'http://localhost:15882',sql});
- else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='presentation') await require('./presentation.browser.cjs')({page,base:'http://localhost:15882'});
- else await require(root+'/tests/admin/shell.browser.cjs')({page,base:'http://localhost:15882',out});
+ if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='accounts') await require(scenario('accounts')).found(page);
+ else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='sessions') await require(scenario('sessions'))({page,kc,userId});
+ else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='beta') await require(scenario('beta'))({page,base:'http://localhost:15882'});
+ else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='registration') await require(scenario('registration'))({page,base:'http://localhost:15882',sql,staffId});
+ else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='media') await require(scenario('media'))({page,base:'http://localhost:15882',sql});
+ else if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='presentation') await require(scenario('presentation'))({page,base:'http://localhost:15882'});
+ else await require(scenario('shell'))({page,base:'http://localhost:15882',out});
  if(process.env.SWOOVR_ADMIN_PREVIEW==='1'){
   const previewDir=await fs.mkdtemp(require('node:os').tmpdir()+'/swoovr-admin-preview-');await fs.chmod(previewDir,0o700);
   const fixture=path.join(previewDir,'fictional-staff.json');await fs.writeFile(fixture,JSON.stringify({url:'http://localhost:15882',email,password,fictional:true}),{mode:0o600});
