@@ -3132,3 +3132,41 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - Issue: [#735](https://github.com/repasscloud/swoovr/issues/735) (D108, D115, D124, D483). Status: ANSWERED, owner 30 November 2026, in session: A (**D494**).
 - **Why:** a bot is a profile that can't sign in and has no API access. Nothing answers a request sent to it, so the request stays pending forever.
 - **205.1** **A (recommended):** the bot accepts at once and sends one fixed welcome message that staff edit in Admin → Bots, and after that only fixed text. No AI and no API access. **B:** staff answer as the bot from an Admin inbox. **C:** bots can't be sent requests. **D:** answer now, build later.
+
+## Issue review, 1 December 2026
+
+### Q206 — Seal the reported messages of every report
+
+- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: OPEN.
+- **Why:** serious reports and legal holds seal reported messages into the encrypted evidence store. An ordinary report keeps a plain snapshot in `case_evidence` (restricted by staff role, but not sealed and with no custody chain).
+- **206.1** **A (recommended):** every report seals its reported messages (and attachments, D499) into `evidence_items`, and the case keeps references only. **B:** keep the split.
+
+### Q207 — Independent review of reports about staff
+
+- Issue: [#743](https://github.com/repasscloud/swoovr/issues/743) (for #86; D134, D304, policy §9). Status: OPEN.
+- **207.1** **A (recommended for the beta):** a different admin with no conflict, plus sign-off by the Trust and Safety Leader; moves to B before public launch. **B:** an external reviewer with a restricted view of staff-subject cases. **C:** keep D134 and decide before public launch.
+
+### Q208 — Voice introduction: limits, moderation, plan, retention
+
+- Issue: [#744](https://github.com/repasscloud/swoovr/issues/744) (for #449; D201). Status: OPEN.
+- **208.1 Limits.** **A (recommended):** one clip, at most 30 s and 2 MB (m4a, mp3, webm or ogg), re-encoded, in the modes the member picks. **B:** up to 60 s.
+- **208.2 Moderation.** **A (recommended for the beta):** staff approve each clip before it's visible, in the photo review queue; reportable. **B:** self-hosted speech-to-text, then text screening, with uncertain clips to staff (needs a model and licence choice).
+- **208.3 Plan.** **A (recommended):** free. **B:** Plus only.
+- **208.4 Retention.** **A (recommended):** the same as profile photos.
+
+### Q209 — Meeting-safety email: the local emergency number
+
+- Issue: [#745](https://github.com/repasscloud/swoovr/issues/745) (D487; issue 355 wording). Status: OPEN.
+- **209.1** **A (recommended):** name the emergency line for the contact's country (falling back to the member's), as D487 does. **B:** keep the approved "(000 in Australia)". The Community Guidelines text is unchanged either way.
+
+### Q210 — "Available for…" status
+
+- Issue: [#746](https://github.com/repasscloud/swoovr/issues/746) (for #59). Status: OPEN.
+- **210.1 Duration.** **A (recommended):** 2 hours, until midnight, or this weekend. **B:** any time up to 24 hours.
+- **210.2 Where.** **A (recommended):** only in the modes the member picks, on their card and profile. **B:** every mode they use.
+- **210.3 Explore.** **A (recommended):** an "Available now" filter. **B:** shown on cards only.
+
+### Q211 — Remove the MAUI apps now
+
+- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: OPEN.
+- **211.1** **A (recommended):** remove `src/Swoovr.Mobile`, `tests/mobile`, the solution entry, mobile build scripts and steps, and the docs that describe them, in one PR. Shared `Swoovr.Client` and `Swoovr.Contracts` stay. **B:** leave them until the Flutter work starts.
