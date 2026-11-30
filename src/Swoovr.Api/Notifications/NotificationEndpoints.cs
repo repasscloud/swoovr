@@ -19,6 +19,7 @@ public static class NotificationLinks
     {
         NotificationKind.Message or NotificationKind.ConversationEnded => $"/chats/{n.SubjectId}",
         NotificationKind.ReportOutcome => "/me/notices",
+        NotificationKind.ReportReceived => ReportReceivedNotice.Link,
         // Issue 558: opens the decided photo with its reason (and Appeal where allowed) on Your photos. Only the id goes in the link.
         NotificationKind.PhotoDecision when n.SubjectId is { } decision => $"/me/photos?decision={decision:N}",
         NotificationKind.PhotoDecision => "/me/photos",
@@ -237,10 +238,13 @@ public static class NotificationEndpoints
     public static async Task<NotificationCentre> CentreAsync(SwoovrDbContext db, Guid me, bool barred, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if(!await db.Accounts.AnyAsync(a=>a.Id==me&&a.Status==AccountStatus.Active,cancellationToken))return new([],0);
-        var rows = await db.Notifications.Where(n => n.AccountId == me && (!barred || n.Kind == NotificationKind.Account || n.Kind==NotificationKind.ReportOutcome || n.Kind==NotificationKind.Support || n.Kind == NotificationKind.PhotoDecision))
+        var rows = await db.Notifications.Where(n => n.AccountId == me && (!barred || n.Kind == NotificationKind.Account || n.Kind==NotificationKind.ReportOutcome || n.Kind==NotificationKind.ReportReceived || n.Kind==NotificationKind.Support || n.Kind == NotificationKind.PhotoDecision))
             .OrderByDescending(n => n.UpdatedAt).Take(NotificationPolicy.PageSize * 2).ToListAsync(cancellationToken);
         var outcomeIds=rows.Where(n=>n.Kind==NotificationKind.ReportOutcome&&n.SubjectId!=null).Select(n=>n.SubjectId!.Value).ToList();
         var ownOutcomes=await db.Reports.Where(r=>r.ReporterAccountId==me&&outcomeIds.Contains(r.Id)).Select(r=>r.Id).ToListAsync(cancellationToken);
+        // D487 (issue 719): a "received" item shows only for the member's own report, with that report's support reference.
+        var receivedIds=rows.Where(n=>n.Kind==NotificationKind.ReportReceived&&n.SubjectId!=null).Select(n=>n.SubjectId!.Value).ToList();
+        var ownReceived=await db.Reports.Where(r=>r.ReporterAccountId==me&&receivedIds.Contains(r.Id)).ToDictionaryAsync(r=>r.Id,r=>r.SupportReference,cancellationToken);
         var actors = rows.Where(n => n.ActorAccountId is not null).Select(n => n.ActorAccountId!.Value).Distinct().ToList();
         var allowed = new Dictionary<Guid, bool>();
         foreach (var actor in actors) allowed[actor] = await Notifier.AllowedAsync(db, me, actor, now, cancellationToken);
@@ -262,6 +266,7 @@ public static class NotificationEndpoints
         {
             if (n.Kind == NotificationKind.Announcement && (n.SubjectId is not { } broadcast || !broadcasts.ContainsKey(broadcast))) continue;
             if(n.Kind==NotificationKind.ReportOutcome&&(n.SubjectId is not{}source||!ownOutcomes.Contains(source)||n.ActorAccountId!=null||n.ModeId!=null))continue;
+            if(n.Kind==NotificationKind.ReportReceived&&(n.SubjectId is not{}received||!ownReceived.ContainsKey(received)||n.ActorAccountId!=null||n.ModeId!=null))continue;
             if(n.Kind==NotificationKind.PolicyChange&&(n.ActorAccountId!=null||n.ModeId!=null||n.SubjectId is not{}publicationId
                 ||!ownPublicationIds.Contains(publicationId)||!publications.TryGetValue(publicationId,out var publication)
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
@@ -278,6 +283,7 @@ public static class NotificationEndpoints
                 NotificationKind.PhotoVerified => "There is an update to your Photo Verified request. Open Verification to see it.",
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
+                NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),
                 NotificationKind.ConversationEnded => ConversationEnding.Notification,
                 NotificationKind.MeetingSafety => "You have a meeting safety update. Open it to check in.",
                 NotificationKind.Message => n.Count > 1 ? $"{n.Count} new messages from {name}" : $"New message from {name}",

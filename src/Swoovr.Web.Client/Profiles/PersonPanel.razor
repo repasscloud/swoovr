@@ -257,18 +257,14 @@
             </p>
         </div>
     </MemberDialog>
-    @* Issue 467 (CONFIRMED): Report photo uses the existing report flow; the report records which photo it was. *@
-    <MemberDialog Kind="report-photo" Title="@($"Report {person.DisplayName}'s photo")" Open="@(dialog == Dialogs.ReportPhoto)" Closed="Close" ReturnFocus="PhotoOpener" FocusRequest="reportFocus">
-        @if (reportPhoto is { } photoId)
-        {
-            <ReportForm InDialog="true" SubjectType="photo" SubjectId="@photoId.ToString()" Name="@person.DisplayName"
-                        Submitted="() => { reportSent = true; reportFocus++; }" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
-        }
-    </MemberDialog>
-    <MemberDialog Kind="report" Title="@($"Report {person.DisplayName}")" Open="@(dialog == Dialogs.Report)" Closed="Close" ReturnFocus="safetyButton" FocusRequest="reportFocus">
-        <ReportForm InDialog="true" SubjectType="@(person.Badges.Any(b => b.Badge == "bot") ? "bot" : "profile")" SubjectId="@Id.ToString()" Name="@person.DisplayName"
-                    Submitted="() => { reportSent = true; reportFocus++; }" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
-    </MemberDialog>
+    @* Issue 467 (CONFIRMED): Report photo uses the existing report flow; the report records which photo it was. D487 (issue
+       719): both open the one report dialog. *@
+    <ReportDialog Kind="report-photo" Title="@($"Report {person.DisplayName}'s photo")" Open="@(dialog == Dialogs.ReportPhoto && reportPhoto is not null)" Closed="Close" ReturnFocus="PhotoOpener"
+                  SubjectType="photo" SubjectId="@(reportPhoto?.ToString() ?? "")" Name="@person.DisplayName"
+                  Submitted="() => reportSent = true" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
+    <ReportDialog Title="@($"Report {person.DisplayName}")" Open="@(dialog == Dialogs.Report)" Closed="Close" ReturnFocus="safetyButton"
+                  SubjectType="@(person.Badges.Any(b => b.Badge == "bot") ? "bot" : "profile")" SubjectId="@Id.ToString()" Name="@person.DisplayName"
+                  Submitted="() => reportSent = true" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
 }
 @if (blockedNow)
 {
@@ -284,7 +280,7 @@
     private bool loaded, busy, blockedNow, reportSent, safetyOpen;
     private enum Dialogs { Connect, Block, Report, ReportPhoto }
     private Dialogs? dialog;
-    private int connectFocus, reportFocus;
+    private int connectFocus;
     private string? messageStatus, messageError;
     private ElementReference connectButton, safetyButton;
 

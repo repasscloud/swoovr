@@ -15,9 +15,10 @@ public sealed record NewReport(string SubjectType, string SubjectId, string Cate
 
 /// <summary>
 /// What the reporter sees (D131): submitted, underReview, reviewed or closed. Outcome (D190) appears once closed:
-/// "actionTaken" or "noBreachFound", never which action. Serious marks a Serious Safety Incident report.
+/// "actionTaken" or "noBreachFound", never which action. Serious marks a Serious Safety Incident report. Reference (D487,
+/// issue 719) is the report's support reference (SW-XXXXXX), returned when it is made so the confirmation can show it.
 /// </summary>
-public sealed record MyReportView(Guid Id, string SubjectType, string Category, string Status, DateTimeOffset CreatedAt, string? Outcome = null, bool Serious = false);
+public sealed record MyReportView(Guid Id, string SubjectType, string Category, string Status, DateTimeOffset CreatedAt, string? Outcome = null, bool Serious = false, string? Reference = null);
 
 /// <summary>
 /// Someone the member has dealt with (D190: reporting stays available after a block, disconnect or deletion): a
