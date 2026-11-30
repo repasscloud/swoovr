@@ -2,10 +2,41 @@
 (function () {
   'use strict';
   const nearEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  // Issue 713: the conversation fills the visible screen (app.css --chat-viewport). On phones the on-screen keyboard shrinks
+  // the visual viewport but not 100dvh, so follow visualViewport while a chat is open, and put back any page scroll the
+  // browser makes to show the focused composer (the page itself never scrolls; only the thread does). It removes itself
+  // once the chat is gone.
+  let following = false;
+  const root = document.documentElement;
+  function fit() {
+    const vv = window.visualViewport;
+    if (!document.querySelector('.conversation-page .chat-layout')) {
+      if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('scroll', fit);
+      root.style.removeProperty('--chat-viewport');
+      following = false;
+      return;
+    }
+    // Pinch zoom shrinks the visual viewport too; only the keyboard (scale 1) changes the layout.
+    if (vv && Math.abs(vv.scale - 1) < 0.01) root.style.setProperty('--chat-viewport', `${Math.round(vv.height)}px`);
+    const page = document.scrollingElement || root;
+    if (page.scrollTop !== 0) page.scrollTop = 0;
+  }
+  function follow() {
+    fit();
+    if (following) return;
+    following = true;
+    const vv = window.visualViewport;
+    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    window.addEventListener('resize', fit);
+    window.addEventListener('scroll', fit, { passive: true });
+  }
   window.SwoovrChat = {
     // Opening a chat: the first unread message near the top when there is one, else the newest message.
     start(el, firstUnreadId) {
       if (!el) return;
+      follow();
       const target = firstUnreadId ? el.querySelector(`[data-message="${CSS.escape(firstUnreadId)}"]`) : null;
       if (target) el.scrollTop = Math.max(0, target.offsetTop - el.offsetTop - 16);
       else el.scrollTop = el.scrollHeight;
@@ -23,6 +54,15 @@
       target.scrollIntoView({ block: 'nearest' });
       const first = target.querySelector('button, select, input, textarea, a[href]');
       if (first) first.focus({ preventScroll: true });
+    },
+    // Issue 714: a message's open menu scrolls into view inside the thread (only as far as needed); focus stays put and
+    // nothing outside the thread moves.
+    revealMenu(el) {
+      const menu = el && el.querySelector('[data-message-menu-open]');
+      if (!menu) return;
+      const box = el.getBoundingClientRect(), item = menu.getBoundingClientRect(), gap = 8;
+      if (item.bottom > box.bottom - gap) el.scrollTop += Math.min(item.bottom - box.bottom + gap, item.top - box.top - gap);
+      else if (item.top < box.top + gap) el.scrollTop -= box.top + gap - item.top;
     },
   };
 })();
