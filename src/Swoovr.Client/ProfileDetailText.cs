@@ -34,6 +34,19 @@ public static class ProfileDetailText
         new("availability", "Availability & travel", "calendar"), new("more", "More details", "sparkles"),
     ];
 
+    /// <summary>D500 (#573): the modes card's key and its name in the member's layout settings (on a profile it reads "Here for").</summary>
+    public const string ModesSection = "modes";
+
+    /// <summary>D500 (#573): every card a member can move, with its name, in the default order (the same keys as the API's ProfileLayout).</summary>
+    public static IReadOnlyList<Section> LayoutSections { get; } = [.. Sections, new(ModesSection, "Here for (your modes)", "users")];
+
+    /// <summary>D500 (#573): the full order to show: the member's keys still known, each once, then the rest in default order.</summary>
+    public static IReadOnlyList<string> LayoutOrder(IReadOnlyList<string>? order)
+    {
+        var known = (order ?? []).Where(k => LayoutSections.Any(s => s.Id == k)).Distinct().ToList();
+        return [.. known, .. LayoutSections.Select(s => s.Id).Where(k => !known.Contains(k))];
+    }
+
     /// <summary>
     /// D473 (#663 §1): the four general appearance groups share the one Appearance card (D462), each under its own small
     /// heading, in this order.

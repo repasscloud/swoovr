@@ -115,7 +115,7 @@ const ADELAIDE = 2078025;
     assert.equal(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'publishing only: same revision'); pass();
     assert.equal((await put('ben', 'occupation', 'Fictional paramedic', ['friends'])).status, 200);
     assert.notEqual(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'new text: a new revision'); pass();
-    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
+    assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
     // D464 (#450): prompts are free-text details; three answers at most, and changing one you have is always fine.
     for (const [prompt, text] of [['prompt-ask-me', 'Fictional bread baking'], ['prompt-advice', 'Fictional: be kind'], ['prompt-weekend', 'Fictional long walks']])
       assert.equal((await put('ben', prompt, text, ['friends'])).status, 200);
@@ -183,8 +183,8 @@ const ADELAIDE = 2078025;
       assert.ok(!explore.includes('Pacific') && !explore.includes('AUD') && !explore.includes('ethnicity'), 'never in Explore'); pass();
       const versions = await sql(`SELECT coalesce(string_agg(content_json, ' '), '') FROM profile_versions WHERE account_id = '${id.dee}'`);
       assert.ok(versions.includes('eye-colour') && !versions.includes('ethnicity') && !versions.includes('Pacific') && !versions.includes('income') && !versions.includes('AUD'), 'routine versions never hold restricted details'); pass();
-      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE detail ILIKE '%pacific%' OR detail ILIKE '%southern%' OR detail ILIKE '%buddhist%' OR detail ILIKE '%mindful%' OR detail ILIKE '%50k%'`), '0', 'no value in the audit'); pass();
-      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.dee}' AND action = 'profile.restricted-consent.granted'`), '1'); pass();
+      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE detail ILIKE '%pacific%' OR detail ILIKE '%southern%' OR detail ILIKE '%buddhist%' OR detail ILIKE '%mindful%' OR detail ILIKE '%50k%'`), '0', 'no value in the audit'); pass();
+      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.dee}' AND action = 'profile.restricted-consent.granted'`), '1'); pass();
       // Staff: only Trust & Safety, Legal or admin, with a grant and a recorded reason; the access is recorded (ids only).
       const root = await rootAdminToken(browser);
       const legal = await createStaff('pdet-legal'), support = await createStaff('pdet-support');
@@ -200,7 +200,7 @@ const ADELAIDE = 2078025;
       const opened = await reveal(legalToken, 'Privacy request: fictional member asked for a copy');
       assert.equal(opened.status, 200); pass();
       assert.deepEqual(opened.body.details.find(d => d.id === 'ethnicity').values, ['Pacific Islander', 'Southern European'], 'staff read it with a reason'); pass();
-      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'restricted-details.opened' AND target_id = '${id.dee}' AND detail IS NULL`), '1', 'recorded, ids only'); pass();
+      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'restricted-details.opened' AND target_id = '${id.dee}' AND detail IS NULL`), '1', 'recorded, ids only'); pass();
       // Export: the member's own restricted values and the consent record.
       const deeTicket = await call(tk.dee, '/api/me/export', { method: 'POST' });
       const deeExport = await (await fetch(api + '/' + deeTicket.body.path, { headers: { Authorization: 'Bearer ' + tk.dee } })).json();
@@ -224,7 +224,7 @@ const ADELAIDE = 2078025;
 
     // The audit has ids only; the moderation snapshot has what was shown; the export has everything saved.
     assert.ok(Number(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.ana}' AND action LIKE 'profile.detail.%'`)) >= 5); pass();
-    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND (detail ILIKE '%single%' OR detail ILIKE '%never%' OR detail ILIKE '%hiking%')`), '0'); pass();
+    assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND (detail ILIKE '%single%' OR detail ILIKE '%never%' OR detail ILIKE '%hiking%')`), '0'); pass();
     const snapshot = await sql(`SELECT content_json FROM profile_versions WHERE account_id = '${id.ana}' AND mode_id = 'dating' ORDER BY captured_at DESC LIMIT 1`);
     assert.ok(snapshot.includes('relationship-status') && !snapshot.includes('smoking'), 'snapshot: published details only'); pass();
     const ticket = await call(tk.ana, '/api/me/export', { method: 'POST' });
@@ -252,8 +252,8 @@ const ADELAIDE = 2078025;
     assert.equal((await call(tk.trv, `/api/profiles/${pid.ana}?mode=dating`)).body?.travel ?? null, null, "Ana has no trip; travellers don't see locals' plans"); pass();
 
     // Web (slice 2): the editor on /me/profile, then what Ben sees.
-    const signIn = async (who, viewport) => {
-      const context = await browser.newContext({ viewport });
+    const signIn = async (who, viewport, colorScheme = 'light') => {
+      const context = await browser.newContext({ viewport, colorScheme });
       const page = await context.newPage();
       await page.goto(web + '/account/sign-in?intro=done'); await page.fill('#username', members[who].email); await page.fill('#password', members[who].password);
       await Promise.all([page.waitForURL(u => !u.href.includes('/realms/')), page.click('#kc-login')]);
@@ -392,6 +392,74 @@ const ADELAIDE = 2078025;
       assert.equal(await page.locator('[data-person-section=work] [data-person-detail=income]').count(), 1, 'income in Education & work'); pass();
       if (output) await page.screenshot({ path: output + '/profile-details-appearance-1440.png', fullPage: true });
       await context.close();
+    }
+
+    // D500 (#573): the member orders their profile's cards and may pick a header accent from the personal schemes.
+    {
+      const layout = body => call(tk.ana, '/api/me/profile-layout', { method: 'PUT', body });
+      assert.deepEqual(code(await layout({ sectionOrder: ['interests', 'video'], accent: null })), [400, 'invalid-profile'], 'unknown section refused'); pass();
+      assert.deepEqual(code(await layout({ sectionOrder: ['interests', 'interests'], accent: null })), [400, 'invalid-profile'], 'duplicate refused'); pass();
+      assert.deepEqual(code(await layout({ sectionOrder: ['photos'], accent: null })), [400, 'invalid-profile'], 'photos and the header are not reorderable'); pass();
+      assert.deepEqual(code(await layout({ sectionOrder: null, accent: 'neon' })), [400, 'invalid-profile'], 'unknown scheme refused'); pass();
+      assert.deepEqual(code(await layout({ sectionOrder: null, accent: '#FF0000' })), [400, 'invalid-profile'], 'no raw colour'); pass();
+      const own = (await call(tk.ana, '/api/me/profile')).body;
+      assert.equal(own.sectionOrder ?? null, null, 'default order is null'); pass();
+      assert.equal(own.accent ?? null, null, 'no accent by default'); pass();
+      const partial = (await layout({ sectionOrder: ['modes'], accent: null })).body;
+      assert.equal(partial.sectionOrder[0], 'modes'); assert.equal(partial.sectionOrder.length, 14, 'missing keys appended'); pass();
+      assert.equal((await layout({ sectionOrder: null, accent: null })).body.sectionOrder ?? null, null, 'reset'); pass();
+      const palettes = require('../../docs/design/themes.json');
+      const hex = h => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+
+      // Ana reorders with Move up (keyboard and pointer) and picks Pride, at 1280; the editor passes the floor at 1280, 390 and 320.
+      ({ context, page } = await signIn('ana', { width: 1280, height: 900 }));
+      await page.goto(web + '/me/profile');
+      await page.waitForSelector('[data-profile-layout] [data-layout-section]', { timeout: 20000 });
+      assert.equal(await page.isDisabled('[data-layout-up=prompts]'), true, 'the first section cannot move up'); pass();
+      await page.focus('[data-layout-up=interests]'); await page.keyboard.press('Enter');
+      await page.waitForSelector('[data-layout-order^="prompts appearance intimate relationships family lifestyle interests"]');
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.layoutUp), 'interests', 'focus stays on the moved section'); pass();
+      for (let i = 0; i < 6; i++) await page.click('[data-layout-up=interests]');
+      await page.waitForSelector('[data-layout-order^="interests "]');
+      assert.match(await page.textContent('[data-layout-status]'), /moved to 1 of 14/); pass();
+      await page.check('[data-layout-accent=pride]');
+      await page.click('[data-layout-save]');
+      await page.waitForSelector('[data-layout-status=saved]');
+      assert.equal(await sql(`SELECT section_order[1] || '|' || profile_accent FROM member_profiles WHERE account_id = '${id.ana}'`), 'interests|pride'); pass();
+      assert.deepEqual(await page.evaluate(audit), [], 'layout editor accessibility at 1280'); pass();
+      if (output) await page.locator('[data-profile-layout]').screenshot({ path: output + '/profile-layout-editor-1280.png' });
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.deepEqual(await page.evaluate(audit), [], `layout editor accessibility at ${width}`); pass();
+        if (output) await page.locator('[data-profile-layout]').screenshot({ path: `${output}/profile-layout-editor-${width}.png` });
+      }
+      await context.close();
+
+      // Ben sees the new order and the Pride band on Ana's header only; his own scheme and tokens don't change.
+      for (const [viewport, scheme] of [[{ width: 1280, height: 900 }, 'light'], [{ width: 390, height: 844 }, 'dark'], [{ width: 320, height: 700 }, 'light']]) {
+        ({ context, page } = await signIn('ben', viewport, scheme));
+        await page.goto(`${web}/me/profile`);
+        await page.waitForSelector('[data-profile-editor=ready]', { timeout: 20000 });
+        const before = await page.evaluate(() => ({ scheme: document.documentElement.dataset.scheme, theme: document.documentElement.dataset.theme,
+          primary: getComputedStyle(document.documentElement).getPropertyValue('--primary'), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent') }));
+        await page.goto(`${web}/people/${pid.ana}?mode=dating`);
+        await page.waitForSelector('[data-person-more]', { timeout: 20000 });
+        assert.deepEqual(await page.locator('[data-person-section]').evaluateAll(es => es.map(e => e.dataset.personSection)), ['interests', 'relationships', 'lifestyle', 'modes'],
+          `Ana's order at ${viewport.width}`); pass();
+        assert.equal(await page.getAttribute('[data-person-head]', 'data-profile-accent'), 'pride'); pass();
+        const after = await page.evaluate(() => ({ scheme: document.documentElement.dataset.scheme, theme: document.documentElement.dataset.theme,
+          primary: getComputedStyle(document.documentElement).getPropertyValue('--primary'), accent: getComputedStyle(document.documentElement).getPropertyValue('--accent') }));
+        assert.deepEqual(after, before, "the viewer's own theme is unchanged"); pass();
+        assert.equal(after.theme, scheme); pass();
+        const pride = palettes.find(p => p.id === 'pride')[after.theme].accent;
+        assert.equal(await page.$eval('[data-person-head]', e => getComputedStyle(e).borderTopColor), hex(pride), `the band is Pride's ${after.theme} accent from themes.json`); pass();
+        assert.notEqual(await page.$eval('[data-person-head] h1', e => getComputedStyle(e).color), hex(pride), 'never text'); pass();
+        assert.deepEqual(await page.evaluate(audit), [], `profile accessibility at ${viewport.width} (${scheme})`); pass();
+        if (output) await page.screenshot({ path: `${output}/profile-layout-public-${viewport.width}-${scheme}.png`, fullPage: true });
+        await context.close();
+      }
+      assert.equal((await layout({ sectionOrder: null, accent: null })).status, 200);
+      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'profile-layout.changed' AND actor_account_id = '${id.ana}' AND detail IS NULL`)) > 0, true, 'audited without the layout'); pass();
     }
 
     console.log(`PASS: profile-details (${passed} checks).`);

@@ -698,6 +698,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         {
             // D468 (#644): existing members read metric, as before.
             profile.Property(p => p.Units).HasMaxLength(8).HasDefaultValue(MeasurementUnits.Metric);
+            // D500 (#573): both nullable; null is the default order and no accent.
+            profile.Property(p => p.ProfileAccent).HasMaxLength(ProfileLayout.AccentMax);
             profile.HasKey(p => p.AccountId);
             profile.HasOne<Account>().WithOne().HasForeignKey<MemberProfile>(p => p.AccountId).OnDelete(DeleteBehavior.Cascade);
             profile.HasIndex(p => p.FounderPlace).IsUnique().HasFilter("founder_place IS NOT NULL");

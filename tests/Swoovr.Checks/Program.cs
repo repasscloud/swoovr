@@ -51,6 +51,7 @@ MeetingSafetyChecks.Run();
 MeetingSafetyContactAccessChecks.Run();
 ContentRemovalChecks.Run();
 SwoovrPlacePolicyChecks.Run();
+ProfileLayoutChecks.Run();
 MeetupSafetyPrefillChecks.Run();
 CountsSignalChecks.Run();
 TextHarmChecks.Run();

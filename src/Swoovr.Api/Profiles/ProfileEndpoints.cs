@@ -215,6 +215,16 @@ public static class ProfileEndpoints
             }
             return Results.Ok(await OwnAsync(db, profile, cancellationToken));
         });
+        // D500 (#573): the order of the profile's cards and an optional header accent from a personal scheme, replaced whole.
+        api.MapPut("/me/profile-layout", async (ProfileLayoutUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (profile, db) = (current!.Profile!, accounts.Db!);
+            if (await SaveLayoutAsync(db, profile, update, clock.GetUtcNow(), cancellationToken) is { } problem)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfile, problem);
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+        });
         // Issue 566: closing the Explore notice is for good, on every device. Setting it again keeps the first time.
         api.MapPost("/me/explore-notice/dismiss", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
@@ -351,6 +361,9 @@ public static class ProfileEndpoints
                     LastUpdated = await LastUpdatedAsync(db, person.Profile.AccountId, shownIds, mode ?? shownIds[0], identity,
                         photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])) is null
                         && shownIds.All(m => photos.Modes.GetValueOrDefault((person.Profile.AccountId, m)) is not { Count: > 0 }), cancellationToken),
+                    // D500 (#573): their card order and header accent; the cards themselves follow the same visibility rules.
+                    SectionOrder = Layout(person.Profile).Order,
+                    Accent = Layout(person.Profile).Accent,
                 });
         });
     }
@@ -893,6 +906,27 @@ public static class ProfileEndpoints
             intentions.Where(i => i.ModeId == m.Id).Select(i => new IntentionView(i.Id, i.Label)).ToList(), ModeSettingsPolicy.MaxIntentions)).ToList();
     }
 
+    /// <summary>
+    /// D500 (#573): checks and saves the member's layout. Returns why it was refused (nothing saved), or null. Only known card
+    /// keys, each once (ProfileLayout); an order equal to the default, or null, stores null. The accent is a themes.json
+    /// scheme id or null. The audit says only that the layout changed.
+    /// </summary>
+    public static async Task<string?> SaveLayoutAsync(SwoovrDbContext db, MemberProfile profile, ProfileLayoutUpdate update, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!ProfileLayout.TryOrder(update.SectionOrder, out var order)) return "Choose each profile section once.";
+        if (update.Accent is not null && !AppearanceValues.ValidScheme(update.Accent)) return "Choose one of the colour schemes, or none.";
+        var changed = profile.ProfileAccent != update.Accent || !(profile.SectionOrder ?? []).SequenceEqual(order ?? []) || (profile.SectionOrder is null) != (order is null);
+        if (!changed) return null;
+        (profile.SectionOrder, profile.ProfileAccent) = (order, update.Accent);
+        Audit.Record(db, now, profile.AccountId, "account", "profile-layout.changed", "account", profile.AccountId.ToString(), null);
+        await db.SaveChangesAsync(cancellationToken);
+        return null;
+    }
+
+    /// <summary>D500 (#573): what a viewer gets: the full order (never which cards are filled in) or null, and a still-valid accent.</summary>
+    public static (IReadOnlyList<string>? Order, string? Accent) Layout(MemberProfile profile) =>
+        (profile.SectionOrder is null ? null : ProfileLayout.Apply(profile.SectionOrder), AppearanceValues.ValidScheme(profile.ProfileAccent) ? profile.ProfileAccent : null);
+
     private static async Task<MyProfileView> OwnAsync(SwoovrDbContext db, MemberProfile profile, CancellationToken cancellationToken)
     {
         var modes = await db.ConnectionModes.Where(m => m.Available).OrderBy(m => m.SortOrder).ToListAsync(cancellationToken);
@@ -908,7 +942,7 @@ public static class ProfileEndpoints
             ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName)
             : new MyModeView(m.Id, false, false, [])).ToList(), home is null ? null : Swoovr.Api.Travel.TravelEndpoints.Place(home),
             await db.MarketInterests.AnyAsync(i => i.AccountId == profile.AccountId, cancellationToken), profile.PictureText,
-            profile.ExploreNoticeDismissedAt is not null, profile.Units);
+            profile.ExploreNoticeDismissedAt is not null, profile.Units, Layout(profile).Order, Layout(profile).Accent);
     }
 
     /// <summary>Labels of the available intentions each person chose, by (account, mode).</summary>
