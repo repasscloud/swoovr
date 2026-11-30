@@ -94,6 +94,33 @@ const ADELAIDE = 2078025;
       await shot(`${width}-menu`);
       await page.keyboard.press('Escape');
     }
+    // PR 727 review: a short screen (a small phone with its keyboard open) keeps the composer fully visible and reachable:
+    // the footer, tab bar and header extras step aside, and when even that doesn't fit, the page scrolls to the composer.
+    const reachable = () => page.evaluate(() => {
+      const input = document.querySelector('[data-message-input]'), at = input.getBoundingClientRect();
+      const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+      const height = window.visualViewport ? window.visualViewport.height : innerHeight;
+      return { top: Math.round(at.top), bottom: Math.round(at.bottom), height: Math.round(height), visible: at.top >= 0 && at.bottom <= height + 1, onTop: hit === input,
+        mode: ['chat-short', 'chat-overflow'].filter(c => document.documentElement.classList.contains(c)).join(' ') || 'normal' };
+    });
+    for (const [width, height, mode] of [[390, 420, 'chat-short'], [320, 360, 'chat-short'], [320, 220, 'chat-short chat-overflow']]) {
+      await page.setViewportSize({ width, height });
+      await page.goto(web + `/chats/${chat}`);
+      await page.waitForSelector('[data-conversation=ready] [data-message]');
+      await page.waitForTimeout(400);
+      await page.click('[data-message-input]');
+      await page.keyboard.type('Fictional short');
+      await page.waitForTimeout(300);
+      const r = await reachable();
+      console.log(`${label} ${width}x${height} focus: ${JSON.stringify(r)}`);
+      check(r.visible && r.onTop, `${width}x${height}: the composer is fully visible and nothing covers it`);
+      check(r.mode === mode, `${width}x${height}: ${mode} layout (got ${r.mode})`);
+      if (mode === 'chat-short') {
+        const m = await measure();
+        check(m.pageTop === 0 && m.headBelowHeader && m.threadScrolls, `${width}x${height}: still only the thread scrolls`);
+      }
+      await shot(`${width}x${height}-focus`);
+    }
     await context.close();
     if (failures.length) throw Error(`${label}: ${failures.length} check(s) failed: ${failures.join('; ')}`);
     console.log(`PASS: chat layout (issues 713, 714), ${passed} checks.`);
