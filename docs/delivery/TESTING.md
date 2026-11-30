@@ -72,6 +72,25 @@ cd ~/Developer/wanderconnect-brief/.claude/worktrees/<name> && dotnet build Swoo
 
 ## The suites
 
+Every `tests/**/*.browser.cjs` suite is listed once in `tests/browser-suites.cjs` (D501). The entry says how the suite runs:
+
+- `owned: true` runs it through the owned runner by its `name`:
+
+  ```sh
+  SWOOVR_OWNED_TEST_ENV="$PWD/.local/platform/docker.env" SWOOVR_OWNED_CONFIGURATION=Release SWOOVR_OWNED_SUITES=<name>,<name> SWOOVR_PLAYWRIGHT_PATH=... node tests/auth/run-owned.cjs
+  ```
+
+- `meeting: <n>` makes it regression `n` of `tests/meeting/isolated.browser.cjs`. Select it with `SWOOVR_MEETING_REGRESSION_SUITES=<path>`.
+- `adminScenario: <s>` runs it with `SWOOVR_ADMIN_TEST_SCENARIO=<s> node tests/admin/run-isolated.cjs`.
+- `via: <file>` means that runner file drives it. `runner: true` means the file is itself a runner.
+- `standalone: true` means you run it on its own, `node <path>`, against the local platform. `needsExternal` names what it needs beyond the platform (`zammad`, `image-processing`, `r2`); `slow` marks a suite that takes minutes.
+
+To add a suite:
+
+1. Create the file.
+2. Add one line to the registry with a unique `name` and at least one way to run it (usually `owned: true`).
+3. Run `node --test tests/auth/owned-runner.test.cjs`. It fails until every suite file is registered, every registered file exists and every entry can run (`./scripts/check.sh` runs it too).
+
 Run each from the worktree root:
 
 ```sh

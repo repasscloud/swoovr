@@ -2017,6 +2017,20 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Evidence:** the checks fail when the MFA elevation middleware is removed from the host (mutation check). `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0 (1197 persistence cases, including these 59). The image-moderation tests were skipped (no local `.venv`).
 - **Gaps:** token validation (Keycloak JWT) is not part of these checks; it has its own checks. Rate limiting and the sensitive access middleware are not in the in-process host.
 
+## D501 One registry for browser suites — 1 December 2026
+
+- **Change:**
+  - `tests/browser-suites.cjs` lists all 121 `tests/**/*.browser.cjs` files, plus the meeting runner's Android step, with how each runs.
+  - `run-owned`, the meeting isolated runner and `tests/admin/run-isolated.cjs` read their lists from it.
+- **Evidence:**
+  - Before switching, a one-off script compared the old and new lists: the owned map (names, paths and order), the meeting regression list (50 paths in the same order) and the seven admin scenarios were identical.
+  - `node --test tests/auth/owned-runner.test.cjs`: 9/9.
+    - Two new cases: every suite is registered with a way to run it, and the runners read the registry.
+    - A temporary unregistered `tests/ui/*.browser.cjs` file made it fail with "not registered".
+  - Owned browser runs (Release): `badges` PASS (149 checks), unchanged; `accounts` PASS (169) after the D342 and D316 updates.
+- **Gaps:**
+  - The meeting and admin isolated runners were not run end to end (they replace the shared hosts). Their lists are checked by the comparison above and by the test.
+
 ## D502 Accessible photo and correction dialogs; report received under Safety — 1 December 2026
 
 - **Change:**

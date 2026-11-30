@@ -2396,6 +2396,25 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 ### D501 — One registry for browser suites, and a stricter check script (1 December 2026)
 
 **CONFIRMED** (owner, 1 December 2026, in session: take the quality work). Every `*.browser.cjs` suite is listed in a single registry that all the owned runners read, and `check.sh` fails when a suite isn't registered. `check.sh` runs the NuGet vulnerability audit again, and it prints a visible notice when it skips the image-moderation tests. GitHub Actions workflows are unchanged (AGENTS.md).
+- **DEFAULT (builder), registry:** the registry is `tests/browser-suites.cjs`. It has one entry per suite, with a unique `name`, its `path` and how it runs:
+  - `owned: true` runs through `run-owned` by name.
+  - `meeting: <n>` is regression `n` in `tests/meeting/isolated.browser.cjs`; the run order and path selectors are unchanged.
+  - `adminScenario` is a `tests/admin/run-isolated.cjs` scenario.
+  - `via` names the runner file that drives the suite.
+  - `runner: true` marks a runner that starts its own hosts.
+  - `standalone: true` means `node <path>` against the local platform.
+  - Flags: `needsExternal` (`zammad`, `image-processing`, `r2`) and `slow`.
+- **DEFAULT (builder):** the three runners read their lists from it. The owned map (in its original order), the meeting list and the admin scenarios are identical to before, so the names and paths people pass don't change.
+- **DEFAULT (builder):** runner files named `*.browser.cjs` (`tests/meeting/isolated`, `tests/enforcement/admin-isolated`) are registered as `runner: true`, not excluded. That way every such file is listed, and the check needs no exceptions.
+- **DEFAULT (builder):** the suites no runner used to start are registered as `standalone`, not moved into a runner:
+  - `auth/intake-public`, `auth/intake-theme`, `auth/sign-ins` (slow), `enforcement/recovery`
+  - `local-platform/image-processing` (image-processing)
+  - the three Zammad suites (zammad)
+  - the other suites that TESTING.md already runs directly
+- **DEFAULT (builder), the check:** `node --test tests/auth/owned-runner.test.cjs` fails when any `tests/**/*.browser.cjs` file isn't registered, when an entry's file is missing, or when an entry has no way to run. `check.sh` already runs that file, so `check.sh` itself is unchanged by this part.
+- **DEFAULT (builder), stale suites:** `badges` passes as it is. `accounts` is updated to the decided behaviour, without weakening an assertion:
+  - D342: an enrolled member with no date of birth is sent to `/welcome`, the under-18 date is entered on the onboarding date-of-birth step, and the locked account still shows as locked, outside the member area.
+  - D316: the delete-and-return fixture disposes of the registration policy acceptances from a finalising deletion before deleting the row, because the acceptance guard refuses a cascade.
 
 - **DEFAULT (builder), check script:** restore audits all packages, direct and transitive (`NuGetAuditMode=all`), at `NuGetAuditLevel=moderate`. NU1902–NU1904 fail the gate. If the vulnerability data can't be fetched (NU1900, or NU1905 when a source has none), `check.sh` prints `WARN: NuGet audit could not run (offline)` and goes on. Without `services/image-moderation/.venv`, it prints `SKIPPED: image-moderation tests (no venv)` with the README's setup command. `SWOOVR_REQUIRE_IMAGE_MODERATION=1` makes that skip a failure. Both notices are repeated in a summary at exit, pass or fail. The first audited run (1 December 2026) found no vulnerable packages.
 
