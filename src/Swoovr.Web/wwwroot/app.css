@@ -545,9 +545,19 @@ legend { padding: 0; margin-bottom: 4px; font: var(--type-section); font-size: 1
 .person-actions form, .account-details form, .account-details > .account-actions { max-width: 420px; }
 .person-actions .account-actions { margin-top: 16px; }
 .conversation-page .bubble { max-width: min(78%, 34rem); }
-/* Issue 542: header and composer stay put; only the thread scrolls. The height leaves room for the app header (and the
-   phone tab bar), so the composer is always on screen. */
-.chat-layout { display: flex; flex-direction: column; height: calc(100dvh - 64px - 30px - 24px); min-height: 22rem; }
+/* Issue 542: header and composer stay put; only the thread scrolls.
+   Issue 713: an open conversation fills exactly the screen: banner, top bar, chat header, thread, composer and the site
+   footer (and the phone tab bar) are all on screen, and the page itself never scrolls, so focusing the composer can't
+   slide the thread up behind the sticky top bar. --chat-viewport is the visible height (chat.js follows the on-screen
+   keyboard through visualViewport); without it, 100dvh. */
+html:has(.conversation-page .chat-layout), html:has(.conversation-page .chat-layout) body { overflow: hidden; overscroll-behavior: none; }
+.member-layout:has(.conversation-page .chat-layout) { display: flex; flex-direction: column; height: var(--chat-viewport, 100dvh); }
+.member-layout:has(.conversation-page .chat-layout) > :not(main) { flex: none; }
+.member-layout:has(.conversation-page .chat-layout) > main { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-height: 0; padding-block: 16px 12px; }
+.conversation-page:has(> .chat-layout) { display: flex; flex-direction: column; flex: 1 1 auto; width: 100%; min-height: 0; }
+.conversation-page:has(> .chat-layout) > :not(.chat-layout) { flex: none; margin-block: 0; }
+.member-layout:has(.conversation-page .chat-layout) > .app-footer { padding-block: 10px; }
+.chat-layout { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .chat-layout > .chat-head { flex: none; position: relative; gap: 10px; padding-bottom: 12px; }
 .chat-back { flex: none; }
 .chat-who { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 auto; color: var(--text); text-decoration: none; }
@@ -580,12 +590,38 @@ legend { padding: 0; margin-bottom: 4px; font: var(--type-section); font-size: 1
 .chat-compose { flex: none; position: relative; padding-top: 10px; border-top: 1px solid var(--border); background: var(--bg); }
 .chat-compose > .composer { padding-top: 0; border-top: 0; }
 .chat-compose .attach-menu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+/* PR 727 review: the chat's pop-up menus never run past the visible screen. chat.js measures the room above the composer
+   (below the top bar) and below the chat header; a menu taller than that scrolls inside itself. */
+.chat-compose .attach-menu { max-height: var(--chat-attach-room, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.chat-head .chat-menu { max-height: var(--chat-head-menu-room, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .button.composer-send { width: auto; min-height: 40px; padding: 0 18px; border-radius: 999px; }
 .chat-form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .chat-form-actions .button { width: auto; min-height: 44px; padding: 0 18px; }
 @media (max-width: 759px) {
-  .chat-layout { height: calc(100dvh - 56px - 30px - var(--tab-bar) - env(safe-area-inset-bottom) - 12px); }
+  /* Issue 713: on phones the fixed tab bar sits below the page (the body's padding), so the conversation stops above it. */
+  .member-layout:has(.conversation-page .chat-layout) { height: calc(var(--chat-viewport, 100dvh) - var(--tab-bar) - env(safe-area-inset-bottom)); }
+  .member-layout:has(.conversation-page .chat-layout) > main { padding-block: 10px 8px; }
+  .member-layout:has(.conversation-page .chat-layout) > .app-footer { padding-block: 8px; }
   .button.chat-head-button { padding: 0 12px; }
+}
+/* Issue 713 (PR 727 review): a short screen, usually a phone with its keyboard open (chat.js sets .chat-short below 560px of
+   visible height). The site footer steps aside and the chat header gets compact; on phones the tab bar (behind the
+   keyboard anyway) hides and the conversation uses the whole visible height. If even that leaves no room for a few lines of
+   thread (.chat-overflow), the page may scroll again, with a short thread, so the composer is always reachable. */
+html.chat-short .member-layout:has(.conversation-page .chat-layout) > .app-footer { display: none; }
+html.chat-short .member-layout:has(.conversation-page .chat-layout) > main { padding-block: 6px 4px; }
+html.chat-short .chat-layout > .chat-head { padding-bottom: 6px; }
+html.chat-short .chat-head .cx-meta { display: none; }
+html.chat-short .chat-head .cx-thumb { width: 32px; height: 32px; }
+html.chat-short .chat-compose { padding-top: 6px; }
+html.chat-overflow:has(.conversation-page .chat-layout), html.chat-overflow:has(.conversation-page .chat-layout) body { overflow: visible; }
+html.chat-overflow .member-layout:has(.conversation-page .chat-layout) { height: auto; min-height: var(--chat-viewport, 100dvh); }
+html.chat-overflow .chat-layout > .chat-scroll { flex: none; height: 5rem; }
+@media (max-width: 759px) {
+  html.chat-short .member-layout:has(.conversation-page .chat-layout) { height: var(--chat-viewport, 100dvh); }
+  html.chat-short .member-layout:has(.conversation-page .chat-layout) .tab-bar { display: none; }
+  html.chat-short body:has(.conversation-page .chat-layout) { padding-bottom: 0; }
+  html.chat-short.chat-overflow .member-layout:has(.conversation-page .chat-layout) { height: auto; }
 }
 .home { max-width: 960px; margin-inline: auto; display: grid; gap: 32px; align-items: start; }
 .home .primary-button { max-width: 420px; }

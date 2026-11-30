@@ -285,7 +285,7 @@
     private MeetupView? suggesting;
     private string? planMessage;
     private bool chatMenu, attachMenu, started, followNew;
-    private Guid? menuFor;
+    private Guid? menuFor, menuShown;
     // Issue 546: explicit photos this member chose to show (for this visit only), and their own undelivered one in the dialog.
     private readonly HashSet<Guid> revealed = [];
     private MessageView? ownPhoto;
@@ -372,6 +372,8 @@
             else if (followNew) { followNew = false; await JS.InvokeVoidAsync("SwoovrChat.toEnd", thread); }
             if (focusPhoto is { } back) { focusPhoto = null; if (photoButtons.TryGetValue(back, out var button)) await button.FocusAsync(); }
             if (reveal is { } selector) { reveal = null; await JS.InvokeVoidAsync("SwoovrChat.reveal", thread, selector); }
+            // Issue 714: a message's menu opened near the bottom scrolls into view inside the thread.
+            if (menuFor != menuShown) { menuShown = menuFor; if (menuFor is not null) await JS.InvokeVoidAsync("SwoovrChat.revealMenu", thread); }
         }
         catch (Exception error) when (error is JSException or InvalidOperationException or TaskCanceledException) { }
     }

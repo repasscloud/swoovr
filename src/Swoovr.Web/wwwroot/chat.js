@@ -2,10 +2,83 @@
 (function () {
   'use strict';
   const nearEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  // Issue 713: the conversation fills the visible screen (app.css --chat-viewport). On phones the on-screen keyboard shrinks
+  // the visual viewport but not 100dvh, so follow visualViewport while a chat is open, and put back any page scroll the
+  // browser makes to show the focused composer (the page itself never scrolls; only the thread does). It removes itself
+  // once the chat is gone.
+  let following = false;
+  const root = document.documentElement;
+  function fit() {
+    const vv = window.visualViewport;
+    if (!document.querySelector('.conversation-page .chat-layout')) {
+      if (vv) { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); }
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('scroll', fit);
+      root.style.removeProperty('--chat-viewport');
+      root.classList.remove('chat-short', 'chat-overflow');
+      for (const name of ['--chat-attach-room', '--chat-head-menu-room']) root.style.removeProperty(name);
+      if (observer) { observer.disconnect(); observer = null; }
+      following = false;
+      return;
+    }
+    // Pinch zoom shrinks the visual viewport too; only the keyboard (scale 1) changes the layout.
+    const unzoomed = vv && Math.abs(vv.scale - 1) < 0.01;
+    if (unzoomed) root.style.setProperty('--chat-viewport', `${Math.round(vv.height)}px`);
+    const visible = unzoomed ? vv.height : window.innerHeight;
+    // PR 727 review: on a short screen (usually the keyboard) the footer, tab bar and header extras step aside (app.css
+    // .chat-short). If the fixed parts still leave under MinThread for the thread, the page scrolls again (.chat-overflow)
+    // rather than pushing the composer out of reach. Measured from the parts themselves, so the choice can't flip-flop.
+    root.classList.toggle('chat-short', visible < ShortHeight);
+    const overflow = fixedHeight() + MinThread > visible;
+    root.classList.toggle('chat-overflow', overflow);
+    const page = document.scrollingElement || root;
+    if (!overflow && page.scrollTop !== 0) page.scrollTop = 0;
+    rooms(visible);
+  }
+  // PR 727 review: the room for the + menu (above the composer, below the sticky top bar) and the chat's ⋯ menu (below the
+  // chat header, above the bottom of the screen or the fixed tab bar), so each caps its height and scrolls inside itself.
+  function rooms(visible) {
+    const bar = document.querySelector('.app-header'), compose = document.querySelector('.chat-compose'), head = document.querySelector('.chat-head');
+    const tabs = document.querySelector('.tab-bar');
+    const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const bottom = tabs && getComputedStyle(tabs).position === 'fixed' && getComputedStyle(tabs).display !== 'none' ? Math.min(visible, tabs.getBoundingClientRect().top) : visible;
+    if (compose) root.style.setProperty('--chat-attach-room', `${Math.max(MinMenu, Math.floor(compose.getBoundingClientRect().top - top - MenuGap))}px`);
+    if (head) root.style.setProperty('--chat-head-menu-room', `${Math.max(MinMenu, Math.floor(bottom - head.getBoundingClientRect().bottom - MenuGap))}px`);
+  }
+  const MenuGap = 12, MinMenu = 96;
+  let observer = null;
+  const ShortHeight = 560, MinThread = 64;
+  // Everything in the conversation's column but the thread: banner, top bar (or tab bar), main's padding, chat header,
+  // composer, the status line and the footer, as currently shown.
+  function fixedHeight() {
+    const outer = el => { if (!el) return 0; const s = getComputedStyle(el); return s.display === 'none' || s.position === 'fixed' ? 0 : el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
+    const main = document.querySelector('.member-layout > main'), page = document.querySelector('.conversation-page'), layout = page && page.querySelector('.chat-layout');
+    let total = 0;
+    for (const el of document.querySelectorAll('.member-layout > :not(main)')) total += outer(el);
+    if (main) { const s = getComputedStyle(main); total += parseFloat(s.paddingTop) + parseFloat(s.paddingBottom); }
+    if (page) for (const el of page.children) if (el !== layout) total += outer(el);
+    if (layout) for (const el of layout.children) if (!el.matches('.chat-scroll')) total += outer(el);
+    const tabs = document.querySelector('.tab-bar');
+    if (tabs && getComputedStyle(tabs).position === 'fixed' && getComputedStyle(tabs).display !== 'none') total += tabs.getBoundingClientRect().height;
+    return total;
+  }
+  function follow() {
+    fit();
+    if (following) return;
+    following = true;
+    const vv = window.visualViewport;
+    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    window.addEventListener('resize', fit);
+    window.addEventListener('scroll', fit, { passive: true });
+    // The composer and header change size too (the "waiting for a reply" line, a long name): measure again when they do.
+    const layout = document.querySelector('.chat-layout');
+    if (layout && window.ResizeObserver) { observer = new ResizeObserver(() => fit()); observer.observe(layout); }
+  }
   window.SwoovrChat = {
     // Opening a chat: the first unread message near the top when there is one, else the newest message.
     start(el, firstUnreadId) {
       if (!el) return;
+      follow();
       const target = firstUnreadId ? el.querySelector(`[data-message="${CSS.escape(firstUnreadId)}"]`) : null;
       if (target) el.scrollTop = Math.max(0, target.offsetTop - el.offsetTop - 16);
       else el.scrollTop = el.scrollHeight;
@@ -23,6 +96,15 @@
       target.scrollIntoView({ block: 'nearest' });
       const first = target.querySelector('button, select, input, textarea, a[href]');
       if (first) first.focus({ preventScroll: true });
+    },
+    // Issue 714: a message's open menu scrolls into view inside the thread (only as far as needed); focus stays put and
+    // nothing outside the thread moves.
+    revealMenu(el) {
+      const menu = el && el.querySelector('[data-message-menu-open]');
+      if (!menu) return;
+      const box = el.getBoundingClientRect(), item = menu.getBoundingClientRect(), gap = 8;
+      if (item.bottom > box.bottom - gap) el.scrollTop += Math.min(item.bottom - box.bottom + gap, item.top - box.top - gap);
+      else if (item.top < box.top + gap) el.scrollTop -= box.top + gap - item.top;
     },
   };
 })();
