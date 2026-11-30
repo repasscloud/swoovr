@@ -52,7 +52,7 @@
                 }
                 break;
         }
-        <p role="status" aria-live="polite" class="field-help verification-help" data-photo-check-message="@messageCode">@message</p>
+        <p role="status" aria-live="polite" class="field-help verification-help" data-photo-check-message="@messageCode">@message<RestrictedNoticeLink Status="@messageCode" /></p>
     </section>
 }
 @code {
@@ -71,7 +71,7 @@
         {
             // The member's own date goes on the paper (the API accepts a day either side of its own).
             var result = await Members.PhotoVerificationCodeAsync(DateOnly.FromDateTime(DateTime.Now));
-            Apply(result.Value, result.Code);
+            Apply(result.Value, result.Code, result.Restriction);
         }
         finally { busy = false; }
     }
@@ -87,12 +87,12 @@
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
             var result = await Members.SendPhotoVerificationAsync(code, buffer.ToArray(), e.File.Name, e.File.ContentType);
-            Apply(result.Value, result.Code);
+            Apply(result.Value, result.Code, result.Restriction);
         }
         finally { busy = false; }
     }
 
-    private void Apply(PhotoVerificationView? next, string? code)
+    private void Apply(PhotoVerificationView? next, string? code, RestrictedFeatureProblem? restriction = null)
     {
         if (next is not null) { view = next; (messageCode, message) = (null, null); return; }
         messageCode = code ?? "failed";
@@ -102,6 +102,7 @@
             ProblemCodes.PhotoVerificationLimit => "You can send up to 3 photos in 30 days. Try again later.",
             ProblemCodes.PhotoVerificationPending => "Your photo is being checked.",
             ProblemCodes.PhotoVerificationCode => "That code isn't current. Get a new code and write that one down.",
+            ProblemCodes.Restricted => MemberText.RestrictedFeature(restriction?.Limit ?? "photos", restriction?.Until), // D495
             _ => PhotoText.Refusal(code),
         };
     }

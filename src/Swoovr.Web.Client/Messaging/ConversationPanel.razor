@@ -262,7 +262,7 @@
 }
 </div>
 @* Outside the conversation block, so "This chat is closed." still shows once a block or disconnect closes it (#82). *@
-<p role="status" aria-live="polite" class="field-help" data-chat-status="@status">@message</p>
+<p role="status" aria-live="polite" class="field-help" data-chat-status="@status">@message<RestrictedNoticeLink Status="@status" /></p>
 @if(reportSent && conversation is null){<p role="status">@ReportFollowUpText.Confirmation</p><ReportSupport />}
 @* D487 (issue 719, DEFAULT): Report in the header, on a message's menu and in the photo viewer opens the one report dialog
    (the same as on a profile), not a panel in the thread. The API attaches the conversation or message (and its photos) from
@@ -406,6 +406,7 @@
         busy = true;
         var result = await Members.SendLibraryPhotoAsync(Id, photo);
         busy = false;
+        if (Paused(result, "photos")) return;
         if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; picking = false; (status, message) = ("photo-sent", null); return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { picking = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         pickMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
@@ -421,6 +422,7 @@
         busy = true;
         var result = await Members.SendAlbumPhotoAsync(Id, pick.Album, pick.Photo);
         busy = false;
+        if (Paused(result, "photos")) return;
         if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; pickingAlbum = false; (status, message) = ("photo-sent", null); return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { pickingAlbum = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         albumMessage = result.Code == ProblemCodes.PhotoNotFound ? "That photo can't be sent. Choose another one." : PhotoText.Refusal(result.Code);
@@ -432,6 +434,7 @@
         busy = true;
         var result = await Members.ShareAlbumAsync(Id, album);
         busy = false;
+        if (Paused(result, "photos")) return;
         if (result.Value is { } sent)
         {
             if (messages.All(m => m.Id != sent.Id)) messages.Add(sent);
@@ -479,13 +482,13 @@
         busy = true;
         var result = await Members.ShareLocationAsync(Id, request);
         busy = false;
+        if (Paused(result, "messages")) return;
         if (result.Value is { } sent) { Upsert(sent); followNew = true; locating = false; return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { locating = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         locationMessage = result.Code switch
         {
             ProblemCodes.InvalidLocation => "Check the place and keep the label to one short line.",
             ProblemCodes.TooManyRequests => "That's a lot of messages. Slow down a little.",
-            ProblemCodes.Restricted => "You can't send messages right now.",
             _ => "That couldn't be sent.",
         };
     }
@@ -497,6 +500,7 @@
         busy = true;
         var result = suggesting is { } plan ? await Members.SuggestMeetupAsync(plan.Id, request) : await Members.ProposeMeetupAsync(Id, request);
         busy = false;
+        if (Paused(result, "messages")) return;
         if (result.Value is { } sent) { Upsert(sent); followNew = true; planning = false; suggesting = null; return; }
         if (result.Code == ProblemCodes.UnansweredLimit) { planning = false; AwaitReply(); await RecheckAwaitingAsync(); return; }
         planMessage = result.Code switch
@@ -559,11 +563,25 @@
     [JSInvokable]
     public Task LoadOlder() => InvokeAsync(async () => { if (disposed) return; await OlderAsync(); StateHasChanged(); });
 
+    /// <summary>
+    /// D495 (issue 197): a restricted member used a paused feature. Any open picker or form closes, and the line under the chat
+    /// says which feature is paused and until when, with the link to Notices. <paramref name="fallback"/> is the feature
+    /// the endpoint pauses when the API didn't name one.
+    /// </summary>
+    private bool Paused<T>(ApiResult<T> result, string fallback)
+    {
+        if (result.Code != ProblemCodes.Restricted) return false;
+        (picking, pickingAlbum, locating, planning, attachMenu) = (false, false, false, false, false);
+        (status, message) = (result.Code, MemberText.RestrictedFeature(result.Restriction?.Limit ?? fallback, result.Restriction?.Until));
+        return true;
+    }
+
     private async Task SendAsync()
     {
         busy = true;
         var result = await Members.SendMessageAsync(Id, draft ?? "");
         busy = false;
+        if (Paused(result, "messages")) return;
         if (result.Value is { } sent)
         {
             if (messages.All(x => x.Id != sent.Id)) messages.Add(sent);
@@ -620,6 +638,7 @@
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
             var result = await Members.SendChatPhotoAsync(Id, buffer.ToArray(), e.File.Name, e.File.ContentType);
+            if (Paused(result, "photos")) return;
             // A live screening/deletion event may precede the older upload response. Preserve that event.
             if (result.Value is { } sent) { if (messages.All(m => m.Id != sent.Id)) messages.Add(sent); followNew = true; attachMenu = false; (status, message) = ("photo-sent", null); }
             else if (result.Code == ProblemCodes.UnansweredLimit) { AwaitReply(); await RecheckAwaitingAsync(); (status, message) = (result.Code, null); }

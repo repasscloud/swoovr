@@ -120,7 +120,7 @@
                     }
                 </ul>
             }
-            <p role="status" aria-live="polite" class="field-help" data-visitor-status="@visitorStatus">@visitorMessage</p>
+            <p role="status" aria-live="polite" class="field-help" data-visitor-status="@visitorStatus">@visitorMessage<RestrictedNoticeLink Status="@visitorStatus" /></p>
         }
     </section>
     </div>
@@ -240,6 +240,7 @@
             ProblemCodes.RequestPending => "There's already a request between you in this mode.",
             ProblemCodes.AlreadyConnected => "You're already connected in this mode.",
             ProblemCodes.TooManyRequests => "You've sent a lot of requests today. Try again later.",
+            ProblemCodes.Restricted => MemberText.RequestProblem(result.Code, result.Restriction), // D495
             _ => "That request couldn't be sent.",
         });
         busy = false;

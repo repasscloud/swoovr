@@ -18,7 +18,7 @@
             </div>
         </div>
         <p class="ph-rules"><Icon Name="shield" Size="18" /><span>@PhotoText.AlbumRules(photos.IdVerified)</span></p>
-        <p role="status" aria-live="polite" class="ph-status" data-album-status="@status">@message</p>
+        <p role="status" aria-live="polite" class="ph-status" data-album-status="@status">@message<RestrictedNoticeLink Status="@status" /></p>
         <div class="ph-cols">
             <section class="card ph-card" aria-labelledby="album-photos-title" data-album-photos="@album.Photos.Count">
                 <div class="ph-subhead"><h2 id="album-photos-title">Photos</h2><span class="ph-count">@album.Photos.Count of @photos.MaxAlbumPhotos</span></div>
@@ -266,15 +266,19 @@
         {
             var room = photos!.MaxAlbumPhotos - album!.Photos.Count;
             if (e.FileCount > room) { (status, message) = ("album-full", $"This album has room for {room} more photo{(room == 1 ? "" : "s")}."); return; }
-            var failures = 0; var files = e.GetMultipleFiles(PhotoAlbumLimit);
+            var failures = 0; var files = e.GetMultipleFiles(PhotoAlbumLimit); RestrictedFeatureProblem? restriction = null;
             for (var index = 0; index < files.Count; index++)
             {
                 var file = files[index]; message = $"Uploading {index + 1} of {files.Count}…"; StateHasChanged();
                 if (file.Size > 10 * 1024 * 1024) { failures++; continue; }
                 using var stream = file.OpenReadStream(10 * 1024 * 1024); using var buffer = new MemoryStream(); await stream.CopyToAsync(buffer);
-                if (!(await Members.UploadPhotoAsync(buffer.ToArray(), file.Name, file.ContentType, null, AlbumId)).Ok) failures++;
+                var uploaded = await Members.UploadPhotoAsync(buffer.ToArray(), file.Name, file.ContentType, null, AlbumId);
+                // D495 (issue 197): a photos restriction refuses every upload alike; say which feature is paused and until when.
+                if (uploaded.Code == ProblemCodes.Restricted) { restriction = uploaded.Restriction ?? new(null, null); break; }
+                if (!uploaded.Ok) failures++;
             }
-            (status, message) = failures == 0 ? ("checking", "Uploaded to the album. Photos show here once they're checked.") : ("error", $"{failures} upload(s) weren't accepted. Use JPEG, PNG or WebP up to 10 MB.");
+            (status, message) = restriction is { } paused ? (ProblemCodes.Restricted, MemberText.RestrictedFeature(paused.Limit ?? "photos", paused.Until))
+                : failures == 0 ?("checking", "Uploaded to the album. Photos show here once they're checked.") : ("error", $"{failures} upload(s) weren't accepted. Use JPEG, PNG or WebP up to 10 MB.");
             Apply((await Members.PhotosAsync()).Value);
         }
         finally { busy = false; }

@@ -328,6 +328,8 @@ a.tab:hover { color: var(--text); }
 /* D445 (issue 588): the site-wide banner above the top bar. It can't be dismissed; each tone is a fixed, checked pair. */
 .site-banner { padding: 10px max(var(--gutter), calc((100vw - 1100px) / 2)); background: var(--primary); color: var(--onPrimary); font: 600 .875rem/1.4 var(--font); text-align: center; }
 .site-banner p { max-width: none; margin: 0; overflow-wrap: anywhere; }
+/* D495 (issue 197): the restriction notice links to Notices; the link keeps the tone's checked text colour. */
+.site-banner a { color: inherit; text-decoration: underline; }
 .site-banner[data-tone=warning] { background: var(--banner-warning); color: var(--banner-warning-text); }
 .site-banner[data-tone=critical] { background: var(--emergency); color: var(--emergency-text); }
 /* D442 (issue 584): signed in, the top bar never slides up; pages scroll behind it. --header-offset keeps sticky panels
