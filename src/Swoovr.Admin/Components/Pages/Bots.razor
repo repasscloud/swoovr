@@ -2,7 +2,8 @@
 @inject AdminClient Admin
 @* Issue 683 (D483): Admin → Bots. Every official bot, and "Create bot profile": an account and member profile with no sign-in
    credentials (no Keycloak user, so it can never sign in), only the bot badge, listed only in the modes and markets chosen
-   here. Admin only; the API also needs a recent sign-in with MFA and records each change. *@
+   here. Admin only; the API also needs a recent sign-in with MFA and records each change. D494 (issue 735): each bot's optional
+   welcome message, set when creating it or with Edit welcome (?welcome={id}); only chats started afterwards get a change. *@
 <PageTitle>Bots — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Bots</h1>
@@ -33,6 +34,8 @@ else
                     <label class="beta-check"><input type="checkbox" name="markets" value="@market.Id" checked="@(createdId is null && Picked("markets").Contains(market.Id))" /><span>@market.Name <span class="ui-sub">@AccountLabels.Status(market.Status)</span></span></label>
                 }
             </fieldset>
+            <label class="ui-field"><span>Welcome message (optional)</span><textarea name="newWelcome" rows="3" maxlength="@BotText.WelcomeMax" data-bot-welcome-new>@(createdId is null ? Field("newWelcome") : "")</textarea></label>
+            <p class="ui-help">@BotText.WelcomeHelp</p>
             <p class="ui-help">Photos and the about can be added later. With no mode or no market chosen, the bot is listed nowhere.</p>
             <label class="beta-check"><input type="checkbox" name="confirm" value="yes" required />Create this bot profile. It has no sign-in and no one can ever sign in to it.</label>
             <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="create-bot">Create bot profile</button></div>
@@ -47,7 +50,7 @@ else
     {
         <div class="ui-table table-scroll" role="region" aria-label="Official bots" tabindex="0">
             <table data-bots="@bots.Count">
-                <thead><tr><th scope="col">Bot</th><th scope="col">Sign-in</th><th scope="col">Modes</th><th scope="col">Markets</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+                <thead><tr><th scope="col">Bot</th><th scope="col">Sign-in</th><th scope="col">Modes</th><th scope="col">Markets</th><th scope="col">Welcome</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
                 <tbody>
                     @foreach (var bot in bots)
                     {
@@ -56,6 +59,7 @@ else
                             <td>@BotText.SignIn(bot.SignIn)</td>
                             <td>@BotText.List(bot.Modes.Select(BotText.Mode))</td>
                             <td>@BotText.List(bot.Markets.Select(m => BotText.Market(m, markets)))</td>
+                            <td data-bot-welcome="@(bot.Welcome is null ? "none" : "set")">@(bot.Welcome is null ? "None" : "Set") <a href="/bots?welcome=@bot.Id#bot-welcome-heading" data-bot-welcome-edit="@bot.Id">Edit welcome</a></td>
                             <td>@AccountLabels.Status(bot.Status)</td>
                             <td><span class="ui-sub">@AccountLabels.When(bot.CreatedAt)</span></td>
                         </tr>
@@ -64,6 +68,21 @@ else
             </table>
         </div>
     }
+    @if (Editing is { } editing)
+    {
+        <section class="ui-card staff-form-card" aria-labelledby="bot-welcome-heading" data-bot-welcome-form="@editing.Id">
+            <h2 id="bot-welcome-heading">Welcome message for @(editing.DisplayName ?? "this bot")</h2>
+            <form method="post" @formname="bot-welcome" @onsubmit="SaveWelcomeAsync" class="ui-form">
+                <AntiforgeryToken />
+                <label class="ui-field"><span>Welcome message</span><textarea name="welcome" rows="4" maxlength="@BotText.WelcomeMax">@(!welcomeSaved && Field("op") == "save" ? Field("welcome") : editing.Welcome)</textarea></label>
+                <p class="ui-help">@BotText.WelcomeHelp Changing it affects only chats started after you save.</p>
+                <div class="staff-form-actions">
+                    <button type="submit" name="op" value="save" class="ui-button-primary" data-op="bot-welcome-save">Save welcome</button>
+                    @if (editing.Welcome is not null) { <button type="submit" name="op" value="clear" class="ui-button-ghost" data-op="bot-welcome-clear">Remove welcome</button> }
+                </div>
+            </form>
+        </section>
+    }
 }
 @code {
     [CascadingParameter] private HttpContext? Context { get; set; }
@@ -71,7 +90,9 @@ else
     private List<MarketAdminView> markets = [];
     private string? message, loadError, resultCode;
     private Guid? createdId;
-    private bool reauth;
+    private bool reauth, welcomeSaved;
+    [SupplyParameterFromQuery(Name = "welcome")] public Guid? WelcomeFor { get; set; }
+    private BotProfileView? Editing => WelcomeFor is { } id ? bots.FirstOrDefault(b => b.Id == id) : null;
 
     // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -91,9 +112,24 @@ else
     private async Task CreateAsync()
     {
         if (Field("confirm") != "yes") { (message, resultCode) = ("Confirm that this bot profile has no sign-in.", "unconfirmed"); return; }
-        var result = await Admin.CreateBotProfileAsync(new BotProfileRequest(Field("displayName"), Picked("modes"), Picked("markets")));
+        var result = await Admin.CreateBotProfileAsync(new BotProfileRequest(Field("displayName"), Picked("modes"), Picked("markets"), Field("newWelcome")));
         (resultCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
         if (result.Ok) { createdId = result.Value!.Id; message = $"Bot profile “{result.Value.DisplayName}” created."; await LoadAsync(); }
+        else message = BotText.Refusal(result.Status, result.Code);
+    }
+
+    // D494 (issue 735): Save sets the text (blank clears it); Remove welcome clears it.
+    private async Task SaveWelcomeAsync()
+    {
+        if (Editing is not { } editing) return;
+        var result = await Admin.SetBotWelcomeAsync(editing.Id, Field("op") == "clear" ? null : Field("welcome"));
+        (resultCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (result.Ok)
+        {
+            message = result.Value!.Welcome is null ? "Welcome removed. The bot now just accepts requests." : "Welcome saved. New chats get it.";
+            welcomeSaved = true;
+            await LoadAsync();
+        }
         else message = BotText.Refusal(result.Status, result.Code);
     }
 }

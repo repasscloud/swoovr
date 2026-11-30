@@ -68,6 +68,11 @@ public sealed class MemberProfile
     public bool AdminVerified { get; set; }
     public DateTimeOffset? AdminVerifiedAt { get; set; }
     public bool Bot { get; set; }
+    /// <summary>
+    /// D494 (issue 735): an official bot's fixed welcome, set by an Admin in Admin → Bots (BotProfiles.WelcomeMax). Posted by the
+    /// bot as the first message when it accepts a member's request into a new chat; null means it just accepts.
+    /// </summary>
+    public string? BotWelcome { get; set; }
     public bool Employee { get; set; }
 
     /// <summary>

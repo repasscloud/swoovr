@@ -713,6 +713,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             profile.HasIndex(p => p.FounderEligibleAt).HasFilter("founder_eligible_at IS NOT NULL AND founder_place IS NULL");
             // Issue 389 (D382): the text picture and the first-sign-in onboarding progress.
             profile.Property(p => p.PictureText).HasMaxLength(PictureTextPolicy.Max);
+            // D494 (issue 735): a bot's fixed welcome message; null for every member.
+            profile.Property(p => p.BotWelcome).HasMaxLength(BotProfiles.WelcomeMax);
         });
         // D92: four modes with stable ids; labels, order and availability are data. Q16: forty intention chips with
         // fixed ids (IntentionChips, D113).

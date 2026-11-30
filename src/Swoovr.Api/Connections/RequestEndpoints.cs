@@ -12,7 +12,7 @@ namespace Swoovr.Api.Connections;
 
 /// <summary>
 /// Connection requests and blocks (D112, D117–D119). Per mode: send, withdraw, accept, decline; nothing connects on its
-/// own; bots never initiate; one pending request per pair and mode; a rate limit per sender. A block hides both people
+/// own, except that an official bot accepts a request to it straight away (D494, <see cref="BotAnswers"/>); bots never initiate; one pending request per pair and mode; a rate limit per sender. A block hides both people
 /// from each other everywhere, cancels their pending requests and makes every answer about the other a 404. The audit
 /// log holds ids and mode ids only.
 /// </summary>
@@ -117,8 +117,20 @@ public static class RequestEndpoints
                 // Two sends at once: the unique index keeps one pending request per pair and mode.
                 return Problem(StatusCodes.Status409Conflict, ProblemCodes.RequestPending, "There's already a request between you in this mode.");
             }
+            // D494 (issue 735): an official bot accepts at once and may post its welcome; the member gets what a person's
+            // accept gives them. Nothing reaches the bot, which never signs in. If the accept can't happen now (for example
+            // the bot was just suspended) the request stays pending and the next API start answers it.
+            if (target!.Profile.Bot)
+            {
+                if (await BotAnswers.AcceptAsync(db, created.Id, now, cancellationToken) is { } accepted)
+                {
+                    await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+                    await BotAnswers.DeliverAsync(accounts.Services, accepted, now, cancellationToken);
+                    return Results.Created($"/api/requests/{created.Id}", await ViewAsync(db, accepted.Request, me.AccountId, now, cancellationToken));
+                }
+            }
             // #49: the recipient hears about it unless they muted the mode, turned requests off, or either of them is barred or blocked.
-            await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Request, me.AccountId, mode.Id, created.Id, now, cancellationToken);
+            else await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Request, me.AccountId, mode.Id, created.Id, now, cancellationToken);
             return Results.Created($"/api/requests/{created.Id}", await ViewAsync(db, created, me.AccountId, now, cancellationToken));
         });
 

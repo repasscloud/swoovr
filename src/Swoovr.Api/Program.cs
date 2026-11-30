@@ -54,6 +54,8 @@ builder.Services.AddSignalR();
 // #198: open messaging connections close when their account's sessions are retired (at once for staff actions, else by the sweep).
 builder.Services.AddSingleton<Swoovr.Api.Connections.MessagesConnections>();
 if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.MessagesSessionSweep>();
+// D494 (issue 735): once per start, requests to bots still pending are accepted and welcomed (idempotent across hosts).
+if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.BotAnswerStartup>();
 // D348, #278: Near me readings are deleted within five minutes of their two-hour use.
 if (persistence && builder.Configuration.GetValue("Location:PurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Travel.NearMePurgeWorker>();
 // D349, #281: the scheduled Home City check (hourly in hosted runs; `location home-city-check` on demand).

@@ -9,6 +9,9 @@ public static class BotText
     public static readonly (string Id, string Label)[] Modes = [("dating", "Dating"), ("friends", "Friends"), ("activities", "Activities"), ("business", "Business")];
     public const string Everywhere = "*";
     public const int DisplayNameMax = 40;
+    /// <summary>D494 (issue 735): BotProfiles.WelcomeMax.</summary>
+    public const int WelcomeMax = 1000;
+    public const string WelcomeHelp = "The bot accepts every connection request straight away. If you write a welcome, it sends it as the first message in the new chat. Leave it blank to just accept.";
 
     public static string Mode(string id) => Modes.FirstOrDefault(m => m.Id == id).Label ?? id;
 
@@ -24,6 +27,7 @@ public static class BotText
     {
         (400, "unknown-mode") => "Choose only the listed connection modes.",
         (400, "unknown-market") => "Choose only listed markets, or every open market.",
+        (400, "invalid-message") => $"Write a welcome message of up to {WelcomeMax:N0} characters, or leave it blank.",
         (400, _) => $"Give the bot a display name of up to {DisplayNameMax} characters.",
         (404, "not-a-bot") => "This account isn't an official bot.",
         (409, "bot-profile-without-sign-in") => "A bot profile created in Admin stays a bot. Authorise no modes or markets to list it nowhere.",

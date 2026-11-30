@@ -507,8 +507,12 @@
     {
         busy = true;
         var result = await Members.SendRequestAsync(Id, modeId);
-        (connectStatus, connectMessage) = result.Ok ? ("sent", null) : (result.Code ?? "failed", MemberText.RequestProblem(result.Code));
+        // D494 (issue 735): an official bot accepts at once, so this shows the connected buttons, as after accepting, and
+        // its welcome (if any) is already an unread chat.
+        var accepted = result.Ok && result.Value?.Status == "accepted";
+        (connectStatus, connectMessage) = accepted ? ("accept", null) : result.Ok ? ("sent", null) : (result.Code ?? "failed", MemberText.RequestProblem(result.Code));
         await ReloadAsync();
+        if (accepted) await Unread.ChangedByMemberAsync();
     }
 
     private async Task AnswerAsync(Guid requestId, string answer)

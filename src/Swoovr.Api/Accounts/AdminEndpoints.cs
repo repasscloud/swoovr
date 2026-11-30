@@ -359,6 +359,8 @@ public static class AdminEndpoints
                 {
                     db.BotModeAuthorisations.RemoveRange(await db.BotModeAuthorisations.Where(b => b.AccountId == id).ToListAsync(cancellationToken));
                     db.BotMarkets.RemoveRange(await db.BotMarkets.Where(b => b.AccountId == id).ToListAsync(cancellationToken));
+                    // D494 (issue 735): a member is never welcomed by a former bot.
+                    profile.BotWelcome = null;
                 }
                 Audit.Record(db, now, current!.Account!.Id, "account", request.Bot ? "bot.classified" : "bot.declassified", "account", id.ToString());
                 await db.SaveChangesAsync(cancellationToken);

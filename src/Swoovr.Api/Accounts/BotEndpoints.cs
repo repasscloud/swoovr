@@ -12,7 +12,7 @@ namespace Swoovr.Api.Accounts;
 /// D483 (#683, DEFAULT): Admin → Bots and the Bot controls on an account. Official bots stay admin-classified (Q11, D108):
 /// Admin only; every change needs a sign-in within 15 minutes, and MFA verification through <see cref="MfaPrivilegedMiddleware"/>
 /// (every /api/admin write); a conflict of interest keeps staff away from the account (§5); each change is audited with ids
-/// and machine values only. "Create bot profile" makes a members-realm account and profile that can never sign in
+/// and machine values only (D494: never a welcome's text). "Create bot profile" makes a members-realm account and profile that can never sign in
 /// (<see cref="BotProfiles"/>): no Keycloak user is created and no token can resolve to it.
 /// </summary>
 public static class BotEndpoints
@@ -34,13 +34,13 @@ public static class BotEndpoints
                               join a in db.Accounts on p.AccountId equals a.Id
                               where p.Bot && a.Realm == AccountRealm.Members && a.Status != AccountStatus.Deleted && !excluded.Contains(a.Id)
                               orderby a.CreatedAt descending
-                              select new { a, p.DisplayName }).Take(ListLimit).ToListAsync(token);
+                              select new { a, p.DisplayName, p.BotWelcome }).Take(ListLimit).ToListAsync(token);
             var ids = rows.Select(r => r.a.Id).ToList();
             var modes = await db.BotModeAuthorisations.Where(b => ids.Contains(b.AccountId)).ToListAsync(token);
             var markets = await db.BotMarkets.Where(b => ids.Contains(b.AccountId)).ToListAsync(token);
             return Results.Ok(rows.Select(r => new BotProfileView(r.a.Id, r.DisplayName, Wire(r.a.Status), !BotProfiles.WithoutSignIn(r.a),
                 modes.Where(m => m.AccountId == r.a.Id).Select(m => m.ModeId).Order(StringComparer.Ordinal).ToList(),
-                markets.Where(m => m.AccountId == r.a.Id).Select(m => m.MarketId).Order(StringComparer.Ordinal).ToList(), r.a.CreatedAt)).ToList());
+                markets.Where(m => m.AccountId == r.a.Id).Select(m => m.MarketId).Order(StringComparer.Ordinal).ToList(), r.a.CreatedAt, r.BotWelcome)).ToList());
         });
 
         // Create bot profile: an account and member profile with no sign-in credentials, listed only where authorised.
@@ -53,8 +53,9 @@ public static class BotEndpoints
             var db = accounts.Db!;
             var knownModes = await db.ConnectionModes.Select(m => m.Id).ToListAsync(token);
             var knownMarkets = await db.Markets.Select(m => m.Id).ToListAsync(token);
-            switch (BotProfiles.Check(request.DisplayName, request.Modes, request.Markets, knownModes, knownMarkets))
+            switch (BotProfiles.Check(request.DisplayName, request.Modes, request.Markets, knownModes, knownMarkets, request.Welcome))
             {
+                case BotProfileError.WelcomeTooLong or BotProfileError.WelcomeControlCharacters: return InvalidWelcome();
                 case BotProfileError.UnknownMode: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.UnknownMode, "Authorise only the four connection modes.");
                 case BotProfileError.UnknownMarket: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.UnknownMarket, "Assign only existing markets, or * for every open market.");
                 case not BotProfileError.None:
@@ -75,16 +76,39 @@ public static class BotEndpoints
             db.MemberProfiles.Add(new MemberProfile
             {
                 AccountId = id, Bot = true, DisplayName = ProfileTextPolicy.Clean(request.DisplayName), AgeStatus = AgeStatus.AdultOverride, AgeStatusAt = now,
-                OnboardingCompletedAt = now,
+                OnboardingCompletedAt = now, BotWelcome = BotProfiles.CleanWelcome(request.Welcome),
             });
             await db.SaveChangesAsync(token);
             Audit.Record(db, now, actor, "account", "bot.created", "account", id.ToString(), "without-sign-in");
             Authorise(db, id, modes, markets, actor, now);
             Audit.Record(db, now, actor, "account", "bot.modes-authorised", "account", id.ToString(), string.Join(",", modes));
             Audit.Record(db, now, actor, "account", "bot.markets-assigned", "account", id.ToString(), string.Join(",", markets));
+            if (BotProfiles.CleanWelcome(request.Welcome) is not null) Audit.Record(db, now, actor, "account", "bot.welcome-set", "account", id.ToString());
             await db.SaveChangesAsync(token);
             await transaction.CommitAsync(token);
-            return Results.Created($"/api/admin/accounts/{id}", new BotProfileView(id, ProfileTextPolicy.Clean(request.DisplayName), Wire(AccountStatus.Active), false, modes, markets, now));
+            return Results.Created($"/api/admin/accounts/{id}", new BotProfileView(id, ProfileTextPolicy.Clean(request.DisplayName), Wire(AccountStatus.Active), false, modes, markets, now,
+                BotProfiles.CleanWelcome(request.Welcome)));
+        });
+
+        // D494 (issue 735): set or clear (blank) a bot's welcome message. Only chats started after the change get the new text;
+        // messages already sent stay as they were. The audit records that it changed, never the text.
+        admin.MapPut("/accounts/{id:guid}/bot-welcome", async (Guid id, BotWelcomeRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken token) =>
+        {
+            var (current, denied) = await GateAsync(user, accounts, id, true, clock, token);
+            if (denied is not null) return denied;
+            var db = accounts.Db!;
+            if (await db.MemberProfiles.FindAsync([id], token) is not { Bot: true } profile)
+                return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotABot, "That account isn't an official bot.");
+            if (BotProfiles.CheckWelcome(request.Welcome) != BotProfileError.None) return InvalidWelcome();
+            var welcome = BotProfiles.CleanWelcome(request.Welcome);
+            if (profile.BotWelcome != welcome)
+            {
+                profile.BotWelcome = welcome;
+                Audit.Record(db, clock.GetUtcNow(), current!.Account!.Id, "account", welcome is null ? "bot.welcome-cleared" : "bot.welcome-set", "account", id.ToString());
+                await db.SaveChangesAsync(token);
+            }
+            return Results.Ok(new BotWelcomeView(welcome));
         });
 
         // One read for the account page's Bot section: whether it is a bot, whether it can sign in, and where it is listed.
@@ -102,6 +126,9 @@ public static class BotEndpoints
                 markets.Order(StringComparer.Ordinal).ToList()));
         });
     }
+
+    private static IResult InvalidWelcome() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMessage,
+        $"Write a welcome message of up to {BotProfiles.WelcomeMax:N0} characters, or leave it blank.");
 
     /// <summary>
     /// The bot routes' gate: an Admin, a sign-in within 15 minutes for a change, and no conflict of interest with the account.

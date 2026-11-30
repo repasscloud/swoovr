@@ -1,6 +1,6 @@
 namespace Swoovr.Domain;
 
-public enum BotProfileError { None, DisplayNameRequired, DisplayNameTooLong, ControlCharacters, UnknownMode, UnknownMarket }
+public enum BotProfileError { None, DisplayNameRequired, DisplayNameTooLong, ControlCharacters, UnknownMode, UnknownMarket, WelcomeTooLong, WelcomeControlCharacters }
 
 /// <summary>
 /// D483 (#683, DEFAULT): an official bot profile an Admin creates in Admin → Bots. It is an ordinary members-realm account
@@ -26,7 +26,7 @@ public static class BotProfiles
     /// <see cref="BotMarket.Everywhere"/> means every open market. Empty lists are allowed: the bot is then listed nowhere.
     /// </summary>
     public static BotProfileError Check(string? displayName, IEnumerable<string>? modes, IEnumerable<string>? markets,
-        IReadOnlyCollection<string> knownModes, IReadOnlyCollection<string> knownMarkets)
+        IReadOnlyCollection<string> knownModes, IReadOnlyCollection<string> knownMarkets, string? welcome = null)
     {
         var name = ProfileTextPolicy.Clean(displayName);
         if (name is null) return BotProfileError.DisplayNameRequired;
@@ -37,6 +37,33 @@ public static class BotProfiles
         }
         if ((modes ?? []).Any(m => !knownModes.Contains(m))) return BotProfileError.UnknownMode;
         if ((markets ?? []).Any(m => m != BotMarket.Everywhere && !knownMarkets.Contains(m))) return BotProfileError.UnknownMarket;
-        return BotProfileError.None;
+        return CheckWelcome(welcome);
     }
+
+    /// <summary>D494 (issue 735): a welcome message is up to 1,000 characters after trimming (well inside a message's 2,000).</summary>
+    public const int WelcomeMax = 1000;
+
+    /// <summary>D494: the welcome as stored, trimmed; blank means none (the bot then just accepts).</summary>
+    public static string? CleanWelcome(string? welcome) => welcome?.Trim() is { Length: > 0 } text ? text : null;
+
+    /// <summary>
+    /// D494 (issue 735): staff-written fixed text, so no member text screening, but the normal message format: trimmed, at most
+    /// <see cref="WelcomeMax"/> characters, no control characters except new lines and tabs (MessagingPolicy.CleanText). Blank is
+    /// allowed and clears it.
+    /// </summary>
+    public static BotProfileError CheckWelcome(string? welcome)
+    {
+        if (CleanWelcome(welcome) is not { } text) return BotProfileError.None;
+        if (text.Length > WelcomeMax) return BotProfileError.WelcomeTooLong;
+        return MessagingPolicy.CleanText(text) is null ? BotProfileError.WelcomeControlCharacters : BotProfileError.None;
+    }
+
+    /// <summary>
+    /// D494 (issue 735): the welcome to post when a bot accepts a member's request, or null. Only into a new chat: when the pair
+    /// already has an open conversation (connected in another mode) nothing is posted, and a welcome changed later reaches only
+    /// chats started after the change. This is the one exception to D108 (bots never start a conversation): the member's own
+    /// request asked for it. MessagingPolicy.CanSend still refuses a bot writing first (SendRefusal.BotMayOnlyReply).
+    /// </summary>
+    public static string? WelcomeFor(string? welcome, bool conversationOpen) =>
+        conversationOpen || CheckWelcome(welcome) != BotProfileError.None ? null : CleanWelcome(welcome);
 }
