@@ -2328,3 +2328,26 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 
 **DEFAULT (builder).** On wide screens the side nav for Me, Account and Support stays visible while the page scrolls, and scrolls on its own if it is taller than the window. `/me` goes to `/me/profile`, the Me root (D442). **Notices and reports** (`/me/notices`) now has the side nav like the other Me pages. Narrow screens keep the menu sheet.
 
+### D491 — Swoovr places for meet-ups (#712, Q204, 30 November 2026)
+
+**CONFIRMED** (owner, 30 November 2026, #724: Q204 A, A and A).
+- **Mark (204.1 A):** in the meet-up place type-ahead, a Swoovr place shows one bird mark. **Teal** means added by Swoovr, and **violet** means claimed by the business. Free text has no mark. The colours are fixed place-mark colours in the app's stylesheet (`app.css`: `--place-listed` `#0E9AA7`, `--place-claimed` `#9D6BF2`, each at least 3:1 on every theme surface, checked by `check_design.py`), outside `themes.json` and the member schemes, so they never become a global brand choice. `docs/design/` stays read-only; the marketing design files can adopt them later.
+- **Record (204.2 A):** a `swoovr_places` record with name, kind (café, bar, restaurant, park, venue, landmark, event space), address lines, suburb, state, postcode, country, map point, phone, website, status (listed, claimed, retired), and who added it and when. It also holds a hook for the claiming business; offers will live in their own record later. Admin › Places lets staff add, edit, retire and search: Support can read, and Admin can change. Members see listed and claimed places only.
+- **Use (204.3 A):** a chosen place fills the meet-up card, the "I'm meeting someone" pre-fill (D488) and the ICS with its name and full address. Free text works as today and is screened (D444).
+- **DEFAULT (builder):** the API names are `SwoovrPlace` and `/api/swoovr-places`, because `/api/places` already means GeoNames cities. A meet-up keeps a copy of the place's name and address taken when it was proposed, so editing or retiring a place later doesn't change invitations already sent. A chosen Swoovr place isn't sent to text screening, because staff wrote it.
+- Swoovr Offers (204.4) wait for the venue portal (#42, #196).
+
+### D492 — A chat opens at the newest message (#734, 30 November 2026)
+
+**CONFIRMED** (owner, 30 November 2026, in session). A conversation always opens scrolled to the newest message. Unread messages are marked by a **New messages** divider above the first one, instead of the chat opening there. Amends #542. Older history still comes 50 messages at a time, and it now loads on its own when the member scrolls to the top, keeping their place. The **Earlier messages** button stays as a fallback.
+
+### D493 — Header counts update live (#733, 30 November 2026)
+
+**DEFAULT (builder).** The unread notification, request and chat counts in the header no longer wait for the 30-second refresh or a click. The API sends a small `counts` signal on the existing messages hub (`/hubs/messages`, relayed by the web app) to a member whenever their notifications, connection requests or unread chats change, and the badges refresh at once. They also refresh when the tab becomes visible again. The 30-second refresh stays as a fallback. The signal carries no content; the badges re-read `GET /api/me/notifications`.
+
+### D494 — A bot accepts requests and sends a fixed welcome (#735, Q205, 30 November 2026)
+
+**CONFIRMED** (owner, 30 November 2026, in session: Q205 option A). When a member sends a bot a connection request, the bot accepts it straight away. If staff have set a welcome message in Admin → Bots, the bot sends it as the first message in the new chat. Bots only ever send fixed text: no AI, no sign-in and no API access (D124 unchanged). This is the one exception to D108 ("bots never start a conversation"): a welcome sent in answer to the member's own request. The bot still never sends requests, and `BotMayOnlyReply` still applies.
+- **DEFAULT (builder):** a bot with no welcome text just accepts. Requests to bots that were already pending are accepted, and sent the welcome, when the API next starts. The welcome is up to 1,000 characters, and changing it later affects only new chats.
+- **DEFAULT (builder):** this applies to every bot, including a member account an Admin marked as a bot. The member gets the usual "accepted" notification, and for a welcome also the usual message notification, so it shows as unread. A welcome is sent only when the pair has no open chat. If the accept can't happen (the bot is suspended, or the pair is blocked), the request stays pending and the next start tries again. Staff set or clear the welcome in Admin → Bots (`PUT /api/admin/accounts/{id}/bot-welcome`, Admin only, audited with ids only). Turning a bot back into a member clears its welcome.
+
