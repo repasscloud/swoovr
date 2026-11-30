@@ -793,3 +793,8 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .report-support-block > p, .report-support-note > p { margin: 0; }
 .report-support-note { display: grid; gap: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
 .account-section > h2[tabindex="-1"]:focus { outline: none; }
+/* Issue 717: the age selects on Who I'd like to meet are as tall as a slim control (40px), not a full 56px field, so they
+   sit level with the switches beside them. Scoped to the compact age row; the label stays visually hidden but named. */
+.rd-age.rd-age-compact .field { width: 92px; }
+.rd-age.rd-age-compact .field select { min-height: 40px; height: 40px; padding: 0 34px 0 12px; border-radius: 10px; font-size: .9375rem; line-height: 1.2; }
+.rd-age.rd-age-compact .field > .field-chevron { top: 50%; bottom: auto; right: 10px; transform: translateY(-50%) rotate(-90deg); }

@@ -5739,6 +5739,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("min_age");
 
+                    b.Property<bool>("PhotoVerifiedOnly")
+                        .HasColumnType("boolean")
+                        .HasColumnName("photo_verified_only");
+
                     b.PrimitiveCollection<List<Guid>>("RequiredChips")
                         .IsRequired()
                         .HasColumnType("uuid[]")

@@ -132,6 +132,19 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     people = ids_(await explore('dex'));
     assert.ok(people.includes(pid.hal) && !people.includes(pid.gus)); pass();
     await filters('dex', {});
+    // D486 (DEFAULT, #718): Photo Verified only counts a current badge, never one past its 12-month end (simulated here).
+    // oth sets it: their filters are otherwise untouched, so this stays inside the hourly filter-change limit.
+    await sql(`UPDATE member_profiles SET photo_status = 'Verified', photo_verified_until = now() + interval '30 days' WHERE account_id = '${ids.hal}'`);
+    await sql(`UPDATE member_profiles SET photo_status = 'Verified', photo_verified_until = now() - interval '1 day' WHERE account_id = '${ids.ivy}'`);
+    r = await filters('oth', { photoVerifiedOnly: true });
+    assert.equal(r.status, 200); assert.equal(r.body.photoVerifiedOnly, true); pass();
+    assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.photoVerifiedOnly, true); pass();
+    people = ids_(await explore('oth'));
+    assert.ok(people.includes(pid.hal) && !people.includes(pid.ivy) && !people.includes(pid.gus), 'current badge only'); pass();
+    await filters('oth', {}); // a client that predates it doesn't send it: the saved choice stays
+    assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.photoVerifiedOnly, true); pass();
+    assert.equal((await filters('oth', { photoVerifiedOnly: false })).body.photoVerifiedOnly, false); pass();
+    await sql(`UPDATE member_profiles SET photo_status = 'NotStarted', photo_verified_until = NULL WHERE account_id IN ('${ids.hal}', '${ids.ivy}')`);
 
     // Excluded chips work both ways in Explore, profiles and requests (D140).
     await filters('cal', { excludedChips: [Y] });
@@ -273,8 +286,14 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       'self:fae/faer:true:true:false', 'a show me save keeps the identity'); pass();
     assert.equal(await sql(`SELECT gender_id || ':' || array_to_string(dating_show_me, ',') FROM member_identities WHERE account_id = '${ids.fay}'`), 'woman:man'); pass();
     await page.selectOption('#min-age','25'); await page.selectOption('#max-age','45');
+    // Issue 717: the age selects are slim (no taller than 44 px), level with the row's switches.
+    assert.ok(await page.$eval('#min-age', e => e.getBoundingClientRect().height) <= 44, 'slim age selects'); pass();
+    // D486 (DEFAULT, #718): Photo Verified only sits beside ID Verified only and saves with the other filters.
+    assert.equal(await page.locator('[data-filter-form] [data-photo-only]').count(), 1); pass();
+    await page.check('[data-filter-form] [data-photo-only]');
     await page.click('[data-filter-form] button[type=submit]');
     await page.waitForSelector('[data-filter-status=saved]'); pass();
+    assert.equal(await sql(`SELECT photo_verified_only FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
     assert.equal(await page.locator('[data-plus-filters]').getAttribute('data-plus-filters'), 'off'); pass();
     if (output) await page.screenshot({ path: output + '/matching-390.png', fullPage: true });
     assert.equal(await sql(`SELECT min_age || '-' || max_age FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), '25-45'); pass();
@@ -298,10 +317,11 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       assert.match(await page.textContent('[data-detail-filter-line="smoking:mustNot"]'), /Must not have\s+Smoking: Often/); pass();
       assert.equal(await page.locator('[data-filter-layout=dialog] [data-detail-must], [data-filter-layout=dialog] [data-detail-must-not]').count(), 0, 'set on the page, not in the dialog'); pass();
       assert.equal(await page.getAttribute('[data-filter-details]', 'href'), '/me/matching'); pass();
+      assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), true, 'D486: the dialog shows the saved Photo Verified only'); pass();
       if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
     }
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
   } finally {
     await browser.close();
   }

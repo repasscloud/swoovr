@@ -34,13 +34,17 @@ public sealed record IdentityUpdate(string? Gender, string? GenderDescription, s
 /// whose detail or option is no longer filterable is left out, and dropped on the next save).</param>
 /// <param name="DetailOptions">D472: the details this mode can filter on (Filterable and allowed in the mode), with the
 /// options a filter may choose. Never anyone's answers.</param>
+/// <param name="PhotoVerifiedOnly">D486 (DEFAULT, #718): only people whose Photo Verified badge is current (verified and
+/// before its 12-month end, D469). Trailing so older clients keep working.</param>
 public sealed record FilterView(string Mode, int? MinAge, int? MaxAge, IReadOnlyList<Guid> RequiredChips, string RequiredMatch, IReadOnlyList<Guid> ExcludedChips,
     bool IdVerifiedOnly, string Visitors, int? MaxDistanceKm, string Sort, bool PlusAvailable, IReadOnlyList<int>? DistanceOptions = null,
-    IReadOnlyList<DetailFilter>? Details = null, IReadOnlyList<DetailFilterChoice>? DetailOptions = null);
+    IReadOnlyList<DetailFilter>? Details = null, IReadOnlyList<DetailFilterChoice>? DetailOptions = null, bool PhotoVerifiedOnly = false);
 /// <param name="Details">D472: the detail criteria (at most 5). Null keeps the saved ones (a client that predates them);
 /// an empty list clears them.</param>
+/// <param name="PhotoVerifiedOnly">D486 (DEFAULT, #718): Photo Verified only. Null keeps the saved choice (a client that
+/// predates it).</param>
 public sealed record FilterUpdate(int? MinAge, int? MaxAge, IReadOnlyList<Guid>? RequiredChips, string? RequiredMatch, IReadOnlyList<Guid>? ExcludedChips,
-    bool IdVerifiedOnly, string? Visitors, int? MaxDistanceKm, string? Sort, IReadOnlyList<DetailFilter>? Details = null);
+    bool IdVerifiedOnly, string? Visitors, int? MaxDistanceKm, string? Sort, IReadOnlyList<DetailFilter>? Details = null, bool? PhotoVerifiedOnly = null);
 
 /// <summary>
 /// D472 (#682): one detail filter. Mode is "must" (the person's saved answer includes any of Options) or "mustNot" (it

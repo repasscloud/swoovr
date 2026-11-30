@@ -4,8 +4,8 @@
    row is for the member only and is never shown to anyone else. Sensitive categories aren't offered until reviewed.
    D473 (Issue 663): restricted details (identity and background, income) are marked Private, saved unpublished and published
    one by one (All never includes them); identity and background details need the member's consent first, in its own
-   dialog, and can be withdrawn here at any time, which removes them all. D472 (Issue 682): filterable details say other
-   members' filters can use them even when hidden.
+   dialog, and can be withdrawn here at any time, which removes them all. D472 (Issue 682): one line under the heading (Issue
+   715) says other members' filters can use filterable details even when hidden.
    D473 part 2 (Issue 663 §2): Intimate characteristics is its own locked section, folded by default, offered alike to every
    member (nothing is inferred from gender or anything else). Adding one needs ID Verified and the separate intimate consent;
    each is Dating only, saved unpublished and connections only, and can be shown to all Dating viewers who may see it. *@
@@ -19,6 +19,10 @@
     @if (catalogue is null) { <p role="status">Loading…</p> }
     else
     {
+        @* D472 (owner chose this line only): other members' Must have and Must not have filters read a saved answer even when it
+           isn't shown. Issue 715: said once here, under the heading, not under every detail. Restricted, sensitive and intimate
+           details are never filterable, so the line shows only when at least one offered detail is. *@
+        @if (catalogue.Details.Any(d => d.Filterable && d.Restricted is null)) { <p class="field-help" data-detail-filter-note>Filters can use this even when it's hidden.</p> }
         @* Issue 451 (issue 448 §8): private, gentle suggestions for the member only. No score, no percentage, no pressure; they go
            away once the member does it, and nothing here reaches anyone else or discovery. *@
         @if (Suggestions() is { Count: > 0 } ideas)
@@ -174,9 +178,6 @@
                                 </div>
                                 @if (shownIn.Count == 0) { <p class="field-help" data-detail-private="@d.Id">Saved. Not shown to anyone yet.</p> }
                             }
-                            @* D472 (owner chose this line only): other members' Must have and Must not have filters read a saved answer
-                               even when it isn't shown. Restricted, sensitive and intimate details are never filterable, so never say it. *@
-                            @if (d.Filterable && d.Restricted is null) { <p class="field-help" data-detail-filter-note="@d.Id">Filters can use this even when it's hidden</p> }
                         </div>
                     }
                 </div>
