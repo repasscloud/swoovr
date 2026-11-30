@@ -136,6 +136,18 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
             var matches=(group is null||found.GroupId==group)&&(state is null||found.StateId==state)&&(priority is null||found.PriorityId==priority)&&(owner is null||found.OwnerId==owner);
             return new(page==1&&matches?[Summary(found)]:[],page,size,false);
         }
+        // D489 (DEFAULT, #721): a member's SW- report reference finds the requests linked to that report's case, whatever
+        // their state; each still passes the ticket's own access checks. No linked request falls back to the text search.
+        if(staff&&await Swoovr.Api.Moderation.SupportReferenceSearch.TicketsAsync(Db,query,current.StaffRole==AccountRole.Admin,ct) is {Length:>0} linked)
+        {
+            var hits=new List<TicketSummary>();
+            foreach(var id in linked)
+            {
+                try{var t=await TicketAsync(id,false,ct);if((group is null||t.GroupId==group)&&(state is null||t.StateId==state)&&(priority is null||t.PriorityId==priority)&&(owner is null||t.OwnerId==owner))hits.Add(Summary(t));}
+                catch(TicketingAccessException e)when(e.Status is 403 or 404){}catch(TicketingProviderException e)when(e.Code is "provider-forbidden" or "provider-not-found"){}
+            }
+            return new(hits.Skip((page-1)*size).Take(size).ToArray(),page,size,hits.Count>page*size);
+        }
         // Only literal search terms; never accept arbitrary provider query language capable of widening a customer/group scope.
         var terms=string.IsNullOrWhiteSpace(query)?"":string.Join(" AND ",query.Split(' ',StringSplitOptions.RemoveEmptyEntries).Select(v=>"\""+v.Replace("\\","").Replace("\"","")+"\""));
         var clauses=new List<string>();if(terms.Length>0)clauses.Add("("+terms+")");
@@ -331,8 +343,13 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
     public async Task<IReadOnlyList<TicketLinkView>> LinksAsync(long id,CancellationToken ct)
     {
         await TicketAsync(id,false,ct);
-        return await (from l in Db.Set<TicketingCaseLink>() join c in Db.ModerationCases on l.CaseId equals c.Id where l.ProviderTicketId==id orderby l.LinkedAt
-                      select new TicketLinkView(l.CaseId,l.AppealId,c.Status.ToString(),l.LinkedAt)).ToListAsync(ct);
+        var links=await (from l in Db.Set<TicketingCaseLink>() join c in Db.ModerationCases on l.CaseId equals c.Id where l.ProviderTicketId==id orderby l.LinkedAt
+                      select new TicketLinkView(l.CaseId,l.AppealId,c.Status.ToString(),l.LinkedAt,null)).ToListAsync(ct);
+        // D489 (#721): each linked case's report references, so staff can match what the member reads out.
+        var cases=links.Select(l=>l.CaseId).Distinct().ToArray();
+        var references=(await Db.Reports.Where(r=>cases.Contains(r.CaseId)&&r.SupportReference!=null).OrderBy(r=>r.CreatedAt).Select(r=>new{r.CaseId,r.SupportReference}).ToListAsync(ct))
+            .GroupBy(r=>r.CaseId).ToDictionary(g=>g.Key,g=>(IReadOnlyList<string>)g.Select(r=>r.SupportReference!).ToList());
+        return links.Select(l=>l with{References=references.GetValueOrDefault(l.CaseId)??[]}).ToList();
     }
     /// <summary>Staff link a request to a case or an appeal they may see. A link is a reference only: closing or reopening
     /// the request never changes the case, a sanction or an appeal decision, which stay in Swoovr.</summary>

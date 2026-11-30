@@ -154,7 +154,7 @@ else
                 @if (links.Count == 0) { <p class="help">None linked. A link is a reference only; evidence and decisions stay in the case.</p> }
                 else
                 {
-                    <ul class="ticket-links">@foreach (var l in links) { <li data-ticket-link="@l.CaseId"><a href="/cases/@l.CaseId">Case @l.CaseId.ToString()[..8]</a> · @l.CaseStatus@if (l.AppealId is { } appeal) { <span> · appeal <code>@appeal.ToString()[..8]</code></span> }</li> }</ul>
+                    <ul class="ticket-links">@foreach (var l in links) { <li data-ticket-link="@l.CaseId"><a href="/cases/@l.CaseId">Case @l.CaseId.ToString()[..8]</a> · @l.CaseStatus@if (l.References is { Count: > 0 } refs) { <span data-ticket-link-references> · report @foreach (var sw in refs) { <code>@sw</code> }</span> }@if (l.AppealId is { } appeal) { <span> · appeal <code>@appeal.ToString()[..8]</code></span> }</li> }</ul>
                 }
                 @if (d.CanReply)
                 {

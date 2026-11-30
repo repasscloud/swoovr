@@ -1,5 +1,6 @@
 @page "/cases"
 @inject AdminClient Admin
+@inject NavigationManager Navigation
 <PageTitle>Queue — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Queue</h1>
@@ -28,13 +29,17 @@ else
     <section class="ui-card" aria-label="Filter cases">
         <form method="get" action="/cases" class="media-filters" data-enhance="false">
             @if (View != "open") { <input type="hidden" name="status" value="@View" /> }
-            <label class="ui-field beta-search"><span>Search</span><input name="q" type="search" value="@Query" maxlength="120" placeholder="Search text…" title="Member name or reference" /></label>
+            <label class="ui-field beta-search"><span>Search</span><input name="q" type="search" value="@Query" maxlength="120" placeholder="Search text…" title="Member name, account or case id, or SW- report reference" /></label>
             <label class="ui-field"><span>Priority</span><select name="priority"><option value="">All priorities</option>@foreach (var p in new[] { "urgent", "high", "normal" }) {<option value="@p" selected="@(Priority == p)">@PriorityLabel(p)</option>}</select></label>
             <div class="beta-filter-actions"><a class="ui-button-ghost" href="@(View == "open" ? "/cases" : "/cases?status=" + View)">Clear</a><button type="submit">Apply filters</button></div>
         </form>
     </section>
-    <div class="ui-results-head"><p><strong>@Rows.Count</strong> case@(Rows.Count == 1 ? "" : "s")</p><p>Most urgent first</p></div>
-    @if (Rows.Count == 0)
+    <div class="ui-results-head"><p><strong>@Rows.Count</strong> case@(Rows.Count == 1 ? "" : "s")@if (byReference) {<span data-cases-reference> for report @Query!.Trim().ToUpperInvariant(), any status</span>}</p><p>Most urgent first</p></div>
+    @if (Rows.Count == 0 && byReference)
+    {
+        <div class="ui-empty" data-cases="none"><strong>No report found</strong>No report you can see has that reference.</div>
+    }
+    else if (Rows.Count == 0)
     {
         <div class="ui-empty" data-cases="none"><strong>Queue is clear</strong>No cases in this view.</div>
     }
@@ -65,10 +70,14 @@ else
     [SupplyParameterFromQuery(Name = "priority")] public string? Priority { get; set; }
     private List<CaseSummaryView> cases = [], all = [];
     private string? refused;
+    // D489 (DEFAULT, issue 721): an SW- report reference is looked up by the server across every status, not filtered here.
+    private bool byReference;
+    private static bool LooksLikeReference(string? text) => (text ?? "").Trim().StartsWith("SW", StringComparison.OrdinalIgnoreCase)
+        && (text ?? "").Count(char.IsLetterOrDigit) == 8;
     private string View => Status is "reviewed" or "closed" or "all" ? Status : "open";
     private List<CaseSummaryView> Rows => cases
         .Where(c => string.IsNullOrEmpty(Priority) || c.Priority == Priority)
-        .Where(c => string.IsNullOrWhiteSpace(Query) || (c.SubjectName ?? "").Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase)
+        .Where(c => byReference || string.IsNullOrWhiteSpace(Query) || (c.SubjectName ?? "").Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase)
             || c.SubjectAccountId.ToString().StartsWith(Query.Trim(), StringComparison.OrdinalIgnoreCase) || c.Id.ToString().StartsWith(Query.Trim(), StringComparison.OrdinalIgnoreCase))
         .OrderByDescending(c => c.AwaitingAcknowledgement).ThenByDescending(c => Rank(c.Priority)).ThenBy(c => c.CreatedAt).ToList();
     private static int Rank(string p) => p switch { "urgent" => 2, "high" => 1, _ => 0 };
@@ -78,6 +87,16 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        if (LooksLikeReference(Query))
+        {
+            var found = await Admin.CasesByReferenceAsync(Query!.Trim());
+            if (!found.Ok) { refused = AdminText.Refusal(found.Status, found.Code); return; }
+            // One case: open it straight away, as the support lookup does.
+            if (found.Value!.Count == 1 && string.IsNullOrEmpty(Priority)) { Navigation.NavigateTo($"/cases/{found.Value[0].Id}"); return; }
+            (byReference, cases) = (true, found.Value);
+            all = (await Admin.CasesAsync(null, "all")).Value ?? [];
+            return;
+        }
         var result = await Admin.CasesAsync(null, Status);
         if (!result.Ok) { refused = AdminText.Refusal(result.Status, result.Code); return; }
         cases = result.Value!;

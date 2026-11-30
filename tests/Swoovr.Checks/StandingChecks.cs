@@ -22,6 +22,9 @@ static class StandingChecks
             "case, spaces and a missing dash are forgiven");
         Expect(SupportReference.Normalise("SW-ABC23") is null && SupportReference.Normalise("SW-ABC2O4") is null && SupportReference.Normalise("SW-ABC2345") is null
             && SupportReference.Normalise(null) is null && SupportReference.Normalise("'; drop") is null, "anything else isn't a reference");
+        // D489 (#721): in a free-text search box a reference must be typed with its SW prefix.
+        Expect(SupportReference.Search("  sw-gykex7 ") == "SW-GYKEX7" && SupportReference.Search("SW GYKEX7") == "SW-GYKEX7" && SupportReference.Search("GYKEX7") is null
+            && SupportReference.Search("refund") is null && SupportReference.Search(null) is null, "a search box takes a reference only with its SW prefix");
 
         // What to do.
         StandingFacts F(bool required = false, bool phone = true, AgeStatus age = AgeStatus.Attested, bool dob = true, DobCheck check = DobCheck.None) => new(required, phone, age, dob, check);

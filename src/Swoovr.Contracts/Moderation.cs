@@ -52,8 +52,9 @@ public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom
 /// <summary>D187: the account holding the value now (if any) and the accounts that held it before.</summary>
 public sealed record ContactHistoryResult(Guid? CurrentAccountId, IReadOnlyList<ContactHistoryHit> Previous);
 
+/// <param name="SupportReference">D489 (#721): the member-facing SW- reference, so staff can match what the member reads out.</param>
 public sealed record CaseReportView(Guid Id, Guid ReporterAccountId, string SubjectType, string SubjectRef, string Category, string Priority,
-    string? Text, DateTimeOffset CreatedAt, string? Police = null);
+    string? Text, DateTimeOffset CreatedAt, string? Police = null, string? SupportReference = null);
 public sealed record CaseEvidenceView(Guid ReportId, string Kind, string Snapshot, DateTimeOffset CapturedAt);
 public sealed record SanctionView(Guid Id, Guid AccountId, Guid? CaseId, string Kind, string Reason, DateTimeOffset StartsAt, DateTimeOffset? EndsAt,
     bool HideFromDiscovery, bool NoNewRequests, bool NoMessages, Guid CreatedBy, string CreatedByRole, DateTimeOffset? LiftedAt, bool Live,

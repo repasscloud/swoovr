@@ -80,6 +80,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<IdentifierWorkflowResult>(HttpMethod.Post,$"api/admin/accounts/{id}/reinstate",request,cancellationToken);
     public Task<ApiResult<List<CaseSummaryView>>> CasesAsync(string? queue = null, string? status = null, CancellationToken cancellationToken = default) =>
         SendAsync<List<CaseSummaryView>>(HttpMethod.Get, $"api/admin/cases?queue={Uri.EscapeDataString(queue ?? "")}&status={Uri.EscapeDataString(status ?? "")}", null, cancellationToken);
+    /// <summary>D489 (#721): the case(s) of the report with this SW- reference, whatever their status.</summary>
+    public Task<ApiResult<List<CaseSummaryView>>> CasesByReferenceAsync(string reference, CancellationToken cancellationToken = default) =>
+        SendAsync<List<CaseSummaryView>>(HttpMethod.Get, $"api/admin/cases?status=all&q={Uri.EscapeDataString(reference)}", null, cancellationToken);
 
     public Task<ApiResult<CaseDetailView>> CaseAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<CaseDetailView>(HttpMethod.Get, $"api/admin/cases/{id}", null, cancellationToken);
