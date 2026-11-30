@@ -11,10 +11,14 @@ namespace Swoovr.Api.Moderation;
 /// </summary>
 public static class SupportReferenceSearch
 {
-    /// <summary>The case(s) holding the report with this reference (empty when none is visible); null when the text isn't a reference.</summary>
+    /// <summary>
+    /// The case(s) holding the report with this reference: null when none was asked for (blank); empty when the text isn't
+    /// a valid reference (a typo finds nothing, never the whole queue) or no report visible to this role has it.
+    /// </summary>
     public static async Task<Guid[]?> CasesAsync(SwoovrDbContext db, string? reference, bool admin, CancellationToken cancellationToken)
     {
-        if (SupportReference.Normalise(reference) is not { } normal) return null;
+        if (string.IsNullOrWhiteSpace(reference)) return null;
+        if (SupportReference.Normalise(reference) is not { } normal) return [];
         return await (from r in db.Reports
                       join c in db.ModerationCases on r.CaseId equals c.Id
                       where r.SupportReference == normal && (admin || c.Queue == CaseQueue.Support)
@@ -28,8 +32,7 @@ public static class SupportReferenceSearch
     public static async Task<long[]?> TicketsAsync(SwoovrDbContext db, string? text, bool admin, CancellationToken cancellationToken)
     {
         if (SupportReference.Search(text) is not { } normal) return null;
-        var cases = await CasesAsync(db, normal, admin, cancellationToken) ?? [];
-        if (cases.Length == 0) return [];
+        var cases = await CasesAsync(db, normal, admin, cancellationToken) ?? [];        if (cases.Length == 0) return [];
         return await db.Set<TicketingCaseLink>().Where(l => cases.Contains(l.CaseId)).Select(l => l.ProviderTicketId).Distinct()
             .OrderBy(id => id).ToArrayAsync(cancellationToken);
     }

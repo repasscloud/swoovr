@@ -37,7 +37,7 @@ else
     <div class="ui-results-head"><p><strong>@Rows.Count</strong> case@(Rows.Count == 1 ? "" : "s")@if (byReference) {<span data-cases-reference> for report @Query!.Trim().ToUpperInvariant(), any status</span>}</p><p>Most urgent first</p></div>
     @if (Rows.Count == 0 && byReference)
     {
-        <div class="ui-empty" data-cases="none"><strong>No report found</strong>No report you can see has that reference.</div>
+        <div class="ui-empty" data-cases="none"><strong>No report found</strong>No report you can see has that reference. A reference is SW- and six characters, never 0, O, 1, I or L.</div>
     }
     else if (Rows.Count == 0)
     {
@@ -72,8 +72,8 @@ else
     private string? refused;
     // D489 (DEFAULT, issue 721): an SW- report reference is looked up by the server across every status, not filtered here.
     private bool byReference;
-    private static bool LooksLikeReference(string? text) => (text ?? "").Trim().StartsWith("SW", StringComparison.OrdinalIgnoreCase)
-        && (text ?? "").Count(char.IsLetterOrDigit) == 8;
+    // The API validates the reference itself, so a mistyped one finds nothing rather than the whole queue.
+    private static bool LooksLikeReference(string? text) => SupportReferenceFormat.Attempt(text);
     private string View => Status is "reviewed" or "closed" or "all" ? Status : "open";
     private List<CaseSummaryView> Rows => cases
         .Where(c => string.IsNullOrEmpty(Priority) || c.Priority == Priority)

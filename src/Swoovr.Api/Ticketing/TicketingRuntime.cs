@@ -140,13 +140,13 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
         // their state; each still passes the ticket's own access checks. No linked request falls back to the text search.
         if(staff&&await Swoovr.Api.Moderation.SupportReferenceSearch.TicketsAsync(Db,query,current.StaffRole==AccountRole.Admin,ct) is {Length:>0} linked)
         {
-            var hits=new List<TicketSummary>();
+            var hits=new List<SupportTicket>();
             foreach(var id in linked)
             {
-                try{var t=await TicketAsync(id,false,ct);if((group is null||t.GroupId==group)&&(state is null||t.StateId==state)&&(priority is null||t.PriorityId==priority)&&(owner is null||t.OwnerId==owner))hits.Add(Summary(t));}
+                try{var t=await TicketAsync(id,false,ct);if((group is null||t.GroupId==group)&&(state is null||t.StateId==state)&&(priority is null||t.PriorityId==priority)&&(owner is null||t.OwnerId==owner))hits.Add(t);}
                 catch(TicketingAccessException e)when(e.Status is 403 or 404){}catch(TicketingProviderException e)when(e.Code is "provider-forbidden" or "provider-not-found"){}
             }
-            return new(hits.Skip((page-1)*size).Take(size).ToArray(),page,size,hits.Count>page*size);
+            return new(Ordered(hits,sort,descending).Skip((page-1)*size).Take(size).Select(Summary).ToArray(),page,size,hits.Count>page*size);
         }
         // Only literal search terms; never accept arbitrary provider query language capable of widening a customer/group scope.
         var terms=string.IsNullOrWhiteSpace(query)?"":string.Join(" AND ",query.Split(' ',StringSplitOptions.RemoveEmptyEntries).Select(v=>"\""+v.Replace("\\","").Replace("\"","")+"\""));
@@ -177,6 +177,20 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
         }
         if(!exhausted&&sourcePage>100&&visible.Count<target)throw Refuse(503,"ticket-search-scope-too-large");
         return new(visible.Skip((page-1)*size).Take(size).ToArray(),page,size,visible.Count>page*size);
+    }
+    /// <summary>
+    /// D489 (#721): reference matches in the order the helpdesk search gives (the provider's sort keys). Ticket ids rise
+    /// with creation, so they stand in for created_at and number; ties fall back to the id so pages never overlap.
+    /// </summary>
+    public static IEnumerable<SupportTicket> Ordered(IEnumerable<SupportTicket> tickets,string sort,bool descending)
+    {
+        Func<SupportTicket,IComparable> key=sort switch
+        {
+            "updated_at"=>t=>t.UpdatedAt,"created_at" or "number"=>t=>t.Id,"title"=>t=>t.Title,"priority_id"=>t=>t.PriorityId,"state_id"=>t=>t.StateId,
+            _=>throw new ArgumentException("Invalid ticket search."),
+        };
+        var ordered=descending?tickets.OrderByDescending(key):tickets.OrderBy(key);
+        return descending?ordered.ThenByDescending(t=>t.Id):ordered.ThenBy(t=>t.Id);
     }
     /// <summary>A staff member's search scope: the queues they can read (or the one chosen) and the customers their conflicts exclude. Null when they read no queue.</summary>
     private async Task<List<string>?> StaffScopeAsync(long? group,CancellationToken ct)

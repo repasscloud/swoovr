@@ -541,7 +541,8 @@ public static class ModerationEndpoints
             // Support never sees the admin queue (D134).
             if (current!.StaffRole != AccountRole.Admin) query = query.Where(c => c.Queue == CaseQueue.Support);
             // D489 (DEFAULT, #721): a member's SW- reference finds its report's case whatever its status or queue tab,
-            // with the support lookup's rules (support never sees an admin-queue case) and the conflict filter above.
+            // with the support lookup's rules (support never sees an admin-queue case) and the conflict filter above. q is
+            // only ever a reference: one that isn't valid finds nothing, never the whole queue.
             if (await SupportReferenceSearch.CasesAsync(db, q, current.StaffRole == AccountRole.Admin, cancellationToken) is { } referenced)
             {
                 var found = await query.Where(c => referenced.Contains(c.Id)).OrderByDescending(c => c.Priority).ThenBy(c => c.CreatedAt).ToListAsync(cancellationToken);

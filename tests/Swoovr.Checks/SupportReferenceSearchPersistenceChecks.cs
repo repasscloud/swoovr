@@ -46,8 +46,11 @@ static class SupportReferenceSearchPersistenceChecks
                 && (await SupportReferenceSearch.CasesAsync(db, adminReference, true, default))?.SequenceEqual([restricted.Id]) == true);
             var unknown = SupportReference.New();
             while (unknown == reference || unknown == adminReference || await db.Reports.AnyAsync(r => r.SupportReference == unknown)) unknown = SupportReference.New();
-            check("#721: an unknown reference finds nothing; other text isn't a reference",
-                (await SupportReferenceSearch.CasesAsync(db, unknown, true, default))?.Length == 0 && await SupportReferenceSearch.CasesAsync(db, "Fictional name", true, default) is null
+            check("#721: an unknown or mistyped reference finds nothing, never the whole queue; a blank one isn't asked",
+                (await SupportReferenceSearch.CasesAsync(db, unknown, true, default))?.Length == 0
+                && (await SupportReferenceSearch.CasesAsync(db, "SW-ABC2O4", true, default))?.Length == 0
+                && (await SupportReferenceSearch.CasesAsync(db, "Fictional name", true, default))?.Length == 0
+                && await SupportReferenceSearch.CasesAsync(db, "  ", true, default) is null && await SupportReferenceSearch.CasesAsync(db, null, true, default) is null
                 && (await SupportReferenceSearch.TicketsAsync(db, unknown, true, default))?.Length == 0);
             check("#721: the ticket list resolves a reference to the case's linked requests",
                 (await SupportReferenceSearch.TicketsAsync(db, typed, false, default))?.SequenceEqual([72101L, 72106L]) == true);
