@@ -25,6 +25,8 @@
                 <div class="ui-stat @(scan.Retrying > 0 ? "is-alert" : null)"><strong>@scan.Retrying</strong><span>Retrying</span></div>
                 <div class="ui-stat @(scan.Blocked > 0 ? "is-alert" : null)" data-ticket-scanning-blocked="@scan.Blocked"><strong>@scan.Blocked</strong><span>Blocked</span></div>
             </div>
+            @* D497: the 96-hour signature freshness gate. Holding means new files wait unscanned and nothing counts as clean. *@
+            <p class="help" data-ticket-freshness-gate="@scan.FreshnessGate">Freshness gate: @(ImageProcessingText.Gate(scan.FreshnessGate).ToLowerInvariant())@(scan.FreshnessGate == "holding" ? ". New files wait until the signatures are updated and the scanner answers." : "")</p>
         </section>
     }
     @if (d.Retention is { } ret)

@@ -35,12 +35,23 @@ public static class ImageProcessingText
         };
     }
 
-    /// <summary>D467: what a stale, expired or unknown reading means. Observe-only: scanning carries on either way.</summary>
+    /// <summary>D467: what a stale, expired or unknown reading means, and (D497) whether the freshness gate holds uploads.</summary>
     public static string SignaturesHelp(Swoovr.Contracts.SignatureFreshness freshness)
     {
         var error = freshness.LastErrorAt is { } failed ? " The updater last failed at " + AccountLabels.When(failed) + (freshness.LastErrorCode is { } code ? " (exit code " + code + ")." : ".") : "";
-        return "Files are still scanned and uploads continue. The signature updater should check every 2 hours; ask an operator to look at the clamav service." + error;
+        var effect = freshness.Gate == "holding"
+            ? "Uploads are held: new photos are refused and support files wait, unscanned and private, until the signatures are updated and the scanner answers."
+            : "Files are still scanned and uploads continue.";
+        return effect + " The signature updater should check every 2 hours; ask an operator to look at the clamav service." + error;
     }
+
+    /// <summary>D497: the 96-hour freshness gate, in words.</summary>
+    public static string Gate(string gate) => gate switch
+    {
+        "armed" => "Armed",
+        "holding" => "Holding uploads",
+        _ => "Off",
+    };
 
     private static string Ago(TimeSpan age) => age.TotalMinutes < 1 ? "just now"
         : age.TotalHours < 1 ? $"{(int)age.TotalMinutes} min ago"

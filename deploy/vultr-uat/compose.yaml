@@ -249,7 +249,8 @@ services:
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"
-      # D467 (#376): when freshclam last checked for signatures, written by the clamav service. Observe-only.
+      # D467 (#376): when freshclam last checked for signatures, written by the clamav service. The D497 96-hour gate
+      # that uses it is switched in env/api.env (Scanning__FreshnessGate__Enabled, default false).
       Attachments__Scanning__FreshnessMarkerPath: /var/lib/swoovr-freshness/.swoovr-last-check
       Location__HomeCityCheck__AdminBaseUrl: https://admin-uat.swoovr.app/
     depends_on:
