@@ -49,6 +49,12 @@ How to build, run and test Swoovr locally, end to end, the way the overnight run
 
 Builds Release, runs the policy/Node checks (`tests/Swoovr.Checks`, persistence checks against a throwaway database when PostgreSQL is up), design/naming/link checks and short host smoke tests, then `git diff --check`. Common failures: trailing whitespace or "new blank line at EOF" (files must end with exactly one newline); raw colours in CSS or Razor (`#103` in a Razor comment reads as a colour: write "issue 103"); a new project not allowed by `scripts/check_naming.py`.
 
+### What the gate skips or can't check (D501)
+
+- **NuGet vulnerability audit:** restore runs it on all packages, direct and transitive (`NuGetAuditMode=all`, `NuGetAuditLevel=moderate`). A known moderate, high or critical vulnerability fails the gate (NU1902–NU1904). Upgrade the package, or record why not. Patch and minor upgrades are routine; a major upgrade needs its own change. If the vulnerability data can't be fetched (offline), the gate prints `WARN: NuGet audit could not run (offline)` and goes on: the packages were not checked, so run it again online before you rely on the result.
+- **Image-moderation tests:** they need `services/image-moderation/.venv`. Without it the gate prints `SKIPPED: image-moderation tests (no venv)` and the command that creates it: `cd services/image-moderation && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.in -r requirements-dev.txt`. Set `SWOOVR_REQUIRE_IMAGE_MODERATION=1` to make the skip a failure.
+- Both notices are printed again in a summary at the end of `check.sh`, whether it passes or fails.
+
 ## Hosts for the browser suites
 
 Build Debug **in the worktree**, then start its hosts (this stops whatever hosts are running, including the owner's, and signs everyone out):
