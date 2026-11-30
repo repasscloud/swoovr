@@ -91,7 +91,16 @@ public static partial class MessagingEndpoints
         else if (await db.Meetups.AnyAsync(m => m.ConversationId == id && m.Status == MeetupStatus.Pending && m.StartsAt > now, cancellationToken))
             return Problem(StatusCodes.Status409Conflict, ProblemCodes.MeetupPending, "There's already an invitation waiting in this chat.");
         var mode = conversation.OriginModeId;
-        switch (MeetupPolicy.Check(mode, request.Category, request.Venue, request.StartsAt, request.DurationMinutes, request.Note, now))
+        // D491 (issue 712): a chosen Swoovr place gives the invitation its name and full address (copied now). Only a listed or
+        // claimed place can be chosen; one retired since the member picked it is refused, and they can pick again or type.
+        SwoovrPlace? place = null;
+        if (request.PlaceId is { } placeId)
+        {
+            place = await db.SwoovrPlaces.AsNoTracking().SingleOrDefaultAsync(p => p.Id == placeId && (p.Status == SwoovrPlaceStatus.Listed || p.Status == SwoovrPlaceStatus.Claimed), cancellationToken);
+            if (place is null) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMeetup, "That place isn't available any more. Choose another, or type where.");
+        }
+        var venue = place?.Name ?? request.Venue;
+        switch (MeetupPolicy.Check(mode, request.Category, venue, request.StartsAt, request.DurationMinutes, request.Note, now))
         {
             case MeetupRefusal.None: break;
             case MeetupRefusal.InvalidTime: return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMeetup, "Choose a time from 15 minutes to 90 days from now.");
@@ -104,14 +113,16 @@ public static partial class MessagingEndpoints
         var meetup = new Meetup
         {
             Id = Guid.NewGuid(), ConversationId = id, MessageId = message.Id, ModeId = mode ?? "", ProposerAccountId = me, RecipientAccountId = other,
-            Category = request.Category!, Venue = MeetupPolicy.Clean(request.Venue)!, StartsAt = request.StartsAt.ToUniversalTime(), DurationMinutes = request.DurationMinutes,
+            Category = request.Category!, Venue = MeetupPolicy.Clean(venue)!, PlaceId = place?.Id,
+            PlaceAddress = place is null ? null : Truncate(SwoovrPlacePolicy.Address(place), MeetupPolicy.PlaceAddressMax), StartsAt = request.StartsAt.ToUniversalTime(), DurationMinutes = request.DurationMinutes,
             Status = MeetupStatus.Pending, SupersedesId = previous?.Id, CreatedAt = now,
         };
         message.MeetupId = meetup.Id;
         var harm = accounts.Services.GetRequiredService<Moderation.TextHarmQueue>();
         if (note is not null) harm.Enqueue(me, TextHarmSource.Message, message.Id, null, note, now);
-        // Issue 586 (D444): the place is screened too, under its own source, so review can tell it from the note.
-        harm.Enqueue(me, TextHarmSource.MeetupVenue, meetup.Id, null, meetup.Venue, now);
+        // Issue 586 (D444): the place is screened too, under its own source, so review can tell it from the note. D491: a
+        // Swoovr place isn't; staff wrote it.
+        if (place is null) harm.Enqueue(me, TextHarmSource.MeetupVenue, meetup.Id, null, meetup.Venue, now);
         if (previous is not null) (previous.Status, previous.AnsweredAt, previous.AnsweredBy) = (MeetupStatus.Superseded, now, me);
         db.Messages.Add(message);
         db.Meetups.Add(meetup);
@@ -213,7 +224,13 @@ public static partial class MessagingEndpoints
         m.Id, m.ConversationId, m.ModeId, m.Category, MeetupPolicy.Label(m.ModeId, m.Category) ?? "Meet-up", VisibleVenue(m), m.StartsAt, m.DurationMinutes,
         MessagingPolicy.VisibleText(message) is { Length: > 0 } note ? note : null, MeetupPolicy.State(m, now), m.ProposerAccountId == viewer,
         open && MeetupPolicy.MayAccept(m, viewer, now), open && MeetupPolicy.MayDecline(m, viewer), open && MeetupPolicy.MaySuggest(m, viewer, now),
-        open && MeetupPolicy.MayWithdraw(m, viewer), open && MeetupPolicy.MayCancel(m, viewer, now));
+        open && MeetupPolicy.MayWithdraw(m, viewer), open && MeetupPolicy.MayCancel(m, viewer, now), Address: VisibleAddress(m),
+        PlaceId: VisibleAddress(m) is null ? null : m.PlaceId);
+
+    /// <summary>D491: the chosen Swoovr place's address as sent; none for free text, or once staff removed the place.</summary>
+    public static string? VisibleAddress(Meetup m) => m.Venue.Length == 0 ? null : m.PlaceAddress;
+
+    private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 
     /// <summary>Issue 586 (D444): staff removed the place; it never comes back, on the card, in My meet-ups or in a calendar file.</summary>
     public static string VisibleVenue(Meetup m) => m.Venue.Length == 0 ? ContentRemovalPolicy.RemovedVenue : m.Venue;

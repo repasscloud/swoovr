@@ -27,6 +27,14 @@ static class MeetupSafetyPrefillChecks
             new(Guid.NewGuid(), Guid.NewGuid(), "dating", "coffee", "Coffee", venue, at, minutes, null, state, false, false, false, false, false, true);
         var at = new DateTimeOffset(2026, 12, 2, 0, 30, 0, TimeSpan.Zero); // 11:00 in Adelaide (ACDT, +10:30)
         var fill = MeetingSafetyText.Prefill(View("accepted", at, 90), "Australia/Adelaide", now);
+        // D491 (issue 712): a Swoovr place fills in its name and full address; the calendar file has both.
+        var placed = View("accepted", at, 90, "Fictional Grounds") with { Address = "7 Fictional St, Adelaide SA 5000, Australia", PlaceId = Guid.NewGuid() };
+        Check(MeetingSafetyText.Prefill(placed, "Australia/Adelaide", now)?.Place == "Fictional Grounds, 7 Fictional St, Adelaide SA 5000, Australia", "a Swoovr place pre-fills name and address");
+        Check(MeetupText.Calendar(placed, null, now).Contains("LOCATION:Fictional Grounds\\, 7 Fictional St\\, Adelaide SA 5000\\, Australia\r\n"), "the calendar file has the full address");
+        Check(MeetupText.Where(View("accepted", at, 90)) == "Fictional Cafe, Norwood", "free text stays as typed");
+        var longPlace = placed with { Address = new string('x', 300) };
+        Check(MeetingSafetyText.Prefill(longPlace, "Australia/Adelaide", now)?.Place?.Length == MeetingSafetyText.PlaceMax, "a long address is cut to the form's limit");
+        Check(MeetingSafetyText.Prefill(placed with { Venue = MeetingSafetyText.RemovedVenue }, "Australia/Adelaide", now)?.Place == "", "a removed place fills nothing in");
         Check(fill is { Start: "2026-12-02T11:00", End: "2026-12-02T12:30", Place: "Fictional Cafe, Norwood" }, $"accepted meet-up in the member's zone: {fill}");
         fill = MeetingSafetyText.Prefill(View("accepted", at, 60), "UTC", now);
         Check(fill is { Start: "2026-12-02T00:30", End: "2026-12-02T01:30" }, $"same meet-up in UTC: {fill}");

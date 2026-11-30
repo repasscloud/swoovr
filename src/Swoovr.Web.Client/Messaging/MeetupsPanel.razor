@@ -21,7 +21,7 @@ else
                         <li class="meetups-row" data-meetups-row="@m.Id">
                             <div class="meetups-main">
                                 <p class="meetups-title">@m.CategoryLabel with @m.WithName</p>
-                                <p class="field-help">@MeetupText.When(m) · @m.Venue</p>
+                                <p class="field-help">@MeetupText.When(m) · @MeetupText.Where(m)</p>
                             </div>
                             <span class="chip" data-meetups-state="@m.State">@MeetupText.State(m)</span>
                             <a class="button button-secondary me-pill-button" href="@($"/chats/{m.ConversationId}")" data-meetups-open>Open chat</a>

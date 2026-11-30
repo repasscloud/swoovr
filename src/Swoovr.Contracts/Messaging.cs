@@ -68,10 +68,11 @@ public sealed record ShareLocation(double? Latitude, double? Longitude, string? 
 /// </summary>
 public sealed record MeetupView(Guid Id, Guid ConversationId, string ModeId, string Category, string CategoryLabel, string Venue, DateTimeOffset StartsAt,
     int? DurationMinutes, string? Note, string State, bool Mine, bool CanAccept, bool CanDecline, bool CanSuggest, bool CanWithdraw, bool CanCancel,
-    string? WithName = null);
+    string? WithName = null, string? Address = null, Guid? PlaceId = null);
 
-/// <summary>Issue 545: a proposal (or suggested changes). StartsAt carries the member's own offset; Note is optional.</summary>
-public sealed record MeetupRequest(string? Category, string? Venue, DateTimeOffset StartsAt, int? DurationMinutes, string? Note);
+/// <summary>Issue 545: a proposal (or suggested changes). StartsAt carries the member's own offset; Note is optional.
+/// D491 (issue 712): PlaceId picks a Swoovr place; its name and address are used and Venue is ignored.</summary>
+public sealed record MeetupRequest(string? Category, string? Venue, DateTimeOffset StartsAt, int? DurationMinutes, string? Note, Guid? PlaceId = null);
 
 /// <summary>Issue 545: the categories offered in a mode, in order.</summary>
 public sealed record MeetupCategoryView(string Id, string Label);

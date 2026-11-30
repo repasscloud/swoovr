@@ -287,6 +287,57 @@ const ADELAIDE = 2078025;
     const pendingPlace = (await places(pendingReport.body.id, pendingCase)).find(x => x.messageId === r.body.id);
     assert.equal((await removePlace(pendingReport.body.id, pendingPlace, pendingCase)).status, 200); pass();
     assert.deepEqual([(await card('ada', r.body.meetup.id))?.venue, (await card('ada', r.body.meetup.id))?.state], ['Removed by Swoovr.', 'cancelled']); pass();
+    // D491 (issue 712, Q204 A): Swoovr places. Typing in Where offers listed and claimed places with the place mark (teal or
+    // violet), never retired ones; a picked place gives the card, the calendar file and the safety pre-fill its full address
+    // (copied when sent), and isn't sent to text screening. Free text works as before. Fictional places, seeded in SQL.
+    await sql(`UPDATE meetups SET status = 'Withdrawn' WHERE conversation_id = '${chat}' AND status = 'Pending'`);
+    const tag = Date.now().toString(36), listedId = crypto.randomUUID(), claimedId = crypto.randomUUID(), retiredId = crypto.randomUUID();
+    const seed = (id, name, status, line1) => sql(`INSERT INTO swoovr_places (id, name, name_key, kind, address_line1, suburb, suburb_key, state, postcode, country_code, status, added_by, added_at, updated_by, updated_at)
+      VALUES ('${id}', '${name}', lower('${name}'), 'Cafe', '${line1}', 'Norwood', 'norwood', 'SA', '5067', 'AU', '${status}', gen_random_uuid(), now(), gen_random_uuid(), now())`);
+    await seed(listedId, `Fictional Placecafe ${tag}`, 'Listed', '7 Fictional St');
+    await seed(claimedId, `Fictional Placebar ${tag}`, 'Claimed', '9 Fictional St');
+    await seed(retiredId, `Fictional Placegone ${tag}`, 'Retired', '1 Fictional St');
+    assert.equal((await propose('me', chat, { ...plan, venue: 'ignored', placeId: retiredId })).status, 400, 'a retired place cannot be chosen'); pass();
+    await page.goto(web + `/chats/${chat}`);
+    await page.waitForSelector('[data-conversation=ready]');
+    await page.click('[data-attach]'); await page.click('[data-attach-meetup]');
+    await page.waitForSelector('[data-meetup-form]');
+    await page.click('label:has([data-meetup-category=coffee])');
+    await page.locator('[data-meetup-venue-input]').pressSequentially(`fictional place`, { delay: 20 });
+    await page.waitForSelector(`[data-meetup-place="${listedId}"]`);
+    assert.equal(await page.locator(`[data-meetup-place="${retiredId}"]`).count(), 0, 'retired places are never offered'); pass();
+    assert.equal(await page.locator(`[data-meetup-place="${listedId}"] [data-place-mark]`).getAttribute('data-place-mark'), 'listed', 'teal mark: added by Swoovr'); pass();
+    assert.equal(await page.locator(`[data-meetup-place="${claimedId}"] [data-place-mark]`).getAttribute('data-place-mark'), 'claimed', 'violet mark: run by the business'); pass();
+    const fills = await page.evaluate(([a, b]) => [a, b].map(id => getComputedStyle(document.querySelector(`[data-meetup-place="${id}"] .badge-bird`)).fill), [listedId, claimedId]);
+    assert.notEqual(fills[0], fills[1], 'two different colours'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the place list open'); pass();
+    if (output) await page.screenshot({ path: output + '/meetup-place-search-1280.png' });
+    await page.click(`[data-meetup-place="${listedId}"]`);
+    assert.match(await page.locator('[data-meetup-place-picked]').innerText(), /7 Fictional St, Norwood SA 5067, Australia/); pass();
+    await page.fill('[data-meetup-date]', day.toISOString().slice(0, 10));
+    await page.fill('[data-meetup-time]', '10:30');
+    await page.click('[data-meetup-send]');
+    const placed = page.locator('[data-meetup][data-meetup-state=pending]').last();
+    await placed.waitFor();
+    assert.equal(await placed.locator('[data-meetup-venue]').innerText(), `Fictional Placecafe ${tag}`); pass();
+    assert.equal(await placed.locator('[data-meetup-address]').innerText(), '7 Fictional St, Norwood SA 5067, Australia', 'the card shows the address'); pass();
+    const placedId = await placed.getAttribute('data-meetup');
+    assert.deepEqual(await sql(`SELECT place_id || '|' || place_address FROM meetups WHERE id = '${placedId}'`), `${listedId}|7 Fictional St, Norwood SA 5067, Australia`, 'the place and its address are kept with the invitation'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM text_harm_intent WHERE source_id = '${placedId}'`), '0', 'a Swoovr place is not sent to text screening'); pass();
+    // Editing the place later doesn't change the invitation already sent.
+    await sql(`UPDATE swoovr_places SET address_line1 = '8 Fictional St' WHERE id = '${listedId}'`);
+    assert.equal((await card('ada', placedId)).address, '7 Fictional St, Norwood SA 5067, Australia', 'copied when sent'); pass();
+    assert.equal((await answer('ada', placedId, 'accept')).status, 200);
+    const placedAccepted = page.locator(`[data-meetup="${placedId}"][data-meetup-state=accepted]`);
+    await placedAccepted.waitFor({ timeout: 15000 });
+    const [placeFile] = await Promise.all([page.waitForEvent('download'), placedAccepted.locator('[data-meetup-calendar]').click()]);
+    const placeIcs = require('node:fs').readFileSync(await placeFile.path(), 'utf8');
+    assert.ok(placeIcs.includes(`LOCATION:Fictional Placecafe ${tag}\\, 7 Fictional St\\, Norwood SA 5067\\, Australia`), placeIcs); pass();
+    if (output) await page.screenshot({ path: output + '/meetup-place-card-1280.png' });
+    await Promise.all([page.waitForURL(url => url.pathname === '/me/meeting-safety'), placedAccepted.locator('[data-meetup-safety]').click()]);
+    await page.waitForSelector('[data-meeting-prefilled=meetup]');
+    assert.equal(await page.inputValue('#meeting-place'), `Fictional Placecafe ${tag}, 7 Fictional St, Norwood SA 5067, Australia`, 'the safety pre-fill has the full address'); pass();
+    assert.equal((await answer('me', placedId, 'cancel')).status, 200);
     await context.close();
     console.log(`PASS: private meet-ups (issue 545), ${passed} checks.`);
   } finally {

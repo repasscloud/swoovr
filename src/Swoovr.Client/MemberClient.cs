@@ -253,6 +253,9 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, "api/requests") { Content = JsonContent.Create(new NewConnectionRequest(to, modeId, trip)) }, cancellationToken);
 
     /// <summary>GeoNames city search (D111), largest places first.</summary>
+    /// <summary>D491 (issue 712): Swoovr places for the meet-up place type-ahead (listed and claimed only).</summary>
+    public Task<ApiResult<List<SwoovrPlaceMatch>>> SwoovrPlacesAsync(string query, CancellationToken cancellationToken = default) =>
+        SendAsync<List<SwoovrPlaceMatch>>(new HttpRequestMessage(HttpMethod.Get, "api/swoovr-places?q=" + Uri.EscapeDataString(query)), cancellationToken);
     public Task<ApiResult<List<PlaceView>>> PlacesAsync(string query, CancellationToken cancellationToken = default) =>
         SendAsync<List<PlaceView>>(new HttpRequestMessage(HttpMethod.Get, "api/places?q=" + Uri.EscapeDataString(query)), cancellationToken);
 

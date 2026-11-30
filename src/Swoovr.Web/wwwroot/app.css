@@ -40,6 +40,10 @@
   --favourite: #F2B21B;
   --favourite-chip: #111111;
   --favourite-off: #FFFFFF;
+  /* D491 (issue 712, Q204.1 A): the Swoovr place mark in the meet-up place search, teal (added by Swoovr) or violet (run by
+     the business), the same in every scheme and outside the member badge set (at least 3:1 on each surface, check_design.py). */
+  --place-listed: #0E9AA7;
+  --place-claimed: #9D6BF2;
   /* Issue 420 (owner, 22 November 2026): every delete action has red text in every scheme and mode, so it isn't
      pressed by accident. Contrast at least 4.5:1 on each theme's bg, surface and soft (checked by check_design.py). */
   --destructive: #B0102A;
@@ -236,6 +240,16 @@ button.segment:focus-visible { outline: 3px solid var(--text); outline-offset: 1
 .badge-founding .badge-bird { fill: var(--badge-founding); }
 .badge-staff .badge-bird { fill: var(--badge-staff); }
 .badge-bot .badge-bird { fill: var(--badge-bot); }
+/* D491 (issue 712, Q204.1 A): the Swoovr place mark. Fixed colours, outside the member schemes and the badge set. */
+.place-mark { flex: none; }
+.place-mark-listed .badge-bird { fill: var(--place-listed); }
+.place-mark-claimed .badge-bird { fill: var(--place-claimed); }
+.meetup-where { position: relative; }
+.city-results .meetup-place-option, .meetup-place-picked { display: flex; align-items: flex-start; gap: 8px; text-align: start; }
+.meetup-place-option > span, .meetup-place-picked > span { display: flex; flex-direction: column; min-width: 0; }
+.meetup-place-picked { margin: 0; }
+.meetup-place-picked .link-button { margin-inline-start: auto; }
+.meetup-address { display: block; color: var(--muted); font: var(--type-small); }
 .badges { display: inline-flex; align-items: center; gap: 4px; }
 
 /* Profile tiles: every tile exactly 170 × 270 (ui.tsx TILE_*), two columns with a 10px gap at phone width, more

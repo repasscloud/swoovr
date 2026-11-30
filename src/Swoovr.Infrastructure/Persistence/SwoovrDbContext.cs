@@ -967,6 +967,9 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             meetup.Property(m => m.ModeId).HasMaxLength(32);
             meetup.Property(m => m.Category).HasMaxLength(32);
             meetup.Property(m => m.Venue).HasMaxLength(MeetupPolicy.VenueMax);
+            // D491 (issue 712): the chosen Swoovr place; places are retired, not deleted, but a removed row leaves the copy.
+            meetup.HasOne<SwoovrPlace>().WithMany().HasForeignKey(m => m.PlaceId).OnDelete(DeleteBehavior.SetNull);
+            meetup.Property(m => m.PlaceAddress).HasMaxLength(MeetupPolicy.PlaceAddressMax);
             meetup.HasIndex(m => new { m.ConversationId, m.Status });
             meetup.HasIndex(m => m.ProposerAccountId);
             meetup.HasIndex(m => m.RecipientAccountId);
