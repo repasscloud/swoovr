@@ -81,6 +81,17 @@ public static class DataExportBuilder
                 ? new { direction = "sent", with = Name(r.OwnerAccountId), r.CreatedAt, answer = (string?)null, answeredAt = (DateTimeOffset?)null }
                 : new { direction = "received", with = Name(r.AskerAccountId), r.CreatedAt, answer = r.Answer, answeredAt = r.AnsweredAt });
 
+        // D470 (#431, #653): whole albums shared in chat, both ways. Your own shares list the photos in the snapshot (your photos);
+        // an album shared with you gives only its name and how many photos it held, never the other member's photo ids.
+        var shares = await db.AlbumShares.Where(s => s.OwnerAccountId == id || s.RecipientAccountId == id).OrderBy(s => s.CreatedAt).ToListAsync(cancellationToken);
+        var shareIds = shares.Select(s => s.Id).ToList();
+        var shareItems = (await db.AlbumShareItems.Where(i => shareIds.Contains(i.ShareId)).OrderBy(i => i.Position).ToListAsync(cancellationToken)).ToLookup(i => i.ShareId);
+        var albumShares = shares.Select(s => s.OwnerAccountId == id
+            ? new { direction = "shared", with = Name(s.RecipientAccountId, s.ModeId), album = s.AlbumName, mode = s.ModeId, sharedAt = s.CreatedAt, stoppedAt = s.StoppedAt,
+                photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)shareItems[s.Id].Select(i => i.MediaId).ToList() }
+            : new { direction = "received", with = Name(s.OwnerAccountId, s.ModeId), album = s.AlbumName, mode = s.ModeId, sharedAt = s.CreatedAt, stoppedAt = s.StoppedAt,
+                photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)null }).ToList();
+
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);
         var notices = await db.MemberNotices.Where(n => n.AccountId == id).OrderBy(n => n.CreatedAt).Select(n => new { n.Kind, n.CreatedAt, n.ReadAt }).ToListAsync(cancellationToken);
@@ -129,7 +140,7 @@ public static class DataExportBuilder
             // D473: consent to identity and background details (part 2: and to intimate details), and its withdrawal (no values).
             restrictedDetailConsents = await db.RestrictedDetailConsents.Where(c => c.AccountId == id).OrderBy(c => c.GrantedAt)
                 .Select(c => new { c.Category, c.GrantedAt, c.NoticeVersion, c.WithdrawnAt, c.WithdrawnReason }).ToListAsync(cancellationToken),
-            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
+            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.
             nearMe=(await db.MemberLocations.Where(l=>l.AccountId==id).Select(l=>(DateTimeOffset?)l.ObservedAt).SingleOrDefaultAsync(cancellationToken)) is {} storedAt?new{positionStoredAt=storedAt,usedUntil=storedAt+NearMePolicy.FreshFor,note="A rounded, encrypted position; it is never included here."}:null,

@@ -116,6 +116,15 @@ static class AlbumSharePersistenceChecks
             check("D470 a stopped share's card says so, for both", (await MessagingEndpoints.AlbumCardsAsync(db, [message], owner, default))[message.Id] is { Open: false, Stopped: true }
                 && (await MessagingEndpoints.AlbumCardsAsync(db, [message], recipient, default))[message.Id] is { Open: false, Stopped: true });
             await db.AlbumShares.Where(s => s.Id == share.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.StoppedAt, (DateTimeOffset?)null));
+            // #431 (D470): the data export lists shares both ways; the recipient never gets the owner's photo ids.
+            System.Text.Json.JsonElement Shares(Guid who) => System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
+                Swoovr.Api.Accounts.DataExportBuilder.BuildAsync(db, db.Accounts.Single(a => a.Id == who), now, default).GetAwaiter().GetResult())).RootElement.GetProperty("albumShares");
+            db.ChangeTracker.Clear();
+            var mine = Shares(owner).EnumerateArray().Single(); var theirs = Shares(recipient).EnumerateArray().Single();
+            check("D470 the owner's export lists the share and its snapshot", mine.GetProperty("direction").GetString() == "shared" && mine.GetProperty("album").GetString() == "Fictional weekend"
+                && mine.GetProperty("photos").GetArrayLength() == mine.GetProperty("photoCount").GetInt32() && mine.GetProperty("photoCount").GetInt32() > 0);
+            check("D470 the recipient's export names the album, never the owner's photo ids", theirs.GetProperty("direction").GetString() == "received"
+                && theirs.GetProperty("photos").ValueKind == System.Text.Json.JsonValueKind.Null && theirs.GetProperty("photoCount").GetInt32() == mine.GetProperty("photoCount").GetInt32());
             await db.PhotoAlbums.Where(a => a.Id == album.Id).ExecuteDeleteAsync();
             db.ChangeTracker.Clear();
             check("D470 deleting the album removes its shares and their snapshots", !await db.AlbumShares.AnyAsync(s => s.Id == share.Id) && !await db.AlbumShareItems.AnyAsync(i => i.ShareId == share.Id)
