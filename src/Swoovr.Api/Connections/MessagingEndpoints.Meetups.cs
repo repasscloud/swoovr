@@ -94,12 +94,16 @@ public static partial class MessagingEndpoints
         // D491 (issue 712): a chosen Swoovr place gives the invitation its name and full address (copied now). Only a listed or
         // claimed place can be chosen; one retired since the member picked it is refused, and they can pick again or type.
         SwoovrPlace? place = null;
-        if (request.PlaceId is { } placeId)
+        // PR 740 review: suggesting changes that keep the same Swoovr place keeps the name and address the form showed (the
+        // invitation's copy), even if staff edited or retired the place since; only a newly picked place is read again.
+        var kept = previous is { PlaceId: { } previousPlace, PlaceAddress: { } previousAddress } && previous.Venue.Length > 0 && request.PlaceId == previousPlace
+            ? (Name: previous.Venue, Address: previousAddress) : ((string Name, string Address)?)null;
+        if (kept is null && request.PlaceId is { } placeId)
         {
             place = await db.SwoovrPlaces.AsNoTracking().SingleOrDefaultAsync(p => p.Id == placeId && (p.Status == SwoovrPlaceStatus.Listed || p.Status == SwoovrPlaceStatus.Claimed), cancellationToken);
             if (place is null) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMeetup, "That place isn't available any more. Choose another, or type where.");
         }
-        var venue = place?.Name ?? request.Venue;
+        var venue = kept?.Name ?? place?.Name ?? request.Venue;
         switch (MeetupPolicy.Check(mode, request.Category, venue, request.StartsAt, request.DurationMinutes, request.Note, now))
         {
             case MeetupRefusal.None: break;
@@ -113,8 +117,8 @@ public static partial class MessagingEndpoints
         var meetup = new Meetup
         {
             Id = Guid.NewGuid(), ConversationId = id, MessageId = message.Id, ModeId = mode ?? "", ProposerAccountId = me, RecipientAccountId = other,
-            Category = request.Category!, Venue = MeetupPolicy.Clean(venue)!, PlaceId = place?.Id,
-            PlaceAddress = place is null ? null : Truncate(SwoovrPlacePolicy.Address(place), MeetupPolicy.PlaceAddressMax), StartsAt = request.StartsAt.ToUniversalTime(), DurationMinutes = request.DurationMinutes,
+            Category = request.Category!, Venue = MeetupPolicy.Clean(venue)!, PlaceId = kept is null ? place?.Id : request.PlaceId,
+            PlaceAddress = kept?.Address ?? (place is null ? null : Truncate(SwoovrPlacePolicy.Address(place), MeetupPolicy.PlaceAddressMax)), StartsAt = request.StartsAt.ToUniversalTime(), DurationMinutes = request.DurationMinutes,
             Status = MeetupStatus.Pending, SupersedesId = previous?.Id, CreatedAt = now,
         };
         message.MeetupId = meetup.Id;
@@ -122,7 +126,7 @@ public static partial class MessagingEndpoints
         if (note is not null) harm.Enqueue(me, TextHarmSource.Message, message.Id, null, note, now);
         // Issue 586 (D444): the place is screened too, under its own source, so review can tell it from the note. D491: a
         // Swoovr place isn't; staff wrote it.
-        if (place is null) harm.Enqueue(me, TextHarmSource.MeetupVenue, meetup.Id, null, meetup.Venue, now);
+        if (place is null && kept is null) harm.Enqueue(me, TextHarmSource.MeetupVenue, meetup.Id, null, meetup.Venue, now);
         if (previous is not null) (previous.Status, previous.AnsweredAt, previous.AnsweredBy) = (MeetupStatus.Superseded, now, me);
         db.Messages.Add(message);
         db.Meetups.Add(meetup);

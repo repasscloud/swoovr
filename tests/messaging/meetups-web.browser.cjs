@@ -327,8 +327,13 @@ const ADELAIDE = 2078025;
     // Editing the place later doesn't change the invitation already sent.
     await sql(`UPDATE swoovr_places SET address_line1 = '8 Fictional St' WHERE id = '${listedId}'`);
     assert.equal((await card('ada', placedId)).address, '7 Fictional St, Norwood SA 5067, Australia', 'copied when sent'); pass();
-    assert.equal((await answer('ada', placedId, 'accept')).status, 200);
-    const placedAccepted = page.locator(`[data-meetup="${placedId}"][data-meetup-state=accepted]`);
+    // PR 740 review: suggesting a new time at the same place keeps the address the form showed, not the edited record.
+    const sameTime = await call(tokens.ada, `/api/meetups/${placedId}/suggest`, { method: 'POST', body: { category: 'coffee', venue: 'ignored', startsAt: soon(4), durationMinutes: null, note: null, placeId: listedId } });
+    assert.equal(sameTime.status, 201, JSON.stringify(sameTime.body));
+    assert.deepEqual([sameTime.body.meetup.venue, sameTime.body.meetup.address], [`Fictional Placecafe ${tag}`, '7 Fictional St, Norwood SA 5067, Australia'], 'the same place keeps its copy'); pass();
+    const placedAgain = sameTime.body.meetup.id;
+    assert.equal((await answer('me', placedAgain, 'accept')).status, 200);
+    const placedAccepted = page.locator(`[data-meetup="${placedAgain}"][data-meetup-state=accepted]`);
     await placedAccepted.waitFor({ timeout: 15000 });
     const [placeFile] = await Promise.all([page.waitForEvent('download'), placedAccepted.locator('[data-meetup-calendar]').click()]);
     const placeIcs = require('node:fs').readFileSync(await placeFile.path(), 'utf8');
@@ -337,7 +342,7 @@ const ADELAIDE = 2078025;
     await Promise.all([page.waitForURL(url => url.pathname === '/me/meeting-safety'), placedAccepted.locator('[data-meetup-safety]').click()]);
     await page.waitForSelector('[data-meeting-prefilled=meetup]');
     assert.equal(await page.inputValue('#meeting-place'), `Fictional Placecafe ${tag}, 7 Fictional St, Norwood SA 5067, Australia`, 'the safety pre-fill has the full address'); pass();
-    assert.equal((await answer('me', placedId, 'cancel')).status, 200);
+    assert.equal((await answer('me', placedAgain, 'cancel')).status, 200);
     await context.close();
     console.log(`PASS: private meet-ups (issue 545), ${passed} checks.`);
   } finally {
