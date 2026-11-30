@@ -43,6 +43,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'chats-web', path: 'tests/messaging/chats-web.browser.cjs', owned: true }),
   Object.freeze({ name: 'chat-layout', path: 'tests/messaging/chat-layout.browser.cjs', owned: true }),
   Object.freeze({ name: 'report-dialog', path: 'tests/moderation/report-dialog.browser.cjs', owned: true }),
+  // D495 (#197): restricted members see which feature is paused (PR #752).
+  Object.freeze({ name: 'restricted-feature', path: 'tests/moderation/restricted-feature.browser.cjs', owned: true }),
   Object.freeze({ name: 'meetups-web', path: 'tests/messaging/meetups-web.browser.cjs', owned: true }),
   Object.freeze({ name: 'chat-location', path: 'tests/messaging/chat-location.browser.cjs', owned: true }),
   Object.freeze({ name: 'chat-library', path: 'tests/messaging/chat-library.browser.cjs', owned: true }),

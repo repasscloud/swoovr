@@ -1,0 +1,20 @@
+@* D495 (issue 197): a restricted member sees what the restriction pauses, and until when, across the site, in the banner slot
+   the site banner uses (D445), above any site banner (DEFAULT). It can't be dismissed and goes once the restriction ends.
+   Only "restricted": suspended, terminated, locked and pending-deletion accounts already have their own full-screen card. *@
+@inject MemberClient Members
+@if (me is { AccountState: "restricted" })
+{
+    <div class="site-banner" role="region" aria-label="Account restriction" data-tone="warning" data-restriction-banner="@string.Join(",", me.RestrictionLimits ?? [])">
+        <p>@MemberText.RestrictionNotice(me.RestrictionLimits, me.RestrictedUntil) <a href="@MemberText.NoticesPath">@MemberText.NoticesLink</a></p>
+    </div>
+}
+@code {
+    private MemberAccount? me;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The banner is extra: if the account can't be read, the page shows without it.
+        try { me = (await Members.MeAsync()).Value; }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { me = null; }
+    }
+}

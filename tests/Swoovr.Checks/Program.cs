@@ -89,6 +89,7 @@ AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 DetailFilterChecks.Run();
 RestrictedDetailChecks.Run();
+await RestrictedFeatureChecks.Run();
 IntimateDetailChecks.Run();
 SessionRetirementChecks.Run();
 DobCorrectionChecks.Run();

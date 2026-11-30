@@ -135,7 +135,7 @@
                 }
             </div>
         </div>
-        <p role="status" aria-live="polite" class="field-help person-message-status" data-message-status="@messageStatus">@messageError</p>
+        <p role="status" aria-live="polite" class="field-help person-message-status" data-message-status="@messageStatus">@messageError<RestrictedNoticeLink Status="@messageStatus" /></p>
         @* D175: the about shown once when it's the same in every shown mode; otherwise the viewed mode's own words here and
            each other mode's in its card below. *@
         @if (HeroAbout is { } about)
@@ -245,7 +245,7 @@
                 </li>
             }
         </ul>
-        <p role="status" aria-live="polite" class="field-help" data-connect-status="@connectStatus">@connectMessage</p>
+        <p role="status" aria-live="polite" class="field-help" data-connect-status="@connectStatus">@connectMessage<RestrictedNoticeLink Status="@connectStatus" /></p>
         }
     </MemberDialog>
     <MemberDialog Kind="block" Title="@($"Block {person.DisplayName}?")" Open="@(dialog == Dialogs.Block)" Closed="Close" ReturnFocus="safetyButton">
@@ -510,7 +510,7 @@
         // D494 (issue 735): an official bot accepts at once, so this shows the connected buttons, as after accepting, and
         // its welcome (if any) is already an unread chat.
         var accepted = result.Ok && result.Value?.Status == "accepted";
-        (connectStatus, connectMessage) = accepted ? ("accept", null) : result.Ok ? ("sent", null) : (result.Code ?? "failed", MemberText.RequestProblem(result.Code));
+        (connectStatus, connectMessage) = accepted ? ("accept", null) : result.Ok ? ("sent", null) : (result.Code ?? "failed", MemberText.RequestProblem(result.Code, result.Restriction));
         await ReloadAsync();
         if (accepted) await Unread.ChangedByMemberAsync();
     }
@@ -556,6 +556,12 @@
         var result = selected is null ? await Members.StartConversationAsync(Id) : await Members.StartConversationInModeAsync(Id, selected.Id);
         busy = false;
         if (result.Value is { } conversation) { (messageStatus, messageError) = (null, null); Navigation.NavigateTo($"/chats/{conversation.Id}"); }
+        else if (result.Code == ProblemCodes.Restricted)
+        {
+            // D495 (issue 197): a messages restriction says so, with the end date, beside the page's button.
+            (messageStatus, messageError) = (result.Code, MemberText.RestrictedFeature(result.Restriction?.Limit ?? "messages", result.Restriction?.Until));
+            if (dialog == Dialogs.Connect) Close();
+        }
         else
         {
             (messageStatus, messageError) = ("failed", "You can message people you're connected with.");
@@ -575,7 +581,7 @@
         {
             ProblemCodes.AlbumRequestLimit => "You can't ask to see albums again yet.",
             ProblemCodes.UnansweredLimit => MessageText.AwaitingReply,
-            ProblemCodes.Restricted => "You can't send messages right now.",
+            ProblemCodes.Restricted => MemberText.RestrictedFeature(result.Restriction?.Limit ?? "messages", result.Restriction?.Until), // D495
             ProblemCodes.TooManyRequests => "That's a lot of messages. Slow down a little.",
             ProblemCodes.ArrivalRequired => "You can reply, or write first once you've confirmed you've arrived.",
             _ => "You can ask people you're connected with.",
