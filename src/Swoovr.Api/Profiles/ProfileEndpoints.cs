@@ -406,7 +406,7 @@ public static class ProfileEndpoints
         // D139: no date of birth, no discovery (either way). D138: Dating needs a gender and a "show me".
         if (viewer.DateOfBirth is null)
             return (null, null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.DateOfBirthRequired, "Add your date of birth to discover people."));
-        var mine = (await FactsAsync(db, [viewer.AccountId], selected.Id, DateOnly.FromDateTime(now.UtcDateTime), cancellationToken))[viewer.AccountId];
+        var mine = (await FactsAsync(db, [viewer.AccountId], selected.Id, DateOnly.FromDateTime(now.UtcDateTime), cancellationToken, now))[viewer.AccountId];
         if (selected.Id == ConnectionModeIds.Dating && !MatchPolicy.DatingReady(mine))
             return (null, null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.DatingDetailsRequired, "Add your gender and who you'd like to see to use Dating."));
         return (own, mine, null);
@@ -522,7 +522,7 @@ public static class ProfileEndpoints
                     .ToListAsync(cancellationToken));
         }
         var bots = await BotModesAsync(db, people.Where(c => c.Profile.Bot).Select(c => c.Profile.AccountId).ToList(), cancellationToken);
-        var facts = await FactsAsync(db, people.Select(c => c.Profile.AccountId).ToList(), selected.Id, today, cancellationToken);
+        var facts = await FactsAsync(db, people.Select(c => c.Profile.AccountId).ToList(), selected.Id, today, cancellationToken, now);
         var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
         var tier = await Moderation.Entitlements.TierAsync(db, viewer, now, cancellationToken);
         // D472 (#682): the viewer's detail criteria, against each candidate's saved answers (published or not), read now.
@@ -665,15 +665,19 @@ public static class ProfileEndpoints
     /// <summary>
     /// Matching facts (D137–D140) for each account in one mode, from application records: age from the private date of
     /// birth, the mode's chips, the chips they excluded in that mode, ID verification, gender and "show me", and the
-    /// home city's coordinates (for the Plus distance filter). Never returned to clients.
+    /// home city's coordinates (for the Plus distance filter). Never returned to clients. D486 (DEFAULT, #718): and whether
+    /// Photo Verified stands at <paramref name="now"/> (the current time when not given).
     /// </summary>
-    public static async Task<Dictionary<Guid, MatchFacts>> FactsAsync(SwoovrDbContext db, List<Guid> accounts, string modeId, DateOnly today, CancellationToken cancellationToken)
+    public static async Task<Dictionary<Guid, MatchFacts>> FactsAsync(SwoovrDbContext db, List<Guid> accounts, string modeId, DateOnly today, CancellationToken cancellationToken,
+        DateTimeOffset? now = null)
     {
+        var at = now ?? DateTimeOffset.UtcNow;
         var profiles = await (from p in db.MemberProfiles
                               where accounts.Contains(p.AccountId)
                               join c in db.GeoCities on p.HomeGeoNameId equals (int?)c.GeoNameId into cities
                               from city in cities.DefaultIfEmpty()
-                              select new { p.AccountId, p.DateOfBirth, p.IdStatus, p.DobCheck, p.NameCheck, p.Bot, Lat = (double?)city.Latitude, Lon = (double?)city.Longitude }).ToListAsync(cancellationToken);
+                              select new { p.AccountId, p.DateOfBirth, p.IdStatus, p.DobCheck, p.NameCheck, p.Bot, p.PhotoStatus, p.PhotoVerifiedUntil,
+                                  Lat = (double?)city.Latitude, Lon = (double?)city.Longitude }).ToListAsync(cancellationToken);
         var chips = (await db.MemberModeIntentions.Where(i => accounts.Contains(i.AccountId) && i.ModeId == modeId).ToListAsync(cancellationToken))
             .GroupBy(i => i.AccountId).ToDictionary(g => g.Key, g => (IReadOnlySet<Guid>)g.Select(i => i.IntentionId).ToHashSet());
         var excluded = (await db.ModeFilters.Where(f => accounts.Contains(f.AccountId) && f.ModeId == modeId).ToListAsync(cancellationToken))
@@ -685,7 +689,9 @@ public static class ProfileEndpoints
             var identity = identities.GetValueOrDefault(p.AccountId);
             return new MatchFacts(p.DateOfBirth is { } dob ? AgePolicy.YearsOn(dob, today) : null, chips.GetValueOrDefault(p.AccountId, none),
                 excluded.GetValueOrDefault(p.AccountId, none), p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None, identity?.GenderId,
-                (IReadOnlyCollection<string>?)identity?.DatingShowMe ?? [], p.Lat, p.Lon, p.Bot);
+                (IReadOnlyCollection<string>?)identity?.DatingShowMe ?? [], p.Lat, p.Lon, p.Bot,
+                // D486: PhotoVerificationPolicy.Current (D469), on the projected columns; keep in step with it.
+                p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil is null || p.PhotoVerifiedUntil > at));
         });
     }
 

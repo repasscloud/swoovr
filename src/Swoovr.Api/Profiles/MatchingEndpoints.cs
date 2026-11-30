@@ -135,6 +135,8 @@ public static class MatchingEndpoints
             (filter.MinAge, filter.MaxAge, filter.RequiredChips, filter.RequiredMatch, filter.ExcludedChips, filter.IdVerifiedOnly, filter.Visitors, filter.MaxDistanceKm,
                 filter.Sort, filter.UpdatedAt) = (candidate.MinAge, candidate.MaxAge, candidate.RequiredChips, match, candidate.ExcludedChips, candidate.IdVerifiedOnly,
                 visitors, candidate.MaxDistanceKm, sort, now);
+            // D486 (DEFAULT, #718): Photo Verified only. Null (a client that predates it) keeps the saved choice.
+            filter.PhotoVerifiedOnly = update.PhotoVerifiedOnly ?? filter.PhotoVerifiedOnly;
             filter.DetailCriteria = DetailFilterPolicy.Serialize(criteria);
             Audit.Record(db, now, id, "account", "filters.updated", "connection-mode", modeId);
             await db.SaveChangesAsync(cancellationToken);
@@ -151,9 +153,9 @@ public static class MatchingEndpoints
         new(i.GenderId, i.GenderDescription, ProfileEndpoints.PronounText(i, labels), i.OrientationId, i.ShowGender, i.ShowOrientation, i.ShowAge, i.DatingShowMe, i.PronounId, i.ShowPronouns);
 
     private static FilterView View(ModeFilter? f, string modeId, PlanTier tier) => f is null
-        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId))
+        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId), false)
         : new(modeId, f.MinAge, f.MaxAge, f.RequiredChips, Wire(f.RequiredMatch), f.ExcludedChips, f.IdVerifiedOnly, Wire(f.Visitors), f.MaxDistanceKm, Wire(f.Sort), tier >= PlanTier.Plus,
-            LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId));
+            LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId), f.PhotoVerifiedOnly);
 
     /// <summary>D472: the saved detail criteria still usable in the filter's mode.</summary>
     internal static List<DetailFilter> Details(ModeFilter f) =>

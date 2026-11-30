@@ -48,6 +48,11 @@ static class MatchingChecks
         Expect(!MatchPolicy.FilterAllows(new ModeFilter { RequiredChips = [C(1)] }, F(), F(), free), "required chip missing");
         Expect(!MatchPolicy.FilterAllows(new ModeFilter { IdVerifiedOnly = true }, F(), F(id: false), free), "ID Verified only");
         Expect(MatchPolicy.FilterAllows(new ModeFilter { IdVerifiedOnly = true }, F(), F(id: true), free), "ID Verified person");
+        // D486 (DEFAULT, #718): Photo Verified only. PhotoVerified is already false for an expired badge (FactsAsync, D469).
+        Expect(!MatchPolicy.FilterAllows(new ModeFilter { PhotoVerifiedOnly = true }, F(), F(), free), "Photo Verified only");
+        Expect(MatchPolicy.FilterAllows(new ModeFilter { PhotoVerifiedOnly = true }, F(), F() with { PhotoVerified = true }, free), "Photo Verified person");
+        Expect(!MatchPolicy.FilterAllows(new ModeFilter { PhotoVerifiedOnly = true }, F(), F(id: true), free), "ID Verified isn't Photo Verified");
+        Expect(MatchPolicy.FilterAllows(new ModeFilter(), F(), F(), free) && !new ModeFilter().PhotoVerifiedOnly, "off by default");
         var adelaide = F(lat: -34.93, lon: 138.6);
         var gawler = F(lat: -34.6, lon: 138.74); // about 39 km away
         Expect(!MatchPolicy.FilterAllows(new ModeFilter { MaxDistanceKm = 20 }, adelaide, gawler, PlanTier.Plus), "Plus distance excludes");

@@ -55,7 +55,7 @@ public enum ExploreSort { Recent, Compatibility }
 
 /// <summary>
 /// One member's filters for one mode (D137, D347). Every tier: age range, required chips (any or all), excluded chips
-/// (reciprocal, D140), ID Verified only, visitor visibility and distance (Free up to 50 km; Plus and Premium up to
+/// (reciprocal, D140), ID Verified only, Photo Verified only (D486), visitor visibility and distance (Free up to 50 km; Plus and Premium up to
 /// 500 km). Plus: compatibility sorting. Height, body
 /// type, lifestyle, education and profession wait for their profile fields; saved searches come later.
 /// </summary>
@@ -69,6 +69,8 @@ public sealed class ModeFilter
     public ChipMatch RequiredMatch { get; set; }
     public List<Guid> ExcludedChips { get; set; } = [];
     public bool IdVerifiedOnly { get; set; }
+    /// <summary>D486 (DEFAULT, #718): only people whose Photo Verified badge is current (<see cref="MatchFacts.PhotoVerified"/>).</summary>
+    public bool PhotoVerifiedOnly { get; set; }
     public VisitorVisibility Visitors { get; set; }
     /// <summary>Distance between home cities, within the market (D347: Free up to 50 km, paid up to 500 km).</summary>
     public int? MaxDistanceKm { get; set; }
@@ -91,8 +93,10 @@ public enum FilterError { None, AgeRange, UnknownChip, TooManyChips, ChipBothWay
 /// </summary>
 /// <param name="Bot">Official bots (Q11) take part only where an admin authorised them; they have no date of birth or gender, so the
 /// Dating "show me" check doesn't apply to them (DEFAULT, D157). Excluded chips still do.</param>
+/// <param name="PhotoVerified">D486 (DEFAULT, #718): Photo Verified stands now (PhotoVerificationPolicy.Current: verified
+/// and before its 12-month end, D469).</param>
 public sealed record MatchFacts(int? Age, IReadOnlySet<Guid> Chips, IReadOnlySet<Guid> Excluded, bool IdVerified, string? GenderId,
-    IReadOnlyCollection<string> ShowMe, double? Latitude, double? Longitude, bool Bot = false);
+    IReadOnlyCollection<string> ShowMe, double? Latitude, double? Longitude, bool Bot = false, bool PhotoVerified = false);
 
 /// <summary>
 /// Discovery matching (D137–D140): reciprocal rules that decide whether two people may find and contact each other in
@@ -157,6 +161,8 @@ public static class MatchPolicy
             if (filter.RequiredMatch == ChipMatch.All ? hits < filter.RequiredChips.Count : hits == 0) return false;
         }
         if (filter.IdVerifiedOnly && !person.IdVerified) return false;
+        // D486 (DEFAULT, #718): an expired or revoked Photo Verified badge doesn't count.
+        if (filter.PhotoVerifiedOnly && !person.PhotoVerified) return false;
         if (filter.MaxDistanceKm is { } km && distanceKnown)
         {
             // #90: compared against the band the filter falls in, never a finer distance; D347: capped at the tier's maximum.
