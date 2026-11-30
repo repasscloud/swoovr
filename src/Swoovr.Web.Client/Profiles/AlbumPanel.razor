@@ -137,25 +137,26 @@
 
 @if (photos is not null && deleting is { } doomedId && photos.Photos.FirstOrDefault(p => p.Id == doomedId) is { } doomed)
 {
-    <div class="ph-overlay" @onclick="() => deleting = null">
+    @* D502: the confirmations share ModalFocus: focus in, Tab kept inside, Escape closes, focus back where it was. *@
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => deleting = null" OnEscape="() => deleting = null">
         <div class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-del" @onclick:stopPropagation="true">
             <div class="ph-dialog-head"><h2 id="ph-del">Delete this photo?</h2><button type="button" class="ph-close" @onclick="() => deleting = null" aria-label="Close">×</button></div>
             <p>@(doomed.AlbumOnly ? "It's removed from this album and your library." : "It's removed from every mode, every album and your library.") This can't be undone.</p>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => deleting = null">Keep</button><button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="() => DeleteAsync(doomed.Id)" data-confirm-delete-photo="@doomed.Id">Delete</button></div>
         </div>
-    </div>
+    </ModalFocus>
 }
 
 @if (album is not null && confirmAlbumDelete)
 {
     var adult = Entries.Count(p => p.AlbumOnly);
-    <div class="ph-overlay" @onclick="() => confirmAlbumDelete = false">
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => confirmAlbumDelete = false" OnEscape="() => confirmAlbumDelete = false">
         <div class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-del-album" @onclick:stopPropagation="true">
             <div class="ph-dialog-head"><h2 id="ph-del-album">Delete @album.Name?</h2><button type="button" class="ph-close" @onclick="() => confirmAlbumDelete = false" aria-label="Close">×</button></div>
             <p>@(adult > 0 ? $"Its library photos stay in your library. Its {adult} adult photo{(adult == 1 ? "" : "s")} will be deleted." : "Its photos stay in your library.") This can't be undone.</p>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => confirmAlbumDelete = false">Keep</button><button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="DeleteAlbumAsync" data-confirm-delete-album>Delete album</button></div>
         </div>
-    </div>
+    </ModalFocus>
 }
 
 @code {

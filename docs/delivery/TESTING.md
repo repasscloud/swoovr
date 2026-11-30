@@ -391,7 +391,7 @@ After the Debug build has completed, select `tests/discovery/mode-race.browser.c
 
 ## Accessibility release gate (D271)
 
-Run `tests/accessibility/pages.browser.cjs,tests/accessibility/interactions.browser.cjs` as an explicit subset of the owned runner after the Debug build completes. The expanded suite tests actual keyboard skip focus, the rendered16 personal scheme/mode combinations,200% CSS text resize, forced-color/reduced-motion media emulation and8 authenticated staff pages. It shares `tests/accessibility/audit.cjs` with the existing floor. No browser builds may overlap. [Release checklist](ACCESSIBILITY-RELEASE-GATE.md) requires actual human screen-reader/device/zoom evidence separately; automation cannot sign those off.
+Run `tests/accessibility/pages.browser.cjs,tests/accessibility/interactions.browser.cjs` as an explicit subset of the owned runner after the Debug build completes. The interactions suite is also in `tests/auth/run-owned.cjs` as `accessibility-interactions` (D502): it adds keyboard checks for the photo, album, picker and correction dialogs and the "report received" Safety group. The expanded suite tests actual keyboard skip focus, the rendered16 personal scheme/mode combinations,200% CSS text resize, forced-color/reduced-motion media emulation and8 authenticated staff pages. It shares `tests/accessibility/audit.cjs` with the existing floor. No browser builds may overlap. [Release checklist](ACCESSIBILITY-RELEASE-GATE.md) requires actual human screen-reader/device/zoom evidence separately; automation cannot sign those off.
 
 ## Beta scorecard (D272)
 

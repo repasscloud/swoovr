@@ -2016,3 +2016,21 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Bugs found:** none. Noted, not changed: the permissions route answers 401 rather than 503 when accounts are unavailable.
 - **Evidence:** the checks fail when the MFA elevation middleware is removed from the host (mutation check). `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0 (1197 persistence cases, including these 59). The image-moderation tests were skipped (no local `.venv`).
 - **Gaps:** token validation (Keycloak JWT) is not part of these checks; it has its own checks. Rate limiting and the sensitive access middleware are not in the in-process host.
+
+## D502 Accessible photo and correction dialogs; report received under Safety — 1 December 2026
+
+- **Change:**
+  - One shared focus behaviour (`ModalFocus` + `dialog-focus.js`) for MemberDialog, the photo picker, photo viewer, photo and album delete confirmations, New private album, and the date-of-birth and name correction prompts.
+  - The prompts can't be dismissed (D166, D429).
+  - `reportReceived` is labelled Safety.
+  - The desktop filter sheet's `inset`/`top` order is fixed so it stays sticky.
+  - The policy pages' support button wraps at 200% text on 320px.
+- **Evidence:**
+  - `tests/Swoovr.Checks/DialogFocusChecks.cs`: every member-web overlay goes through ModalFocus, the prompts have no Escape, backdrop close or later, the Safety label, and the CSS order.
+  - `accessibility-interactions` (owned runner, Release): PASS, 89 checks. This includes focus in, Tab and Shift+Tab kept inside, Escape and focus return for six photo/album dialogs, the prompts not escaping, and "report received" shown as "Safety ·".
+  - Owned regressions: `person-profile` PASS (188), `chat-albums` PASS (169), `report-dialog` PASS (31).
+  - Sticky sheet probe in Edge at 1280px with the repo's `app.css`: before the fix the sheet scrolled away (top -1170px after a 1200px scroll); after it, it stays at 88px.
+- **Gaps:**
+  - The pre-existing staff sign-in in `interactions.browser.cjs` predated staff one-time codes. It now enters the code as the moderation-pages suite does.
+  - `name-check` fails at its API step "ID Verified stays" (line 62, before any UI). This is unrelated to this change and is reported for follow-up.
+  - No human screen-reader pass.

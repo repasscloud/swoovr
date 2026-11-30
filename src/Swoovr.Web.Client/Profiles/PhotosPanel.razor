@@ -202,22 +202,23 @@
 
 @if (photos is not null && dialog == Dialog.Delete && Photo(deleteId) is { } doomed)
 {
-    <div class="ph-overlay" @onclick="() => dialog = null">
+    @* D502: the confirmations share ModalFocus: focus in, Tab kept inside, Escape closes, focus back where it was. *@
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => dialog = null" OnEscape="() => dialog = null">
         <div class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-delete-title" @onclick:stopPropagation="true">
             <div class="ph-dialog-head"><h2 id="ph-delete-title">Delete this photo?</h2><button type="button" class="ph-close" @onclick="() => dialog = null" aria-label="Close">×</button></div>
             <div class="ph-row"><span class="ph-item-thumb"><PhotoShot Photo="doomed" Alt="" /></span>
                 <p>@(UsedIn(doomed) is { Length: > 0 } used ? $"It's removed from {used} and your library." : "It's removed from your library.") This can't be undone.</p></div>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => dialog = null">Keep</button><button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="() => DeleteAsync(doomed.Id)" data-confirm-delete-photo="@doomed.Id">Delete</button></div>
         </div>
-    </div>
+    </ModalFocus>
 }
 
 @if (photos is not null && dialog == Dialog.NewAlbum)
 {
-    <div class="ph-overlay" @onclick="() => dialog = null">
+    <ModalFocus Class="ph-overlay" OnBackdrop="() => dialog = null" OnEscape="() => dialog = null">
         <form class="ph-dialog" role="dialog" aria-modal="true" aria-labelledby="ph-album-title" @onclick:stopPropagation="true" @onsubmit="CreateAlbumAsync" data-new-album-form>
             <div class="ph-dialog-head"><h2 id="ph-album-title">New private album</h2><button type="button" class="ph-close" @onclick="() => dialog = null" aria-label="Close">×</button></div>
-            <div class="field"><label for="album-name">Name</label><input id="album-name" maxlength="40" required placeholder="For example: Weekend away" @bind="newAlbumName" data-album-name /></div>
+            <div class="field"><label for="album-name">Name</label><input id="album-name" maxlength="40" required data-dialog-initial placeholder="For example: Weekend away" @bind="newAlbumName" data-album-name /></div>
             <fieldset><legend>Share in modes</legend>
                 @foreach (var mode in modes)
                 {
@@ -227,7 +228,7 @@
             <p class="field-help">You have @(photos.MaxAlbums - Albums.Count) of @photos.MaxAlbums albums left. Each holds up to @photos.MaxAlbumPhotos photos.</p>
             <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="() => dialog = null">Cancel</button><button type="submit" class="button" disabled="@busy" data-create-album>Create album</button></div>
         </form>
-    </div>
+    </ModalFocus>
 }
 
 @code {
