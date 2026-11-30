@@ -2393,6 +2393,8 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 
 **CONFIRMED** (owner, 1 December 2026, in session: take the quality work). Every `*.browser.cjs` suite is listed in a single registry that all the owned runners read, and `check.sh` fails when a suite isn't registered. `check.sh` runs the NuGet vulnerability audit again, and it prints a visible notice when it skips the image-moderation tests. GitHub Actions workflows are unchanged (AGENTS.md).
 
+- **DEFAULT (builder), check script:** restore audits all packages, direct and transitive (`NuGetAuditMode=all`), at `NuGetAuditLevel=moderate`. NU1902–NU1904 fail the gate. If the vulnerability data can't be fetched (NU1900, or NU1905 when a source has none), `check.sh` prints `WARN: NuGet audit could not run (offline)` and goes on. Without `services/image-moderation/.venv`, it prints `SKIPPED: image-moderation tests (no venv)` with the README's setup command. `SWOOVR_REQUIRE_IMAGE_MODERATION=1` makes that skip a failure. Both notices are repeated in a summary at exit, pass or fail. The first audited run (1 December 2026) found no vulnerable packages.
+
 ### D502 — Accessible photo and correction dialogs, and "report received" under Safety (1 December 2026)
 
 **CONFIRMED** (owner, 1 December 2026, in session: take the accessibility work). The photo, album and picker overlays and the date-of-birth and name correction prompts move focus in when they open. They also keep focus inside, close with Escape where closing is allowed, and return focus to where it was. A correction prompt that the member must answer (D166) still can't be skipped. The "report received" notification (D487) is grouped under Safety in the notification centre, not under Your account.
