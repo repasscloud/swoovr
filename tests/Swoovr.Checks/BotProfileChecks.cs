@@ -4,6 +4,7 @@ using Swoovr.Infrastructure.Identity;
 
 /// <summary>
 /// D483 (#683): a bot profile created in Admin can never sign in, and its identity-provider calls never reach Keycloak.
+/// D494 (issue 735): the welcome message's format and when it is posted.
 /// Pure logic only; the routes are exercised by the owned browser suites.
 /// </summary>
 static class BotProfileChecks
@@ -36,11 +37,32 @@ static class BotProfileChecks
         Check("unknown mode", Check2("Swoovr guide", ["romance"]) == BotProfileError.UnknownMode);
         Check("unknown market", Check2("Swoovr guide", null, ["atlantis"]) == BotProfileError.UnknownMarket);
 
+        // D494 (issue 735): the welcome message, staff-written fixed text in the normal message format.
+        Check("no welcome", BotProfiles.CheckWelcome(null) == BotProfileError.None && BotProfiles.CleanWelcome(null) is null);
+        Check("blank welcome clears it", BotProfiles.CheckWelcome("  \n ") == BotProfileError.None && BotProfiles.CleanWelcome("  \n ") is null);
+        Check("welcome trimmed", BotProfiles.CleanWelcome("  Hello from the Swoovr guide.\n") == "Hello from the Swoovr guide.");
+        Check("welcome up to 1,000 characters", BotProfiles.WelcomeMax == 1000 && BotProfiles.CheckWelcome(" " + new string('a', 1000) + " ") == BotProfileError.None);
+        Check("welcome too long", BotProfiles.CheckWelcome(new string('a', 1001)) == BotProfileError.WelcomeTooLong);
+        Check("welcome keeps new lines and tabs", BotProfiles.CheckWelcome("Hi!\n\tWelcome to Swoovr.") == BotProfileError.None);
+        Check("welcome control characters", BotProfiles.CheckWelcome("Hi\u0007there") == BotProfileError.WelcomeControlCharacters);
+        Check("create checks the welcome", Check2("Swoovr guide") == BotProfileError.None
+            && BotProfiles.Check("Swoovr guide", null, null, modes, markets, new string('a', 1001)) == BotProfileError.WelcomeTooLong);
+        Check("welcome posted into a new chat", BotProfiles.WelcomeFor(" Hello ", conversationOpen: false) == "Hello");
+        Check("no welcome into a chat already open", BotProfiles.WelcomeFor("Hello", conversationOpen: true) is null);
+        Check("no welcome text, nothing posted", BotProfiles.WelcomeFor(null, false) is null && BotProfiles.WelcomeFor("   ", false) is null);
+        Check("an invalid stored welcome is never posted", BotProfiles.WelcomeFor("Hi\u0007", false) is null);
+        // D108 and D124 are unchanged: a bot never sends a request or writes first through the send route.
+        Check("a bot still can't send requests", ConnectionRequestPolicy.CanSend(new RequestFacts(SenderIsBot: true, SameAccount: false, Separated: false,
+            RecipientShownToSender: true, Connected: false, Pending: false, DeclinedAt: null, SentInWindow: 0, DisconnectedBySenderOf: null), DateTimeOffset.UtcNow) == RequestRefusal.SenderIsBot);
+        Check("a bot still only replies", MessagingPolicy.CanSend(new SendFacts(SenderIsBot: true, Connected: true, RecipientParticipates: true, OtherHasWritten: false,
+            TravellerBeforeArrival: false, SentLastMinute: 0), "Hello") == SendRefusal.BotMayOnlyReply);
+
         // Every bot change is an /api/admin write, so MFA verification applies; the list is a read.
         Check("create needs MFA verification", Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("POST", "/api/admin/bots"));
         Check("list needs none", !Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("GET", "/api/admin/bots"));
         Check("bot state read needs none", !Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("GET", "/api/admin/accounts/{id:guid}/bot"));
-        foreach (var route in new[] { "/api/admin/accounts/{id:guid}/bot", "/api/admin/accounts/{id:guid}/bot-modes", "/api/admin/accounts/{id:guid}/bot-markets" })
+        foreach (var route in new[] { "/api/admin/accounts/{id:guid}/bot", "/api/admin/accounts/{id:guid}/bot-modes", "/api/admin/accounts/{id:guid}/bot-markets",
+            "/api/admin/accounts/{id:guid}/bot-welcome" })
             Check($"{route} change needs MFA verification", Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("PUT", route));
 
         // Deleting, signing out or reading sign-ins for a bot profile never calls Keycloak (there is no user to find).

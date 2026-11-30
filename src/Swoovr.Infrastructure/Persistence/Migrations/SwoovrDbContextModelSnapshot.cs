@@ -5341,6 +5341,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("bot");
 
+                    b.Property<string>("BotWelcome")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("bot_welcome");
+
                     b.Property<bool>("CanRequestIdVerification")
                         .HasColumnType("boolean")
                         .HasColumnName("can_request_id_verification");

@@ -403,11 +403,16 @@ public sealed record BotModesView(IReadOnlyList<string> Modes);
 /// <summary>
 /// D483 (#683): Admin → Bots. SignIn is false for a bot profile created in Admin, which has no sign-in credentials and never
 /// will; true for a member account an Admin reclassified as a bot. Modes and Markets are where it may be listed.
+/// D494 (issue 735): Welcome is the fixed first message it posts when it accepts a member's request into a new chat (null: none).
 /// </summary>
 public sealed record BotProfileView(Guid Id, string? DisplayName, string Status, bool SignIn, IReadOnlyList<string> Modes, IReadOnlyList<string> Markets,
-    DateTimeOffset CreatedAt);
-/// <summary>D483: "Create bot profile": a display name (up to 40 characters) and the modes and markets (`*` every open market) it is listed in.</summary>
-public sealed record BotProfileRequest(string? DisplayName, IReadOnlyList<string>? Modes, IReadOnlyList<string>? Markets);
+    DateTimeOffset CreatedAt, string? Welcome = null);
+/// <summary>D483: "Create bot profile": a display name (up to 40 characters) and the modes and markets (`*` every open market) it is listed in.
+/// D494 (issue 735): an optional welcome message, up to 1,000 characters.</summary>
+public sealed record BotProfileRequest(string? DisplayName, IReadOnlyList<string>? Modes, IReadOnlyList<string>? Markets, string? Welcome = null);
+/// <summary>D494 (issue 735): set (up to 1,000 characters) or clear (blank or null) a bot's welcome message. Only new chats get the change.</summary>
+public sealed record BotWelcomeRequest(string? Welcome);
+public sealed record BotWelcomeView(string? Welcome);
 /// <summary>D483: the account page's Bot section.</summary>
 public sealed record BotStateView(bool Bot, bool SignIn, IReadOnlyList<string> Modes, IReadOnlyList<string> Markets);
 public sealed record StaffAffiliationRequest(bool Active, string? ReasonCode = null);

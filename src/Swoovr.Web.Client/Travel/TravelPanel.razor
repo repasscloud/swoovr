@@ -233,7 +233,9 @@
     {
         busy = true;
         var result = await Members.SendRequestAsync(person.Id, visitorMode, person.Visiting.TripId);
-        (visitorStatus, visitorMessage) = result.Ok ? ("sent", $"Request sent to {person.DisplayName}.") : (result.Code ?? "failed", result.Code switch
+        // D494 (issue 735): an official bot accepts at once.
+        (visitorStatus, visitorMessage) = result.Ok && result.Value?.Status == "accepted" ? ("accept", $"You're connected with {person.DisplayName}.")
+            : result.Ok ? ("sent", $"Request sent to {person.DisplayName}.") : (result.Code ?? "failed", result.Code switch
         {
             ProblemCodes.RequestPending => "There's already a request between you in this mode.",
             ProblemCodes.AlreadyConnected => "You're already connected in this mode.",

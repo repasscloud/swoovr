@@ -171,6 +171,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<BotMarketsView>(HttpMethod.Get, $"api/admin/accounts/{id}/bot-markets", null, cancellationToken);
     public Task<ApiResult<BotMarketsView>> SetBotMarketsAsync(Guid id, IReadOnlyList<string> markets, CancellationToken cancellationToken = default) =>
         SendAsync<BotMarketsView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-markets", new BotMarketsRequest(markets), cancellationToken);
+    // D494 (issue 735): set or clear (blank) a bot's welcome message.
+    public Task<ApiResult<BotWelcomeView>> SetBotWelcomeAsync(Guid id, string? welcome, CancellationToken cancellationToken = default) =>
+        SendAsync<BotWelcomeView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-welcome", new BotWelcomeRequest(welcome), cancellationToken);
     /// <summary>The market registry (D125, D146), for choosing a bot's markets. Admin only.</summary>
     public Task<ApiResult<List<MarketAdminView>>> MarketsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<MarketAdminView>>(HttpMethod.Get, "api/admin/markets", null, cancellationToken);
