@@ -10,7 +10,7 @@ using Swoovr.Infrastructure.Persistence;
 /// </summary>
 static class PersistenceChecks
 {
-    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false)
+    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false)
     {
         var admin = Environment.GetEnvironmentVariable("SWOOVR_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(admin))
@@ -30,6 +30,7 @@ static class PersistenceChecks
         {
             var connection = new NpgsqlConnectionStringBuilder(admin) { Database = name, Pooling = false }.ConnectionString;
             DbContextOptions<SwoovrDbContext> options = new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
+            if(routesOnly) { await UncoveredRoutePersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped API route PostgreSQL checks (owned disposable database).");return; }
             if(staffOnly) { await StaffManagementPersistenceChecks.Run(options,Check); await MfaPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped staff management PostgreSQL checks.");return; }
             if(ticketingOnly)
             {
@@ -139,8 +140,10 @@ static class PersistenceChecks
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);
+            await UncoveredRoutePersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
+            await FreshnessGatePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);
             await Travel(options, Check);
             await Messaging(options, Check);
@@ -152,6 +155,7 @@ static class PersistenceChecks
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);
             await EmailRetirementPersistenceChecks.Run(options, Check);
+            await EmailChangeSessionPersistenceChecks.Run(options, Check);
             await OperationalRetentionChecks.Run(options, Check);
             await MeetingSafetyPersistenceChecks.Run(options, Check);
             await ContentRemovalPersistenceChecks.Run(options, Check);

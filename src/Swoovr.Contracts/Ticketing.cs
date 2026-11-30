@@ -51,7 +51,8 @@ public sealed record TicketDiagnostics(string Provider,long Mappings,long Uncert
     /// <summary>D337: helpdesk retention.</summary>
     public TicketRetentionStatus? Retention { get; init; }
 }
-public sealed record TicketScanStatus(string Scanner,bool Healthy,long Waiting,long Retrying,long Blocked,long Released);
+/// <param name="FreshnessGate">D497: the 96-hour signature freshness gate, `off`, `armed` or `holding`.</param>
+public sealed record TicketScanStatus(string Scanner,bool Healthy,long Waiting,long Retrying,long Blocked,long Released,string FreshnessGate="off");
 public sealed record TicketRetentionStatus(bool Configured,long Tracked,long Open,long Held,long Failed,long Disposed,long RetirementsWaiting);
 /// <summary>Staff permission mirroring into the helpdesk. UnmanagedAgents counts helpdesk agents Swoovr doesn't control (null if not checked).</summary>
 public sealed record TicketStaffSyncStatus(bool Configured,long Mirrored,long WebSignIn,long Failed,DateTimeOffset? LastSyncedAt,DateTimeOffset? LastVerifiedAt,long? UnmanagedAgents);

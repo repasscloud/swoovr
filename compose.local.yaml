@@ -131,8 +131,10 @@ services:
       # D336: support attachments are scanned by the local ClamAV, exactly as hosted (D321: localhost matches UAT).
       Attachments__Scanning__ClamAv__Host: 127.0.0.1
       Attachments__Scanning__ClamAv__Port: "3310"
-      # D467 (#376): when freshclam last checked for signatures, written by the clamav service. Observe-only.
+      # D467 (#376): when freshclam last checked for signatures, written by the clamav service.
       Attachments__Scanning__FreshnessMarkerPath: /var/lib/swoovr-freshness/.swoovr-last-check
+      # D497 (#376): the 96-hour fail-closed gate. Off, as in UAT, until the owner switches it on (D321: localhost matches UAT).
+      Scanning__FreshnessGate__Enabled: "false"
     volumes:
       - api-data:/app/.local
       - clamav-freshness:/var/lib/swoovr-freshness:ro

@@ -17,11 +17,12 @@ public sealed class ImageProcessingHealth(IServiceScopeFactory scopes, TimeProvi
     private readonly SemaphoreSlim gate = new(1, 1);
     private (DateTimeOffset At, bool? Screening, bool Malware)? cached;
 
-    /// <summary>D467: the scanner's signature freshness (observe-only; never changes the processing state).</summary>
+    /// <summary>D467: the scanner's signature freshness, with the D497 gate. Only a holding gate changes the processing state.</summary>
     public SignatureFreshness? Signatures()
     {
         using var scope = scopes.CreateScope();
-        return scope.ServiceProvider.GetService<Swoovr.Api.Ticketing.ScannerFreshnessMonitor>()?.Read();
+        return scope.ServiceProvider.GetService<Swoovr.Api.Ticketing.ScannerFreshnessGate>()?.Read()
+            ?? scope.ServiceProvider.GetService<Swoovr.Api.Ticketing.ScannerFreshnessMonitor>()?.Read();
     }
 
     /// <summary>How long clamd may take to answer PING before it counts as unavailable.</summary>
@@ -80,10 +81,12 @@ public static class ImageProcessingStatusEndpoints
         var passed = await screened.CountAsync(i => i.Status == MediaStatus.Passed && i.ReviewedAt == null, cancellationToken);
         var review = await screened.CountAsync(i => i.Status == MediaStatus.Uncertain || i.ReviewedAt != null, cancellationToken);
         int? blocked = admin ? await screened.CountAsync(i => i.Status == MediaStatus.Blocked, cancellationToken) : null;
-        var state = screening == false || !malware ? "unavailable" : stalled > 0 || overHour > 0 ? "degraded" : "healthy";
+        var signatures = health.Signatures();
+        // D497: a holding freshness gate refuses new photo uploads, so processing is unavailable even though both services answer.
+        var state = screening == false || !malware || signatures is { Gate: "holding" } ? "unavailable" : stalled > 0 || overHour > 0 ? "degraded" : "healthy";
         return new ImageProcessingStatus(state, screening, malware, total, overHour, stalled, oldest,
             rows.OrderByDescending(r => r.Count).ThenBy(r => r.Code, StringComparer.Ordinal).Select(r => new ImageProcessingReason(r.Code, r.Count, r.Stalled)).ToList(),
-            passed, review, blocked, since, now, Math.Max(0, paused), health.Signatures());
+            passed, review, blocked, since, now, Math.Max(0, paused), signatures);
     }
 
     public static void Map(WebApplication app)

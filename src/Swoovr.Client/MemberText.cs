@@ -80,10 +80,30 @@ public static class MemberText
     /// <summary>D325 (Q132 B): what a restriction limits, in the member's words.</summary>
     public static string RestrictionNotice(IReadOnlyList<string>? limits, DateTimeOffset? until)
     {
-        var names = (limits ?? []).Select(l => l switch { "discovery" => "showing you in Explore", "requests" => "sending new requests", "messages" => "sending messages", "photos" => "adding photos", _ => null }).OfType<string>().ToList();
+        var names = (limits ?? []).Select(PausedFeature).OfType<string>().ToList();
         var what = names.Count switch { 0 => "some features", 1 => names[0], _ => string.Join(", ", names[..^1]) + " and " + names[^1] };
         return $"Your account is restricted{(until is { } u ? $" until {u:d MMMM yyyy}" : "")}: {what} {(names.Count == 1 ? "is" : "are")} paused. Everything else works as usual. You can appeal within 30 days.";
     }
+
+    /// <summary>D325: a restriction's wire code (as in <c>restrictionLimits</c> and a 403's <c>limit</c>) in the member's words; null when unknown.</summary>
+    private static string? PausedFeature(string? limit) => limit switch
+    {
+        "discovery" => "showing you in Explore", "requests" => "sending new requests", "messages" => "sending messages", "photos" => "adding photos", _ => null,
+    };
+
+    /// <summary>
+    /// D495 (#197): what a <c>403 restricted</c> answer says, in the same words as <see cref="RestrictionNotice"/>: the paused
+    /// feature and the end date. A missing or unknown feature, or no end date, still reads as a whole sentence.
+    /// </summary>
+    public static string RestrictedFeature(string? limit, DateTimeOffset? until)
+    {
+        var what = PausedFeature(limit) is { } name ? char.ToUpperInvariant(name[0]) + name[1..] : "This";
+        return until is { } u ? $"{what} is paused until {u:d MMMM yyyy}." : $"{what} is paused while your account is restricted.";
+    }
+
+    /// <summary>D495: where a restricted member reads why and appeals, and the link's words (as on the account page).</summary>
+    public const string NoticesPath = "/me/notices";
+    public const string NoticesLink = "Read the notice";
 
     /// <summary>#190 §10 (D323): a staff sign-in lock. No internal reason is ever shown.</summary>
     public const string LockedBody = "Access to this account is paused while we look into it. Contact support at swoovr.com/support and quote your reference.";
@@ -100,8 +120,10 @@ public static class MemberText
     };
 
     /// <summary>Why a request wasn't sent (D112, D125).</summary>
-    public static string RequestProblem(string? code) => code switch
+    public static string RequestProblem(string? code, RestrictedFeatureProblem? restriction = null) => code switch
     {
+        // D495 (#197): only a requests restriction refuses a request, so that's the fallback when the API didn't say.
+        ProblemCodes.Restricted => RestrictedFeature(restriction?.Limit ?? "requests", restriction?.Until),
         ProblemCodes.RequestPending => "There's already a request between you in this mode.",
         ProblemCodes.AlreadyConnected => "You're already connected in this mode.",
         ProblemCodes.TooManyRequests => "You've sent a lot of requests today. Try again later.",

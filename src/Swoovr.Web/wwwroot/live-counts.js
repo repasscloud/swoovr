@@ -16,4 +16,21 @@
       current = null;
     },
   };
+  // D495 (issue 197): the restriction banner reads the account state again when the member comes back to the tab.
+  // One banner per page; a banner that's gone only unwatches itself (by id), never the one that replaced it.
+  let account = null, accountId = null;
+  function accountVisible() {
+    if (document.visibilityState === 'visible' && account) account.invokeMethodAsync('Visible').catch(() => {});
+  }
+  window.SwoovrAccountState = {
+    watch(banner, id) {
+      if (!account) document.addEventListener('visibilitychange', accountVisible);
+      account = banner; accountId = id;
+    },
+    unwatch(id) {
+      if (id !== accountId) return;
+      document.removeEventListener('visibilitychange', accountVisible);
+      account = null; accountId = null;
+    },
+  };
 })();

@@ -196,6 +196,6 @@ All of these are outside this repository and irreversible. Nothing here deletes 
 - Anything on the UAT host or GitHub Actions.
 
 **Still OPEN:**
-- Scanner freshness alerting (#376, D379's 24-hour alert and 96-hour fail-closed).
+- Switching on the 96-hour fail-closed gate (#376). D467 built the 24-hour alert; D497 built the gate switched off (`Scanning:FreshnessGate:Enabled`). When it's on and holding, photo uploads are refused as "can't be checked right now" (the upload malware scan is the same ClamAV); see `docs/delivery/zammad/OPERATIONS.md`.
 - The NudeNet licence question (Q174).
 - Production's deployment design.

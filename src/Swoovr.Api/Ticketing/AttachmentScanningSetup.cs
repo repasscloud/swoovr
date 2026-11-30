@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Swoovr.Domain;
 using Swoovr.Infrastructure.Persistence;
 using Swoovr.Infrastructure.Scanning;
@@ -26,11 +27,16 @@ public static class AttachmentScanningSetup
             var maximum = configuration.GetValue("Attachments:Scanning:ClamAv:MaxStreamBytes", 160L * 1024 * 1024);
             if (port is < 1 or > 65535 || seconds is < 5 or > 900 || maximum < Swoovr.Contracts.SupportAttachmentPolicy.MaxVideoBytes)
                 throw new InvalidOperationException("Invalid Attachments:Scanning:ClamAv settings (the stream limit must cover the largest allowed file).");
-            services.AddSingleton<IAttachmentMalwareScanner>(new ClamAvScanner(new(host, port, TimeSpan.FromSeconds(seconds), maximum)));
-            // D467 (#376): the 24-hour signature freshness alert, observe-only.
+            var clamAv = new ClamAvScanner(new(host, port, TimeSpan.FromSeconds(seconds), maximum));
+            // D497 (#376): every scan passes the 96-hour freshness gate (`Scanning:FreshnessGate:Enabled`, default off).
+            services.AddSingleton(provider => Gate(provider, configuration, clamAv));
+            services.AddSingleton<IAttachmentMalwareScanner>(provider => new FreshnessGatedScanner(clamAv, provider.GetRequiredService<ScannerFreshnessGate>()));
+            // D467 (#376): the 24-hour signature freshness alert (always reported, whether or not the gate is on).
             if (configuration.GetValue("Attachments:Scanning:FreshnessWatch", true)) services.AddHostedService<ScannerFreshnessWatch>();
         }
         else services.AddSingleton<IAttachmentMalwareScanner, UnconfiguredAttachmentScanner>();
+        // No ClamAV (Development's disabled scanner, or unconfigured and failing closed anyway): the gate is off.
+        services.TryAddSingleton(provider => Gate(provider, configuration, null));
         services.AddSingleton<SupportAttachmentSignal>();
         services.AddSingleton<ScannerFreshnessMonitor>();
         if (persistence)
@@ -41,11 +47,16 @@ public static class AttachmentScanningSetup
         return services;
     }
 
+    private static ScannerFreshnessGate Gate(IServiceProvider provider, IConfiguration configuration, IAttachmentMalwareScanner? scanner) =>
+        new(configuration, provider.GetRequiredService<ScannerFreshnessMonitor>(), provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<ScannerFreshnessGate>>(), scanner);
+
     /// <summary>
     /// For monitoring and alerts: 200 when the scanner answers, else 503. Readiness doesn't depend on it. `signatures` is
-    /// the D467 freshness reading (fresh, stale, expired or unknown); it is reported only and never changes the status code.
+    /// the D467 freshness reading (fresh, stale, expired or unknown) with the D497 gate (`off`, `armed`, `holding`). Only a
+    /// holding gate changes the status code: 503 with status `holding`, because uploads that need the scanner then wait.
     /// </summary>
-    public static void Map(WebApplication app) => app.MapGet("/health/attachments", async (HttpContext context, IAttachmentMalwareScanner scanner, ScannerFreshnessMonitor freshness, IServiceProvider services) =>
+    public static void Map(WebApplication app) => app.MapGet("/health/attachments", async (HttpContext context, IAttachmentMalwareScanner scanner, ScannerFreshnessGate freshness, IServiceProvider services) =>
     {
         context.Response.Headers.CacheControl = "no-store";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
@@ -55,6 +66,8 @@ public static class AttachmentScanningSetup
         if (services.GetService<SwoovrDbContext>() is { } db)
             try { waiting = await db.Set<SupportAttachmentHold>().LongCountAsync(h => h.ReleasedAt == null && (h.State == AttachmentScanState.Pending || h.State == AttachmentScanState.Scanning || h.State == AttachmentScanState.Failed), timeout.Token); }
             catch (Exception e) when (e is System.Data.Common.DbException or InvalidOperationException or OperationCanceledException) { }
-        return Results.Json(new { status = healthy ? "healthy" : "unhealthy", scanner = scanner.Name, waiting, signatures = freshness.Read() }, statusCode: healthy ? 200 : 503);
+        var signatures = freshness.Read();
+        var status = !healthy ? "unhealthy" : signatures.Gate == "holding" ? "holding" : "healthy";
+        return Results.Json(new { status, scanner = scanner.Name, waiting, signatures }, statusCode: status == "healthy" ? 200 : 503);
     });
 }
