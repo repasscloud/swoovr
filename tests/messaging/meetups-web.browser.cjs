@@ -205,6 +205,15 @@ const ADELAIDE = 2078025;
     await page.goto(web + `/me/meeting-safety?meetup=${crypto.randomUUID()}`);
     await page.waitForSelector('[data-meeting-prefilled=none]');
     assert.equal(await page.inputValue('#meeting-place'), '', 'no place without a meet-up'); pass();
+    // PR 730 review: an accepted meet-up beyond the 30-day safety window fills nothing in and says to come back nearer the day.
+    const farId = crypto.randomUUID(), farMsg = crypto.randomUUID();
+    await sql(`WITH src AS (SELECT conversation_id, mode_id, proposer_account_id p, recipient_account_id r FROM meetups WHERE id = '${webId}'),
+      msg AS (INSERT INTO messages (id, conversation_id, sender_account_id, kind, body, sent_at, meetup_id) SELECT '${farMsg}', conversation_id, p, 'Meetup', '', now() - interval '1 day', '${farId}' FROM src RETURNING id)
+      INSERT INTO meetups (id, conversation_id, message_id, mode_id, proposer_account_id, recipient_account_id, category, venue, starts_at, duration_minutes, status, created_at)
+      SELECT '${farId}', conversation_id, '${farMsg}', mode_id, p, r, 'coffee', 'Fictional Far Cafe', now() + interval '40 days', 60, 'Accepted', now() - interval '1 day' FROM src`);
+    await page.goto(web + `/me/meeting-safety?meetup=${farId}`);
+    assert.match(await page.locator('[data-meeting-prefilled=too-far]').innerText(), /more than 30 days away\. Come back closer to the day/); pass();
+    assert.equal(await page.inputValue('#meeting-place'), '', 'nothing filled in for a far meet-up'); pass();
     await page.goto(web + '/me/meetups');
     await page.waitForSelector('[data-meetups=ready]');
     assert.equal(await page.locator(`[data-meetups-section=upcoming] [data-meetups-row="${webId}"]`).count(), 1); pass();

@@ -110,10 +110,13 @@ public static class MeetingSafetyPolicy
         "sms" when value.StartsWith('+')&&value.Length is>=9 and<=16&&value[1]!='0'&&value[1..].All(char.IsAsciiDigit)=>value,
         _=>null
     };
+    /// <summary>A session starts at most this many days ahead (also used by D488's meet-up prefill).</summary>
+    public const int StartDaysAhead=30;
+    public static bool StartsInWindow(DateTimeOffset start,DateTimeOffset now)=>start>=now.AddDays(-1)&&start<=now.AddDays(StartDaysAhead);
     public static bool ValidWindow(DateTimeOffset start,DateTimeOffset end,string zone,DateTimeOffset now)
     {
         if(string.IsNullOrWhiteSpace(zone))return false;
-        if(start.Offset!=TimeSpan.Zero||end.Offset!=TimeSpan.Zero||start<now.AddDays(-1)||start>now.AddDays(30)||end<=start||end<=now||end>start.AddDays(30))return false;
+        if(start.Offset!=TimeSpan.Zero||end.Offset!=TimeSpan.Zero||!StartsInWindow(start,now)||end<=start||end<=now||end>start.AddDays(30))return false;
         try{_ = TimeZoneInfo.FindSystemTimeZoneById(zone);return true;}catch(TimeZoneNotFoundException){return false;}catch(InvalidTimeZoneException){return false;}
     }
     public static DateTimeOffset TokenExpiry(MeetingSafetySession session,DateTimeOffset created)

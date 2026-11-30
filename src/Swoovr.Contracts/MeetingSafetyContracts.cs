@@ -12,3 +12,6 @@ public sealed record MeetingSafetyTokenRequest(string Token,string? Grant=null);
 public sealed record MeetingSafetyConsentRequest(string Token,string Action);
 public sealed record MeetingSafetyConsentView(bool Available,string Status);
 public sealed record SharedMeetingSafetyView(string PreferredFirstName,DateTimeOffset StartsAt,DateTimeOffset FinalCheckInAt,DateTimeOffset? NextCheckInAt,string TimeZoneId,string? VenueOrArea,string Status,DateTimeOffset UpdatedAt,DateTimeOffset LinkExpiresAt,string StartDisplay,string DeadlineDisplay);
+/// <summary>The scheduling limit shared by clients: a session can start at most this many days ahead
+/// (MeetingSafetyPolicy.StartDaysAhead in the domain; a check keeps the two equal).</summary>
+public static class MeetingSafetyLimits{public const int StartDaysAhead=30;}

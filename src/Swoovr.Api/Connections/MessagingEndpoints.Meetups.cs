@@ -39,7 +39,10 @@ public static partial class MessagingEndpoints
     /// <summary>
     /// D488 (DEFAULT, issue 711): one accepted, upcoming meet-up for the member's own I'm meeting someone form (its time,
     /// length and place fill the new session). Only a member of it, in a chat they still list, gets it; anything else is
-    /// 404. No other participant's name, and not the note: the form needs neither.
+    /// 404. No other participant's name, and not the note: the form needs neither. PR 730 review: one further ahead than a
+    /// safety session may start (<see cref="MeetingSafetyPolicy.StartDaysAhead"/> days; <see cref="MeetupPolicy.SafetyWindowOpen"/>)
+    /// is still returned so the form can say "come back closer to the day"; the client fills nothing in for it, and the
+    /// session API refuses such a start on its own (MeetingSafetyPolicy.ValidWindow, same constant).
     /// </summary>
     private static async Task<IResult> OneForSafetyAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken)
     {

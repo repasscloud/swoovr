@@ -26,11 +26,24 @@ public static class MeetingSafetyText
     /// form's usual two hours; a place staff removed is left blank. Null (keep the usual defaults) for anything else.</summary>
     public static MeetupPrefill? Prefill(MeetupView? meetup,string zone,DateTimeOffset now)
     {
-        if(meetup is not{State:"accepted"}||meetup.StartsAt<=now)return null;
+        if(meetup is not{State:"accepted"}||meetup.StartsAt<=now||TooFarAhead(meetup,now))return null;
         TimeZoneInfo target;try{target=TimeZoneInfo.FindSystemTimeZoneById(zone);}catch(TimeZoneNotFoundException){return null;}catch(InvalidTimeZoneException){return null;}
         string Local(DateTimeOffset value)=>TimeZoneInfo.ConvertTime(value,target).ToString("yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);
         var place=meetup.Venue==RemovedVenue?"":meetup.Venue.Length>PlaceMax?meetup.Venue[..PlaceMax]:meetup.Venue;
-        return new(Local(meetup.StartsAt),Local(meetup.StartsAt.AddMinutes(meetup.DurationMinutes??DefaultMinutes)),place);
+        var ends=meetup.StartsAt.AddMinutes(meetup.DurationMinutes??DefaultMinutes);
+        return new(Local(meetup.StartsAt),Local(ends),place,zone,meetup.StartsAt.ToUniversalTime(),ends.ToUniversalTime());
+    }
+    /// <summary>PR 730 review: an accepted meet-up further ahead than a safety session may start
+    /// (<see cref="MeetingSafetyLimits.StartDaysAhead"/> days) fills nothing in; the member is asked to come back nearer the day.</summary>
+    public static bool TooFarAhead(MeetupView? meetup,DateTimeOffset now)=>meetup is{State:"accepted"}&&meetup.StartsAt>now.AddDays(MeetingSafetyLimits.StartDaysAhead);
+    public static string TooFarText=>$"Your meet-up is more than {MeetingSafetyLimits.StartDaysAhead} days away. Come back closer to the day to set up a safety check.";
+    /// <summary>PR 730 review: a prefilled field the member left unchanged keeps the meet-up's exact instant, so a local
+    /// time that occurs twice (a daylight-saving change) still means the right one. Any other value goes through
+    /// <see cref="TryUtc(string,string,out DateTimeOffset)"/>.</summary>
+    public static bool TryUtc(string local,string zone,MeetupPrefill? fill,out DateTimeOffset utc)
+    {
+        if(fill is not null&&fill.Zone==zone){if(local==fill.Start){utc=fill.StartsAt;return true;}if(local==fill.End){utc=fill.EndsAt;return true;}}
+        return TryUtc(local,zone,out utc);
     }
     public const int DefaultMinutes=120,PlaceMax=160;
     /// <summary>The place text a meet-up shows once staff removed it (ContentRemovalPolicy.RemovedVenue, issue 586).</summary>
@@ -43,5 +56,6 @@ public static class MeetingSafetyText
         catch(TimeZoneNotFoundException){return false;}catch(InvalidTimeZoneException){return false;}
     }
 }
-/// <summary>D488 (issue 711): datetime-local start and final check-in, and the public venue / area, for a new session.</summary>
-public sealed record MeetupPrefill(string Start,string End,string Place);
+/// <summary>D488 (issue 711): datetime-local start and final check-in, and the public venue / area, for a new session.
+/// Zone, StartsAt and EndsAt keep the exact instants behind Start and End (PR 730 review: repeated daylight-saving hours).</summary>
+public sealed record MeetupPrefill(string Start,string End,string Place,string Zone,DateTimeOffset StartsAt,DateTimeOffset EndsAt);

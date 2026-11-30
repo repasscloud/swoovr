@@ -82,6 +82,10 @@ public static class MeetupPolicy
     /// <summary>D488 (DEFAULT, issue 711): only one of its two members, and only an accepted meet-up still ahead, can fill in
     /// a new I'm meeting someone session. Anything else reads as not found.</summary>
     public static bool MayPrefillSafety(Meetup m, Guid me, DateTimeOffset now) => m.Status == MeetupStatus.Accepted && (m.ProposerAccountId == me || m.RecipientAccountId == me) && m.StartsAt > now;
+    /// <summary>PR 730 review: a meet-up may be planned up to 90 days ahead, but a safety session only
+    /// <see cref="MeetingSafetyPolicy.StartDaysAhead"/> days ahead. Further out, the member is told to come back nearer the
+    /// day and the form keeps its usual defaults (the client applies the same limit: MeetingSafetyText.TooFarAhead).</summary>
+    public static bool SafetyWindowOpen(Meetup m, DateTimeOffset now) => MeetingSafetyPolicy.StartsInWindow(m.StartsAt, now);
 
     /// <summary>What the card says: a pending invitation whose time has passed reads as expired; an accepted one as past.</summary>
     public static string State(Meetup m, DateTimeOffset now) => m.Status switch

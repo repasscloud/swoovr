@@ -34,8 +34,29 @@ static class MeetupSafetyPrefillChecks
         Check(fill?.End == "2026-12-02T02:30", "no length: the form's usual two hours");
         // A daylight-saving change inside the meet-up: the end is its real end, in local time.
         var dst = new DateTimeOffset(2027, 4, 3, 15, 0, 0, TimeSpan.Zero); // 01:30 ACDT; clocks go back at 03:00 ACDT
-        fill = MeetingSafetyText.Prefill(View("accepted", dst, 240), "Australia/Adelaide", now);
+        var nearDst = new DateTimeOffset(2027, 3, 25, 0, 0, 0, TimeSpan.Zero);
+        fill = MeetingSafetyText.Prefill(View("accepted", dst, 240), "Australia/Adelaide", nearDst);
         Check(fill is { Start: "2027-04-04T01:30", End: "2027-04-04T04:30" }, $"across the daylight-saving change: {fill}");
+        // PR 730 review: a 60-minute meet-up at 01:30 ACDT ends at 02:30, a local time that occurs twice. Left unchanged, the
+        // prefilled fields keep the meet-up's exact instants; typed by hand, the repeated time is still refused.
+        fill = MeetingSafetyText.Prefill(View("accepted", dst, 60), "Australia/Adelaide", nearDst);
+        Check(fill is { Start: "2027-04-04T01:30", End: "2027-04-04T02:30" }, $"ends in the repeated hour: {fill}");
+        Check(!MeetingSafetyText.TryUtc("2027-04-04T02:30", "Australia/Adelaide", out _), "a repeated local time alone is ambiguous");
+        Check(MeetingSafetyText.TryUtc(fill!.End, "Australia/Adelaide", fill, out var endUtc) && endUtc == dst.AddMinutes(60), $"unchanged prefilled end keeps its instant: {endUtc:o}");
+        Check(MeetingSafetyText.TryUtc(fill.Start, "Australia/Adelaide", fill, out var startUtc) && startUtc == dst, "unchanged prefilled start keeps its instant");
+        Check(MeetingSafetyText.TryUtc(fill.End, "UTC", fill, out var otherZone) && otherZone == new DateTimeOffset(2027, 4, 4, 2, 30, 0, TimeSpan.Zero), "another zone reads the text in that zone");
+        Check(MeetingSafetyText.TryUtc("2027-04-04T05:00", "Australia/Adelaide", fill, out var edited) && edited == new DateTimeOffset(2027, 4, 3, 19, 30, 0, TimeSpan.Zero), "an edited value is converted as typed");
+
+        // PR 730 review: further ahead than a safety session may start (30 days), nothing fills in and the member is told why.
+        Check(MeetingSafetyLimits.StartDaysAhead == MeetingSafetyPolicy.StartDaysAhead, "client and domain safety window agree");
+        var far = View("accepted", now.AddDays(MeetingSafetyLimits.StartDaysAhead).AddMinutes(1), 60);
+        Check(MeetingSafetyText.Prefill(far, "UTC", now) is null && MeetingSafetyText.TooFarAhead(far, now), "beyond the safety window: no prefill, told why");
+        Check(MeetingSafetyText.TooFarText.Contains("more than 30 days away"), "the line names the window");
+        var edge = View("accepted", now.AddDays(MeetingSafetyLimits.StartDaysAhead), 60);
+        Check(MeetingSafetyText.Prefill(edge, "UTC", now) is not null && !MeetingSafetyText.TooFarAhead(edge, now), "on the last allowed day: filled in");
+        Check(!MeetingSafetyText.TooFarAhead(View("cancelled", far.StartsAt, 60), now), "only an accepted meet-up is 'too far'");
+        Check(MeetupPolicy.SafetyWindowOpen(Row(MeetupStatus.Accepted, now.AddDays(30)), now) && !MeetupPolicy.SafetyWindowOpen(Row(MeetupStatus.Accepted, now.AddDays(31)), now), "domain window matches");
+        Check(MeetingSafetyPolicy.ValidWindow(now.AddDays(30), now.AddDays(30).AddHours(1), "UTC", now) && !MeetingSafetyPolicy.ValidWindow(now.AddDays(30).AddMinutes(1), now.AddDays(30).AddHours(1), "UTC", now), "session window unchanged at 30 days");
         Check(MeetingSafetyText.Prefill(View("accepted", at, 60, MeetingSafetyText.RemovedVenue), "UTC", now)?.Place == "", "a removed place is left blank");
         Check(MeetingSafetyText.RemovedVenue == ContentRemovalPolicy.RemovedVenue, "removed-place text matches the API's");
         Check(MeetingSafetyText.Prefill(View("accepted", at, 60, new string('x', 200)), "UTC", now)?.Place.Length == MeetingSafetyText.PlaceMax, "place trimmed to the field");
