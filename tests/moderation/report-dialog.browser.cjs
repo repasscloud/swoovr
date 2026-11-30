@@ -8,7 +8,7 @@
 // every person is fictional and every image synthetic.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
+const { web, admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
 const { synthetic } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
@@ -117,11 +117,12 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     if (output) await page.screenshot({ path: output + '/report-dialog-sent-1440.png' });
     const reportId = await sql(`SELECT id FROM reports WHERE support_reference = '${reference}'`);
     assert.equal(await sql(`SELECT subject_ref FROM reports WHERE id = '${reportId}'`), sent.body.id, 'the message was attached'); pass();
-    // D499: exactly the kept image went with the report; the removed one is gone and in no report.
+    // D499: exactly the kept image went with the report (the owned API screens with the labelled simulation, which flags
+    // every image: the reporter reads ready, staff read flagged; the clean pass is covered by the persistence checks); the removed one is gone and in no report.
     const imageId = await sql(`SELECT media_id FROM report_attachments WHERE report_id = '${reportId}'`);
     assert.match(imageId, /^[0-9a-f-]{36}$/, 'one image linked'); pass();
     assert.equal(await sql(`SELECT count(*) FROM media_items WHERE account_id = (SELECT reporter_account_id FROM reports WHERE id = '${reportId}') AND purpose = 'report-evidence' AND removed_at IS NOT NULL`), '1', 'the removed one'); pass();
-    assert.equal(await sql(`SELECT purpose || ':' || status || ':' || split_part(object_key, '/', 1) FROM media_items WHERE id = '${imageId}'`), 'report-evidence:Passed:reports'); pass();
+    assert.equal(await sql(`SELECT purpose || ':' || status || ':' || split_part(object_key, '/', 1) FROM media_items WHERE id = '${imageId}'`), 'report-evidence:Uncertain:reports'); pass();
     // Privacy: the reporter gets its state only; the reported member can't read it, list it or open it on the case.
     const own = await call(tokens.me, `/api/me/report-attachments/${imageId}`);
     assert.deepEqual([own.status, Object.keys(own.body).sort().join(',')], [200, 'id,state'], 'state only, never a link'); pass();
@@ -136,16 +137,16 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: staffer.email, role: 'admin' } })).status, 201);
     const staffTk = await staffToken(browser, staffer); await call(staffTk, '/api/session');
     const detail = await call(staffTk, `/api/admin/cases/${caseId}`);
-    assert.deepEqual(detail.body.reports.find(r => r.id === reportId).attachments, [{ mediaId: imageId, position: 1, state: 'ready' }]); pass();
+    assert.deepEqual(detail.body.reports.find(r => r.id === reportId).attachments, [{ mediaId: imageId, position: 1, state: 'flagged' }]); pass();
     const view = await call(staffTk, `/api/admin/media/${imageId}/case-view`, { method: 'POST', body: { caseId, purpose: 'Fictional check of a report image' } });
     assert.equal(view.status, 200); pass();
     assert.match(view.body.link, /\.case\./); pass();
     const staffPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await staffPage.goto(admin + '/');
+    await staffPage.goto(admin + '/sign-in');
     await staffPage.fill('#username', staffer.email); await staffPage.fill('#password', staffer.password); await staffPage.click('#kc-login');
-    await staffPage.waitForURL(admin + '/**');
+    await fillStaffOtp(staffPage, staffer); await staffPage.waitForURL(u => u.href.startsWith(admin) && !u.href.includes('/realms/'), { timeout: 30000 });
     await staffPage.goto(admin + `/cases/${caseId}`);
-    await staffPage.waitForSelector(`[data-report="${reportId}"] [data-report-attachment="${imageId}"][data-attachment-state=ready]`); pass();
+    await staffPage.waitForSelector(`[data-report="${reportId}"] [data-report-attachment="${imageId}"][data-attachment-state=flagged]`); pass();
     assert.ok((await staffPage.$$eval('[data-case-photo-form] option', os => os.map(o => o.value))).includes(imageId), 'it can be opened with a purpose'); pass();
     if (output) await staffPage.screenshot({ path: output + '/report-dialog-staff-case-1440.png', fullPage: true });
     await staffPage.close();
