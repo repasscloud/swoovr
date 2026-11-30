@@ -129,7 +129,8 @@ public sealed record StaffDiditDocument(string Status, string? DocumentType, str
 /// <param name="Reason">Issue 535 (D425): required, one of <see cref="IdentityAccessReasons.IdDocument"/>. Purpose is optional detail (required for Other).</param>
 public sealed record IdImageRequest(string? Purpose, Guid ReviewId, string? Reason = null);
 /// <summary>Result: available, gone, unavailable, none (no document image), hostNotAllowed (Swoovr isn't set up for the image host, issue 535) or refused (too large, or not a JPEG, PNG or WebP). Read live and never stored.</summary>
-public sealed record StaffIdImages(string Result, IReadOnlyList<StaffIdImage> Images);
+/// <param name="Host">Issue 709: for hostNotAllowed, the host Didit used, so the admin sees what to approve; otherwise null.</param>
+public sealed record StaffIdImages(string Result, IReadOnlyList<StaffIdImage> Images, string? Host = null);
 public sealed record StaffIdImage(string Side, string ContentType, byte[] Data);
 /// <summary>ChangedAt is the review's as the admin opened it: a decision after the member changed their date is refused (PR 516 review).</summary>
 /// <remarks>"verified" (the date on file matches the ID) or "notVerified", with a reason (audited, never shown publicly).</remarks>

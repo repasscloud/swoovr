@@ -54,6 +54,13 @@ static class IdImageChecks
         await Is("no image (a key without media, or a wallet)", ProviderImageResult.None, Read("""[{"status":"Approved","front_image":null}]"""), 1);
         await Is("a host not listed", ProviderImageResult.HostNotAllowed, Read(front, hosts: "other.example"), 1);
         await Is("no host listed", ProviderImageResult.HostNotAllowed, Read(front, hosts: ""), 1);
+        // Issue 709 (D484): the refused host reaches the admin; empty configuration means Didit's image bucket.
+        Expect((await Read(front, hosts: "other.example")).Result.Host == "media.example" && ok.Host is null, "the refused host is named");
+        Expect((await Read("""[{"front_image":"/relative"}]""")).Result.Host == "unknown", "an unreadable link is named unknown");
+        Expect(DiditImageOptions.FromConfiguration(null).SequenceEqual([DiditImageOptions.DefaultHosts]) && DiditImageOptions.FromConfiguration(" ").SequenceEqual([DiditImageOptions.DefaultHosts])
+            && DiditImageOptions.FromConfiguration("a.example, b.example").SequenceEqual(["a.example", "b.example"]), "empty configuration uses Didit's image host");
+        var bucket = $$"""[{"front_image":"https://{{DiditImageOptions.DefaultHosts}}/doc/front.png?X-Amz-Signature=secret"}]""";
+        Expect((await Read(bucket, hosts: DiditImageOptions.DefaultHosts)).Result.Result == ProviderImageResult.Available, "Didit's bucket is fetched");
         foreach (var bad in new[] { "http://media.example/f", "https://media.example.evil.test/f", "https://user@media.example/f", "https://media.example:8443/f", "https://sub.media.example/f", "file:///etc/passwd", "/relative" })
             await Is("host not allowed: " + bad, ProviderImageResult.HostNotAllowed, Read($$"""[{"front_image":"{{bad}}"}]"""), 1);
         await Is("a redirect", ProviderImageResult.Unavailable, Read(front, _ => new(HttpStatusCode.Redirect) { Headers = { Location = new Uri("https://other.example/") } }), 2);
