@@ -120,6 +120,28 @@ const ADELAIDE = 2078025;
         check(m.pageTop === 0 && m.headBelowHeader && m.threadScrolls, `${width}x${height}: still only the thread scrolls`);
       }
       await shot(`${width}x${height}-focus`);
+      // PR 727 review: every action in the + menu and the chat's ⋯ menu can be scrolled into view and clicked (trial click:
+      // Playwright's visible, stable and receives-events checks, without opening a picker or dialog).
+      for (const [open, items, name] of [['[data-attach]', '[data-attach-menu-open] .chat-menu-item', 'attach'], ['[data-chat-menu]', '[data-chat-menu-open] .chat-menu-item', 'chat']]) {
+        await page.click(open);
+        await page.waitForSelector(items);
+        const count = await page.locator(items).count();
+        let ok = 0;
+        for (let i = 0; i < count; i++) {
+          const item = page.locator(items).nth(i);
+          await item.scrollIntoViewIfNeeded();
+          const inView = await item.evaluate(el => {
+            const at = el.getBoundingClientRect(), bar = document.querySelector('.app-header').getBoundingClientRect();
+            const height = window.visualViewport ? window.visualViewport.height : innerHeight;
+            const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+            return at.top >= bar.bottom - 1 && at.bottom <= height + 1 && !!hit && el.contains(hit);
+          });
+          try { await item.click({ trial: true, timeout: 3000 }); if (inView) ok++; } catch { }
+        }
+        if (mode === 'chat-short') check(ok === count && count > 0, `${width}x${height}: all ${count} ${name} menu actions reachable and clickable (got ${ok})`);
+        if (name === 'attach' && mode === 'chat-short') await shot(`${width}x${height}-attach`);
+        await page.keyboard.press('Escape');
+      }
     }
     await context.close();
     if (failures.length) throw Error(`${label}: ${failures.length} check(s) failed: ${failures.join('; ')}`);

@@ -16,6 +16,8 @@
       window.removeEventListener('scroll', fit);
       root.style.removeProperty('--chat-viewport');
       root.classList.remove('chat-short', 'chat-overflow');
+      for (const name of ['--chat-attach-room', '--chat-head-menu-room']) root.style.removeProperty(name);
+      if (observer) { observer.disconnect(); observer = null; }
       following = false;
       return;
     }
@@ -31,7 +33,20 @@
     root.classList.toggle('chat-overflow', overflow);
     const page = document.scrollingElement || root;
     if (!overflow && page.scrollTop !== 0) page.scrollTop = 0;
+    rooms(visible);
   }
+  // PR 727 review: the room for the + menu (above the composer, below the sticky top bar) and the chat's ⋯ menu (below the
+  // chat header, above the bottom of the screen or the fixed tab bar), so each caps its height and scrolls inside itself.
+  function rooms(visible) {
+    const bar = document.querySelector('.app-header'), compose = document.querySelector('.chat-compose'), head = document.querySelector('.chat-head');
+    const tabs = document.querySelector('.tab-bar');
+    const top = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const bottom = tabs && getComputedStyle(tabs).position === 'fixed' && getComputedStyle(tabs).display !== 'none' ? Math.min(visible, tabs.getBoundingClientRect().top) : visible;
+    if (compose) root.style.setProperty('--chat-attach-room', `${Math.max(MinMenu, Math.floor(compose.getBoundingClientRect().top - top - MenuGap))}px`);
+    if (head) root.style.setProperty('--chat-head-menu-room', `${Math.max(MinMenu, Math.floor(bottom - head.getBoundingClientRect().bottom - MenuGap))}px`);
+  }
+  const MenuGap = 12, MinMenu = 96;
+  let observer = null;
   const ShortHeight = 560, MinThread = 64;
   // Everything in the conversation's column but the thread: banner, top bar (or tab bar), main's padding, chat header,
   // composer, the status line and the footer, as currently shown.
@@ -55,6 +70,9 @@
     if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
     window.addEventListener('resize', fit);
     window.addEventListener('scroll', fit, { passive: true });
+    // The composer and header change size too (the "waiting for a reply" line, a long name): measure again when they do.
+    const layout = document.querySelector('.chat-layout');
+    if (layout && window.ResizeObserver) { observer = new ResizeObserver(() => fit()); observer.observe(layout); }
   }
   window.SwoovrChat = {
     // Opening a chat: the first unread message near the top when there is one, else the newest message.

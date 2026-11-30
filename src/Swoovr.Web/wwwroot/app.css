@@ -590,6 +590,10 @@ html:has(.conversation-page .chat-layout), html:has(.conversation-page .chat-lay
 .chat-compose { flex: none; position: relative; padding-top: 10px; border-top: 1px solid var(--border); background: var(--bg); }
 .chat-compose > .composer { padding-top: 0; border-top: 0; }
 .chat-compose .attach-menu { top: auto; bottom: calc(100% + 6px); left: 0; right: auto; }
+/* PR 727 review: the chat's pop-up menus never run past the visible screen. chat.js measures the room above the composer
+   (below the top bar) and below the chat header; a menu taller than that scrolls inside itself. */
+.chat-compose .attach-menu { max-height: var(--chat-attach-room, 60vh); overflow-y: auto; overscroll-behavior: contain; }
+.chat-head .chat-menu { max-height: var(--chat-head-menu-room, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .button.composer-send { width: auto; min-height: 40px; padding: 0 18px; border-radius: 999px; }
 .chat-form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .chat-form-actions .button { width: auto; min-height: 44px; padding: 0 18px; }
