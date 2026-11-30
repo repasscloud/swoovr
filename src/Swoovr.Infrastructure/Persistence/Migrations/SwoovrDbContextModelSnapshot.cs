@@ -1756,6 +1756,29 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.ConversationArchive", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
+
+                    b.HasKey("ConversationId", "AccountId")
+                        .HasName("pk_conversation_archives");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_conversation_archives_account_id");
+
+                    b.ToTable("conversation_archives");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.ConversationHide", b =>
                 {
                     b.Property<Guid>("ConversationId")
@@ -10420,6 +10443,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_conversations_accounts_pair_low");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.ConversationArchive", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversation_archives_accounts_account_id");
+
+                    b.HasOne("Swoovr.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversation_archives_conversations_conversation_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ConversationHide", b =>

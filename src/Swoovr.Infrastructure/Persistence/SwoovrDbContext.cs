@@ -72,6 +72,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageHide> MessageHides => Set<MessageHide>();
     public DbSet<ConversationHide> ConversationHides => Set<ConversationHide>();
+    public DbSet<ConversationArchive> ConversationArchives => Set<ConversationArchive>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -988,6 +989,13 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             hide.HasKey(h => new { h.ConversationId, h.AccountId });
             hide.HasOne<Conversation>().WithMany().HasForeignKey(h => h.ConversationId).OnDelete(DeleteBehavior.Cascade);
             hide.HasOne<Account>().WithMany().HasForeignKey(h => h.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // D498 (#41): one member's archive of one conversation (their own list only).
+        model.Entity<ConversationArchive>(archive =>
+        {
+            archive.HasKey(a => new { a.ConversationId, a.AccountId });
+            archive.HasOne<Conversation>().WithMany().HasForeignKey(a => a.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            archive.HasOne<Account>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         // Issue 541: the member's own read position per conversation (unread counts only; never a read receipt).
         model.Entity<ConversationRead>(read =>

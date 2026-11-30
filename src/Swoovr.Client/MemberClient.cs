@@ -293,8 +293,9 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<HomeCheckView>(new HttpRequestMessage(HttpMethod.Post, "api/me/home-check") { Content = JsonContent.Create(reading) }, cancellationToken);
 
     /// <summary>The member's open conversations, most recent first (D143).</summary>
-    public Task<ApiResult<List<ConversationView>>> ConversationsAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<List<ConversationView>>(new HttpRequestMessage(HttpMethod.Get, "api/conversations"), cancellationToken);
+    /// <summary>D498 (#41): archived=true lists only the chats this member archived; the default leaves them out.</summary>
+    public Task<ApiResult<List<ConversationView>>> ConversationsAsync(bool archived = false, CancellationToken cancellationToken = default) =>
+        SendAsync<List<ConversationView>>(new HttpRequestMessage(HttpMethod.Get, archived ? "api/conversations?archived=true" : "api/conversations"), cancellationToken);
 
     /// <summary>Opens (or returns) the conversation with a connected member.</summary>
     public Task<ApiResult<ConversationView>> StartConversationAsync(Guid profileId, CancellationToken cancellationToken = default) =>
@@ -423,6 +424,10 @@ public sealed partial class MemberClient(HttpClient transport)
 
     public Task<int> HideConversationAsync(Guid id, CancellationToken cancellationToken = default) =>
         StatusAsync(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{id}/hide"), cancellationToken);
+
+    /// <summary>D498 (#41): archive a chat for this member (true) or bring it back to the main list (false).</summary>
+    public Task<int> ArchiveConversationAsync(Guid id, bool archive, CancellationToken cancellationToken = default) =>
+        StatusAsync(new HttpRequestMessage(archive ? HttpMethod.Post : HttpMethod.Delete, $"api/conversations/{id}/archive"), cancellationToken);
 
     /// <summary>Answers a request: "accept" or "decline" (the recipient) or "withdraw" (the sender).</summary>
     public Task<ApiResult<ConnectionRequestView>> AnswerRequestAsync(Guid id, string answer, CancellationToken cancellationToken = default) =>

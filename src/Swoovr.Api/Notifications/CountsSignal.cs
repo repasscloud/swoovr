@@ -38,6 +38,8 @@ public sealed class CountsSignalInterceptor(IHubContext<MessagesHub> hub, ILogge
                 case Notification n: members.Add(n.AccountId); break;
                 case ConnectionRequest r: members.Add(r.FromAccountId); members.Add(r.ToAccountId); break;
                 case ConversationRead read: members.Add(read.AccountId); break;
+                // D498 (#41): archiving takes a chat out of the Chats badge.
+                case ConversationArchive archive: members.Add(archive.AccountId); break;
             }
         }
         members.Remove(Guid.Empty);

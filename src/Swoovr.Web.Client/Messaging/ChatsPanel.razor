@@ -2,12 +2,16 @@
    between connected people; a block closes one at once. No read receipts or presence.
    Issue 541 (with issue 567's points): each row is one link to the chat, with the person's thumbnail, name and published age,
    the mode the chat started in, their badges, "Last updated" (the latest conversation activity; creation for an empty
-   chat) and this member's own unread count. The list reloads when the shared unread total changes and every 30 seconds. *@
+   chat) and this member's own unread count. The list reloads when the shared unread total changes and every 30 seconds.
+   D498 (#41): /chats?archived=1 lists the chats this member archived; the main list links to it. *@
 @implements IDisposable
 @inject MemberClient Members
 @inject UnreadNotifications Unread
-<div class="page-heading" data-chats="@(loaded ? (refused is null ? "ready" : "refused") : "loading")">
-    <h1>Chats</h1>
+@inject NavigationManager Navigation
+<div class="page-heading" data-chats="@(loaded ? (refused is null ? "ready" : "refused") : "loading")" data-chats-view="@(archived ? "archived" : "main")">
+    <h1>@(archived ? "Archived chats" : "Chats")</h1>
+    @if (archived) { <p class="chats-switch"><a class="link" href="/chats" data-chats-main><Icon Name="chevron-left" Size="14" />Back to Chats</a></p> }
+    else { <p class="chats-switch"><a class="link" href="/chats?archived=1" data-chats-archived><Icon Name="archive" Size="14" />Archived chats</a></p> }
     @if (!loaded) { <p role="status">Loading…</p> }
     else if (refused is not null) { <p role="status" data-chats-refused="@refused">@(MemberText.Barred(refused) ?? "We couldn't load your chats.")</p> }
 </div>
@@ -15,7 +19,8 @@
 {
     @if (conversations.Count == 0)
     {
-        <p class="field-help" data-chats-empty>No chats yet. Start one from a connection's profile or from <a class="link" href="/connections">Connections</a>.</p>
+        @if (archived) { <p class="field-help" data-chats-empty>No archived chats. Archive a chat from its ⋯ menu to tidy your list; it comes back when they write.</p> }
+        else { <p class="field-help" data-chats-empty>No chats yet. Start one from a connection's profile or from <a class="link" href="/connections">Connections</a>.</p> }
     }
     else
     {
@@ -46,8 +51,12 @@
     private int? lastTotal;
     private CancellationTokenSource? polling;
 
+    private bool archived;
+
     protected override async Task OnInitializedAsync()
     {
+        archived = ArchivedView(Navigation.Uri);
+        Navigation.LocationChanged += OnLocationChanged;
         if (await Members.ModesAsync() is { Ok: true } catalogue) modes = catalogue.Value!.ToList();
         await LoadAsync();
         Unread.Changed += OnUnreadChanged;
@@ -68,9 +77,21 @@
         catch (OperationCanceledException) { }
     }
 
+    private static bool ArchivedView(string uri) =>
+        new Uri(uri).Query.TrimStart('?').Split('&').Any(part => part is "archived=1" or "archived=true");
+
+    // Switching between the main and the archived list stays on this page, so reload for the new view.
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        if (disposed || ArchivedView(e.Location) == archived) return;
+        archived = !archived;
+        loaded = false;
+        _ = InvokeAsync(async () => { await ReloadAsync(); StateHasChanged(); });
+    }
+
     private async Task LoadAsync()
     {
-        var result = await Members.ConversationsAsync();
+        var result = await Members.ConversationsAsync(archived);
         (conversations, refused, loaded) = (result.Value ?? [], result.Ok ? null : result.Code ?? "unavailable", true);
         lastTotal = conversations.Sum(c => c.Unread);
     }
@@ -113,6 +134,7 @@
         polling?.Cancel();
         polling?.Dispose();
         Unread.Changed -= OnUnreadChanged;
+        Navigation.LocationChanged -= OnLocationChanged;
         Unread.Unwatch();
     }
 }

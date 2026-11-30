@@ -46,6 +46,9 @@
                         else { <button type="button" class="chat-menu-item" @onclick="() => confirmBlock = true" data-block-conversation><Icon Name="ban" Size="16" />Block</button> }
                     }
                     <a class="chat-menu-item" href="@($"/me/safety/report?type=conversation&id={Id}")" data-serious-link><Icon Name="shield" Size="16" />Serious safety incident</a>
+                    @* D498 (#41): archive for this member only; it comes back when the other member writes. *@
+                    @if (conversation.Archived) { <button type="button" class="chat-menu-item" @onclick="() => ArchiveAsync(false)" data-unarchive-conversation><Icon Name="archive" Size="16" />Move back to Chats</button> }
+                    else { <button type="button" class="chat-menu-item" @onclick="() => ArchiveAsync(true)" data-archive-conversation><Icon Name="archive" Size="16" />Archive this chat</button> }
                     <button type="button" class="chat-menu-item" @onclick="HideConversationAsync" data-hide-conversation><Icon Name="eye-off" Size="16" />Hide this chat</button>
                     @if (conversation.CanSend) { <button type="button" class="chat-menu-item" @onclick="OpenEnding" data-end-open><Icon Name="x" Size="16" />End conversation</button> }
                 </div>
@@ -672,6 +675,12 @@
     private async Task HideConversationAsync()
     {
         if (await Members.HideConversationAsync(Id) == 204) Navigation.NavigateTo("/chats");
+    }
+
+    private async Task ArchiveAsync(bool archive)
+    {
+        if (await Members.ArchiveConversationAsync(Id, archive) == 204) Navigation.NavigateTo(archive ? "/chats" : "/chats?archived=1");
+        else (status, message) = ("failed", "That didn't work. Try again.");
     }
 
     private async Task Closed()

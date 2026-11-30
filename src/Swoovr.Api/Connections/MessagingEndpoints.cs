@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Swoovr.Api.Accounts;
 using Swoovr.Api.Auth;
+using Swoovr.Api.Notifications;
 using Swoovr.Api.Profiles;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -26,17 +27,19 @@ public static partial class MessagingEndpoints
     {
         var api = app.MapGroup("/api").RequireAuthorization();
 
-        api.MapGet("/conversations", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        api.MapGet("/conversations", async (bool? archived, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+            // D498 (#41): the main list leaves out the member's archived chats; ?archived=true lists only those.
+            var listed = archived == true ? Listed(db, me).Where(c => ArchivedFor(db, me).Contains(c.Id)) : Listed(db, me).Where(c => !ArchivedFor(db, me).Contains(c.Id));
             // Issue 541: latest activity first (creation time for an empty chat), then a fixed tie-break.
-            var rows = await Listed(db, me).OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt).ThenByDescending(c => c.Id)
+            var rows = await listed.OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt).ThenByDescending(c => c.Id)
                 .Take(100).ToListAsync(cancellationToken);
             var unread = await UnreadAsync(db, me, rows.Select(c => c.Id).ToList(), cancellationToken);
             var views = new List<ConversationView>();
-            foreach (var c in rows) views.Add((await ViewAsync(db, c, me, now, cancellationToken)) with { Unread = unread.GetValueOrDefault(c.Id) });
+            foreach (var c in rows) views.Add((await ViewAsync(db, c, me, now, cancellationToken)) with { Unread = unread.GetValueOrDefault(c.Id), Archived = archived == true });
             return Results.Ok(await SummarizeAsync(db, accounts.Services, me, rows, views, now, cancellationToken));
         });
 
@@ -90,7 +93,8 @@ public static partial class MessagingEndpoints
             // Issue 542: the header shows the same summary as the Chats row (thumbnail, published age, mode).
             // Read before the messages are opened, so the thread can start at the first unread one.
             var view = (await ViewAsync(db, conversation, me, clock.GetUtcNow(), cancellationToken, unanswered: true))
-                with { Unread = (await UnreadAsync(db, me, [conversation.Id], cancellationToken)).GetValueOrDefault(conversation.Id) };
+                with { Unread = (await UnreadAsync(db, me, [conversation.Id], cancellationToken)).GetValueOrDefault(conversation.Id),
+                       Archived = await ArchivedFor(db, me).ContainsAsync(conversation.Id, cancellationToken) };
             return Results.Ok((await SummarizeAsync(db, accounts.Services, me, [conversation], [view], clock.GetUtcNow(), cancellationToken))[0]);
         });
 
@@ -253,6 +257,33 @@ public static partial class MessagingEndpoints
             if (hide is null) db.ConversationHides.Add(new ConversationHide { ConversationId = id, AccountId = me, HiddenAt = now });
             else hide.HiddenAt = now;
             await db.SaveChangesAsync(cancellationToken);
+            return Results.NoContent();
+        });
+
+        // D498 (#41): archive a chat for this member only (the other member isn't told). It keeps working as usual and
+        // comes back to the main list when the other member sends a message. Archiving again moves the point forward.
+        api.MapPost("/conversations/{id:guid}/archive", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+            if (!await Listed(db, me).AnyAsync(c => c.Id == id, cancellationToken)) return NotAvailable();
+            var archive = await db.ConversationArchives.FindAsync([id, me], cancellationToken);
+            if (archive is null) db.ConversationArchives.Add(new ConversationArchive { ConversationId = id, AccountId = me, ArchivedAt = now });
+            else archive.ArchivedAt = now;
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.NoContent();
+        });
+
+        api.MapDelete("/conversations/{id:guid}/archive", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, IHubContext<MessagesHub> hub, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (db, me) = (accounts.Db!, current!.Account!.Id);
+            if (await ReadableAsync(db, id, me, cancellationToken) is null) return NotAvailable();
+            // A bulk delete isn't seen by the counts interceptor (D493), so the badge is told here.
+            if (await db.ConversationArchives.Where(a => a.ConversationId == id && a.AccountId == me).ExecuteDeleteAsync(cancellationToken) > 0)
+                await CountsSignalInterceptor.SendAsync(hub, me);
             return Results.NoContent();
         });
 
@@ -688,6 +719,18 @@ public static partial class MessagingEndpoints
         select c;
 
     /// <summary>
+    /// D498 (#41): the conversations this member archived and that the other member hasn't written in since: a visible
+    /// message from them (not a system line, not deleted or removed, not an explicit photo refused on delivery) sent after
+    /// the archive brings the chat back to the main list. The member's own messages don't.
+    /// </summary>
+    public static IQueryable<Guid> ArchivedFor(SwoovrDbContext db, Guid me) =>
+        from a in db.ConversationArchives
+        where a.AccountId == me
+              && !db.Messages.Any(m => m.ConversationId == a.ConversationId && m.SenderAccountId != me && m.Kind != MessageKind.System
+                                       && m.DeletedAt == null && m.ModerationRemovedAt == null && m.ExplicitRefusedAt == null && m.SentAt > a.ArchivedAt)
+        select a.ConversationId;
+
+    /// <summary>
     /// Issue 541: the other person's messages this member hasn't read, per conversation. Counts text, photos and farewells
     /// the member can see (a photo only once it passed screening, as the thread shows it, and from the time it passed); never their own messages, system
     /// lines, deleted or moderation-removed messages, ones they hid, or anything from before they hid the chat.
@@ -740,9 +783,10 @@ public static partial class MessagingEndpoints
     private static Task MarkReadAsync(SwoovrDbContext db, Guid conversation, Guid me, DateTimeOffset now, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO conversation_reads (conversation_id, account_id, read_at) VALUES ({conversation}, {me}, {now}) ON CONFLICT (conversation_id, account_id) DO UPDATE SET read_at = GREATEST(conversation_reads.read_at, EXCLUDED.read_at)", cancellationToken);
 
-    /// <summary>Issue 541: the Chats tab's badge, unread messages across every chat the Chats page lists.</summary>
+    /// <summary>Issue 541: the Chats tab's badge, unread messages across every chat the Chats page lists. D498 (#41): not
+    /// archived chats, which count again once the other member writes (that brings the chat back).</summary>
     public static async Task<int> UnreadTotalAsync(SwoovrDbContext db, Guid me, CancellationToken cancellationToken) =>
-        (await UnreadAsync(db, me, await Listed(db, me).Select(c => c.Id).ToListAsync(cancellationToken), cancellationToken)).Values.Sum();
+        (await UnreadAsync(db, me, await Listed(db, me).Where(c => !ArchivedFor(db, me).Contains(c.Id)).Select(c => c.Id).ToListAsync(cancellationToken), cancellationToken)).Values.Sum();
 
     private static async Task<ConversationView> ViewAsync(SwoovrDbContext db, Conversation conversation, Guid me, DateTimeOffset now, CancellationToken cancellationToken, bool unanswered = false)
     {

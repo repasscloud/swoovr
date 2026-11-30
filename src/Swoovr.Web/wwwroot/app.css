@@ -1328,6 +1328,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* Issue 541: a chat row is one link (thumbnail, who, mode and badges, last updated, unread count). */
 .chat-row { border-top: 1px solid var(--border); }
 .chat-row:first-child { border-top: 0; }
+/* D498 (#41): the link between the main and the archived chat lists. */
+.chats-switch { margin: 4px 0 0; }
+.chats-switch .link { display: inline-flex; align-items: center; gap: 6px; }
 .chat-row-link { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; color: var(--text); text-decoration: none; }
 .chat-row:first-child .chat-row-link { border-radius: 16px 16px 0 0; }
 .chat-row:last-child .chat-row-link { border-radius: 0 0 16px 16px; }

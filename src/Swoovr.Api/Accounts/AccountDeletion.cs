@@ -257,6 +257,7 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await conversations.Where(c => c.ClosedReason == ClosedReasons.Disconnected).ExecuteUpdateAsync(u => u.SetProperty(c => c.ClosedReason, ClosedReasons.Deleted), cancellationToken);
         await db.MessageHides.Where(h => h.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.ConversationHides.Where(h => h.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.ConversationArchives.Where(a => a.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.ConversationReads.Where(r => r.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // Issue 545: plans with a deleted member are called off (their own proposals go with their messages).
         await db.Meetups.Where(m => (m.ProposerAccountId == id || m.RecipientAccountId == id) && (m.Status == MeetupStatus.Pending || m.Status == MeetupStatus.Accepted))
