@@ -129,7 +129,8 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     for (const width of [390, 320]) { await page.setViewportSize({ width, height: 844 }); assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor at ' + width); pass(); }
     if (output) { await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: output + '/chats-390.png', fullPage: true }); }
 
-    // Issue 542: the conversation. Twenty unread messages: it opens at the first unread one, with the header and composer on screen.
+    // Issue 542, D492 (issue 734): the conversation. Twenty unread messages: it opens at the newest, with a New messages divider
+    // above the first unread one, and the header and composer on screen.
     await page.setViewportSize({ width: 1280, height: 900 });
     const unreadIds = [];
     for (let i = 1; i <= 20; i++) unreadIds.push((await send('ada', withAda, `Fictional unread ${i}`)).body.id);
@@ -140,13 +141,18 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
       const scroller = document.querySelector('[data-chat-scroll]'), box = scroller.getBoundingClientRect();
       const target = document.querySelector(`[data-message="${first}"]`).getBoundingClientRect();
       const composer = document.querySelector('[data-composer]').getBoundingClientRect();
-      return { scrolls: scroller.scrollHeight > scroller.clientHeight, firstVisible: target.top >= box.top - 1 && target.top < box.bottom,
+      const divider = document.querySelector('[data-unread-divider]');
+      return { scrolls: scroller.scrollHeight > scroller.clientHeight, atEnd: scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2,
+        dividerAbove: !!divider && divider.nextElementSibling?.getAttribute('data-message') === first,
         composerOnScreen: composer.bottom <= innerHeight + 1, headOnScreen: document.querySelector('.chat-head').getBoundingClientRect().top >= 0,
         sideways: document.documentElement.scrollWidth > innerWidth };
     }, unreadIds[0]);
     let v = await view();
     assert.ok(v.scrolls, 'the thread scrolls on its own'); pass();
-    assert.ok(v.firstVisible, 'opens at the first unread message'); pass();
+    assert.ok(v.atEnd, 'opens at the newest message (D492)'); pass();
+    assert.ok(v.dividerAbove, 'a New messages divider sits above the first unread message'); pass();
+    assert.equal(await page.locator('[data-unread-divider]').count(), 1, 'one divider'); pass();
+    if (output) { await page.locator('[data-unread-divider]').scrollIntoViewIfNeeded(); await page.screenshot({ path: output + '/chat-unread-divider-1280.png' }); await page.evaluate(() => { const s = document.querySelector('[data-chat-scroll]'); s.scrollTop = s.scrollHeight; }); }
     assert.ok(v.composerOnScreen && v.headOnScreen, 'header and composer stay on screen'); pass();
     assert.match(await page.getAttribute('[data-chat-profile]', 'href'), new RegExp(`^/people/${pid.ada}\\?mode=dating$`), 'the header opens their profile in the chat\'s mode'); pass();
     assert.equal(await page.textContent('[data-head-mode]'), 'Dating'); pass();
@@ -211,7 +217,8 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     await page.waitForSelector('[data-end-form]');
     assert.ok(await page.waitForFunction(() => document.querySelector('[data-end-form]')?.contains(document.activeElement)).then(() => revealed('[data-end-form]')), 'the end form is shown and focused'); pass();
 
-    // PR 579 review: more unread than one page (50): earlier pages load so it still opens at the first unread message.
+    // D492 (issue 734): more unread than one page (50). It still opens at the newest; scrolling to the top loads the earlier
+    // page on its own, keeps the member's place, and the divider appears above the first unread message once it's loaded.
     const beaId = await sql(`SELECT id FROM accounts WHERE subject = '${claims(tokens.bea).sub}'`);
     await sql(`UPDATE conversation_reads SET read_at = now() - interval '31 minutes' WHERE conversation_id = '${withBea}'`);
     await sql(`INSERT INTO messages (id, conversation_id, sender_account_id, kind, body, sent_at)
@@ -219,14 +226,20 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     const oldestUnread = await sql(`SELECT id FROM messages WHERE conversation_id = '${withBea}' AND body = 'Fictional backlog 0'`);
     assert.ok((await list('me')).find(c => c.id === withBea).unread > 50, 'more than a page unread'); pass();
     await page.goto(web + `/chats/${withBea}`);
-    await page.waitForSelector(`[data-conversation=ready] [data-message="${oldestUnread}"]`); pass();
+    await page.waitForSelector('[data-conversation=ready] [data-message]');
     await page.waitForTimeout(300);
-    assert.ok(await page.evaluate(first => {
-      const box = document.querySelector('[data-chat-scroll]').getBoundingClientRect(), at = document.querySelector(`[data-message="${first}"]`).getBoundingClientRect();
-      return at.top >= box.top - 1 && at.top < box.bottom;
-    }, oldestUnread), 'opens at the first unread message, from an earlier page'); pass();
+    const atEnd = () => page.evaluate(() => { const s = document.querySelector('[data-chat-scroll]'); return s.scrollHeight - s.scrollTop - s.clientHeight < 2; });
+    assert.ok(await atEnd(), 'opens at the newest, though the first unread is a page back'); pass();
+    assert.equal(await page.locator(`[data-message="${oldestUnread}"]`).count(), 0, 'the earlier page is not loaded yet'); pass();
+    const loadedBefore = await page.locator('[data-message]').count();
+    await page.hover('[data-chat-scroll]'); await page.mouse.wheel(0, -100000);
+    await page.waitForSelector(`[data-message="${oldestUnread}"]`); pass();
+    assert.ok(await page.locator('[data-message]').count() > loadedBefore, 'scrolling to the top loaded the earlier page without a click'); pass();
+    assert.ok(await page.evaluate(first => document.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-message') === first, oldestUnread),
+      'the divider is above the first unread message once its page is in'); pass();
     // PR 579 review: an old photo that passed after the member read on is the first unread, though read messages follow it
-    // (and it's more than a page back). Seeded in SQL: a passed attachment row, no object needed.
+    // (and it's more than a page back). Seeded in SQL: a passed attachment row, no object needed. The chat still opens at the
+    // newest, and the Earlier messages button (kept as a fallback) brings the photo in with the divider above it.
     const oldPhotoMedia = require('node:crypto').randomUUID(), oldPhoto = require('node:crypto').randomUUID();
     await sql(`INSERT INTO media_items (id, account_id, status, sha256, upload_sha256, content_type, width, height, bytes, created_at, screen_attempts, known_content_checked, purpose, screened_at, conversation_id)
       VALUES ('${oldPhotoMedia}', '${beaId}', 'Passed', '\\x00', '\\x00', 'image/jpeg', 400, 400, 1000, now() - interval '31 minutes', 1, true, 'attachment', now() + interval '1 second', '${withBea}')`);
@@ -235,12 +248,14 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     await new Promise(r => setTimeout(r, 1200));
     assert.equal((await list('me')).find(c => c.id === withBea).unread, 1, 'only the late photo is unread'); pass();
     await page.goto(web + `/chats/${withBea}`);
-    await page.waitForSelector(`[data-conversation=ready] [data-message="${oldPhoto}"]`); pass();
+    await page.waitForSelector('[data-conversation=ready] [data-message]');
     await page.waitForTimeout(300);
-    assert.ok(await page.evaluate(first => {
-      const box = document.querySelector('[data-chat-scroll]').getBoundingClientRect(), at = document.querySelector(`[data-message="${first}"]`).getBoundingClientRect();
-      return at.top >= box.top - 1 && at.top < box.bottom;
-    }, oldPhoto), 'opens at the late photo, not the last read message'); pass();
+    assert.ok(await atEnd(), 'opens at the newest, not at the late photo'); pass();
+    assert.equal(await page.locator('[data-unread-divider]').count(), 0, 'no divider until the late photo is loaded'); pass();
+    await page.click('[data-older]');
+    await page.waitForSelector(`[data-message="${oldPhoto}"]`); pass();
+    assert.ok(await page.evaluate(first => document.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-message') === first, oldPhoto),
+      'the divider is above the late photo'); pass();
     await context.close();
     console.log(`PASS: chats web (issues 541, 542), ${passed} checks.`);
   } finally {

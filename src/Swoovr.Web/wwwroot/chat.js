@@ -74,14 +74,53 @@
     const layout = document.querySelector('.chat-layout');
     if (layout && window.ResizeObserver) { observer = new ResizeObserver(() => fit()); observer.observe(layout); }
   }
+  const PinMs = 4000;
+  function pin(el) {
+    const list = el.querySelector('.chat-thread');
+    if (!list || !window.ResizeObserver) return;
+    let done = false;
+    const sizes = new ResizeObserver(() => { if (!done) el.scrollTop = el.scrollHeight; });
+    const stop = () => {
+      if (done) return;
+      done = true; sizes.disconnect(); clearTimeout(timer);
+      for (const name of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.removeEventListener(name, stop);
+    };
+    const timer = setTimeout(stop, PinMs);
+    for (const name of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.addEventListener(name, stop, { passive: true });
+    sizes.observe(list);
+  }
+  // The Earlier messages button sits at the top of the thread while there is more; when it comes into view the panel loads
+  // the earlier page (one at a time: the panel ignores a second ask while one is loading). Blazor re-renders the button, so
+  // a MutationObserver re-attaches to whichever one is there; both stop once the chat is gone.
+  function watchOlder(el, panel) {
+    if (!panel || !window.IntersectionObserver) return;
+    let watched = null;
+    const seen = new IntersectionObserver(entries => {
+      if (!document.body.contains(el)) { seen.disconnect(); changes.disconnect(); return; }
+      if (entries.some(e => e.isIntersecting)) panel.invokeMethodAsync('LoadOlder').catch(() => {});
+    }, { root: el, rootMargin: '200px 0px 0px 0px' });
+    const attach = () => {
+      const button = el.querySelector('[data-older]');
+      if (button === watched) return;
+      if (watched) seen.unobserve(watched);
+      watched = button;
+      if (button) seen.observe(button);
+    };
+    const changes = new MutationObserver(() => { if (!document.body.contains(el)) { seen.disconnect(); changes.disconnect(); } else attach(); });
+    changes.observe(el, { childList: true });
+    // Only after the first scroll to the end, so a long thread doesn't load its history straight away.
+    requestAnimationFrame(attach);
+  }
   window.SwoovrChat = {
-    // Opening a chat: the first unread message near the top when there is one, else the newest message.
-    start(el, firstUnreadId) {
+    // D492 (issue 734): opening a chat goes to the newest message. Photos and cards that finish loading afterwards make the
+    // thread taller, so it stays pinned to the end while it settles, until the member scrolls, taps or types in it (or a few
+    // seconds pass). Reaching the top then loads the earlier page through the panel (watchOlder).
+    start(el, panel) {
       if (!el) return;
       follow();
-      const target = firstUnreadId ? el.querySelector(`[data-message="${CSS.escape(firstUnreadId)}"]`) : null;
-      if (target) el.scrollTop = Math.max(0, target.offsetTop - el.offsetTop - 16);
-      else el.scrollTop = el.scrollHeight;
+      el.scrollTop = el.scrollHeight;
+      pin(el);
+      watchOlder(el, panel);
     },
     // Before older messages are added above: remember the height, so the member stays where they were reading.
     height(el) { return el ? el.scrollHeight : 0; },
