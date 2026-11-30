@@ -1,7 +1,12 @@
 @* D495 (issue 197): a restricted member sees what the restriction pauses, and until when, across the site, in the banner slot
-   the site banner uses (D445), above any site banner (DEFAULT). It can't be dismissed and goes once the restriction ends.
-   Only "restricted": suspended, terminated, locked and pending-deletion accounts already have their own full-screen card. *@
+   the site banner uses (D445), above any site banner (DEFAULT). It can't be dismissed.
+   Only "restricted": suspended, terminated, locked and pending-deletion accounts already have their own full-screen card.
+   PR 752 review: the account state is read again on the badges' rhythm (UnreadNotifications.Interval), when the member comes
+   back to the tab, and just after the known end date, so a lifted or ended restriction goes, and a new one shows, without a
+   reload. *@
+@implements IAsyncDisposable
 @inject MemberClient Members
+@inject IJSRuntime JS
 @if (me is { AccountState: "restricted" })
 {
     <div class="site-banner" role="region" aria-label="Account restriction" data-tone="warning" data-restriction-banner="@string.Join(",", me.RestrictionLimits ?? [])">
@@ -9,12 +14,87 @@
     </div>
 }
 @code {
+    /// <summary>The longest one-shot wait for a known end date; the regular refresh covers anything further out.</summary>
+    public static readonly TimeSpan EndTimerCap = TimeSpan.FromHours(24);
+
+    private readonly CancellationTokenSource stop = new();
+    private readonly string watchId = Guid.NewGuid().ToString("N");
     private MemberAccount? me;
+    private Timer? ending;
+    private DotNetObjectReference<RestrictionBanner>? self;
+    private int loading;
+    private bool disposed;
 
     protected override async Task OnInitializedAsync()
     {
-        // The banner is extra: if the account can't be read, the page shows without it.
-        try { me = (await Members.MeAsync()).Value; }
-        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { me = null; }
+        await LoadAsync();
+        _ = PollAsync(stop.Token);
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || disposed) return;
+        self = DotNetObjectReference.Create(this);
+        try { await JS.InvokeVoidAsync("SwoovrAccountState.watch", self, watchId); }
+        catch (Exception error) when (error is JSException or InvalidOperationException or TaskCanceledException) { }
+    }
+
+    /// <summary>The member came back to the tab (live-counts.js).</summary>
+    [JSInvokable]
+    public Task Visible() => InvokeAsync(RefreshAsync);
+
+    private async Task PollAsync(CancellationToken token)
+    {
+        using var timer = new PeriodicTimer(UnreadNotifications.Interval);
+        try { while (await timer.WaitForNextTickAsync(token)) await InvokeAsync(RefreshAsync); }
+        catch (OperationCanceledException) { }
+    }
+
+    private async Task RefreshAsync()
+    {
+        var before = me;
+        await LoadAsync();
+        if (!disposed && !Equals(before, me)) StateHasChanged();
+    }
+
+    /// <summary>
+    /// Reads the account once at a time. Refused (signed out): no banner. A network failure keeps what's shown. The banner is
+    /// extra, so nothing here ever stops the page.
+    /// </summary>
+    private async Task LoadAsync()
+    {
+        if (disposed || Interlocked.Exchange(ref loading, 1) == 1) return;
+        try
+        {
+            var result = await Members.MeAsync(stop.Token);
+            if (result.Value is { } account) me = account;
+            else if (result.Status is >= 400 and < 500) me = null;
+            ScheduleEnd();
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or OperationCanceledException or System.Text.Json.JsonException or InvalidOperationException) { }
+        finally { Interlocked.Exchange(ref loading, 0); }
+    }
+
+    /// <summary>One read just after the restriction's end date (capped), so the banner goes when it ends.</summary>
+    private void ScheduleEnd()
+    {
+        ending?.Dispose();
+        ending = null;
+        if (disposed || me is not { AccountState: "restricted", RestrictedUntil: { } until }) return;
+        var wait = until - DateTimeOffset.UtcNow + TimeSpan.FromSeconds(2);
+        if (wait < TimeSpan.FromSeconds(2)) wait = TimeSpan.FromSeconds(2);
+        if (wait > EndTimerCap) wait = EndTimerCap;
+        ending = new Timer(_ => _ = InvokeAsync(RefreshAsync), null, wait, Timeout.InfiniteTimeSpan);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        stop.Cancel();
+        ending?.Dispose();
+        ending = null;
+        try { await JS.InvokeVoidAsync("SwoovrAccountState.unwatch", watchId); }
+        catch (Exception error) when (error is JSException or InvalidOperationException or TaskCanceledException or JSDisconnectedException) { }
+        self?.Dispose();
     }
 }
