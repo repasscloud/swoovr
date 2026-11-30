@@ -256,6 +256,15 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     await page.waitForSelector(`[data-message="${oldPhoto}"]`); pass();
     assert.ok(await page.evaluate(first => document.querySelector('[data-unread-divider]')?.nextElementSibling?.getAttribute('data-message') === first, oldPhoto),
       'the divider is above the late photo'); pass();
+    // D493 (issue 733): the header's Chats badge follows live, well inside the 30-second refresh, with no click: a message
+    // from Bea shows it, and reading the chat elsewhere (the API, another tab) clears it.
+    await page.goto(web + '/explore');
+    await page.waitForSelector('[data-unread-badge=chats]', { state: 'detached', timeout: 45000 });
+    await page.waitForTimeout(1500); // the badge's live connection is open
+    assert.equal((await send('bea', withBea, 'Fictional live badge')).status, 201);
+    await page.waitForSelector('[data-unread-badge=chats][data-unread-chats="1"]', { timeout: 8000 }); pass();
+    assert.equal((await call(tokens.me, `/api/conversations/${withBea}/read`, { method: 'POST' })).status, 204);
+    await page.waitForSelector('[data-unread-badge=chats]', { state: 'detached', timeout: 8000 }); pass();
     await context.close();
     console.log(`PASS: chats web (issues 541, 542), ${passed} checks.`);
   } finally {

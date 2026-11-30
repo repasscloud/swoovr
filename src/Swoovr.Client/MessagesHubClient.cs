@@ -23,6 +23,7 @@ public sealed class MessagesHubClient : IAsyncDisposable
         connection.On<MessageDeleted>("deleted", d => Deleted?.Invoke(d));
         connection.On<ConversationClosed>("closed", c => Closed?.Invoke(c));
         connection.On<ConversationReleased>("released", r => Released?.Invoke(r));
+        connection.On("counts", () => Counts?.Invoke());
     }
 
     public event Action? Reconnected;
@@ -31,6 +32,8 @@ public sealed class MessagesHubClient : IAsyncDisposable
     public event Action<ConversationClosed>? Closed;
     /// <summary>#300 (D380): the other member loosened their unanswered-message limit; read the conversation again.</summary>
     public event Action<ConversationReleased>? Released;
+    /// <summary>D493 (issue 733): this member's notifications, requests or chat reads changed; read the counts again.</summary>
+    public event Action? Counts;
 
     public bool Connected => connection.State == HubConnectionState.Connected;
 

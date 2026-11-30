@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using Swoovr.Client;
 using Swoovr.Contracts;
 
@@ -9,15 +10,24 @@ namespace Swoovr.Web.Client.Notifications;
 /// Notifications menu item) so they always agree. The count is the notification centre's own Unread (GET
 /// /api/me/notifications), so it matches what /me/notifications lists. It refreshes while at least one badge is shown:
 /// every 30 seconds (DEFAULT), on each in-app navigation, and at once when the Notifications page reads or marks items.
+/// D493 (issue 733): also live. While a badge is shown it listens on the messaging hub (through the web host's relay) and
+/// reads again when the API pushes "counts" (a notification, request or chat read changed) or a message from someone else
+/// arrives, and when the member comes back to the tab. The 30-second refresh stays as the fallback.
 /// All WebAssembly components in the browser share this one instance.
 /// </summary>
-public sealed class UnreadNotifications(MemberClient members, NavigationManager navigation) : IDisposable
+public sealed class UnreadNotifications(MemberClient members, NavigationManager navigation, IJSRuntime js) : IDisposable
 {
+    /// <summary>Pushes that arrive together (a request and its notification) are read once.</summary>
+    public static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(250);
+
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim refreshing = new(1, 1);
     private CancellationTokenSource? polling;
     private int watchers;
+    private MessagesHubClient? hub;
+    private DotNetObjectReference<UnreadNotifications>? self;
+    private int settling;
     private long requested, applied;
 
     /// <summary>The newest centre the server has answered with, or null before the first answer.</summary>
@@ -80,6 +90,7 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
         polling = new CancellationTokenSource();
         navigation.LocationChanged += OnLocationChanged;
         _ = PollAsync(polling.Token);
+        _ = ListenAsync(polling.Token);
     }
 
     /// <summary>A badge stops watching: the last one stops polling.</summary>
@@ -90,6 +101,59 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
         polling?.Cancel();
         polling?.Dispose();
         polling = null;
+        _ = StopListeningAsync();
+    }
+
+    /// <summary>D493: open the live connection for the badges. Without it (signed out, the relay refused) polling carries on.</summary>
+    private async Task ListenAsync(CancellationToken cancellationToken)
+    {
+        var live = new MessagesHubClient(new Uri(navigation.BaseUri + "bff/hubs/messages"));
+        live.Counts += Pushed;
+        live.Message += m => { if (!m.Mine) Pushed(); };
+        live.Reconnected += Pushed;
+        try
+        {
+            await live.StartAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested) { await live.DisposeAsync(); return; }
+            hub = live;
+            // PR 738 review: anything that changed between the first poll and the connection opening wasn't pushed.
+            Pushed();
+        }
+        catch (Exception error) when (error is HttpRequestException or InvalidOperationException or OperationCanceledException or TaskCanceledException)
+        {
+            await live.DisposeAsync();
+            return;
+        }
+        try
+        {
+            self ??= DotNetObjectReference.Create(this);
+            await js.InvokeVoidAsync("SwoovrLiveCounts.watch", cancellationToken, self);
+        }
+        catch (Exception error) when (error is JSException or InvalidOperationException or OperationCanceledException or TaskCanceledException) { }
+    }
+
+    private async Task StopListeningAsync()
+    {
+        var live = hub;
+        hub = null;
+        try { await js.InvokeVoidAsync("SwoovrLiveCounts.unwatch"); }
+        catch (Exception error) when (error is JSException or InvalidOperationException or OperationCanceledException or TaskCanceledException) { }
+        if (live is not null) await live.DisposeAsync();
+    }
+
+    /// <summary>The member came back to the tab (live-counts.js).</summary>
+    [JSInvokable]
+    public Task Visible() => ChangedByMemberAsync();
+
+    private void Pushed()
+    {
+        if (Interlocked.Exchange(ref settling, 1) == 1) return;
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(Settle);
+            Interlocked.Exchange(ref settling, 0);
+            await ChangedByMemberAsync();
+        });
     }
 
     private async Task PollAsync(CancellationToken cancellationToken)
@@ -110,6 +174,8 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
         navigation.LocationChanged -= OnLocationChanged;
         polling?.Cancel();
         polling?.Dispose();
+        _ = hub?.DisposeAsync().AsTask();
+        self?.Dispose();
         refreshing.Dispose();
     }
 }
