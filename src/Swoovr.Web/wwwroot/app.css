@@ -1040,7 +1040,7 @@ body:has(.public-layout) { padding-bottom: 0; }
 .layout-accent-swatch.is-none { background: var(--surface); }
 .layout-order { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
 .layout-order li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.layout-order-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.layout-order-label { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
 .layout-order .button { width: auto; }
 .layout-accents { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; padding: 0; border: 0; }
 .layout-accents label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }

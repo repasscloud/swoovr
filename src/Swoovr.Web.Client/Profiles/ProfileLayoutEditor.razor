@@ -13,7 +13,7 @@
             var at = i;
             var key = order[at];
             var label = Label(key);
-            <li data-layout-section="@key">
+            <li @key="key" data-layout-section="@key">
                 <span class="layout-order-label">@label</span>
                 <button type="button" class="button button-secondary button-xs" disabled="@(busy || at == 0)" @ref="buttons[(key, -1)]" @onclick="() => Move(at, -1)"
                         aria-label="@($"Move {label} up")" data-layout-up="@key">Move up</button>

@@ -115,7 +115,7 @@ const ADELAIDE = 2078025;
     assert.equal(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'publishing only: same revision'); pass();
     assert.equal((await put('ben', 'occupation', 'Fictional paramedic', ['friends'])).status, 200);
     assert.notEqual(await sql(`SELECT text_revision FROM profile_attribute_values WHERE account_id = '${id.ben}' AND attribute_id = 'occupation'`), firstRevision, 'new text: a new revision'); pass();
-    assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND detail ILIKE '%paramedic%'`), '0', 'the audit never holds the text'); pass();
     // D464 (#450): prompts are free-text details; three answers at most, and changing one you have is always fine.
     for (const [prompt, text] of [['prompt-ask-me', 'Fictional bread baking'], ['prompt-advice', 'Fictional: be kind'], ['prompt-weekend', 'Fictional long walks']])
       assert.equal((await put('ben', prompt, text, ['friends'])).status, 200);
@@ -183,8 +183,8 @@ const ADELAIDE = 2078025;
       assert.ok(!explore.includes('Pacific') && !explore.includes('AUD') && !explore.includes('ethnicity'), 'never in Explore'); pass();
       const versions = await sql(`SELECT coalesce(string_agg(content_json, ' '), '') FROM profile_versions WHERE account_id = '${id.dee}'`);
       assert.ok(versions.includes('eye-colour') && !versions.includes('ethnicity') && !versions.includes('Pacific') && !versions.includes('income') && !versions.includes('AUD'), 'routine versions never hold restricted details'); pass();
-      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE detail ILIKE '%pacific%' OR detail ILIKE '%southern%' OR detail ILIKE '%buddhist%' OR detail ILIKE '%mindful%' OR detail ILIKE '%50k%'`), '0', 'no value in the audit'); pass();
-      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.dee}' AND action = 'profile.restricted-consent.granted'`), '1'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE detail ILIKE '%pacific%' OR detail ILIKE '%southern%' OR detail ILIKE '%buddhist%' OR detail ILIKE '%mindful%' OR detail ILIKE '%50k%'`), '0', 'no value in the audit'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.dee}' AND action = 'profile.restricted-consent.granted'`), '1'); pass();
       // Staff: only Trust & Safety, Legal or admin, with a grant and a recorded reason; the access is recorded (ids only).
       const root = await rootAdminToken(browser);
       const legal = await createStaff('pdet-legal'), support = await createStaff('pdet-support');
@@ -200,7 +200,7 @@ const ADELAIDE = 2078025;
       const opened = await reveal(legalToken, 'Privacy request: fictional member asked for a copy');
       assert.equal(opened.status, 200); pass();
       assert.deepEqual(opened.body.details.find(d => d.id === 'ethnicity').values, ['Pacific Islander', 'Southern European'], 'staff read it with a reason'); pass();
-      assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'restricted-details.opened' AND target_id = '${id.dee}' AND detail IS NULL`), '1', 'recorded, ids only'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'restricted-details.opened' AND target_id = '${id.dee}' AND detail IS NULL`), '1', 'recorded, ids only'); pass();
       // Export: the member's own restricted values and the consent record.
       const deeTicket = await call(tk.dee, '/api/me/export', { method: 'POST' });
       const deeExport = await (await fetch(api + '/' + deeTicket.body.path, { headers: { Authorization: 'Bearer ' + tk.dee } })).json();
@@ -224,7 +224,7 @@ const ADELAIDE = 2078025;
 
     // The audit has ids only; the moderation snapshot has what was shown; the export has everything saved.
     assert.ok(Number(await sql(`SELECT count(*) FROM audit_entries WHERE actor_account_id = '${id.ana}' AND action LIKE 'profile.detail.%'`)) >= 5); pass();
-    assert.equal(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND (detail ILIKE '%single%' OR detail ILIKE '%never%' OR detail ILIKE '%hiking%')`), '0'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'profile.detail.%' AND (detail ILIKE '%single%' OR detail ILIKE '%never%' OR detail ILIKE '%hiking%')`), '0'); pass();
     const snapshot = await sql(`SELECT content_json FROM profile_versions WHERE account_id = '${id.ana}' AND mode_id = 'dating' ORDER BY captured_at DESC LIMIT 1`);
     assert.ok(snapshot.includes('relationship-status') && !snapshot.includes('smoking'), 'snapshot: published details only'); pass();
     const ticket = await call(tk.ana, '/api/me/export', { method: 'POST' });
