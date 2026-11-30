@@ -59,7 +59,8 @@
     private async Task AddAsync(InputFileChangeEventArgs e)
     {
         var room = ReportEvidencePolicyLimit - images.Count;
-        var files = e.GetMultipleFiles(10).Take(room).ToList();
+        // PR 757 review: ask for exactly as many files as were picked (GetMultipleFiles throws past its maximum), then keep only the room left.
+        var files = e.GetMultipleFiles(Math.Max(1, e.FileCount)).Take(Math.Max(0, room)).ToList();
         (status, message) = e.FileCount > room ? ("too-many", $"Up to {ReportEvidencePolicyLimit} images per report.") : (null, null);
         foreach (var file in files)
         {

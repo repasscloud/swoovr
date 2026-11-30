@@ -174,6 +174,18 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.click('[data-safety-menu]'); await page.click('[data-report-open]');
     await page.waitForSelector('[data-member-dialog=report] [data-report-form] [data-report-help]'); pass();
     assert.equal(await page.getAttribute('[data-member-dialog=report] [data-report-serious]', 'href'), `/me/safety/report?type=profile&id=${pid.ada}`); pass();
+    // PR 757 review: picking 11 files at once never breaks the picker: it says "up to 3" and adds 3.
+    const many = await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 88, width: 320, height: 240, label: 'SWOOVR MANY' });
+    // Screening may announce "ready" right after, so every text the status region shows is recorded.
+    await page.waitForSelector('[data-member-dialog=report] [data-report-image-input]', { state: 'attached' });
+    await page.evaluate(() => { window.__reportStatuses = [];
+      new MutationObserver(() => { const region = document.querySelector('[data-member-dialog=report] [data-report-images-status]'); if (region) window.__reportStatuses.push(region.textContent); })
+        .observe(document.body, { childList: true, characterData: true, subtree: true }); });
+    await page.setInputFiles('[data-member-dialog=report] [data-report-image-input]', Array.from({ length: 11 }, (_, i) => ({ name: `fictional-${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: many })));
+    await page.waitForFunction(() => document.querySelectorAll('[data-member-dialog=report] [data-report-image]').length === 3
+      && [...document.querySelectorAll('[data-member-dialog=report] [data-report-image]')].every(c => c.dataset.reportImageState !== 'uploading'), null, { timeout: 60000 }); pass();
+    assert.ok((await page.evaluate(() => window.__reportStatuses)).includes('Up to 3 images per report.'), 'the limit is announced'); pass();
+    assert.equal(await page.isDisabled('[data-member-dialog=report] [data-report-image-input]'), true, 'full: no more can be picked'); pass();
     await page.setViewportSize({ width: 390, height: 844 });
     if (output) await page.screenshot({ path: output + '/report-dialog-profile-390.png' });
     await page.keyboard.press('Escape');

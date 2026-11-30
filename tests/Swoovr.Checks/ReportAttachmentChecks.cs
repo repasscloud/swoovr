@@ -87,6 +87,13 @@ static class ReportAttachmentChecks
             "each state in plain words");
         Expect(ReportFollowUpText.ImageRefusal(ProblemCodes.ReportAttachmentLimit).Contains("still send your report"), "the daily limit never stops the report itself");
         Expect(ReportFollowUpText.ImageRefusal("anything-else") == ReportFollowUpText.ImageRefusal(ProblemCodes.PhotoRefused), "refusals never say why beyond type and size");
+        // PR 757 review: the picker never asks Blazor for a fixed number of files (GetMultipleFiles throws past its maximum, before
+        // the "up to 3" message); it asks for exactly as many as were picked, then keeps the room left. The browser suite picks 11.
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "Swoovr.sln"))) root = Path.GetDirectoryName(root) ?? throw new Exception("Swoovr.sln not found above the checks.");
+        var picker = File.ReadAllText(Path.Combine(root, "src/Swoovr.Web.Client/Moderation/ReportImages.razor"));
+        var calls = System.Text.RegularExpressions.Regex.Matches(picker, @"GetMultipleFiles\(([^)]*\)?)\)").Select(m => m.Groups[1].Value).ToList();
+        Expect(calls.Count == 1 && calls[0].Contains("e.FileCount") && picker.Contains(".Take(Math.Max(0, room))"), "the picker asks for exactly the files picked, then keeps the room left");
         Console.WriteLine($"PASS report attachments: {checks} limit, state and wording checks.");
     }
 }
