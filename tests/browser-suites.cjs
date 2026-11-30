@@ -63,7 +63,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'photo-verified', path: 'tests/verification/photo-verified.browser.cjs', owned: true }),
   Object.freeze({ name: 'home-city-check', path: 'tests/location/home-city-check.browser.cjs', owned: true }),
   Object.freeze({ name: 'settings-nav', path: 'tests/member/settings-nav.browser.cjs', owned: true }),
-  Object.freeze({ name: 'accessibility-interactions', path: 'tests/accessibility/interactions.browser.cjs', meeting: 49 }),
+  Object.freeze({ name: 'accessibility-interactions', path: 'tests/accessibility/interactions.browser.cjs', meeting: 49, owned: true }),
   Object.freeze({ name: 'accessibility-pages', path: 'tests/accessibility/pages.browser.cjs', meeting: 48 }),
   Object.freeze({ name: 'accounts-beta-admin', path: 'tests/accounts/beta-admin.browser.cjs', meeting: 20 }),
   Object.freeze({ name: 'accounts-beta-invitations', path: 'tests/accounts/beta-invitations.browser.cjs', meeting: 22 }),

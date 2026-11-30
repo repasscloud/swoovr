@@ -1,5 +1,6 @@
 @* Issue 231: choose approved library photos for a mode or an album. Album-only photos are never offered. *@
-<div class="ph-overlay" @onclick="Cancel">
+@* D502: ModalFocus moves focus in, keeps Tab inside, closes on Escape and returns focus to the button that opened it. *@
+<ModalFocus Class="ph-overlay" OnBackdrop="Cancel" OnEscape="Cancel">
     <div class="ph-dialog ph-dialog-wide" role="dialog" aria-modal="true" aria-labelledby="ph-pick-title" @onclick:stopPropagation="true" data-photo-picker>
         <div class="ph-dialog-head"><h2 id="ph-pick-title">@Title</h2><button type="button" class="ph-close" @onclick="Cancel" aria-label="Close">×</button></div>
         <p class="field-help"><strong>@chosen.Count</strong> of @Max selected. @Hint</p>
@@ -22,7 +23,7 @@
         }
         <div class="ph-dialog-foot"><button type="button" class="button button-secondary" @onclick="Cancel">Cancel</button><button type="button" class="button" @onclick="Done" data-pick-done>Done</button></div>
     </div>
-</div>
+</ModalFocus>
 @code {
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public string? Hint { get; set; }

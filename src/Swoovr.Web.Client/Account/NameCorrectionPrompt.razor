@@ -6,9 +6,11 @@
 @* When both differ, the date of birth comes first; this opens as soon as that one is done. *@
 @if (Account.NameCheck == "correctionNeeded" && Account.DobCheck != "correctionNeeded" && !closed)
 {
-    <div class="dialog-backdrop" data-name-correction="open">
+    @* D502: focus moves to the heading and Tab stays inside. The member must choose (D429), so there is no Escape and no
+       "later". *@
+    <ModalFocus Class="dialog-backdrop" data-name-correction="open">
         <section class="card dialog" role="dialog" aria-modal="true" aria-labelledby="name-correction-heading">
-            <h2 id="name-correction-heading">Your name doesn't match your ID</h2>
+            <h2 id="name-correction-heading" tabindex="-1" data-dialog-initial>Your name doesn't match your ID</h2>
             <p>Your ID check passed, but the name on your ID is different from your registered name on Swoovr. You can do this once.</p>
             @if (idName is { } id)
             {
@@ -42,7 +44,7 @@
             }
             <p role="status" aria-live="polite" class="field-help" data-name-correction-status="@status">@message</p>
         </section>
-    </div>
+    </ModalFocus>
 }
 else if (Account.NameCheck == "manualReview")
 {
