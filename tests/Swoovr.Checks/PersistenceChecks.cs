@@ -138,6 +138,7 @@ static class PersistenceChecks
             await BotWelcomePersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
+            await FreshnessGatePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);
             await Travel(options, Check);
             await Messaging(options, Check);

@@ -622,7 +622,8 @@ public sealed class TicketingRuntime(AccountResolver accounts,CurrentAccount cur
             await holds.LongCountAsync(h=>h.ReleasedAt==null&&(h.State==AttachmentScanState.Pending||h.State==AttachmentScanState.Scanning||h.State==AttachmentScanState.Clean),ct),
             await holds.LongCountAsync(h=>h.State==AttachmentScanState.Failed&&h.Attempts<AttachmentScanPolicy.MaximumAttempts,ct),
             await holds.LongCountAsync(h=>h.State==AttachmentScanState.Infected||h.State==AttachmentScanState.Unsupported||h.State==AttachmentScanState.Failed&&h.Attempts>=AttachmentScanPolicy.MaximumAttempts,ct),
-            await holds.LongCountAsync(h=>h.ReleasedAt!=null&&h.State==AttachmentScanState.Clean,ct));
+            await holds.LongCountAsync(h=>h.ReleasedAt!=null&&h.State==AttachmentScanState.Clean,ct),
+            accounts.Services.GetService<ScannerFreshnessGate>()?.Read().Gate??"off");
     }
     private async Task<TicketRetentionStatus> RetentionStatusAsync(CancellationToken ct)
     {
