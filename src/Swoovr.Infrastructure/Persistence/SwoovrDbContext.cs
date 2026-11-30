@@ -62,6 +62,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<DobReviewIdView> DobReviewIdViews => Set<DobReviewIdView>();
     public DbSet<AccountEscalation> AccountEscalations => Set<AccountEscalation>();
     public DbSet<SiteBanner> SiteBanners => Set<SiteBanner>();
+    public DbSet<SwoovrPlace> SwoovrPlaces => Set<SwoovrPlace>();
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
     public DbSet<Broadcast> Broadcasts => Set<Broadcast>();
     public DbSet<NameChangeReview> NameChangeReviews => Set<NameChangeReview>();
@@ -893,6 +894,25 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             favourite.HasOne<Account>().WithMany().HasForeignKey(f => f.AccountId).OnDelete(DeleteBehavior.Cascade);
             favourite.HasOne<Account>().WithMany().HasForeignKey(f => f.TargetAccountId).OnDelete(DeleteBehavior.Cascade);
             favourite.HasIndex(f => f.TargetAccountId);
+        });
+        // D491 (issue 712): Swoovr places for meet-ups.
+        model.Entity<SwoovrPlace>(place =>
+        {
+            place.Property(p => p.Name).HasMaxLength(SwoovrPlacePolicy.NameMax);
+            place.Property(p => p.NameKey).HasMaxLength(SwoovrPlacePolicy.NameMax);
+            place.Property(p => p.Kind).HasConversion<string>().HasMaxLength(16);
+            place.Property(p => p.AddressLine1).HasMaxLength(SwoovrPlacePolicy.LineMax);
+            place.Property(p => p.AddressLine2).HasMaxLength(SwoovrPlacePolicy.LineMax);
+            place.Property(p => p.Suburb).HasMaxLength(SwoovrPlacePolicy.SuburbMax);
+            place.Property(p => p.SuburbKey).HasMaxLength(SwoovrPlacePolicy.SuburbMax);
+            place.Property(p => p.State).HasMaxLength(SwoovrPlacePolicy.StateMax);
+            place.Property(p => p.Postcode).HasMaxLength(SwoovrPlacePolicy.PostcodeMax);
+            place.Property(p => p.CountryCode).HasMaxLength(2).IsFixedLength();
+            place.Property(p => p.Phone).HasMaxLength(SwoovrPlacePolicy.PhoneMax);
+            place.Property(p => p.Website).HasMaxLength(SwoovrPlacePolicy.WebsiteMax);
+            place.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
+            place.HasIndex(p => new { p.Status, p.NameKey });
+            place.HasIndex(p => p.ClaimedByVenueId);
         });
         model.Entity<SiteBanner>(banner =>
         {

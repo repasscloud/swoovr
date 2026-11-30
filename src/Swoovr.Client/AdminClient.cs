@@ -246,6 +246,15 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<SiteBannerView>(HttpMethod.Post, "api/admin/site-banners", request, cancellationToken);
     public Task<ApiResult<SiteBannerView>> UpdateSiteBannerAsync(Guid id, SiteBannerRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Put, $"api/admin/site-banners/{id}", request, cancellationToken);
+    // D491 (issue 712): Swoovr places for meet-ups (Admin › Places).
+    public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, CancellationToken cancellationToken = default) =>
+        SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? ""), null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> AddSwoovrPlaceAsync(SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, "api/admin/swoovr-places", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> UpdateSwoovrPlaceAsync(Guid id, SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Put, $"api/admin/swoovr-places/{id}", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> RetireSwoovrPlaceAsync(Guid id, bool retire, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/{(retire ? "retire" : "restore")}", null, cancellationToken);
     public Task<ApiResult<SiteBannerView>> SwitchSiteBannerAsync(Guid id, bool on, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Post, $"api/admin/site-banners/{id}/{(on ? "enable" : "disable")}", null, cancellationToken);
 

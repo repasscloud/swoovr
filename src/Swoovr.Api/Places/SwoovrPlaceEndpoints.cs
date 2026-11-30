@@ -1,0 +1,147 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Accounts;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+using static Swoovr.Api.Accounts.AccountEndpoints;
+
+namespace Swoovr.Api.Places;
+
+/// <summary>
+/// D491 (issue 712, Q204 A): Swoovr places for meet-ups. Staff keep them in Admin › Places (Support can see them, Admin adds,
+/// edits, retires and restores them; every change is audited with ids only). Members search the listed and claimed ones
+/// from the meet-up form's place type-ahead. Named swoovr-places because /api/places is the GeoNames city search.
+/// </summary>
+public static class SwoovrPlaceEndpoints
+{
+    public static void Map(WebApplication app)
+    {
+        app.MapGet("/api/swoovr-places", async (string? q, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        {
+            var (_, denied) = await MemberAsync(user, accounts, token);
+            if (denied is not null) return denied;
+            var key = PlaceNames.Key(q ?? "");
+            if (key.Length is < SwoovrPlacePolicy.SearchMin or > SwoovrPlacePolicy.SearchMax || key.Any(char.IsControl))
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, $"Type {SwoovrPlacePolicy.SearchMin} to {SwoovrPlacePolicy.SearchMax} letters of a place.");
+            var db = accounts.Db!;
+            var rows = await MemberSearch(db, key).ToListAsync(token);
+            return Results.Ok(rows.Select(Match).ToList());
+        }).RequireAuthorization();
+
+        var admin = app.MapGroup("/api/admin/swoovr-places").RequireAuthorization();
+        admin.MapGet("", async (string? q, string? status, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            var db = accounts.Db!;
+            var rows = db.SwoovrPlaces.AsNoTracking();
+            if (status is { Length: > 0 })
+            {
+                if (!Enum.TryParse<SwoovrPlaceStatus>(status, true, out var wanted) || int.TryParse(status, out _))
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Status is listed, claimed or retired.");
+                rows = rows.Where(p => p.Status == wanted);
+            }
+            if (PlaceNames.Key(q ?? "") is { Length: > 0 } key)
+            {
+                if (key.Length > SwoovrPlacePolicy.SearchMax || key.Any(char.IsControl))
+                    return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, $"Search with up to {SwoovrPlacePolicy.SearchMax} letters.");
+                rows = Search(rows, key);
+            }
+            else rows = rows.OrderBy(p => p.NameKey).ThenBy(p => p.Id);
+            var list = await rows.Take(SwoovrPlacePolicy.AdminLimit).ToListAsync(token);
+            return Results.Ok(await ViewsAsync(db, list, current!.Allows(AccountRole.Admin), token));
+        });
+        admin.MapPost("", async (SwoovrPlaceRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
+            if (denied is not null) return denied;
+            if (Invalid(request) is { } bad) return bad;
+            var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
+            var place = new SwoovrPlace { Id = Guid.NewGuid(), Status = SwoovrPlaceStatus.Listed, AddedBy = actor, AddedAt = now };
+            Apply(place, request, actor, now);
+            db.SwoovrPlaces.Add(place);
+            Audit.Record(db, now, actor, "account", "swoovr-place.added", "swoovr-place", place.Id.ToString());
+            await db.SaveChangesAsync(token);
+            return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
+        });
+        admin.MapPut("/{id:guid}", async (Guid id, SwoovrPlaceRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
+            if (denied is not null) return denied;
+            if (Invalid(request) is { } bad) return bad;
+            var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
+            var place = await db.SwoovrPlaces.SingleOrDefaultAsync(p => p.Id == id, token);
+            if (place is null) return Results.NotFound();
+            Apply(place, request, actor, now);
+            Audit.Record(db, now, actor, "account", "swoovr-place.updated", "swoovr-place", place.Id.ToString());
+            await db.SaveChangesAsync(token);
+            return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
+        });
+        // Retire hides it from members (meet-ups keep their own copy of its name and address); restore lists it again, as
+        // claimed when a business holds it.
+        admin.MapPost("/{id:guid}/{action:regex(^(retire|restore)$)}", async (Guid id, string action, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
+            if (denied is not null) return denied;
+            var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
+            var place = await db.SwoovrPlaces.SingleOrDefaultAsync(p => p.Id == id, token);
+            if (place is null) return Results.NotFound();
+            var next = action == "retire" ? SwoovrPlaceStatus.Retired : place.ClaimedByVenueId is null ? SwoovrPlaceStatus.Listed : SwoovrPlaceStatus.Claimed;
+            if (place.Status != next)
+            {
+                (place.Status, place.UpdatedBy, place.UpdatedAt) = (next, actor, now);
+                Audit.Record(db, now, actor, "account", action == "retire" ? "swoovr-place.retired" : "swoovr-place.restored", "swoovr-place", place.Id.ToString());
+                await db.SaveChangesAsync(token);
+            }
+            return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
+        });
+    }
+
+    /// <summary>What a member's type-ahead offers for a search key (PlaceNames.Key): listed and claimed places only.</summary>
+    public static IQueryable<SwoovrPlace> MemberSearch(SwoovrDbContext db, string key) =>
+        Search(db.SwoovrPlaces.AsNoTracking().Where(p => p.Status == SwoovrPlaceStatus.Listed || p.Status == SwoovrPlaceStatus.Claimed), key)
+            .Take(SwoovrPlacePolicy.SearchLimit);
+
+    /// <summary>Names that start with the text first, then names or suburbs that contain it; LIKE wildcards escaped.</summary>
+    public static IQueryable<SwoovrPlace> Search(IQueryable<SwoovrPlace> rows, string key)
+    {
+        var escaped = key.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+        var (prefix, anywhere) = (escaped + "%", "%" + escaped + "%");
+        return rows.Where(p => EF.Functions.Like(p.NameKey, anywhere, @"\") || EF.Functions.Like(p.SuburbKey!, anywhere, @"\"))
+            .OrderBy(p => EF.Functions.Like(p.NameKey, prefix, @"\") ? 0 : 1).ThenBy(p => p.NameKey).ThenBy(p => p.Id);
+    }
+
+    private static IResult? Invalid(SwoovrPlaceRequest r) =>
+        SwoovrPlacePolicy.Problem(r.Name, r.Kind, r.AddressLine1, r.AddressLine2, r.Suburb, r.State, r.Postcode, r.Country, r.Latitude, r.Longitude, r.Phone, r.Website) is { } problem
+            ? Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, problem) : null;
+
+    private static void Apply(SwoovrPlace place, SwoovrPlaceRequest r, Guid actor, DateTimeOffset now)
+    {
+        place.Name = SwoovrPlacePolicy.Clean(r.Name)!;
+        place.NameKey = PlaceNames.Key(place.Name);
+        place.Kind = SwoovrPlacePolicy.Kind(r.Kind)!.Value;
+        (place.AddressLine1, place.AddressLine2) = (SwoovrPlacePolicy.Clean(r.AddressLine1)!, SwoovrPlacePolicy.Clean(r.AddressLine2));
+        place.Suburb = SwoovrPlacePolicy.Clean(r.Suburb)!;
+        place.SuburbKey = PlaceNames.Key(place.Suburb);
+        (place.State, place.Postcode) = (SwoovrPlacePolicy.Clean(r.State), SwoovrPlacePolicy.Clean(r.Postcode));
+        place.CountryCode = SwoovrPlacePolicy.Clean(r.Country)!.ToUpperInvariant();
+        (place.Latitude, place.Longitude) = (r.Latitude, r.Longitude);
+        (place.Phone, place.Website) = (SwoovrPlacePolicy.Clean(r.Phone), SwoovrPlacePolicy.Clean(r.Website));
+        (place.UpdatedBy, place.UpdatedAt) = (actor, now);
+    }
+
+    public static SwoovrPlaceMatch Match(SwoovrPlace p) =>
+        new(p.Id, p.Name, SwoovrPlacePolicy.Wire(p.Kind), SwoovrPlacePolicy.Address(p), p.Status == SwoovrPlaceStatus.Claimed);
+
+    private static async Task<List<SwoovrPlaceAdminView>> ViewsAsync(SwoovrDbContext db, IReadOnlyList<SwoovrPlace> rows, bool admin, CancellationToken token)
+    {
+        var ids = rows.SelectMany(p => new[] { p.AddedBy, p.UpdatedBy }).Distinct().ToList();
+        var staff = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id,
+            a => string.Join(" ", new[] { a.RegisteredFirstName, a.RegisteredLastName }.Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } name ? name : a.Email ?? "Staff", token);
+        return rows.Select(p => new SwoovrPlaceAdminView(p.Id, p.Name, SwoovrPlacePolicy.Wire(p.Kind), p.AddressLine1, p.AddressLine2, p.Suburb, p.State, p.Postcode,
+            p.CountryCode, p.Latitude, p.Longitude, p.Phone, p.Website, SwoovrPlacePolicy.Wire(p.Status), SwoovrPlacePolicy.Address(p),
+            staff.GetValueOrDefault(p.AddedBy), p.AddedAt, staff.GetValueOrDefault(p.UpdatedBy), p.UpdatedAt, admin)).ToList();
+    }
+}

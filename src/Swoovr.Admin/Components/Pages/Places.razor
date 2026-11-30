@@ -1,0 +1,139 @@
+@page "/places"
+@inject AdminClient Admin
+@* D491 (issue 712, Q204 A): Swoovr places members can pick for a meet-up. Admin adds, edits, retires and restores them;
+   Support can see them. Members see listed and claimed places only. *@
+<PageTitle>Places — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Places</h1>
+    <p>Places members can pick for a meet-up. A chosen place gives the invitation and the calendar file its full address.</p>
+</header>
+@if (message is not null) { <p class="notice" role="status" data-result="@resultCode">@message</p> }
+<form method="get" action="/places" class="banner-form" data-places-search>
+    <label class="ui-field banner-text"><span>Search</span><input name="q" value="@Query" maxlength="60" placeholder="Name or suburb" /></label>
+    <label class="ui-field"><span>Status</span><select name="status">
+        @foreach (var (value, label) in Statuses) { <option value="@value" selected="@((Status ?? "") == value)">@label</option> }
+    </select></label>
+    <div class="beta-filter-actions"><button type="submit" class="ui-button-ghost" data-places-search-go>Search</button></div>
+</form>
+@if (admin)
+{
+    <section class="ui-card" aria-labelledby="new-place-heading">
+        <h2 id="new-place-heading">Add a place</h2>
+        <p class="ui-help">It's listed straight away: members see it in the meet-up place search.</p>
+        @PlaceForm(null)
+    </section>
+}
+@if (places.Count == 0) { <div class="ui-empty" data-places="none"><strong>No places</strong>@(string.IsNullOrWhiteSpace(Query) && string.IsNullOrEmpty(Status) ? "Places you add appear here." : "Nothing matches that search.")</div> }
+else
+{
+    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Places">
+    <table data-places="@places.Count"><thead><tr><th scope="col">Place</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+    @foreach (var p in places)
+    {
+        <tr data-place="@p.Id" data-place-state="@p.Status">
+            <td><strong>@p.Name</strong><span class="ui-sub">@p.Address</span>@if (p.Phone is not null || p.Website is not null) { <span class="ui-sub">@(Contact(p))</span> }</td>
+            <td>@KindLabel(p.Kind)</td>
+            <td><span class="ui-pill" data-tone="@(p.Status == "retired" ? "quiet" : "approve")">@StatusLabel(p.Status)</span></td>
+            <td>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") <span class="ui-sub">@(p.UpdatedBy ?? "Staff")</span></td>
+            <td class="ui-right">
+                @if (p.CanEdit)
+                {
+                    <form method="post" @formname="@($"retire-{p.Id}")" @onsubmit="() => RetireAsync(p.Id, !Retired(p))" class="appeal-decide" data-enhance="true">
+                        <AntiforgeryToken />
+                        <button type="submit" class="ui-button-ghost" data-place-retire="@(p.Status == "retired" ? "restore" : "retire")">@(p.Status == "retired" ? "Restore" : "Retire")</button>
+                    </form>
+                }
+            </td>
+        </tr>
+        @if (p.CanEdit)
+        {
+            <tr class="banner-edit-row"><td colspan="5"><details open="@(failed == p.Id)"><summary>Edit</summary>@PlaceForm(p)</details></td></tr>
+        }
+    }
+    </tbody></table></div>
+}
+@code {
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private List<SwoovrPlaceAdminView> places = [];
+    private bool admin;
+    private string? message, resultCode;
+    private Guid? failed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        admin = (await Admin.WorkspaceAsync()).Value?.Administration == true;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Admin.SwoovrPlacesAsync(Query, Status);
+        places = result.Value ?? [];
+        if (!result.Ok && message is null) (resultCode, message) = (result.Code ?? result.Status.ToString(), result.Status == 400 ? "Search with up to 60 letters." : AdminText.Refusal(result.Status, result.Code));
+    }
+
+    private RenderFragment PlaceForm(SwoovrPlaceAdminView? p) => @<form method="post" @formname="@(p is null ? "place-new" : $"place-{p.Id}")" @onsubmit="() => SaveAsync(p?.Id)" class="banner-form" data-enhance="true" data-place-form="@(p?.Id.ToString() ?? "new")">
+        <AntiforgeryToken />
+        <label class="ui-field banner-text"><span>Name</span><input name="name" maxlength="120" required value="@p?.Name" /></label>
+        <label class="ui-field"><span>Kind</span><select name="kind">
+            @foreach (var (value, label) in Kinds) { <option value="@value" selected="@(p?.Kind == value)">@label</option> }
+        </select></label>
+        <label class="ui-field banner-text"><span>Street address</span><input name="line1" maxlength="120" required value="@p?.AddressLine1" autocomplete="off" /></label>
+        <label class="ui-field banner-text"><span>Address line 2 (optional)</span><input name="line2" maxlength="120" value="@p?.AddressLine2" autocomplete="off" /></label>
+        <label class="ui-field"><span>Suburb or town</span><input name="suburb" maxlength="80" required value="@p?.Suburb" autocomplete="off" /></label>
+        <label class="ui-field"><span>State (optional)</span><input name="state" maxlength="80" value="@p?.State" autocomplete="off" /></label>
+        <label class="ui-field"><span>Postcode (optional)</span><input name="postcode" maxlength="16" value="@p?.Postcode" autocomplete="off" /></label>
+        <label class="ui-field"><span>Country (two letters)</span><input name="country" maxlength="2" minlength="2" required value="@(p?.Country ?? "AU")" autocomplete="off" /></label>
+        <label class="ui-field"><span>Latitude (optional)</span><input name="latitude" inputmode="decimal" value="@Number(p?.Latitude)" autocomplete="off" /></label>
+        <label class="ui-field"><span>Longitude (optional)</span><input name="longitude" inputmode="decimal" value="@Number(p?.Longitude)" autocomplete="off" /></label>
+        <label class="ui-field"><span>Phone (optional)</span><input name="phone" type="tel" maxlength="32" value="@p?.Phone" autocomplete="off" /></label>
+        <label class="ui-field"><span>Website (optional)</span><input name="website" type="url" maxlength="200" value="@p?.Website" placeholder="https://" autocomplete="off" /></label>
+        <div class="beta-filter-actions"><button type="submit" data-place-save>@(p is null ? "Add place" : "Save changes")</button></div>
+    </form>;
+
+    private async Task SaveAsync(Guid? id)
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        string? F(string key) => form?[key].ToString();
+        // PR 739 review: a blank coordinate means none; anything else must be a number (a dot for decimals), never silently dropped.
+        var bad = false;
+        double? D(string key)
+        {
+            if (string.IsNullOrWhiteSpace(F(key))) return null;
+            if (double.TryParse(F(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)) return v;
+            bad = true;
+            return null;
+        }
+        var (latitude, longitude) = (D("latitude"), D("longitude"));
+        if (bad)
+        {
+            (resultCode, message, failed) = ("invalid-request", "Give the latitude and longitude as decimal numbers with a dot, for example -34.9285 and 138.6007, or leave both blank.", id);
+            await LoadAsync();
+            return;
+        }
+        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), latitude, longitude, F("phone"), F("website"));
+        var result = id is { } existing ? await Admin.UpdateSwoovrPlaceAsync(existing, request) : await Admin.AddSwoovrPlaceAsync(request);
+        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
+        message = result.Ok ? (id is null ? "Place added. Members can pick it now." : "Changes saved.") : result.Status == 400 ? result.Detail ?? "Check the place's details." : AdminText.Refusal(result.Status, result.Code);
+        failed = result.Ok ? null : id;
+        await LoadAsync();
+    }
+
+    private async Task RetireAsync(Guid id, bool retire)
+    {
+        var result = await Admin.RetireSwoovrPlaceAsync(id, retire);
+        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
+        message = result.Ok ? (retire ? "Retired. Members no longer see it; meet-ups that used it keep its address." : "Restored. Members can pick it again.") : AdminText.Refusal(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private static readonly (string Value, string Label)[] Kinds = [("cafe", "Café"), ("bar", "Bar"), ("restaurant", "Restaurant"), ("park", "Park"), ("venue", "Venue"), ("landmark", "Landmark"), ("event-space", "Event space")];
+    private static readonly (string Value, string Label)[] Statuses = [("", "Any"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
+    private static string KindLabel(string kind) => Kinds.FirstOrDefault(k => k.Value == kind).Label ?? kind;
+    private static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };
+    private static bool Retired(SwoovrPlaceAdminView p) => p.Status == "retired";
+    private static string Contact(SwoovrPlaceAdminView p) => string.Join(" · ", new[] { p.Phone, p.Website }.Where(s => s is not null));
+    private static string? Number(double? value) => value?.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+}
