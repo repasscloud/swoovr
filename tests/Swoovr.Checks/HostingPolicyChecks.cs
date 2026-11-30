@@ -52,7 +52,12 @@ static class HostingPolicyChecks
          Expect(With("0.21, 26 November 2026","Uat").Length==0,"private UAT before the notice");
          {var c=Api();Expect(Errors(c).Length==0,"off by default needs nothing");}
          // D453/D474: the notice in force now is 0.23 (from 29 November 2026), which still covers Photo Verified.
-         Expect(Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoVerification(Swoovr.Contracts.PrivacyNoticeVersion.Current,new(2026,11,29)),"0.23 is in force");}
+         Expect(Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoVerification(Swoovr.Contracts.PrivacyNoticeVersion.Current,new(2026,11,30)),"0.24 is in force");}
+        // D485 (Q203, #705): the name-review ID check only with notice 0.24 in force; private UAT may run it.
+        {string[] With(string notice,string env="Production"){var c=Api();c["Verification:NameReviewIdCheck:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
+         Expect(With("0.24, 30 November 2026").Length==0,"name review with notice 0.24 in force");
+         Expect(With("0.23, 29 November 2026").SequenceEqual(["notice-required:Verification:NameReviewIdCheck:Enabled"])&&With("0.24, 11 December 2026").Length==1,"not before notice 0.24");
+         Expect(With("0.23, 29 November 2026","Uat").Length==0,"private UAT before the notice");}
         // D336/D337: scanning always on with a scanner; a configured helpdesk needs its retention identity.
         {var c=Api();c["Attachments:Scanning:Enabled"]="false";Expect(Errors(c).Contains("required-enabled:Attachments:Scanning:Enabled"),"attachment scanning can't be switched off");Expect(Errors(c,env:"Development").Length==0,"Development may switch scanning off");}
         {var c=Api();c["Attachments:Scanning:Worker"]="false";Expect(Errors(c).Contains("required-enabled:Attachments:Scanning:Worker"),"scan worker required");}

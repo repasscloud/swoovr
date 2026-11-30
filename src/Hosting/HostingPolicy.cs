@@ -98,6 +98,10 @@ public static class HostingPolicy
         // D473 part 2 (#663 §2): intimate details have their own flag, under the same rule (notice 0.23; private UAT first).
         if(Flag("Profiles:IntimateDetails:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversRestrictedDetails(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Profiles:IntimateDetails:Enabled");
+        // D485 (Q203, #705): staff view the name from the ID check in a name-only review only once notice 0.24 is in force.
+        // Private UAT runs it as D414 does (the only ID there is the owner's).
+        if(Flag("Verification:NameReviewIdCheck:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversNameReview(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Verification:NameReviewIdCheck:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

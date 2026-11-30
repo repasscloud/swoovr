@@ -56,8 +56,8 @@ public static class AccountInspectionEndpoints
             var open=request.NameReviewId is not null?null:await(from r in db.DobReviews join a in db.IdVerificationAttempts on r.AttemptId equals a.Id
                 where r.AccountId==id&&a.AccountId==id&&r.ResolvedAt==null&&(request.ReviewId==null||r.Id==request.ReviewId) select new{r.Id,r.Reason,a.SessionId}).SingleOrDefaultAsync(token);
             var session=open?.SessionId;
-            // Q203 (#689): the privacy notice covers staff viewing an ID check only for a date of birth that doesn't match. Reading it
-            // for a name-only review waits for the owner's notice wording; until then it is off (Verification:NameReviewIdCheck:Enabled).
+            // Q203 (#689, #705, D485): notice 0.24 covers staff viewing the name from the ID check in a name-only review. The flag
+            // (Verification:NameReviewIdCheck:Enabled) is on in local and UAT; HostingPolicy refuses it elsewhere before 0.24 is in force.
             if(request.NameReviewId is not null&&!configuration.GetValue<bool>("Verification:NameReviewIdCheck:Enabled"))
                 return Problem(404,ProblemCodes.NotAvailable,"Viewing the ID check for a name review isn't available yet.");
             if(request.NameReviewId is { } nameReview&&request.ReviewId is null&&await db.NameChangeReviews.AnyAsync(r=>r.Id==nameReview&&r.AccountId==id&&r.ResolvedAt==null,token))

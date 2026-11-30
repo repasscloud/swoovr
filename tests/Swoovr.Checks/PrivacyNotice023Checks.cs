@@ -32,12 +32,7 @@ static class PrivacyNotice023Checks
     {
         var missing = Approved.Where(a => !Swoovr.Client.PrivacyNotice.Sections.Single(s => s.Id == a.Section).Paragraphs.Contains(a.Text)).ToList();
         if (missing.Count > 0) throw new Exception("Privacy notice 0.23 wording not word for word: " + missing[0].Text);
-        if (Swoovr.Client.PrivacyNotice.Version != "0.23, 29 November 2026" || Swoovr.Client.PrivacyNotice.StatusLabel != "Privacy notice — approved 29 November 2026.")
-            throw new Exception("Privacy notice 0.23: version or status");
-        if (Swoovr.Contracts.PrivacyNoticeVersion.ContentSha256 != Swoovr.Client.PrivacyNoticeText.Hash())
-            throw new Exception("Privacy notice 0.23: PrivacyNoticeVersion.ContentSha256 must be " + Swoovr.Client.PrivacyNoticeText.Hash());
-        if (Swoovr.Contracts.PrivacyNoticeVersion.AcknowledgementKey != "privacy-0.23" || !System.Text.RegularExpressions.Regex.IsMatch(Swoovr.Contracts.PrivacyNoticeVersion.AcknowledgementKey, "^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$"))
-            throw new Exception("Privacy notice 0.23: acknowledgement key");
-        Console.WriteLine($"PASS: privacy notice 0.23 wording ({Approved.Length} approved paragraphs, word for word; acknowledgement hash matches).");
+        // From 0.24 (D485) the version, status and acknowledgement key are checked in PrivacyNotice024Checks; 0.23's wording stays.
+        Console.WriteLine($"PASS: privacy notice 0.23 wording ({Approved.Length} approved paragraphs, still word for word in 0.24).");
     }
 }
