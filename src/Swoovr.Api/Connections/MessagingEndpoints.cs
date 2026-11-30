@@ -46,7 +46,7 @@ public static partial class MessagingEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             // D325: a restriction that names messages stops the member writing; everything else stays open.
-            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
+            if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
             var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
             await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
             await using var barrier = await Retention.PreservationLease.SharedAsync(db, cancellationToken);
@@ -175,7 +175,7 @@ public static partial class MessagingEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             // D325: a restriction that names messages stops the member writing; everything else stays open.
-            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
+            if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
             var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
             await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
             if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return NotAvailable();
@@ -265,8 +265,8 @@ public static partial class MessagingEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             // D325: a restriction that names messages stops the member writing; everything else stays open.
-            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
-            if (current!.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+            if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+            if (current!.Enforcement.NoPhotoUploads) return RestrictedProblem(current.Enforcement, "photos", "You can't send photos right now.");
             var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
             // Read the bounded request body before locking the conversation; closing/blocking must not wait for an upload stream.
             if (await OpenAsync(db, id, me, cancellationToken) is null) return NotAvailable();
@@ -290,8 +290,8 @@ public static partial class MessagingEndpoints
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
-            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
-            if (current!.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+            if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+            if (current!.Enforcement.NoPhotoUploads) return RestrictedProblem(current.Enforcement, "photos", "You can't send photos right now.");
             var (db, me) = (accounts.Db!, current!.Account!.Id);
             if (await OpenAsync(db, id, me, cancellationToken) is null) return NotAvailable();
             var item = request.PhotoId is { } photo ? await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == photo && i.AccountId == me, cancellationToken) : null;
@@ -329,8 +329,8 @@ public static partial class MessagingEndpoints
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
-            if (current!.Enforcement.NoMessages) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send messages right now.");
-            if (current!.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+            if (current!.Enforcement.NoMessages) return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+            if (current!.Enforcement.NoPhotoUploads) return RestrictedProblem(current.Enforcement, "photos", "You can't send photos right now.");
             if (await OpenAsync(accounts.Db!, id, current!.Account!.Id, cancellationToken) is null) return NotAvailable();
             if (request.AlbumId is not { } album || request.PhotoId is not { } photo) return AlbumPhotoNotFound();
             return await SendChatPhotoAsync(id, null, current, accounts, hub, clock, cancellationToken, (album, photo));

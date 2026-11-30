@@ -442,3 +442,13 @@ public sealed record AdminVerificationView(string IdStatus, bool CanRequestIdVer
 public sealed record AgeAssuranceRequest(bool NeedsVerification);
 /// <summary>The founder allocation job's result (D130): counts only.</summary>
 public sealed record FounderAllocationView(int Stamped, int Allocated, int Skipped, int PlacesLeft);
+
+/// <summary>
+/// D495 (#197): what a <c>403 restricted</c> problem adds. <c>limit</c> names the paused feature (requests, messages,
+/// photos or discovery) and <c>until</c> is when the restriction ends, or null when it has no end date.
+/// </summary>
+public sealed record RestrictedFeatureProblem(string? Limit, DateTimeOffset? Until)
+{
+    public const string LimitField = "limit";
+    public const string UntilField = "until";
+}

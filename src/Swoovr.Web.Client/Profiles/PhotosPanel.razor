@@ -15,7 +15,7 @@
     </div>
     @* Issue 231: the rules span the whole content width; no narrow container. *@
     <p class="ph-rules"><Icon Name="shield" Size="18" /><span>@PhotoText.Rules</span></p>
-    <p role="status" aria-live="polite" class="ph-status" data-photo-status="@status">@message</p>
+    <p role="status" aria-live="polite" class="ph-status" data-photo-status="@status">@message<RestrictedNoticeLink Status="@status" /></p>
     @if (!loaded) { <p role="status">Loading…</p> }
     else if (refused is not null) { <p role="status" data-photos-refused="@refused">We couldn't load your photos.</p> }
     else if (photos is not null)
@@ -376,16 +376,19 @@
         try
         {
             if (e.FileCount + (photos?.Photos.Count ?? 0) > (photos?.MaxKept ?? 60)) { (status, message) = ("photo-limit", "Choose fewer photos, or delete photos from your library first."); return; }
-            var files = e.GetMultipleFiles(60); var failures = 0; var checkUnavailable = false;
+            var files = e.GetMultipleFiles(60); var failures = 0; var checkUnavailable = false; RestrictedFeatureProblem? restriction = null;
             for (var index = 0; index < files.Count; index++)
             {
                 var file = files[index]; message = $"Uploading {index + 1} of {files.Count}…"; StateHasChanged();
                 if (file.Size > 10 * 1024 * 1024) { failures++; continue; }
                 using var stream = file.OpenReadStream(10 * 1024 * 1024); using var buffer = new MemoryStream(); await stream.CopyToAsync(buffer);
                 var uploaded = await Members.UploadPhotoAsync(buffer.ToArray(), file.Name, file.ContentType);
+                // D495 (issue 197): a photos restriction refuses every upload alike, so stop and say which feature is paused and until when.
+                if (uploaded.Code == ProblemCodes.Restricted) { restriction = uploaded.Restriction ?? new(null, null); break; }
                 if (!uploaded.Ok) { failures++; checkUnavailable |= uploaded.Code == ProblemCodes.PhotoCheckUnavailable; }
             }
-            (status, message) = failures == 0 ? ("checking", "Uploaded. Photos are checked before anyone can see them.")
+            (status, message) = restriction is { } paused ? (ProblemCodes.Restricted, MemberText.RestrictedFeature(paused.Limit ?? "photos", paused.Until))
+                : failures == 0 ? ("checking", "Uploaded. Photos are checked before anyone can see them.")
                 : checkUnavailable ? ("error", "Photos can't be checked right now, so they weren't uploaded. Try again in a few minutes.")
                 : ("error", $"{failures} upload(s) weren't accepted. Use JPEG, PNG or WebP up to 10 MB, and check your library allowance.");
             await RefreshAsync();

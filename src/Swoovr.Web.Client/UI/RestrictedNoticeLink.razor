@@ -1,0 +1,10 @@
+@* D495 (issue 197): after a "paused while restricted" answer, the link to Notices to read why and appeal. Shown only when the
+   status is the API's restricted code, so the line it follows already says which feature is paused and until when. *@
+@if (Status == ProblemCodes.Restricted)
+{
+    @(" ")<a href="@MemberText.NoticesPath" data-restricted-notice-link>@MemberText.NoticesLink</a>
+}
+@code {
+    /// <summary>The status code the line beside it shows (the API's problem code on a refusal).</summary>
+    [Parameter] public string? Status { get; set; }
+}

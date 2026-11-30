@@ -40,7 +40,7 @@ New data (migration `AccountDetailControls`, tables and nullable or defaulted co
 - Warning acknowledgement status in the enforcement history; a list of active sessions.
 - Staff edits of email, mobile and names beyond the existing member and name-review flows (issue 190 §9).
 - Native app locked-screen check on a device (shared text is wired, not run on a simulator).
-- Deferred by the owner (focus is the admin and member web apps): the native restriction banner and tailored member wording when a paused feature is used, in [#197](https://github.com/repasscloud/wanderconnect/issues/197).
+- The app's restriction banner and its tailored wording wait for the Flutter apps ([#197](https://github.com/repasscloud/swoovr/issues/197)). The web and API half is built (D495, 1 December 2026). Each `403 restricted` names the paused feature (`limit`) and the end date (`until`). The web says, for example, "Sending messages is paused until 11 December 2026." with a link to Notices. It also shows the restriction notice site-wide in the banner slot, above any site banner.
 
 ## Retired sessions (D339, 7 November 2026)
 

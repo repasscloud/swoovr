@@ -64,7 +64,7 @@ public static class PhotoVerificationEndpoints
             var (current, denied) = await MemberAsync(user, accounts, token);
             if (denied is not null) return denied;
             if (!configuration.GetValue(Switch, false)) return Unavailable();
-            if (current!.Enforcement.NoPhotoUploads) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send photos right now.");
+            if (current!.Enforcement.NoPhotoUploads) return RestrictedProblem(current.Enforcement, "photos", "You can't send photos right now.");
             var (db, profile, now) = (accounts.Db!, current.Profile!, clock.GetUtcNow());
             if (!request.HasFormContentType) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "Send the photo as a file.");
             if (request.ContentLength > MediaPolicy.MaxUploadBytes + 64 * 1024) return Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Photos can be up to 10 MB.");
