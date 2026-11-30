@@ -46,6 +46,9 @@
                         else { <button type="button" class="chat-menu-item" @onclick="() => confirmBlock = true" data-block-conversation><Icon Name="ban" Size="16" />Block</button> }
                     }
                     <a class="chat-menu-item" href="@($"/me/safety/report?type=conversation&id={Id}")" data-serious-link><Icon Name="shield" Size="16" />Serious safety incident</a>
+                    @* D498 (#41): archive for this member only; it comes back when the other member writes. *@
+                    @if (conversation.Archived) { <button type="button" class="chat-menu-item" @onclick="() => ArchiveAsync(false)" data-unarchive-conversation><Icon Name="archive" Size="16" />Move back to Chats</button> }
+                    else { <button type="button" class="chat-menu-item" @onclick="() => ArchiveAsync(true)" data-archive-conversation><Icon Name="archive" Size="16" />Archive this chat</button> }
                     <button type="button" class="chat-menu-item" @onclick="HideConversationAsync" data-hide-conversation><Icon Name="eye-off" Size="16" />Hide this chat</button>
                     @if (conversation.CanSend) { <button type="button" class="chat-menu-item" @onclick="OpenEnding" data-end-open><Icon Name="x" Size="16" />End conversation</button> }
                 </div>
@@ -345,7 +348,7 @@
             hub = new MessagesHubClient(new Uri(Navigation.BaseUri + "bff/hubs/messages"));
             // A photo's state changes arrive as the same message again (#41): replace it in place.
             // PR 583 review: a meet-up card re-sent for a state change isn't a new reply; only a card new to this chat ends the wait.
-            hub.Message += m => { if (m.ConversationId == Id) _ = InvokeAsync(async () => { followNew = await AtEndAsync(); var fresh = m.Kind != "meetup" || !messages.Any(x => x.Id == m.Id); Upsert(m); if (fresh) Replied(m); if (!m.Mine) _ = ReadLiveAsync(); StateHasChanged(); }); };
+            hub.Message += m => { if (m.ConversationId == Id) _ = InvokeAsync(async () => { followNew = await AtEndAsync(); var fresh = m.Kind != "meetup" || !messages.Any(x => x.Id == m.Id); Upsert(m); if (fresh) Replied(m); if (!m.Mine) _ = ReadLiveAsync(); if (!m.Mine) await RecheckArchivedAsync(); StateHasChanged(); }); };
             hub.Deleted += d => { if (d.ConversationId == Id) { MarkDeleted(d.MessageId); _ = InvokeAsync(StateHasChanged); } };
             hub.Reconnected += () => _ = InvokeAsync(Closed);
             hub.Closed += c => { if (c.ConversationId == Id) _ = InvokeAsync(Closed); };
@@ -615,6 +618,14 @@
         if ((await Members.ConversationAsync(Id)).Value is { } fresh && conversation is not null) conversation = conversation with { AwaitingReply = fresh.AwaitingReply };
     }
 
+    // PR 755 review (D498): their message (or their photo passing) can bring an archived chat back while it's open; read the
+    // API's answer so the menu offers Archive again. The API decides, with the same rule as the Chats list.
+    private async Task RecheckArchivedAsync()
+    {
+        if (conversation is not { Archived: true }) return;
+        if ((await Members.ConversationAsync(Id)).Value is { } fresh && conversation is not null) conversation = conversation with { Archived = fresh.Archived };
+    }
+
     private void AwaitReply()
     {
         if (conversation is not null) conversation = conversation with { AwaitingReply = true };
@@ -691,6 +702,12 @@
     private async Task HideConversationAsync()
     {
         if (await Members.HideConversationAsync(Id) == 204) Navigation.NavigateTo("/chats");
+    }
+
+    private async Task ArchiveAsync(bool archive)
+    {
+        if (await Members.ArchiveConversationAsync(Id, archive) == 204) Navigation.NavigateTo(archive ? "/chats" : "/chats?archived=1");
+        else (status, message) = ("failed", "That didn't work. Try again.");
     }
 
     private async Task Closed()

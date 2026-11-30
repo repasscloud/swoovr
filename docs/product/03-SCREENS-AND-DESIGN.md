@@ -26,7 +26,7 @@ Mobile bottom tabs: Explore, Connections, Chats, Me. Explore switches People / P
 | Profile detail | Gallery OR substantive text hero, name/age, verification, approximate area, intentions, bio, prompts, interests, optional travel, actions | Sparse; messaging restricted; visitor awaiting arrival; blocked/deleted |
 | Profile editor | Display name, bio, prompts, photos, intentions, social links, previews | Substance checklist; upload pending; duplicate-image review |
 | Connections | Received/sent interest, mutual, saved; discreet counts | Declined request; eligibility changed; no repeated notification |
-| Inbox | Accepted chats separate from requests, search, mute settings | Spam request; blocked sender; unread privacy controls |
+| Inbox | Accepted chats separate from requests, search, mute settings. Archive a chat from its ⋯ menu: it moves to **Archived chats** (linked from Chats), leaves the Chats badge, and comes back when the other member writes; **Move back to Chats** undoes it (D498) | Spam request; blocked sender; unread privacy controls; archiving is never shown to the other member |
 | Chat | Text, accepted media, plan card, report/block, contextual profile | Pending request; failed/retry; offline; intention changed |
 | Plans | Own upcoming plans and discoverable invitations with context/date | Expired invitation; full/cancelled; timezone change |
 | Plan composer | Who, intention, activity, date/time, venue, cost split | Counterproposal; unavailable venue; location privacy |

@@ -10,7 +10,7 @@ namespace Swoovr.Contracts;
 /// name it truthfully; null for conversations from before modes were recorded.
 /// </summary>
 public sealed record ConversationView(Guid Id, PersonSummary Person, DateTimeOffset CreatedAt, DateTimeOffset? LastMessageAt, bool CanSend, bool Closed = false,
-    bool AwaitingReply = false, int Unread = 0, string? ModeId = null);
+    bool AwaitingReply = false, int Unread = 0, string? ModeId = null, bool Archived = false);
 
 /// <summary>
 /// A message as one member sees it. Kind removed-by-moderation carries neutral text and cannot be unsent; it is distinct from member deletion. CanDelete: theirs and within five minutes (delete for both, rule 8). Deleted: shown

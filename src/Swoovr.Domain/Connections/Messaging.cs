@@ -76,6 +76,18 @@ public sealed class ConversationHide
 }
 
 /// <summary>
+/// D498 (#41): a conversation one member archived. It leaves their main Chats list for the Archived list and still works
+/// as usual; the other member isn't told. A visible message from the other member sent after ArchivedAt brings it back to
+/// the main list (the row stays until the member archives again or un-archives). Hiding the chat (rule 9) still wins.
+/// </summary>
+public sealed class ConversationArchive
+{
+    public Guid ConversationId { get; set; }
+    public Guid AccountId { get; set; }
+    public DateTimeOffset ArchivedAt { get; set; }
+}
+
+/// <summary>
 /// Issue 541: how far one member has read one conversation, for their own unread counts. Never shown to the other
 /// member (no read receipts, D143). Set when the member opens the conversation's newest messages.
 /// </summary>

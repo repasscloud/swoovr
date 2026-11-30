@@ -265,6 +265,59 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     await page.waitForSelector('[data-unread-badge=chats][data-unread-chats="1"]', { timeout: 8000 }); pass();
     assert.equal((await call(tokens.me, `/api/conversations/${withBea}/read`, { method: 'POST' })).status, 204);
     await page.waitForSelector('[data-unread-badge=chats]', { state: 'detached', timeout: 8000 }); pass();
+    // D498 (#41): archive a chat from its menu. It leaves the main list (and the Chats badge) for Archived chats, for this
+    // member only; a message from the other member brings it back; Move back to Chats does it by hand.
+    assert.equal((await send('ada', withAda, 'Fictional before archiving')).status, 201);
+    await page.goto(web + `/chats/${withBea}`); await page.waitForSelector('[data-conversation=ready]');
+    await page.goto(web + `/chats/${withAda}`); await page.waitForSelector('[data-conversation=ready]');
+    await call(tokens.me, `/api/conversations/${withAda}/read`, { method: 'POST' });
+    assert.equal((await send('ada', withAda, 'Fictional unread while archived')).status, 201);
+    await page.click('[data-chat-menu]');
+    await page.click('[data-archive-conversation]');
+    await page.waitForFunction(() => location.pathname === '/chats' && !location.search.includes('archived'));
+    await page.waitForSelector('[data-chats=ready][data-chats-view=main]');
+    assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 0, 'an archived chat leaves the main list'); pass();
+    assert.ok((await list('me')).every(c => c.id !== withAda), 'the API main list leaves it out'); pass();
+    assert.ok((await list('ada')).some(c => c.id === withAda), 'archiving is for this member only'); pass();
+    await page.waitForSelector('[data-unread-badge=chats]', { state: 'detached', timeout: 8000 }); pass();
+    await page.click('[data-chats-archived]');
+    await page.waitForSelector('[data-chats=ready][data-chats-view=archived]');
+    // (Its unread count is read on opening; the Chats badge leaving out archived unread messages is a persistence check.)
+    assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 1, 'Archived chats lists it'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'archived chats accessibility floor'); pass();
+    // PR 755 review: a slow main-list load that lands after the member switched to Archived must not replace that list.
+    const slowMain = async route => { await new Promise(resolve => setTimeout(resolve, 2500)); await route.continue().catch(() => {}); };
+    await page.route('**/bff/api/conversations', slowMain);
+    await page.evaluate(() => { Blazor.navigateTo('/chats'); Blazor.navigateTo('/chats?archived=1'); });
+    await page.waitForTimeout(3500);
+    await page.unroute('**/bff/api/conversations', slowMain);
+    assert.equal(await page.locator('[data-chats=ready][data-chats-view=archived]').count(), 1, 'still the archived view'); pass();
+    assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 1, 'the late main-list answer did not replace the archived list'); pass();
+    assert.equal(await page.locator(`[data-chat="${withBea}"]`).count(), 0, 'no main-list chat shown as archived'); pass();
+    const archivedApi = await call(tokens.me, '/api/conversations?archived=true');
+    assert.ok(archivedApi.status === 200 && archivedApi.body.length === 1 && archivedApi.body[0].id === withAda && archivedApi.body[0].archived === true, 'the API archived list'); pass();
+    assert.equal((await send('ada', withAda, 'Fictional message brings it back')).status, 201);
+    assert.ok((await list('me')).some(c => c.id === withAda), 'a message from the other member brings it back'); pass();
+    await page.waitForSelector('[data-unread-badge=chats][data-unread-chats]', { timeout: 8000 }); pass();
+    assert.equal((await call(tokens.me, `/api/conversations/${withAda}/archive`, { method: 'POST' })).status, 204);
+    await page.goto(web + `/chats/${withAda}`); await page.waitForSelector('[data-conversation=ready]');
+    // PR 755 review: a live reply while the archived chat is open brings it back, and the menu offers Archive again.
+    await page.click('[data-chat-menu]'); await page.waitForSelector('[data-unarchive-conversation]'); await page.click('[data-chat-menu]');
+    await page.waitForTimeout(1500); // the live connection is open
+    assert.equal((await send('ada', withAda, 'Fictional live reply while open')).status, 201);
+    await page.waitForSelector('text=Fictional live reply while open');
+    await page.click('[data-chat-menu]');
+    await page.waitForSelector('[data-chat-menu-open] [data-archive-conversation]', { timeout: 8000 }); pass();
+    await page.click('[data-chat-menu]');
+    assert.equal((await call(tokens.me, `/api/conversations/${withAda}/archive`, { method: 'POST' })).status, 204);
+    await page.reload(); await page.waitForSelector('[data-conversation=ready]');
+    await page.click('[data-chat-menu]');
+    await page.click('[data-unarchive-conversation]');
+    await page.waitForFunction(() => location.pathname === '/chats' && location.search.includes('archived'));
+    await page.waitForSelector('[data-chats=ready][data-chats-view=archived]');
+    assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 0, 'Move back to Chats takes it out of Archived'); pass();
+    assert.ok((await list('me')).some(c => c.id === withAda), 'and back into the main list'); pass();
+    assert.equal((await call(tokens.bea, `/api/conversations/${withAda}/archive`, { method: 'POST' })).status, 404, 'someone outside the chat can\'t archive it'); pass();
     await context.close();
     console.log(`PASS: chats web (issues 541, 542), ${passed} checks.`);
   } finally {
