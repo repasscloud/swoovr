@@ -79,6 +79,9 @@ public static class MeetupPolicy
     public static bool MaySuggest(Meetup m, Guid me, DateTimeOffset now) => m.Status == MeetupStatus.Pending && m.RecipientAccountId == me && m.StartsAt > now;
     public static bool MayWithdraw(Meetup m, Guid me) => m.Status == MeetupStatus.Pending && m.ProposerAccountId == me;
     public static bool MayCancel(Meetup m, Guid me, DateTimeOffset now) => m.Status == MeetupStatus.Accepted && (m.ProposerAccountId == me || m.RecipientAccountId == me) && m.StartsAt > now;
+    /// <summary>D488 (DEFAULT, issue 711): only one of its two members, and only an accepted meet-up still ahead, can fill in
+    /// a new I'm meeting someone session. Anything else reads as not found.</summary>
+    public static bool MayPrefillSafety(Meetup m, Guid me, DateTimeOffset now) => m.Status == MeetupStatus.Accepted && (m.ProposerAccountId == me || m.RecipientAccountId == me) && m.StartsAt > now;
 
     /// <summary>What the card says: a pending invitation whose time has passed reads as expired; an accepted one as past.</summary>
     public static string State(Meetup m, DateTimeOffset now) => m.Status switch

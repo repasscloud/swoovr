@@ -84,6 +84,9 @@ else
         <section class="me-card me-meeting-new" aria-labelledby="meeting-new-heading">
             <h2 class="me-card-title" id="meeting-new-heading"><Icon Name="calendar" Size="20" />New meeting safety session</h2>
             <p class="me-card-lede">This works independently of Swoovr meeting plans or QR confirmation. Times use the time zone you select, regardless of a contact's device zone.</p>
+            @* D488 (DEFAULT, issue 711): opened from an accepted meet-up, its time, length and place fill the form; every field stays editable. *@
+            @if(prefill is not null){<p class="me-meta" data-meeting-prefilled="meetup">Filled in from your meet-up. Check the times and place, and change anything before you start.</p>}
+            else if(Meetup is not null&&prefillChecked){<p class="me-meta" data-meeting-prefilled="none">That meet-up can't fill this in (it may have passed or been called off). Enter the details yourself.</p>}
             <form class="me-form" @onsubmit="StartAsync" @onsubmit:preventDefault data-meeting-plan-form>
                 <div class="me-form-grid">
                     <div class="field"><label for="meeting-name">Your preferred first name</label><input id="meeting-name" @bind="firstName" maxlength="50" required/></div>
@@ -109,8 +112,13 @@ else
     private MeetingSafetyDashboard? data;private string? message;private bool busy,sharePlace,includeLocation;private string firstName="",contactName="",channel="email",destination="",zone="UTC",place="",note="";private readonly Dictionary<Guid,string> feedbacks=[];
     private string start=DateTime.UtcNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm"),end=DateTime.UtcNow.AddHours(3).ToString("yyyy-MM-ddTHH:mm");private readonly List<string> extra=[];private readonly HashSet<Guid> selected=[];private SafetyResourceView? emergency;private SafetyPack? pack;private string? country;
     protected override async Task OnInitializedAsync(){await LoadAsync();poller=PollAsync();}
-    protected override async Task OnAfterRenderAsync(bool first){if(first){try{var value=await JS.InvokeAsync<DeviceClock>("swoovrMeeting.clock");zone=value.Zone;start=value.Start;end=value.End;country=SafetyText.Manual(await JS.InvokeAsync<string?>("sessionStorage.getItem",SafetyText.ChoiceKey));await LoadCountryAsync();StateHasChanged();}catch(JSException){}}}
+    protected override async Task OnAfterRenderAsync(bool first){if(first){try{var value=await JS.InvokeAsync<DeviceClock>("swoovrMeeting.clock");zone=value.Zone;prefill=Meetup is{}id?await PrefillAsync(id,zone):null;prefillChecked=true;(start,end)=prefill is{}fill?(fill.Start,fill.End):(value.Start,value.End);if(prefill is not null)place=prefill.Place;country=SafetyText.Manual(await JS.InvokeAsync<string?>("sessionStorage.getItem",SafetyText.ChoiceKey));await LoadCountryAsync();StateHasChanged();}catch(JSException){}}}
     private sealed record DeviceClock(string Zone,string Start,string End);
+    /// <summary>D488 (DEFAULT, issue 711): the accepted meet-up this page was opened from (?meetup=), if any. Only the
+    /// clock defaults apply when it can't fill the form (not mine, not accepted, or already past).</summary>
+    [Parameter] public Guid? Meetup { get; set; }
+    private MeetupPrefill? prefill;private bool prefillChecked;
+    private async Task<MeetupPrefill?> PrefillAsync(Guid id,string zone){try{var result=await Members.MeetupAsync(id);return MeetingSafetyText.Prefill(result.Value,zone,DateTimeOffset.UtcNow);}catch(Exception error)when(error is HttpRequestException or TaskCanceledException){return null;}}
     private async Task LoadAsync(){try{var result=await Members.MeetingSafetyAsync();data=result.Value;if(!result.Ok)message=MeetingSafetyText.Problem(result.Code);selected.RemoveWhere(id=>data is not null&&!data.Contacts.Any(c=>c.Id==id&&c.Consent=="confirmed"));await LoadCountryAsync();}catch(Exception error)when(error is HttpRequestException or TaskCanceledException){message="Status could not refresh. Do not rely on an unconfirmed alert.";}}
     private async Task LoadCountryAsync(){pack=(await Members.SafetyAsync(country??"XX")).Value;emergency=country is not null&&pack is{Readiness:"ready",Stale:false}?pack.Resources.FirstOrDefault(r=>r.Category=="emergency"&&r.Phone!=null&&r.LastVerifiedOn!=null):null;}
     private async Task ChooseCountryAsync(ChangeEventArgs e){country=SafetyText.Manual(e.Value?.ToString());if(country is not null)try{await JS.InvokeVoidAsync("sessionStorage.setItem",SafetyText.ChoiceKey,country);}catch(JSException){}await LoadCountryAsync();}

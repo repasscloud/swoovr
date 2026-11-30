@@ -404,6 +404,10 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<List<MeetupView>>> MeetupsAsync(CancellationToken token = default) =>
         SendAsync<List<MeetupView>>(new HttpRequestMessage(HttpMethod.Get, "api/me/meetups"), token);
 
+    /// <summary>D488 (issue 711): one accepted, upcoming meet-up of mine, to fill in I'm meeting someone; 404 otherwise.</summary>
+    public Task<ApiResult<MeetupView>> MeetupAsync(Guid meetup, CancellationToken token = default) =>
+        SendAsync<MeetupView>(new HttpRequestMessage(HttpMethod.Get, $"api/meetups/{meetup}"), token);
+
     /// <summary>Issue 541: marks the conversation read up to now (the member's own unread count only).</summary>
     public Task<int> ReadConversationAsync(Guid id, CancellationToken cancellationToken = default) =>
         StatusAsync(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{id}/read"), cancellationToken);

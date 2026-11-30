@@ -1,4 +1,5 @@
 using System.Globalization;
+using Swoovr.Contracts;
 namespace Swoovr.Client;
 public static class MeetingSafetyText
 {
@@ -20,6 +21,20 @@ public static class MeetingSafetyText
         "accepted" or "local-sink-accepted" or "simulated"=>"Provider accepted; delivery unconfirmed","unknown"=>"Provider acceptance unknown; not automatically retried","retry"=>"Known unsuccessful attempt; retry pending","rejected" or "failed"=>"Notification failed","centre-recorded"=>"App notification recorded; device delivery unconfirmed","suppressed"=>"No longer eligible to send",_=>value};
     public static string Time(DateTimeOffset value,string zone)
     {try{return TimeZoneInfo.ConvertTime(value,TimeZoneInfo.FindSystemTimeZoneById(zone)).ToString("d MMM yyyy HH:mm zzz",CultureInfo.InvariantCulture)+" ("+zone+")";}catch(TimeZoneNotFoundException){return value.ToString("u")+" UTC";}catch(InvalidTimeZoneException){return value.ToString("u")+" UTC";}}
+    /// <summary>D488 (DEFAULT, issue 711): a new session's start, final check-in and public place, filled in from an
+    /// accepted meet-up still ahead, as datetime-local values in the member's zone. A meet-up without a length gets the
+    /// form's usual two hours; a place staff removed is left blank. Null (keep the usual defaults) for anything else.</summary>
+    public static MeetupPrefill? Prefill(MeetupView? meetup,string zone,DateTimeOffset now)
+    {
+        if(meetup is not{State:"accepted"}||meetup.StartsAt<=now)return null;
+        TimeZoneInfo target;try{target=TimeZoneInfo.FindSystemTimeZoneById(zone);}catch(TimeZoneNotFoundException){return null;}catch(InvalidTimeZoneException){return null;}
+        string Local(DateTimeOffset value)=>TimeZoneInfo.ConvertTime(value,target).ToString("yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);
+        var place=meetup.Venue==RemovedVenue?"":meetup.Venue.Length>PlaceMax?meetup.Venue[..PlaceMax]:meetup.Venue;
+        return new(Local(meetup.StartsAt),Local(meetup.StartsAt.AddMinutes(meetup.DurationMinutes??DefaultMinutes)),place);
+    }
+    public const int DefaultMinutes=120,PlaceMax=160;
+    /// <summary>The place text a meet-up shows once staff removed it (ContentRemovalPolicy.RemovedVenue, issue 586).</summary>
+    public const string RemovedVenue="Removed by Swoovr.";
     public static bool TryUtc(string local,string zone,out DateTimeOffset utc)
     {
         utc=default;if(!DateTime.TryParse(local,CultureInfo.InvariantCulture,DateTimeStyles.None,out var time))return false;
@@ -28,3 +43,5 @@ public static class MeetingSafetyText
         catch(TimeZoneNotFoundException){return false;}catch(InvalidTimeZoneException){return false;}
     }
 }
+/// <summary>D488 (issue 711): datetime-local start and final check-in, and the public venue / area, for a new session.</summary>
+public sealed record MeetupPrefill(string Start,string End,string Place);

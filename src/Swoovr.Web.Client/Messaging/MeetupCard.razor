@@ -1,6 +1,7 @@
 @* Issue 545 (Q193, D430; mockup section A): a private meet-up invitation as a card in the chat. What, when and where, the
    note, and its state; the actions are the ones this member may take now (the API checks again). After acceptance: Add to
-   calendar (a file made on this device) and an optional link to start I'm meeting someone; nothing starts by itself. *@
+   calendar (a file made on this device) and an optional link to start I'm meeting someone; nothing starts by itself. D488 (DEFAULT, issue 711): the link names the
+   meet-up so its time, length and place fill in the new session form. *@
 <div class="meetup-card" data-meetup="@Meetup.Id" data-meetup-state="@Meetup.State">
     <p class="meetup-kicker"><Icon Name="calendar" Size="14" />Meet-up · <span data-meetup-status>@MeetupText.State(Meetup)</span></p>
     <p class="meetup-title">@Meetup.CategoryLabel@(WithName is { Length: > 0 } ? $" with {WithName}" : "")</p>
@@ -17,7 +18,7 @@
             @if (Meetup.State == "accepted")
             {
                 <button type="button" class="button meetup-button" @onclick="() => Calendar.InvokeAsync()" data-meetup-calendar>Add to calendar</button>
-                <a class="button button-secondary meetup-button" href="/me/meeting-safety" data-meetup-safety>I'm meeting someone</a>
+                <a class="button button-secondary meetup-button" href="@($"/me/meeting-safety?meetup={Meetup.Id}")" data-meetup-safety>I'm meeting someone</a>
             }
             @if (Meetup.CanCancel) { <button type="button" class="button button-secondary button-destructive meetup-button" disabled="@Busy" @onclick='() => Answer.InvokeAsync("cancel")' data-meetup-cancel>Call off</button> }
         </div>
