@@ -231,6 +231,70 @@ The panel's **Malware signatures** line says when the virus scanner last checked
   **You should see** `daily.cld database is up-to-date` (or `updated`). Reload the Overview after a minute: the line says *Up to date*.
 - **Unknown.** Normal for a few minutes after the scanner restarts (its first check runs once it has loaded). If it stays, run the same check.
 
+### Switching on and testing the freshness gate (D497)
+
+The freshness gate stops the virus scanner's results counting once it hasn't checked for new virus signatures for 4 days (96 hours). While it is **holding**, nothing is treated as clean: new photo uploads are refused and support files stay waiting. It is built switched **off**. Full technical detail: "Freshness gate" in [zammad/OPERATIONS.md](zammad/OPERATIONS.md#attachment-scanning-d336).
+
+It needs release **v1.3.19 or later** on UAT, so deploy that first (section 3). Every step below runs on the server as root (section 8).
+
+**Expect photo uploads on UAT to be refused for the few minutes the test runs** (step 3 until step 4 finishes).
+
+#### Step 1: switch it on
+
+```bash
+ssh -i ~/.ssh/swoovr-uat-deploy -o IdentitiesOnly=yes root@<server IPv4>
+cd /opt/swoovr/swoovr-uat
+grep FreshnessGate env/api.env
+```
+
+**You should see** `Scanning__FreshnessGate__Enabled=false` (the v1.3.19 deployment added this line). If there is no line, the release isn't deployed yet: stop and deploy it first.
+
+```bash
+sed -i 's/^Scanning__FreshnessGate__Enabled=false$/Scanning__FreshnessGate__Enabled=true/' env/api.env
+grep FreshnessGate env/api.env                   # should now say =true
+./bin/swoovr compose up -d --force-recreate api
+```
+
+Your `true` stays: later deployments only **add** settings missing from `env/api.env`; they never change a value already there. To switch the gate off again, run the same `sed` with `true` and `false` swapped, then recreate the API the same way.
+
+#### Step 2: check it's armed
+
+- In Admin, open **Overview** (the home page) → **Image processing**. **Malware signatures** should say it's up to date (fresh) and **Freshness gate** should say **Armed**.
+- The same reading is at <https://api-uat.swoovr.app/health/attachments>. **You should see** `"status":"healthy"` and `"gate":"armed"`.
+
+**If it says Off:** the API didn't pick up the change. Repeat step 1's `grep` and recreate command.
+
+#### Step 3: make the gate hold (fake a 4-day-old check)
+
+This overwrites the scanner's "last checked" record with an old date:
+
+```bash
+./bin/swoovr compose exec clamav sh -c 'printf "checked_at=2026-11-20T00:00:00Z\ndaily=0\nresult=ok\n" > /var/lib/swoovr-freshness/.swoovr-last-check'
+```
+
+Use any date at least 4 days before today. Wait **about a minute**: the API keeps its reading for 60 seconds. Then check every one of these:
+
+- Admin → Overview shows **Malware signatures** expired and **Freshness gate** **Holding**.
+- <https://api-uat.swoovr.app/health/attachments> returns **503** with `"status":"holding"`.
+- Uploading a profile photo is refused with "Photos can't be checked right now".
+- A file attached to a support ticket stays **waiting** and is **never** marked clean.
+
+**If any of them doesn't happen:** note which one, don't switch the gate on in production, and raise it as an issue.
+
+#### Step 4: release the hold
+
+```bash
+./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once
+```
+
+This runs a real signature check and writes a fresh record. **You should see** `daily.cld database is up-to-date` (or `updated`).
+
+Wait about a minute, then **upload a photo** to start the resume. The gate only checks the scanner's health when a scan is attempted, so Admin keeps showing **Holding** until something tries to scan. After the upload it should show **Armed** again, and the waiting support file is scanned on the support worker's next pass.
+
+If step 4 is skipped, the scanner rewrites the record on its own at its next 2-hourly check, so UAT can't stay stuck for more than about 2 hours.
+
+Type `exit` to leave the server.
+
 ### When photos are waiting or not processing
 
 1. Note the reason shown on the panel.
@@ -323,3 +387,4 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 | Check image processing | Admin → Overview → *Image processing*, or `./bin/swoovr job api-command media pending-report` (section 9) |
 | Re-check waiting photos now | `./bin/swoovr job api-command media rescreen --pending` on the server (section 9, "Clearing photos that are stuck") |
 | Set or change the Arachnid secrets | Section 9, "Setting the Project Arachnid secrets" |
+| Switch on or test the freshness gate | Section 9, "Switching on and testing the freshness gate" |
