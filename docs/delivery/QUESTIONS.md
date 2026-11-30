@@ -3115,6 +3115,15 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q203 — Staff viewing the ID check in a name-only review
 
-- Issue: [#705](https://github.com/repasscloud/swoovr/issues/705) (for #689; D413, D425, D429, D476). Status: OPEN.
+- Issue: [#705](https://github.com/repasscloud/swoovr/issues/705) (for #689; D413, D425, D429, D476). Status: ANSWERED, owner 30 November 2026: A, notice 0.24 (**D485**).
 - **Why:** the Privacy Notice lets an administrator view the ID check result only when the date of birth doesn't match, or can't be confirmed. #689 asks to see the name Didit read in a **name** review. #704 builds it, switched off (`Verification:NameReviewIdCheck:Enabled`).
 - **203.1** **A (recommended):** add a sentence at the next notice revision (0.24) and turn it on once that's in force. **B:** the current wording covers it; turn it on now. **C:** keep it off; staff ask the member.
+
+### Q204 — Swoovr places for meet-ups: badge, colours and the place record
+
+- Issue: [#724](https://github.com/repasscloud/swoovr/issues/724) (for #712; D444, D488). Status: OPEN.
+- **Why:** #712 asks for Swoovr-listed places (and, later, places claimed by businesses) in the meet-up place type-ahead, with a mark and a real address for the invitation and the ICS.
+- **204.1 Mark.** **A (recommended):** one bird mark in two new colours, teal (added by Swoovr) and violet (claimed by the business). **B:** mark only claimed businesses. **C:** a bird outline for Swoovr places and a green tick for businesses.
+- **204.2 Record.** **A (recommended):** a full `places` record (kind, address, map point, phone, website, status, who added it) with later hooks for the claiming business and offers. **B:** name, address and country only for now.
+- **204.3 Using it.** **A (recommended):** the meet-up card, the safety pre-fill and the ICS use the place's name and full address. **B:** name only, with the address shown on the card but not in the ICS.
+

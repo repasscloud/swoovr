@@ -2297,3 +2297,34 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - The allowlist rules are unchanged: HTTPS, the exact host, no user info, no redirects, JPEG/PNG/WebP up to 5 MB.
 - A refused host is now shown to the admin in the ID document panel as well as in the API log.
 - Hosted environments other than UAT still need an explicit `Didit:IdImages:Hosts` and the notice gate (D413).
+
+### D485 — Notice 0.24: staff may view the name from the ID check in a name-only review (#705, Q203, 30 November 2026)
+
+**CONFIRMED** (owner, 30 November 2026, in session: Q203 option A). Privacy Notice **0.24, 30 November 2026**, "Privacy notice — approved 30 November 2026." (D310: never shown as pending), adds one sentence to *ID verification and your identity record*, after the date-of-birth review paragraph: "If the name on your Swoovr account doesn't match the name on your ID, a Swoovr administrator may view the name from your ID check result, to complete your verification. The same safeguards apply." Amends D413/D429 for name reviews.
+- `Verification:NameReviewIdCheck:Enabled` is on in local and UAT (D321). Other hosted environments refuse it before 0.24 is in force (`PrivacyNoticeVersion.CoversNameReview`, `HostingPolicy`).
+- Members acknowledge 0.24 once (`privacy-0.24`), as with 0.23 (D474).
+- **DEFAULT (builder, #710):** a 404 from the Admin Didit read shows the API's own reason (`ApiResult.Detail`), not a fixed sentence.
+
+### D486 — "Photo Verified only" in who I'd like to meet (#718, 30 November 2026)
+
+**DEFAULT (builder).** The owner asked for a Photo Verified option next to **ID Verified only** on `/me/matching`. It is a per-mode filter, stored with the mode's other filters and applied on the server in discovery. It matches only members whose Photo Verified badge is current (D427, D476: Verified and not past its 12-month end). Off by default. Included in the data export. "Feature flag" in the issue is read as this filter option, not a configuration switch.
+
+### D487 — One report dialog everywhere, and a "report received" notification (#719, 30 November 2026)
+
+**DEFAULT (builder).** Every member report (profile, photo, chat conversation, chat message) opens the same report dialog. There is no in-place panel and no extra confirm step, and the context (conversation, message, photo) is attached automatically. Serious incidents still go to `/me/safety/report`.
+- **Emergency line:** the dialog never names one country's emergency number. It shows the member's country line from the safety pack (as `/me/safety` does) and links to `/me/safety`.
+- **Confirmation:** names the support reference (SW-…).
+- **Notification:** the reporter gets a notification straight away ("We've received your report… We'll look into it."), once per report, linking to `/me/standing`. It says nothing about the reported member beyond what the reporter already knows.
+
+### D488 — "I'm meeting someone" pre-filled from a meet-up (#711, 30 November 2026)
+
+**DEFAULT (builder).** From an accepted meet-up in chat, **I'm meeting someone** opens the safety session with the date, start (the meet-up time), finish (start + length) and place (the meet-up's place) filled in. Everything stays editable. It is filled only for a meet-up the member is part of and that is accepted. A meet-up already in the past falls back to the usual defaults (now + 1 h to + 3 h).
+
+### D489 — Support references (SW-…) are searchable in Cases and Tickets (#721, 30 November 2026)
+
+**DEFAULT (builder).** Searching an SW reference in Admin **Cases** finds the case of that report whatever its status, Closed included. It follows the same role rules as the Support lookup: Support can't open admin-queue cases. Searching it in **Tickets** finds the tickets linked to that case, falling back to the helpdesk text search. The case page shows each report's reference, and the ticket page shows the references of its linked cases. Upper or lower case and spaces don't matter (`SupportReference.Normalise`).
+
+### D490 — The Me side nav stays on screen; `/me` opens Me (#716, #720, 30 November 2026)
+
+**DEFAULT (builder).** On wide screens the side nav for Me, Account and Support stays visible while the page scrolls, and scrolls on its own if it is taller than the window. `/me` goes to `/me/profile`, the Me root (D442). **Notices and reports** (`/me/notices`) now has the side nav like the other Me pages. Narrow screens keep the menu sheet.
+
