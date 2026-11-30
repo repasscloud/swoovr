@@ -15,13 +15,37 @@
       window.removeEventListener('resize', fit);
       window.removeEventListener('scroll', fit);
       root.style.removeProperty('--chat-viewport');
+      root.classList.remove('chat-short', 'chat-overflow');
       following = false;
       return;
     }
     // Pinch zoom shrinks the visual viewport too; only the keyboard (scale 1) changes the layout.
-    if (vv && Math.abs(vv.scale - 1) < 0.01) root.style.setProperty('--chat-viewport', `${Math.round(vv.height)}px`);
+    const unzoomed = vv && Math.abs(vv.scale - 1) < 0.01;
+    if (unzoomed) root.style.setProperty('--chat-viewport', `${Math.round(vv.height)}px`);
+    const visible = unzoomed ? vv.height : window.innerHeight;
+    // PR 727 review: on a short screen (usually the keyboard) the footer, tab bar and header extras step aside (app.css
+    // .chat-short). If the fixed parts still leave under MinThread for the thread, the page scrolls again (.chat-overflow)
+    // rather than pushing the composer out of reach. Measured from the parts themselves, so the choice can't flip-flop.
+    root.classList.toggle('chat-short', visible < ShortHeight);
+    const overflow = fixedHeight() + MinThread > visible;
+    root.classList.toggle('chat-overflow', overflow);
     const page = document.scrollingElement || root;
-    if (page.scrollTop !== 0) page.scrollTop = 0;
+    if (!overflow && page.scrollTop !== 0) page.scrollTop = 0;
+  }
+  const ShortHeight = 560, MinThread = 64;
+  // Everything in the conversation's column but the thread: banner, top bar (or tab bar), main's padding, chat header,
+  // composer, the status line and the footer, as currently shown.
+  function fixedHeight() {
+    const outer = el => { if (!el) return 0; const s = getComputedStyle(el); return s.display === 'none' || s.position === 'fixed' ? 0 : el.getBoundingClientRect().height + parseFloat(s.marginTop) + parseFloat(s.marginBottom); };
+    const main = document.querySelector('.member-layout > main'), page = document.querySelector('.conversation-page'), layout = page && page.querySelector('.chat-layout');
+    let total = 0;
+    for (const el of document.querySelectorAll('.member-layout > :not(main)')) total += outer(el);
+    if (main) { const s = getComputedStyle(main); total += parseFloat(s.paddingTop) + parseFloat(s.paddingBottom); }
+    if (page) for (const el of page.children) if (el !== layout) total += outer(el);
+    if (layout) for (const el of layout.children) if (!el.matches('.chat-scroll')) total += outer(el);
+    const tabs = document.querySelector('.tab-bar');
+    if (tabs && getComputedStyle(tabs).position === 'fixed' && getComputedStyle(tabs).display !== 'none') total += tabs.getBoundingClientRect().height;
+    return total;
   }
   function follow() {
     fit();

@@ -600,6 +600,25 @@ html:has(.conversation-page .chat-layout), html:has(.conversation-page .chat-lay
   .member-layout:has(.conversation-page .chat-layout) > .app-footer { padding-block: 8px; }
   .button.chat-head-button { padding: 0 12px; }
 }
+/* Issue 713 (PR 727 review): a short screen, usually a phone with its keyboard open (chat.js sets .chat-short below 560px of
+   visible height). The site footer steps aside and the chat header gets compact; on phones the tab bar (behind the
+   keyboard anyway) hides and the conversation uses the whole visible height. If even that leaves no room for a few lines of
+   thread (.chat-overflow), the page may scroll again, with a short thread, so the composer is always reachable. */
+html.chat-short .member-layout:has(.conversation-page .chat-layout) > .app-footer { display: none; }
+html.chat-short .member-layout:has(.conversation-page .chat-layout) > main { padding-block: 6px 4px; }
+html.chat-short .chat-layout > .chat-head { padding-bottom: 6px; }
+html.chat-short .chat-head .cx-meta { display: none; }
+html.chat-short .chat-head .cx-thumb { width: 32px; height: 32px; }
+html.chat-short .chat-compose { padding-top: 6px; }
+html.chat-overflow:has(.conversation-page .chat-layout), html.chat-overflow:has(.conversation-page .chat-layout) body { overflow: visible; }
+html.chat-overflow .member-layout:has(.conversation-page .chat-layout) { height: auto; min-height: var(--chat-viewport, 100dvh); }
+html.chat-overflow .chat-layout > .chat-scroll { flex: none; height: 5rem; }
+@media (max-width: 759px) {
+  html.chat-short .member-layout:has(.conversation-page .chat-layout) { height: var(--chat-viewport, 100dvh); }
+  html.chat-short .member-layout:has(.conversation-page .chat-layout) .tab-bar { display: none; }
+  html.chat-short body:has(.conversation-page .chat-layout) { padding-bottom: 0; }
+  html.chat-short.chat-overflow .member-layout:has(.conversation-page .chat-layout) { height: auto; }
+}
 .home { max-width: 960px; margin-inline: auto; display: grid; gap: 32px; align-items: start; }
 .home .primary-button { max-width: 420px; }
 .home .card { margin-top: 0; }
