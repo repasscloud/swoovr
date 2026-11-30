@@ -16,7 +16,22 @@ internal static class TicketingRuntimeChecks
         try{TicketingProjection.ValidateAttachment("passport.txt","text/plain",System.Text.Encoding.UTF8.GetBytes("identity document"));throw new Exception("sensitive upload accepted");}catch(ArgumentException){}
         try{TicketingProjection.ValidateAttachment("x.html","text/html",[60,62]);throw new Exception("active upload accepted");}catch(ArgumentException){}
         MemberAttachments(Check);
+        ReferenceOrder(Check);
         Console.WriteLine("PASS: ticket runtime untrusted content, filename, reference, escalation, attachment and staff queue-matrix policy (16 checks), member attachments (issue 220, 14 checks).");
+    }
+
+    /// <summary>PR 725 review (D489, #721): SW- reference matches follow the requested sort before they are paged.</summary>
+    private static void ReferenceOrder(Action<bool,string> Check)
+    {
+        var at=DateTimeOffset.UtcNow;
+        SupportTicket T(long id,long state,long priority,int minutes,string title)=>new(id,id.ToString(),title,1,1,1,state,priority,at.AddMinutes(minutes));
+        SupportTicket[] linked=[T(10,4,1,30,"b"),T(20,1,3,10,"c"),T(30,2,2,20,"a")];
+        long[] Ids(string sort,bool descending)=>TicketingRuntime.Ordered(linked,sort,descending).Select(t=>t.Id).ToArray();
+        Check(Ids("updated_at",true).SequenceEqual([10L,30L,20L]),"reference matches: last updated, newest first (the default)");
+        Check(Ids("created_at",true).SequenceEqual([30L,20L,10L])&&Ids("created_at",false).SequenceEqual([10L,20L,30L]),"reference matches: created, either way");
+        Check(Ids("priority_id",true).SequenceEqual([20L,30L,10L])&&Ids("state_id",false).SequenceEqual([20L,30L,10L])&&Ids("title",false).SequenceEqual([30L,10L,20L]),"reference matches: priority, status and title");
+        Check(TicketingRuntime.Ordered(linked,"updated_at",true).Skip(1).Take(1).Single().Id==30,"the second page follows the sorted order");
+        try{TicketingRuntime.Ordered(linked,"customer_id",true).ToList();Check(false,"unknown sort accepted");}catch(ArgumentException){}
     }
 
     /// <summary>Issue 220 (D330): the owner's types and limits, with content that has to match the type.</summary>

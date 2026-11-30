@@ -25,7 +25,8 @@ public sealed record TicketCreate(Guid OperationId,string Title,string Body,stri
 public sealed record TicketClose(Guid OperationId);
 /// <summary>A safe reference from a support request to a Swoovr case or appeal. Swoovr stays authoritative for outcomes.</summary>
 public sealed record TicketLink(Guid CaseId,Guid? AppealId=null);
-public sealed record TicketLinkView(Guid CaseId,Guid? AppealId,string CaseStatus,DateTimeOffset LinkedAt);
+/// <param name="References">D489 (#721): the SW- references of the linked case's reports, so staff can match what the member reads out.</param>
+public sealed record TicketLinkView(Guid CaseId,Guid? AppealId,string CaseStatus,DateTimeOffset LinkedAt,IReadOnlyList<string>? References=null);
 public sealed record TicketUpload(string Filename,string ContentType,byte[] Data);
 public sealed record TicketReply(Guid OperationId,string Body,bool Private=false,IReadOnlyList<TicketUpload>? Attachments=null);
 public sealed record TicketChange(Guid OperationId,DateTimeOffset ExpectedUpdatedAt,long? GroupId=null,long? OwnerId=null,long? StateId=null,long? PriorityId=null,IReadOnlyDictionary<string,string>? Classification=null);

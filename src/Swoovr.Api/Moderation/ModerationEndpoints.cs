@@ -528,7 +528,7 @@ public static class ModerationEndpoints
     {
         var admin = app.MapGroup("/api/admin").RequireAuthorization().AddEndpointFilter<Retention.ModerationLifecycleFilter>();
 
-        admin.MapGet("/cases", async (string? queue, string? status, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        admin.MapGet("/cases", async (string? queue, string? status, string? q, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
             if (denied is not null) return denied;
@@ -540,7 +540,15 @@ public static class ModerationEndpoints
                 && !db.Set<TextHarmReview>().Any(r=>r.CaseId==c.Id&&r.RelatedAccountIds.Any(person=>excluded.Contains(person))));
             // Support never sees the admin queue (D134).
             if (current!.StaffRole != AccountRole.Admin) query = query.Where(c => c.Queue == CaseQueue.Support);
-            else if (Enum.TryParse<CaseQueue>(queue, true, out var q)) query = query.Where(c => c.Queue == q);
+            // D489 (DEFAULT, #721): a member's SW- reference finds its report's case whatever its status or queue tab,
+            // with the support lookup's rules (support never sees an admin-queue case) and the conflict filter above. q is
+            // only ever a reference: one that isn't valid finds nothing, never the whole queue.
+            if (await SupportReferenceSearch.CasesAsync(db, q, current.StaffRole == AccountRole.Admin, cancellationToken) is { } referenced)
+            {
+                var found = await query.Where(c => referenced.Contains(c.Id)).OrderByDescending(c => c.Priority).ThenBy(c => c.CreatedAt).ToListAsync(cancellationToken);
+                return Results.Ok(await SummariesAsync(db, found, cancellationToken));
+            }
+            if (current.StaffRole == AccountRole.Admin && Enum.TryParse<CaseQueue>(queue, true, out var chosen)) query = query.Where(c => c.Queue == chosen);
             query = status == "all" ? query : Enum.TryParse<CaseStatus>(status, true, out var s) ? query.Where(c => c.Status == s)
                 : query.Where(c => c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview);
             var cases = await query.OrderByDescending(c => c.Priority).ThenBy(c => c.CreatedAt).Take(200).ToListAsync(cancellationToken);
@@ -937,7 +945,7 @@ public static class ModerationEndpoints
         var sanctions = await db.Sanctions.Where(s => s.AccountId == item.SubjectAccountId && s.CaseId == item.Id).OrderByDescending(s => s.StartsAt).ToListAsync(cancellationToken);
         var subject = await db.MemberProfiles.FindAsync([item.SubjectAccountId], cancellationToken);
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
-            reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police)).ToList(),
+            reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference)).ToList(),
             evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot, e.CapturedAt)).ToList(),
             sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt);
     }

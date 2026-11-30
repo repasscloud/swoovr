@@ -1,5 +1,25 @@
 namespace Swoovr.Contracts;
 
+/// <summary>
+/// D489 (DEFAULT, #721): the SW- report reference as staff type it into a search box. Mirrors the authoritative Domain
+/// <c>SupportReference</c> format (Swoovr.Checks asserts they agree); the API alone decides what a reference finds.
+/// </summary>
+public static class SupportReferenceFormat
+{
+    public const string Alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    public const int Length = 6;
+
+    /// <summary>
+    /// Whether search text was typed as a reference: "SW" then six letters or digits (any case, spaces or dashes), even when
+    /// a character isn't in the alphabet (a typo such as O for 0). Such text is looked up by the API, never filtered as a name.
+    /// </summary>
+    public static bool Attempt(string? text)
+    {
+        var compact = new string((text ?? "").Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray()).ToUpperInvariant();
+        return compact.StartsWith("SW", StringComparison.Ordinal) && compact.Length == 2 + Length && compact[2..].All(char.IsAsciiLetterOrDigit);
+    }
+}
+
 /// <summary>A report category (D131) as members see it: id, label and nothing about priority handling.</summary>
 public sealed record ReportCategoryView(string Id, string Label);
 
@@ -52,8 +72,9 @@ public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom
 /// <summary>D187: the account holding the value now (if any) and the accounts that held it before.</summary>
 public sealed record ContactHistoryResult(Guid? CurrentAccountId, IReadOnlyList<ContactHistoryHit> Previous);
 
+/// <param name="SupportReference">D489 (#721): the member-facing SW- reference, so staff can match what the member reads out.</param>
 public sealed record CaseReportView(Guid Id, Guid ReporterAccountId, string SubjectType, string SubjectRef, string Category, string Priority,
-    string? Text, DateTimeOffset CreatedAt, string? Police = null);
+    string? Text, DateTimeOffset CreatedAt, string? Police = null, string? SupportReference = null);
 public sealed record CaseEvidenceView(Guid ReportId, string Kind, string Snapshot, DateTimeOffset CapturedAt);
 public sealed record SanctionView(Guid Id, Guid AccountId, Guid? CaseId, string Kind, string Reason, DateTimeOffset StartsAt, DateTimeOffset? EndsAt,
     bool HideFromDiscovery, bool NoNewRequests, bool NoMessages, Guid CreatedBy, string CreatedByRole, DateTimeOffset? LiftedAt, bool Live,

@@ -22,6 +22,13 @@ public static class SupportReference
         if (compact.StartsWith("SW")) compact = compact[2..];
         return compact.Length == Length && compact.All(Alphabet.Contains) ? Prefix + compact : null;
     }
+
+    /// <summary>
+    /// D489 (DEFAULT, #721): a reference typed into a free-text staff search box. It must start with "SW" (any case, spaces
+    /// forgiven) so an ordinary six-letter search word is never taken for one; otherwise as <see cref="Normalise"/>.
+    /// </summary>
+    public static string? Search(string? text) =>
+        (text ?? "").TrimStart().StartsWith("SW", StringComparison.OrdinalIgnoreCase) ? Normalise(text) : null;
 }
 
 /// <summary>What the member must do now, in the order they should do it.</summary>

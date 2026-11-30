@@ -22,6 +22,17 @@ static class StandingChecks
             "case, spaces and a missing dash are forgiven");
         Expect(SupportReference.Normalise("SW-ABC23") is null && SupportReference.Normalise("SW-ABC2O4") is null && SupportReference.Normalise("SW-ABC2345") is null
             && SupportReference.Normalise(null) is null && SupportReference.Normalise("'; drop") is null, "anything else isn't a reference");
+        // D489 (#721): in a free-text search box a reference must be typed with its SW prefix.
+        Expect(SupportReference.Search("  sw-gykex7 ") == "SW-GYKEX7" && SupportReference.Search("SW GYKEX7") == "SW-GYKEX7" && SupportReference.Search("GYKEX7") is null
+            && SupportReference.Search("refund") is null && SupportReference.Search(null) is null, "a search box takes a reference only with its SW prefix");
+        // PR 725 review: the admin page's reference test and the API's validation share one format; a typo is still sent
+        // to the API (which finds nothing), never filtered as a name or shown as the whole queue.
+        Expect(Swoovr.Contracts.SupportReferenceFormat.Alphabet == SupportReference.Alphabet && Swoovr.Contracts.SupportReferenceFormat.Length == SupportReference.Length,
+            "the admin page and the API share the reference format");
+        Expect(made.All(Swoovr.Contracts.SupportReferenceFormat.Attempt) && Swoovr.Contracts.SupportReferenceFormat.Attempt(" sw gykex7 ")
+            && Swoovr.Contracts.SupportReferenceFormat.Attempt("SW-ABC2O4") && SupportReference.Normalise("SW-ABC2O4") is null
+            && !Swoovr.Contracts.SupportReferenceFormat.Attempt("Swanson") && !Swoovr.Contracts.SupportReferenceFormat.Attempt("GYKEX7") && !Swoovr.Contracts.SupportReferenceFormat.Attempt(null),
+            "every valid reference and a mistyped one are looked up; names and bare codes aren't");
 
         // What to do.
         StandingFacts F(bool required = false, bool phone = true, AgeStatus age = AgeStatus.Attested, bool dob = true, DobCheck check = DobCheck.None) => new(required, phone, age, dob, check);
