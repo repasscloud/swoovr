@@ -43,6 +43,8 @@ All 66 open issues were checked against the code on `origin/main`.
 | Q209 | #745 | Emergency number in the meeting-safety email |
 | Q210 | #746 | "Available for…" (#59) |
 | Q211 | #747 | Remove MAUI now |
+| Q212 | #758 | Privacy Notice wording for report images (PR #757) |
+| Q213 | #759 | A blocked report image: whose case (PR #757) |
 
 ### Decisions recorded
 D495–D502: see `DECISIONS.md`.
@@ -62,4 +64,4 @@ All PRs are based on `main`. The table is updated as work lands.
 (to be filled)
 
 ## Owner items
-- Answer Q206–Q211 (#742–#747).
+- Answer Q206–Q213 (#742–#747, #758, #759).
