@@ -2351,3 +2351,36 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - **DEFAULT (builder):** a bot with no welcome text just accepts. Requests to bots that were already pending are accepted, and sent the welcome, when the API next starts. The welcome is up to 1,000 characters, and changing it later affects only new chats.
 - **DEFAULT (builder):** this applies to every bot, including a member account an Admin marked as a bot. The member gets the usual "accepted" notification, and for a welcome also the usual message notification, so it shows as unread. A welcome is sent only when the pair has no open chat. If the accept can't happen (the bot is suspended, or the pair is blocked), the request stays pending and the next start tries again. Staff set or clear the welcome in Admin → Bots (`PUT /api/admin/accounts/{id}/bot-welcome`, Admin only, audited with ids only). Turning a bot back into a member clears its welcome.
 
+
+### D495 — Restricted members are told which feature is paused (#197, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: bring #197 back, web and API only). Follows D325. When a restricted member tries a paused feature, the `403 restricted` problem also names the paused feature (`limit`: `requests`, `messages`, `photos` or `discovery`) and the end date (`until`). The web says which feature is paused and until when, using the same wording as the account notice, and links to Notices to read why and appeal. A restriction notice also shows site-wide in the banner slot the site banner uses (D445). The app half of #197 waits for the Flutter apps.
+
+### D496 — Changing the email address needs a fresh sign-in and signs out other sessions (#87, 1 December 2026)
+
+**DEFAULT (builder)**, under the approved policy §4 and §8 (D185, D288). Changing the sign-in email already works like changing the mobile number: the old address is told without the new value (D187). Now the Keycloak email-update step also forces a fresh sign-in, and once the new address is confirmed, the member's other sessions are signed out. This mirrors the mobile change (`PhoneEndpoints`).
+
+### D497 — ClamAV 96-hour fail-closed gate, built switched off (#376, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: build it, off by default). Completes D379 on top of D467 and D477. Behind `Scanning:FreshnessGate:Enabled` (default `false`). When it's on and a scanner has had no successful update check for 96 hours, new scan results don't count: uploads that need that scanner wait (held, never treated as clean). They resume after a successful update check and a scanner health check. Admin shows whether the gate is armed and whether it's holding uploads. The owner turns it on after watching the freshness status on UAT.
+
+### D498 — Archived chats and past meet-ups (#41, #38, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: bring #41 and #38 back). A member can **archive** a chat, which is separate from hide (D437). It moves to an Archived list and still works as usual. A meet-up whose time has passed shows as **past**. Everything else in #41 and #38 is already built (D176, D207, D209, D213, D380, D437).
+- **DEFAULT (builder):** a new message from the other member brings an archived chat back to the main list. Archived chats don't count toward the unread chat badge. Archiving affects only the member who does it, and the other member isn't told. A past meet-up keeps its card and ICS, and no metric or rating is attached.
+
+### D499 — Reporters can attach images (#86, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: bring #86 attachments back). Amends D190(4) and D193, which waited for media screening (#85, now built, D201). A reporter can attach up to 3 images to a report (ordinary or serious). Each image goes through the same private quarantine and screening as every upload, and is never visible to the reported member or to any other member. Staff see attachments that pass screening under the existing restricted-access rules (D197). A blocked image follows the known-CSAM or serious-incident route, with no staff download. Attachments to serious reports, and to anything under a legal hold, are sealed into the evidence store (D189, D192).
+
+### D500 — Profile section order and an optional profile accent (#573, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: build section order and accent colours from #573). A member can choose the order of their profile's sections, and an optional accent colour for their profile header. The accent comes from one of the personal colour schemes in `docs/design/themes.json`. It changes only that profile header's accent, never the viewer's theme, and is never a global brand colour (AGENTS.md). Video introduction, translation and profile sharing stay deferred in #573.
+
+### D501 — One registry for browser suites, and a stricter check script (1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: take the quality work). Every `*.browser.cjs` suite is listed in a single registry that all the owned runners read, and `check.sh` fails when a suite isn't registered. `check.sh` runs the NuGet vulnerability audit again, and it prints a visible notice when it skips the image-moderation tests. GitHub Actions workflows are unchanged (AGENTS.md).
+
+### D502 — Accessible photo and correction dialogs, and "report received" under Safety (1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session: take the accessibility work). The photo, album and picker overlays and the date-of-birth and name correction prompts move focus in when they open. They also keep focus inside, close with Escape where closing is allowed, and return focus to where it was. A correction prompt that the member must answer (D166) still can't be skipped. The "report received" notification (D487) is grouped under Safety in the notification centre, not under Your account.
