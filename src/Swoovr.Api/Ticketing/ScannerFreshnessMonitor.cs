@@ -7,7 +7,8 @@ namespace Swoovr.Api.Ticketing;
 /// D467 (#376, D379), observe-only: reads the marker the ClamAV wrapper writes after each successful signature check
 /// (`Attachments:Scanning:FreshnessMarkerPath`, read-only volume; `.swoovr-last-error` beside it) and classifies it.
 /// Cached briefly. Logs a structured warning once each time the state changes to Stale, Expired or Unknown (the D379
-/// 24-hour alert), and once when it is Fresh again. Never blocks uploads or scans: the 96-hour gate is not built yet.
+/// 24-hour alert), and once when it is Fresh again. Never blocks anything itself: the D497 <see cref="ScannerFreshnessGate"/>
+/// (off by default) uses this reading to hold scans at 96 hours.
 /// </summary>
 public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimeProvider clock, ILogger<ScannerFreshnessMonitor> log)
 {
@@ -17,6 +18,7 @@ public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimePr
     private ScannerFreshnessState? reported;
 
     public string? MarkerPath { get; } = configuration["Attachments:Scanning:FreshnessMarkerPath"] is { Length: > 0 } path ? path : null;
+    private readonly bool gateOn = ScannerFreshnessGate.IsSwitchedOn(configuration);
 
     public SignatureFreshness Read()
     {
@@ -48,8 +50,10 @@ public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimePr
             return;
         }
         log.LogWarning("Malware signature freshness is {FreshnessState}: last successful update check {LastCheckAt} ({AgeHours} h ago), daily {DailyVersion}, last updater error {LastErrorAt} (exit {LastErrorCode}), marker {MarkerConfigured}. " +
-            "D379 alerts at 24 h and fails closed at 96 h; the gate is not enforced yet (D467), so scanning and uploads continue.",
-            value.State, value.LastCheckAt, hours, value.DailyVersion, value.LastErrorAt, value.LastErrorCode, value.Configured ? "configured" : "not configured");
+            "D379 alerts at 24 h and fails closed at 96 h; {GateNote}",
+            value.State, value.LastCheckAt, hours, value.DailyVersion, value.LastErrorAt, value.LastErrorCode, value.Configured ? "configured" : "not configured",
+            gateOn ? "the freshness gate is on (D497): at 96 h new scans are held until a successful update check and a scanner health check."
+                : "the freshness gate is off (Scanning:FreshnessGate:Enabled), so it is not enforced: scanning and uploads continue.");
     }
 
     private static string? ReadSmall(string path)

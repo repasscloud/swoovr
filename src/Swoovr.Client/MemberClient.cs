@@ -5,7 +5,8 @@ namespace Swoovr.Client;
 
 /// <summary>A response, or the HTTP status and API problem code that refused it.</summary>
 /// <param name="Detail">Issue 710: the problem's title (the API's own wording), where a client reads it; otherwise null.</param>
-public sealed record ApiResult<T>(int Status, T? Value, string? Code, string? Detail = null)
+/// <param name="Restriction">D495 (#197): on a <c>403 restricted</c>, the paused feature and the end date, as the API sent them.</param>
+public sealed record ApiResult<T>(int Status, T? Value, string? Code, string? Detail = null, RestrictedFeatureProblem? Restriction = null)
 {
     public bool Ok => Value is not null && Status is >= 200 and < 300;
 }
@@ -591,8 +592,27 @@ public sealed partial class MemberClient(HttpClient transport)
             if (response.IsSuccessStatusCode)
                 return new(status, await response.Content.ReadFromJsonAsync<T>(cancellationToken)
                     ?? throw new InvalidOperationException("API returned an empty body."), null);
-            return new(status, default, await ProblemCodeAsync(response, cancellationToken));
+            var (code, restriction) = await ProblemAsync(response, cancellationToken);
+            return new(status, default, code, null, restriction);
         }
+    }
+
+    /// <summary>The problem's code and, on a <c>403 restricted</c>, its paused feature and end date (D495); absent fields read as null.</summary>
+    private static async Task<(string? Code, RestrictedFeatureProblem? Restriction)> ProblemAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.Content.Headers.ContentType?.MediaType is not ("application/problem+json" or "application/json")) return (null, null);
+        try
+        {
+            using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            var root = body.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return (null, null);
+            var code = root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+            if (code != ProblemCodes.Restricted) return (code, null);
+            var limit = root.TryGetProperty(RestrictedFeatureProblem.LimitField, out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() : null;
+            DateTimeOffset? until = root.TryGetProperty(RestrictedFeatureProblem.UntilField, out var u) && u.ValueKind == JsonValueKind.String && u.TryGetDateTimeOffset(out var at) ? at : null;
+            return (code, new RestrictedFeatureProblem(limit, until));
+        }
+        catch (JsonException) { return (null, null); }
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)

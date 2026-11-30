@@ -32,7 +32,7 @@ public static class RequestEndpoints
             var (me, db, now) = (current!.Profile!, accounts.Db!, clock.GetUtcNow());
             // D133: a targeted restriction stops new requests; existing connections stay.
             if (current.Enforcement.NoNewRequests)
-                return Problem(StatusCodes.Status403Forbidden, ProblemCodes.Restricted, "You can't send new requests right now.");
+                return RestrictedProblem(current.Enforcement, "requests", "You can't send new requests right now.");
             var mode = await db.ConnectionModes.SingleOrDefaultAsync(m => m.Id == request.Mode && m.Available, cancellationToken);
             if (mode is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
             var target = await ProfileEndpoints.Candidates(db, configuration, me.AccountId).SingleOrDefaultAsync(c => c.Profile.PublicId == request.To, cancellationToken);
