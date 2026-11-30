@@ -719,15 +719,20 @@ public static partial class MessagingEndpoints
         select c;
 
     /// <summary>
-    /// D498 (#41): the conversations this member archived and that the other member hasn't written in since: a visible
-    /// message from them (not a system line, not deleted or removed, not an explicit photo refused on delivery) sent after
-    /// the archive brings the chat back to the main list. The member's own messages don't.
+    /// D498 (#41): the conversations this member archived and that the other member hasn't written in since: a message
+    /// from them that this member can see, delivered after the archive, brings the chat back to the main list. Not a system
+    /// line, not deleted or removed, not an explicit photo refused on delivery; a photo only once it passed screening (and
+    /// wasn't removed), from the time it passed: UnreadMessages' visibility rule (PR 755 review). The member's own messages don't.
     /// </summary>
     public static IQueryable<Guid> ArchivedFor(SwoovrDbContext db, Guid me) =>
         from a in db.ConversationArchives
         where a.AccountId == me
               && !db.Messages.Any(m => m.ConversationId == a.ConversationId && m.SenderAccountId != me && m.Kind != MessageKind.System
-                                       && m.DeletedAt == null && m.ModerationRemovedAt == null && m.ExplicitRefusedAt == null && m.SentAt > a.ArchivedAt)
+                                       && m.DeletedAt == null && m.ModerationRemovedAt == null && m.ExplicitRefusedAt == null
+                                       && (m.Kind != MessageKind.Photo
+                                           ? m.SentAt > a.ArchivedAt
+                                           : db.MediaItems.Any(i => i.Id == m.MediaId && i.Status == MediaStatus.Passed && i.RemovedAt == null
+                                                                    && ((i.ReviewedAt ?? i.ScreenedAt) > m.SentAt ? (i.ReviewedAt ?? i.ScreenedAt) : m.SentAt) > a.ArchivedAt)))
         select a.ConversationId;
 
     /// <summary>

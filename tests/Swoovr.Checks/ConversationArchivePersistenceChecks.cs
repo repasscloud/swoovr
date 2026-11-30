@@ -86,6 +86,30 @@ static class ConversationArchivePersistenceChecks
         await Add(removed);
         check("D498 a message staff removed doesn't bring it back", await Archived(ana, ab.Id));
 
+        // PR 755 review: a chat photo brings the chat back only once it passed screening (and from the time it passed).
+        async Task<(Guid Media, Message Message)> Photo(MediaStatus status, DateTimeOffset at)
+        {
+            await using var db = new SwoovrDbContext(options);
+            var media = new MediaItem { Id = Guid.NewGuid(), AccountId = ben, Status = status, Sha256 = [0], UploadSha256 = [0], ContentType = "image/jpeg",
+                Width = 400, Height = 400, Bytes = 1000, CreatedAt = at, Purpose = "attachment", ConversationId = ab.Id, ScreenedAt = status == MediaStatus.Pending ? null : at };
+            db.MediaItems.Add(media);
+            var message = Text(ab.Id, ben, at, MessageKind.Photo); message.Body = ""; message.MediaId = media.Id;
+            db.Messages.Add(message);
+            await db.SaveChangesAsync();
+            return (media.Id, message);
+        }
+        var (pendingPhoto, _) = await Photo(MediaStatus.Pending, now.AddMinutes(-3));
+        check("D498 a photo still being checked doesn't bring it back", await Archived(ana, ab.Id));
+        await Photo(MediaStatus.Rejected, now.AddMinutes(-3));
+        check("D498 a photo screening rejected doesn't bring it back", await Archived(ana, ab.Id));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var item = await db.MediaItems.SingleAsync(i => i.Id == pendingPhoto);
+            (item.Status, item.ScreenedAt, item.RemovedAt) = (MediaStatus.Passed, now.AddMinutes(-3), now.AddMinutes(-3));
+            await db.SaveChangesAsync();
+        }
+        check("D498 a passed photo staff removed doesn't bring it back", await Archived(ana, ab.Id));
+
         await Add(Text(ab.Id, ben, now.AddMinutes(-2)));
         (main, archive) = await Lists(ana);
         check("D498 a visible message from the other member brings the chat back", !await Archived(ana, ab.Id) && main.Contains(ab.Id) && archive.Count == 0);
@@ -93,6 +117,15 @@ static class ConversationArchivePersistenceChecks
 
         await Archive(ana, ab.Id, now.AddMinutes(-1));
         check("D498 archiving again moves the point forward", await Archived(ana, ab.Id));
+        var (latePhoto, _) = await Photo(MediaStatus.Pending, now.AddMinutes(-2));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var item = await db.MediaItems.SingleAsync(i => i.Id == latePhoto);
+            (item.Status, item.ScreenedAt) = (MediaStatus.Passed, now.AddSeconds(-30));
+            await db.SaveChangesAsync();
+        }
+        check("D498 a photo sent before the archive that passes after it brings the chat back", !await Archived(ana, ab.Id));
+        await Archive(ana, ab.Id, now);
         await using (var db = new SwoovrDbContext(options))
         {
             db.ConversationArchives.Add(new ConversationArchive { ConversationId = ab.Id, AccountId = ana, ArchivedAt = now });
