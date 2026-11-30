@@ -97,8 +97,23 @@ else
     {
         var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
         string? F(string key) => form?[key].ToString();
-        double? D(string key) => double.TryParse(F(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
-        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), D("latitude"), D("longitude"), F("phone"), F("website"));
+        // PR 739 review: a blank coordinate means none; anything else must be a number (a dot for decimals), never silently dropped.
+        var bad = false;
+        double? D(string key)
+        {
+            if (string.IsNullOrWhiteSpace(F(key))) return null;
+            if (double.TryParse(F(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)) return v;
+            bad = true;
+            return null;
+        }
+        var (latitude, longitude) = (D("latitude"), D("longitude"));
+        if (bad)
+        {
+            (resultCode, message, failed) = ("invalid-request", "Give the latitude and longitude as decimal numbers with a dot, for example -34.9285 and 138.6007, or leave both blank.", id);
+            await LoadAsync();
+            return;
+        }
+        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), latitude, longitude, F("phone"), F("website"));
         var result = id is { } existing ? await Admin.UpdateSwoovrPlaceAsync(existing, request) : await Admin.AddSwoovrPlaceAsync(request);
         resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
         message = result.Ok ? (id is null ? "Place added. Members can pick it now." : "Changes saved.") : result.Status == 400 ? result.Detail ?? "Check the place's details." : AdminText.Refusal(result.Status, result.Code);

@@ -80,6 +80,14 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
     assert.equal(await page.locator('[data-place-state=listed]').count(), 1, 'added through the form'); pass();
     if (output) await page.screenshot({ path: `${output}/places-admin-1440.png`, fullPage: true });
+    // PR 739 review: a map point that isn't a number is refused, never dropped.
+    const bad = page.locator('[data-place-form=new]');
+    await bad.locator('[name=name]').fill(`Fictional Comma ${tag}`); await bad.locator('[name=line1]').fill('2 Fictional Rd');
+    await bad.locator('[name=suburb]').fill('Norwood'); await bad.locator('[name=country]').fill('AU');
+    await bad.locator('[name=latitude]').fill('-34,9285'); await bad.locator('[name=longitude]').fill('138,6007');
+    await bad.locator('[data-place-save]').click();
+    await page.waitForSelector('[data-result=invalid-request]'); pass();
+    assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional comma ' + tag)}`)).body.length, 0, 'not saved without its map point'); pass();
     await context.close();
     console.log(`PASS: Swoovr places (D491, issue 712), ${passed} checks.`);
   } finally {
