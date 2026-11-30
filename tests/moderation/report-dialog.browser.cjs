@@ -42,10 +42,21 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.goto(web + `/chats/${chat}`);
     await page.waitForSelector('[data-conversation=ready] [data-message]');
 
-    // The chat header's Report opens the dialog straight onto the form.
+    // The chat header's Report opens the dialog straight onto the form. PR 732 review: the reasons are usable before the
+    // country's safety lookup answers (held back here); the generic line shows meanwhile, the country's line after.
+    let releaseSafety;
+    const safetyHeld = new Promise(resolve => { releaseSafety = resolve; });
+    await page.route('**/api/safety/resources**', async route => { await safetyHeld; await route.continue().catch(() => {}); });
     await page.click('[data-report-conversation]');
     const dialog = '[data-member-dialog=chat-report]';
     await page.waitForSelector(`${dialog} [data-report-form]`); pass();
+    await page.waitForFunction(() => document.querySelectorAll('#report-category option').length > 1, null, { timeout: 10000 }); pass();
+    assert.equal(await page.getAttribute(`${dialog} [data-report-emergency]`, 'data-report-emergency'), 'none', 'still waiting on the safety lookup'); pass();
+    assert.equal(await page.textContent(`${dialog} [data-report-emergency]`), "If you're in immediate danger, contact your local emergency services now."); pass();
+    await page.selectOption('#report-category', 'spam');
+    assert.equal(await page.isEnabled(`${dialog} [data-report-form] button[type=submit]`), true, 'reporting is ready before the lookup'); pass();
+    await page.selectOption('#report-category', '');
+    releaseSafety(); // later lookups pass straight through
     assert.equal(await page.locator('[data-chat-scroll] [data-report-form], [data-report-open]').count(), 0, 'no panel in the thread and no extra Report step'); pass();
     assert.match(await page.textContent(`${dialog} h2`), /^Report your chat with Fictional RPD ada$/); pass();
     await page.waitForFunction(d => document.querySelector(d)?.contains(document.activeElement), dialog);

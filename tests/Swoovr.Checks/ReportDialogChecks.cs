@@ -53,6 +53,10 @@ static class ReportDialogChecks
         Expect(!System.Text.RegularExpressions.Regex.IsMatch(form, @"(?<![\d,])000(?!\d)") && !form.Contains("Australia"), "no country-specific emergency text in the report form");
         Expect(form.Contains("href=\"/me/safety\"") && form.Contains("ReportFollowUpText.Emergency(emergency)"), "the form links the member's country's contacts and uses the pack's line");
         Expect(!form.Contains("data-report-open") && !form.Contains("InDialog"), "no extra Report step and no in-place form mode");
+        var init = form[form.IndexOf("protected override async Task OnInitializedAsync()", StringComparison.Ordinal)..];
+        init = init[..init.IndexOf("\n    }", StringComparison.Ordinal)];
+        Expect(init.Contains("_ = ShowEmergencyAsync();") && !init.Contains("await country") && !init.Contains("emergency ="),
+            "PR 732 review: the reasons never wait on the safety lookup (it runs on its own and re-renders when done)");
         var dialog = Read("src/Swoovr.Web.Client/Moderation/ReportDialog.razor");
         Expect(dialog.Contains("<MemberDialog") && dialog.Contains("<ReportForm"), "ReportDialog is the member dialog around the form");
         var chat = Read("src/Swoovr.Web.Client/Messaging/ConversationPanel.razor");

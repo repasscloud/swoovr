@@ -9,6 +9,7 @@
    the API has put a "we've received your report" note in the notification centre. *@
 @inject MemberClient Members
 @inject IJSRuntime JS
+@implements IDisposable
 <section class="report-in-dialog" data-report="@(done ? "sent" : "open")">
     @if (done)
     {
@@ -51,12 +52,24 @@
     private string? category, text, status, message, reference, emergency;
     private List<ReportCategoryView> categories = [];
 
+    // PR 732 review: the reasons render as soon as they arrive; the country's emergency line loads on its own and replaces the
+    // generic line when (and if) it's ready, so a slow profile or safety lookup never holds up reporting.
     protected override async Task OnInitializedAsync()
     {
-        var country = EmergencyAsync();
+        _ = ShowEmergencyAsync();
         categories = (await Members.ReportCategoriesAsync()).Value ?? [];
-        emergency = await country;
     }
+
+    private async Task ShowEmergencyAsync()
+    {
+        var number = await EmergencyAsync();
+        if (number is null || disposed) return;
+        emergency = number;
+        try { await InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose() => disposed = true;
+    private bool disposed;
 
     // D487: the member's country as Safety & Support chooses it (their own choice, else their Home City's); never a guess.
     // Reporting never waits on or fails because of it.
