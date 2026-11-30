@@ -17,7 +17,15 @@ public sealed record MyModeView(string Id, bool Enabled, bool Visible, IReadOnly
 /// Swoovr opens where they live (D125 rule 37).</summary>
 /// <param name="PictureText">Issue 389 (D382): "What would you like your picture to say?", drawn as a text tile while no main photo is approved.</param>
 public sealed record MyProfileView(Guid PublicId, string? DisplayName, string? About, IReadOnlyList<MyModeView> Modes, PlaceView? HomeCity = null,
-    bool MarketInterest = false, string? PictureText = null, bool ExploreNoticeDismissed = false, string Units = "metric");
+    bool MarketInterest = false, string? PictureText = null, bool ExploreNoticeDismissed = false, string Units = "metric",
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null);
+
+/// <summary>
+/// D500 (#573): the member's profile layout, replaced whole. SectionOrder: the profile's card keys in the order to show
+/// them (only known keys, each once; any left out follow in the default order); null resets to the default. Accent: a
+/// personal scheme id from themes.json for the profile header, or null for none.
+/// </summary>
+public sealed record ProfileLayoutUpdate(IReadOnlyList<string>? SectionOrder, string? Accent);
 
 /// <summary>D468 (#644): "metric" or "imperial".</summary>
 public sealed record UnitsUpdate(string? Units);
@@ -142,7 +150,10 @@ public sealed record ProfileAtReport(DateTimeOffset ReportedAt, List<ProfileVers
 public sealed record MarketInterestUpdate(bool Interested);
 public sealed record PersonProfile(Guid Id, string DisplayName, string? About, IReadOnlyList<SharedModeView> Modes, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, PhotoView? Photo = null, DistanceView? Distance = null, string? PictureText = null,
-    bool Online = false, DateOnly? LastUpdated = null, bool Favourite = false, ProfileTravelView? Travel = null);
+    bool Online = false, DateOnly? LastUpdated = null, bool Favourite = false, ProfileTravelView? Travel = null,
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null);
+// D500 (#573): SectionOrder is every card key in the person's chosen order (always the full list, so it never says which
+// cards they filled in), or null for the default order. Accent is their header's scheme id, or null.
 
 /// <summary>
 /// Issue 571 (D460): the person's trip to the viewer's own area, exactly as the viewer's Who's visiting list would show it

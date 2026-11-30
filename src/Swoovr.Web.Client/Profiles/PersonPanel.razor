@@ -85,7 +85,8 @@
             </section>
         }
         </div>
-        <section class="person-header" aria-labelledby="person-name" data-person-head>
+        @* D500 (issue 573): the person's optional accent, a band above this header only, from a personal scheme (themes.css). *@
+        <section class="person-header" aria-labelledby="person-name" data-person-head data-profile-accent="@person.Accent">
         <div class="person-name person-head">
             <h1 id="person-name">@person.DisplayName@if (person.Age is { } age) { <span class="person-age" data-person-age>, @age</span> }</h1>
             <ProfileBadges Badges="person.Badges" Name="@person.DisplayName" Opening="() => safetyOpen = false" />
@@ -173,15 +174,16 @@
     var modes = ModeEntries;
     @if (cards.Count > 0 || modes.Count > 0)
     {
+        @* D500 (issue 573): in the person's own order (the default when they haven't chosen one). Only cards this viewer may see
+           are here at all; the order never adds one. *@
+        var order = ProfileDetailText.LayoutOrder(person.SectionOrder).ToList();
+        var shown = cards.Select(c => (Id: c.Section.Id, Fragment: (Func<int, RenderFragment>)(i => Card(c.Section.Id, c.Section.Label, c.Section.Icon, i, CardBody(c.Section.Id, c.Items))))).ToList();
+        if (modes.Count > 0) shown.Add((ProfileDetailText.ModesSection, i => Card(ProfileDetailText.ModesSection, person.Modes.Count == 1 ? $"In {person.Modes[0].Label}" : "Here for", "users", i, ModesBody(modes))));
         var index = 0;
-        <div class="person-sections" data-person-more>
-            @foreach (var (section, items) in cards)
+        <div class="person-sections" data-person-more data-person-order="@string.Join(" ", order)">
+            @foreach (var card in shown.OrderBy(c => order.IndexOf(c.Id)))
             {
-                @Card(section.Id, section.Label, section.Icon, index++, CardBody(section.Id, items))
-            }
-            @if (modes.Count > 0)
-            {
-                @Card("modes", person.Modes.Count == 1 ? $"In {person.Modes[0].Label}" : "Here for", "users", index++, ModesBody(modes))
+                @card.Fragment(index++)
             }
         </div>
     }

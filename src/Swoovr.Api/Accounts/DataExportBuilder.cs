@@ -120,6 +120,8 @@ public static class DataExportBuilder
                 profile.PictureText, profile.OnboardingCompletedAt,
                 // Issue 566.
                 profile.ExploreNoticeDismissedAt,
+                // D500 (#573): the profile's card order (null: the default) and header accent (null: none).
+                profile.SectionOrder, profileAccent = profile.ProfileAccent,
             },
             identity = identity is null ? null : new
             {

@@ -1,0 +1,92 @@
+@* D500 (issue 573): the member chooses the order of the cards on their profile and an optional accent for its header. Move up
+   and Move down buttons (no drag-only control), Reset to default, and the accents are the personal schemes from
+   themes.json (or none). The header, photos and every safety action stay where they are, and the order never shows a
+   card to anyone who couldn't see it before. *@
+@inject MemberClient Members
+<section class="rd-card" aria-labelledby="layout-heading" data-profile-layout>
+    <h2 id="layout-heading">Profile layout</h2>
+    <p class="field-help">Choose the order of the sections under your profile's header. Sections you haven't filled in don't show, wherever they are.</p>
+    <h3 class="person-subhead" id="layout-order-heading">Section order</h3>
+    <ol class="layout-order" aria-labelledby="layout-order-heading" data-layout-order="@string.Join(" ", order)">
+        @for (var i = 0; i < order.Count; i++)
+        {
+            var at = i;
+            var key = order[at];
+            var label = Label(key);
+            <li @key="key" data-layout-section="@key">
+                <span class="layout-order-label">@label</span>
+                <button type="button" class="button button-secondary button-xs" disabled="@(busy || at == 0)" @ref="buttons[(key, -1)]" @onclick="() => Move(at, -1)"
+                        aria-label="@($"Move {label} up")" data-layout-up="@key">Move up</button>
+                <button type="button" class="button button-secondary button-xs" disabled="@(busy || at == order.Count - 1)" @ref="buttons[(key, 1)]" @onclick="() => Move(at, 1)"
+                        aria-label="@($"Move {label} down")" data-layout-down="@key">Move down</button>
+            </li>
+        }
+    </ol>
+    <p class="field-help"><button type="button" class="link-button" disabled="@busy" @onclick="Reset" data-layout-reset>Reset to default order</button></p>
+    <fieldset class="layout-accents" disabled="@busy" data-layout-accents>
+        <legend class="person-subhead">Header accent</legend>
+        <p class="field-help">An optional colour band above your profile's header, from the colour schemes. It doesn't change anyone's own colours.</p>
+        <label class="check"><input type="radio" name="profile-accent" checked="@(accent is null)" @onchange="() => accent = null" data-layout-accent="none" />
+            <span class="layout-accent-swatch is-none" aria-hidden="true"></span>None</label>
+        @foreach (var scheme in AppearancePreferences.Schemes)
+        {
+            <label class="check"><input type="radio" name="profile-accent" checked="@(accent == scheme.Id)" @onchange="() => accent = scheme.Id" data-layout-accent="@scheme.Id" />
+                <span class="layout-accent-swatch" data-profile-accent="@scheme.Id" aria-hidden="true"></span>@scheme.Name</label>
+        }
+    </fieldset>
+    <div class="rd-row rd-row-end">
+        <div class="rd-actions">
+            <p role="status" aria-live="polite" class="field-help rd-status" data-layout-status="@status">@message</p>
+            <button type="button" class="button" disabled="@busy" @onclick="SaveAsync" data-layout-save>Save layout</button>
+        </div>
+    </div>
+</section>
+@code {
+    [Parameter, EditorRequired] public MyProfileView Profile { get; set; } = default!;
+    private List<string> order = [];
+    private string? accent, status, message;
+    private bool busy, loaded;
+    private readonly Dictionary<(string, int), ElementReference> buttons = [];
+    private (string Key, int By)? focusNext;
+
+    protected override void OnParametersSet()
+    {
+        if (loaded) return;
+        (order, accent, loaded) = (ProfileDetailText.LayoutOrder(Profile.SectionOrder).ToList(), Profile.Accent, true);
+    }
+
+    private static string Label(string key) => ProfileDetailText.LayoutSections.FirstOrDefault(s => s.Id == key)?.Label ?? key;
+
+    private void Move(int at, int by)
+    {
+        var to = at + by;
+        if (to < 0 || to >= order.Count) return;
+        (order[at], order[to]) = (order[to], order[at]);
+        var key = order[to];
+        // Focus stays on the moved section's button; at the top or bottom the other one, which is still enabled.
+        focusNext = (key, to == 0 ? 1 : to == order.Count - 1 ? -1 : by);
+        (status, message) = ("moved", $"{Label(key)} moved to {to + 1} of {order.Count}. Save to keep it.");
+    }
+
+    private void Reset()
+    {
+        order = ProfileDetailText.LayoutOrder(null).ToList();
+        (status, message) = ("reset", "Default order. Save to keep it.");
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusNext is not { } next) return;
+        focusNext = null;
+        if (buttons.TryGetValue((next.Key, next.By), out var button)) { try { await button.FocusAsync(); } catch (InvalidOperationException) { } }
+    }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        var result = await Members.SaveProfileLayoutAsync(new ProfileLayoutUpdate(order, accent));
+        busy = false;
+        if (result.Value is { } saved) { (order, accent) = (ProfileDetailText.LayoutOrder(saved.SectionOrder).ToList(), saved.Accent); (status, message) = ("saved", "Saved."); }
+        else (status, message) = ("failed", "That couldn't be saved. Try again.");
+    }
+}

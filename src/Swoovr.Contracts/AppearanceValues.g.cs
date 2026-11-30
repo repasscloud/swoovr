@@ -4,5 +4,6 @@ namespace Swoovr.Contracts;
 
 public static class AppearanceValues
 {
-    public static bool Valid(string? scheme,string? mode) => (scheme is "standard" or "lounge" or "pride" or "trans" or "union" or "violet" or "coral" or "eucalyptus") && mode is "system" or "light" or "dark";
+    public static bool Valid(string? scheme,string? mode) => ValidScheme(scheme) && mode is "system" or "light" or "dark";
+    public static bool ValidScheme(string? scheme) => scheme is "standard" or "lounge" or "pride" or "trans" or "union" or "violet" or "coral" or "eucalyptus";
 }

@@ -5526,11 +5526,20 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("picture_text_revision");
 
+                    b.Property<string>("ProfileAccent")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("profile_accent");
+
                     b.Property<Guid>("PublicId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("public_id")
                         .HasDefaultValueSql("gen_random_uuid()");
+
+                    b.PrimitiveCollection<List<string>>("SectionOrder")
+                        .HasColumnType("text[]")
+                        .HasColumnName("section_order");
 
                     b.Property<bool>("ShowDistance")
                         .HasColumnType("boolean")

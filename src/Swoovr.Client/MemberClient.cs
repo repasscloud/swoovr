@@ -157,6 +157,9 @@ public sealed partial class MemberClient(HttpClient transport)
     /// <summary>D468 (#644): "metric" or "imperial".</summary>
     public Task<ApiResult<MyProfileView>> SaveUnitsAsync(string units, CancellationToken token = default) =>
         SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, "api/me/units") { Content = JsonContent.Create(new UnitsUpdate(units)) }, token);
+    /// <summary>D500 (#573): the profile's card order (null resets it) and header accent (null: none), replaced whole.</summary>
+    public Task<ApiResult<MyProfileView>> SaveProfileLayoutAsync(ProfileLayoutUpdate update, CancellationToken token = default) =>
+        SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, "api/me/profile-layout") { Content = JsonContent.Create(update) }, token);
     public Task<ApiResult<MyProfileView>> SavePictureTextAsync(string? text, CancellationToken token = default) =>
         SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, "api/me/picture-text") { Content = JsonContent.Create(new PictureTextUpdate(text)) }, token);
 

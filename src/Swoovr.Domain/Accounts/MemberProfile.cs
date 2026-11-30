@@ -127,6 +127,16 @@ public sealed class MemberProfile
     /// their own intimate details, from Receive explicit media (D428) and from the notice acknowledgement.
     /// </summary>
     public bool ShowIntimateDetails { get; set; }
+    /// <summary>
+    /// D500 (#573): the member's order for their profile's cards (<see cref="ProfileLayout.Sections"/> keys). Null is the
+    /// default order; a stored order is read through <see cref="ProfileLayout.Apply"/>, so cards added later still show.
+    /// </summary>
+    public List<string>? SectionOrder { get; set; }
+    /// <summary>
+    /// D500 (#573): the optional accent for the member's profile header: a personal scheme id from docs/design/themes.json,
+    /// or null (none, the default). It colours only that header's decorative band, never the viewer's theme.
+    /// </summary>
+    public string? ProfileAccent { get; set; }
     /// <summary>D382: the optional onboarding steps the member continued past (<see cref="ProfileOnboarding.About"/>, <see cref="ProfileOnboarding.Identity"/>).</summary>
     public List<string> OnboardingSteps { get; set; } = [];
     /// <summary>

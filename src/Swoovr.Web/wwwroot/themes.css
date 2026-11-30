@@ -223,6 +223,22 @@
   color-scheme: dark;
 }
 .swatch-eucalyptus-dark { --swatch-bg: #0E1511; --swatch-primary: #8CCBA8; --swatch-accent: #E6C27A; }
+:root[data-theme="light"] [data-profile-accent="standard"] { --profile-accent: #8A8A8A; }
+:root[data-theme="dark"] [data-profile-accent="standard"] { --profile-accent: #8A8A8A; }
+:root[data-theme="light"] [data-profile-accent="lounge"] { --profile-accent: #B39760; }
+:root[data-theme="dark"] [data-profile-accent="lounge"] { --profile-accent: #C1C1C1; }
+:root[data-theme="light"] [data-profile-accent="pride"] { --profile-accent: #FF8C00; }
+:root[data-theme="dark"] [data-profile-accent="pride"] { --profile-accent: #FFB347; }
+:root[data-theme="light"] [data-profile-accent="trans"] { --profile-accent: #F5A9B8; }
+:root[data-theme="dark"] [data-profile-accent="trans"] { --profile-accent: #F5A9B8; }
+:root[data-theme="light"] [data-profile-accent="union"] { --profile-accent: #C8102E; }
+:root[data-theme="dark"] [data-profile-accent="union"] { --profile-accent: #8EA2E8; }
+:root[data-theme="light"] [data-profile-accent="violet"] { --profile-accent: #FF8C42; }
+:root[data-theme="dark"] [data-profile-accent="violet"] { --profile-accent: #FFAF72; }
+:root[data-theme="light"] [data-profile-accent="coral"] { --profile-accent: #168CBA; }
+:root[data-theme="dark"] [data-profile-accent="coral"] { --profile-accent: #77D4F5; }
+:root[data-theme="light"] [data-profile-accent="eucalyptus"] { --profile-accent: #C9A15B; }
+:root[data-theme="dark"] [data-profile-accent="eucalyptus"] { --profile-accent: #E6C27A; }
 :root {
   --badge-photoVerified: #087CFA;
   --badge-idVerified: #00AAA0;
