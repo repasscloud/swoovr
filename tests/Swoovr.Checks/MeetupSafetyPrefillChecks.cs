@@ -42,10 +42,19 @@ static class MeetupSafetyPrefillChecks
         fill = MeetingSafetyText.Prefill(View("accepted", dst, 60), "Australia/Adelaide", nearDst);
         Check(fill is { Start: "2027-04-04T01:30", End: "2027-04-04T02:30" }, $"ends in the repeated hour: {fill}");
         Check(!MeetingSafetyText.TryUtc("2027-04-04T02:30", "Australia/Adelaide", out _), "a repeated local time alone is ambiguous");
-        Check(MeetingSafetyText.TryUtc(fill!.End, "Australia/Adelaide", fill, out var endUtc) && endUtc == dst.AddMinutes(60), $"unchanged prefilled end keeps its instant: {endUtc:o}");
-        Check(MeetingSafetyText.TryUtc(fill.Start, "Australia/Adelaide", fill, out var startUtc) && startUtc == dst, "unchanged prefilled start keeps its instant");
-        Check(MeetingSafetyText.TryUtc(fill.End, "UTC", fill, out var otherZone) && otherZone == new DateTimeOffset(2027, 4, 4, 2, 30, 0, TimeSpan.Zero), "another zone reads the text in that zone");
-        Check(MeetingSafetyText.TryUtc("2027-04-04T05:00", "Australia/Adelaide", fill, out var edited) && edited == new DateTimeOffset(2027, 4, 3, 19, 30, 0, TimeSpan.Zero), "an edited value is converted as typed");
+        Check(MeetingSafetyText.TryUtc(fill!.End, "Australia/Adelaide", fill, PrefillField.End, out var endUtc) && endUtc == dst.AddMinutes(60), $"unchanged prefilled end keeps its instant: {endUtc:o}");
+        Check(MeetingSafetyText.TryUtc(fill.Start, "Australia/Adelaide", fill, PrefillField.Start, out var startUtc) && startUtc == dst, "unchanged prefilled start keeps its instant");
+        Check(MeetingSafetyText.TryUtc(fill.End, "UTC", fill, PrefillField.End, out var otherZone) && otherZone == new DateTimeOffset(2027, 4, 4, 2, 30, 0, TimeSpan.Zero), "another zone reads the text in that zone");
+        // PR 730 review round 2: 16:00Z is 02:30 ACDT and 17:00Z is 02:30 ACST, so start and end share the same text.
+        // Each field resolves to its own instant, and the unchanged plan passes the session window.
+        var rollback = new DateTimeOffset(2027, 4, 3, 16, 0, 0, TimeSpan.Zero);
+        var same = MeetingSafetyText.Prefill(View("accepted", rollback, 60), "Australia/Adelaide", nearDst);
+        Check(same is { Start: "2027-04-04T02:30", End: "2027-04-04T02:30" }, $"start and end share their text across the rollback: {same}");
+        Check(MeetingSafetyText.TryUtc(same!.Start, "Australia/Adelaide", same, PrefillField.Start, out var sameStart) && sameStart == rollback, $"start resolves to 16:00Z: {sameStart:o}");
+        Check(MeetingSafetyText.TryUtc(same.End, "Australia/Adelaide", same, PrefillField.End, out var sameEnd) && sameEnd == rollback.AddHours(1), $"end resolves to 17:00Z: {sameEnd:o}");
+        Check(MeetingSafetyText.TryUtc(same.End, "Australia/Adelaide", same, PrefillField.CheckIn, out var sameCheck) && sameCheck == rollback.AddHours(1), "a check-in added from the end keeps the end's instant");
+        Check(MeetingSafetyPolicy.ValidWindow(sameStart, sameEnd, "Australia/Adelaide", nearDst), "the unchanged plan passes the session window");
+        Check(MeetingSafetyText.TryUtc("2027-04-04T05:00", "Australia/Adelaide", fill, PrefillField.End, out var edited) && edited == new DateTimeOffset(2027, 4, 3, 19, 30, 0, TimeSpan.Zero), "an edited value is converted as typed");
 
         // PR 730 review: further ahead than a safety session may start (30 days), nothing fills in and the member is told why.
         Check(MeetingSafetyLimits.StartDaysAhead == MeetingSafetyPolicy.StartDaysAhead, "client and domain safety window agree");

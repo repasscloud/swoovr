@@ -39,10 +39,16 @@ public static class MeetingSafetyText
     public static string TooFarText=>$"Your meet-up is more than {MeetingSafetyLimits.StartDaysAhead} days away. Come back closer to the day to set up a safety check.";
     /// <summary>PR 730 review: a prefilled field the member left unchanged keeps the meet-up's exact instant, so a local
     /// time that occurs twice (a daylight-saving change) still means the right one. Any other value goes through
-    /// <see cref="TryUtc(string,string,out DateTimeOffset)"/>.</summary>
-    public static bool TryUtc(string local,string zone,MeetupPrefill? fill,out DateTimeOffset utc)
+    /// <see cref="TryUtc(string,string,out DateTimeOffset)"/>. Each field resolves only against its own original (PR 730
+    /// review round 2): across a rollback, start and end can share the same local text yet be an hour apart. An optional
+    /// check-in is added from the end value, so it resolves against the end.</summary>
+    public static bool TryUtc(string local,string zone,MeetupPrefill? fill,PrefillField field,out DateTimeOffset utc)
     {
-        if(fill is not null&&fill.Zone==zone){if(local==fill.Start){utc=fill.StartsAt;return true;}if(local==fill.End){utc=fill.EndsAt;return true;}}
+        if(fill is not null&&fill.Zone==zone)
+        {
+            var (text,instant)=field==PrefillField.Start?(fill.Start,fill.StartsAt):(fill.End,fill.EndsAt);
+            if(local==text){utc=instant;return true;}
+        }
         return TryUtc(local,zone,out utc);
     }
     public const int DefaultMinutes=120,PlaceMax=160;
@@ -59,3 +65,5 @@ public static class MeetingSafetyText
 /// <summary>D488 (issue 711): datetime-local start and final check-in, and the public venue / area, for a new session.
 /// Zone, StartsAt and EndsAt keep the exact instants behind Start and End (PR 730 review: repeated daylight-saving hours).</summary>
 public sealed record MeetupPrefill(string Start,string End,string Place,string Zone,DateTimeOffset StartsAt,DateTimeOffset EndsAt);
+/// <summary>Which form field a value came from, so a prefilled value resolves only to that field's own instant.</summary>
+public enum PrefillField{Start,End,CheckIn}
