@@ -4,7 +4,8 @@ using Swoovr.Contracts;
 namespace Swoovr.Client;
 
 /// <summary>A response, or the HTTP status and API problem code that refused it.</summary>
-public sealed record ApiResult<T>(int Status, T? Value, string? Code)
+/// <param name="Detail">Issue 710: the problem's title (the API's own wording), where a client reads it; otherwise null.</param>
+public sealed record ApiResult<T>(int Status, T? Value, string? Code, string? Detail = null)
 {
     public bool Ok => Value is not null && Status is >= 200 and < 300;
 }

@@ -103,6 +103,7 @@ PrivacyNoticeChecks.Run();
 PrivacyNotice021Checks.Run();
 PrivacyNotice022Checks.Run();
 PrivacyNotice023Checks.Run();
+PrivacyNotice024Checks.Run();
 HelpdeskRetentionAndScanningChecks.Run();
 ScannerFreshnessChecks.Run();
 SeriousIncidentChecks.Run();

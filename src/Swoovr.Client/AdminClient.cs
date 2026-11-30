@@ -545,14 +545,19 @@ public sealed partial class AdminClient(HttpClient transport)
         var status = (int)response.StatusCode;
         if (response.IsSuccessStatusCode)
             return new(status, await response.Content.ReadFromJsonAsync<T>(cancellationToken) ?? throw new InvalidOperationException("API returned an empty body."), null);
-        string? code = null;
+        string? code = null, detail = null;
         if (response.Content.Headers.ContentType?.MediaType is "application/problem+json" or "application/json")
             try
             {
                 using var problem = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-                code = problem.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                if (problem.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    code = problem.RootElement.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
+                    // Issue 710: the API's own wording, so a screen can say why (e.g. a name review the notice doesn't cover yet).
+                    detail = problem.RootElement.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+                }
             }
             catch (JsonException) { }
-        return new(status, default, code);
+        return new(status, default, code, detail);
     }
 }

@@ -18,9 +18,11 @@ public static class PrivacyNotice
     // for word as approved on #609.
     // 0.23, effective 29 November 2026 (D474): the expanded optional profile details (#663, Q197, D473), as the owner's patch on
     // #663 supplied them, with "(where available)" on the three new collection paragraphs (owner publication direction).
+    // 0.24, effective 30 November 2026 (D485, Q203 A, owner in session): staff viewing the name from the ID check in a
+    // name-only review (#689, #705), the wording the owner chose, word for word.
     // Issue 296 (Q172, D374): raw-original photo wording applied as the owner supplied it. Version and approval date are NOT
     // advanced until owner/legal approval of the final text and its publication date (owner instruction on #296).
-    public const string StatusLabel = "Privacy notice — approved 29 November 2026.";
+    public const string StatusLabel = "Privacy notice — approved 30 November 2026.";
     public const string Version = Swoovr.Contracts.PrivacyNoticeVersion.Current;
     /// <summary>CONFIRMED (D202, Q80): privacy@swoovr.com; mail to privacy@swoovr.app forwards to it.</summary>
     public const string Contact = "privacy@swoovr.com";
@@ -86,6 +88,7 @@ public static class PrivacyNotice
             "We never keep your document number, address, document images, selfie, liveness or biometric data.",
             "Only our security and legal officer can open an identity record, for a recorded reason, with time-limited access that is logged. Except as described in the next paragraph, other staff see only that an identity is on file, when, and the issuing country.",
             "If the date of birth on your Swoovr account doesn't match your ID, or we can't confirm it from your ID check, a Swoovr administrator may view your ID check result and the images of your ID document held by Didit, to check your date of birth and complete your verification. The images are shown from Didit and we don't keep a copy. The administrator must record a reason, access is time-limited, and every view is logged.",
+            "If the name on your Swoovr account doesn't match the name on your ID, a Swoovr administrator may view the name from your ID check result, to complete your verification. The same safeguards apply.",
         ]),
         new("bans", "Keeping banned members off Swoovr", [
             "If an account is permanently terminated, we keep keyed fingerprints of its current verified email address and mobile number in a restricted safety registry. The registry stores no plaintext contact values. Active restrictions can have no automatic expiry; their continued necessity is reviewed, and the proposed longer retention remains subject to legal review.",

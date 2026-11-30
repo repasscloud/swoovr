@@ -125,6 +125,8 @@ services:
       Profiles__RestrictedDetails__Enabled: "true"
       # D473 part 2 (#663 §2): intimate details have their own flag, on locally as in UAT.
       Profiles__IntimateDetails__Enabled: "true"
+      # D485 (Q203, #705): the name-review ID check is on locally, as in UAT (D321).
+      Verification__NameReviewIdCheck__Enabled: "true"
       Retention__Worker: "true"
       # D336: support attachments are scanned by the local ClamAV, exactly as hosted (D321: localhost matches UAT).
       Attachments__Scanning__ClamAv__Host: 127.0.0.1
