@@ -73,6 +73,24 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MyReportView>> ReportAsync(NewReport report, CancellationToken cancellationToken = default) =>
         SendAsync<MyReportView>(new HttpRequestMessage(HttpMethod.Post, "api/reports") { Content = JsonContent.Create(report) }, cancellationToken);
 
+    /// <summary>D499 (#86): uploads one image for a report (202, state "checking"); only its id and state come back, never a link.</summary>
+    public Task<ApiResult<ReportAttachmentView>> UploadReportAttachmentAsync(byte[] data, string fileName, string contentType, CancellationToken cancellationToken = default)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(data);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+        form.Add(file, "file", string.IsNullOrWhiteSpace(fileName) ? "image" : fileName);
+        return SendAsync<ReportAttachmentView>(new HttpRequestMessage(HttpMethod.Post, "api/me/report-attachments") { Content = form }, cancellationToken);
+    }
+
+    /// <summary>D499: the state of one of the member's own report images (checking, ready or unusable).</summary>
+    public Task<ApiResult<ReportAttachmentView>> ReportAttachmentAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<ReportAttachmentView>(new HttpRequestMessage(HttpMethod.Get, $"api/me/report-attachments/{id}"), cancellationToken);
+
+    /// <summary>D499: removes a report image before the report is sent (204).</summary>
+    public Task<int> RemoveReportAttachmentAsync(Guid id, CancellationToken cancellationToken = default) =>
+        StatusAsync(new HttpRequestMessage(HttpMethod.Delete, $"api/me/report-attachments/{id}"), cancellationToken);
+
     /// <summary>The member's own reports with what they may see: submitted, under review, reviewed or closed.</summary>
     public Task<ApiResult<List<MyReportView>>> MyReportsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<MyReportView>>(new HttpRequestMessage(HttpMethod.Get, "api/me/reports"), cancellationToken);

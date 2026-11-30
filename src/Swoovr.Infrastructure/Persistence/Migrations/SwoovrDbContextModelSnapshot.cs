@@ -7610,6 +7610,37 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.ReportAttachment", b =>
+                {
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("linked_at");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
+
+                    b.HasKey("MediaId")
+                        .HasName("pk_report_attachments");
+
+                    b.HasIndex("ReportId", "Position")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_attachments_report_id_position");
+
+                    b.ToTable("report_attachments", t =>
+                        {
+                            t.HasCheckConstraint("ck_report_attachments_position", "position >= 0 AND position < 3");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.ReportCategory", b =>
                 {
                     b.Property<string>("Id")
@@ -11345,6 +11376,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_reports_accounts_subject_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.ReportAttachment", b =>
+                {
+                    b.HasOne("Swoovr.Domain.MediaItem", null)
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_report_attachments_media_items_media_id");
+
+                    b.HasOne("Swoovr.Domain.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_report_attachments_reports_report_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ReportOutcomeState", b =>

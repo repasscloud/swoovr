@@ -100,6 +100,9 @@ async function main(){
    MemberAdmin__ClientSecret:synthetic.SWOOVR_MEMBERS_API_ADMIN_SECRET,MemberAdmin__ContactRetirementEnabled:'false',MemberAdmin__ContactRetirementWorker:'false',
    Didit__ApiKey:'synthetic-owned-only',Didit__WorkflowId:synthetic.SWOOVR_DIDIT_WORKFLOW_ID,Didit__WebhookSecret:synthetic.SWOOVR_DIDIT_WEBHOOK_SECRET,Didit__BaseUrl:'http://127.0.0.1:'+provider.address().port+'/',Didit__Callbacks__Web:manifest.web+'/me/verification/return',Didit__IdImages__Enabled:'true',Didit__IdImages__Hosts:'127.0.0.1:'+provider.address().port,
    Media__Store:'local',Media__Local__Path:media,Media__Screening__Simulate:'blocked',Media__Screening__RequireKnownContentCheck:'true',Media__Screening__Worker:'false',Media__Screening__BaseUrl:'http://127.0.0.1:1/',
+   // D499: report-dialog uploads real report images, so its API skips the (absent) ClamAV and screens with the labelled
+   // Development-only simulation (flagged), with the worker on. Every other suite keeps the blocked simulation and no worker.
+   ...(selected.includes('report-dialog')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
    Email__Smtp__Host:'127.0.0.1',Email__Smtp__Port:'1025',Email__Provider:'smtp',Sms__Provider:'simulated',Push__Provider:'simulated',Retention__Worker:'false',MeetingSafety__Worker:'false',Notifications__Worker:'false',TextHarm__Enabled:'false',PolicyNotices__Enabled:'false',
    SWOOVR_OWNED_RUN_MANIFEST:manifestPath,SWOOVR_TEST_API_BASE:manifest.api,SWOOVR_TEST_APP_DATABASE:manifest.database,SWOOVR_TEST_WEB_BASE:manifest.web,SWOOVR_TEST_ADMIN_BASE:manifest.admin,SWOOVR_TEST_ENV_PATH:manifest.envPath,
    SWOOVR_TEST_PG_CONTAINER:manifest.pgContainer,SWOOVR_TEST_PG_PORT:String(manifest.pgPort),SWOOVR_TEST_ROOT_FIXTURE:manifest.rootFixture,SWOOVR_TEST_MEMBER_CLIENT:manifest.memberClient,SWOOVR_TEST_STAFF_CLIENT:manifest.staffClient,

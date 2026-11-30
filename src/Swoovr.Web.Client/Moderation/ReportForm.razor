@@ -6,7 +6,8 @@
    attached by the API from the subject; the member isn't asked for it. The help is international: the immediate-danger
    line uses the member's country's checked emergency number when Safety & Support has one, else no number, with a link to
    their country's contacts. One sentence per line. After sending, the confirmation shows the report's reference, and
-   the API has put a "we've received your report" note in the notification centre. *@
+   the API has put a "we've received your report" note in the notification centre. D499 (#86): optional images (up to 3),
+   uploaded on pick and seen only by Swoovr's safety team. *@
 @inject MemberClient Members
 @inject IJSRuntime JS
 @implements IDisposable
@@ -28,6 +29,7 @@
                 </select></div>
             <div class="field"><label for="report-text">Anything else we should know (optional)</label>
                 <textarea id="report-text" maxlength="2000" rows="4" @bind="text"></textarea></div>
+            <ReportImages @ref="images" InputId="report-images" Changed="StateHasChanged" />
             <label class="check"><input type="checkbox" @bind="block" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Also block @Name</label>
             <div class="report-help" data-report-help>
                 <p class="field-help" data-report-emergency="@(emergency is null ? "none" : "number")">@ReportFollowUpText.Emergency(emergency)</p>
@@ -35,7 +37,7 @@
                 <p class="field-help">@(ReportFollowUpText.SeriousBefore)<a class="link" href="@ReportFollowUpText.SeriousPath(SubjectType, SubjectId)" data-report-serious>@ReportFollowUpText.SeriousLink</a>.</p>
                 <p class="field-help">@ReportFollowUpText.Context</p>
             </div>
-            <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category))">Send report</button>
+            <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category) || images?.Uploading == true)">Send report</button>
             <p role="status" aria-live="polite" class="field-help" data-report-status="@status">@message</p>
         </form>
     }
@@ -51,6 +53,7 @@
     private bool busy, done, block;
     private string? category, text, status, message, reference, emergency;
     private List<ReportCategoryView> categories = [];
+    private ReportImages? images;
 
     // PR 732 review: the reasons render as soon as they arrive; the country's emergency line loads on its own and replaces the
     // generic line when (and if) it's ready, so a slow profile or safety lookup never holds up reporting.
@@ -90,7 +93,7 @@
     private async Task SendAsync()
     {
         busy = true;
-        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block));
+        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids));
         busy = false;
         if (result.Ok)
         {
@@ -99,6 +102,8 @@
             if (block) await Blocked.InvokeAsync();
             return;
         }
-        (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.TooManyRequests ? "You've sent a lot of reports. Try again in a few minutes." : "That report couldn't be sent.");
+        (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.TooManyRequests ? "You've sent a lot of reports. Try again in a few minutes."
+            : result.Code == ProblemCodes.ReportAttachmentInvalid ? "One of the images can't be added. Remove it and try again, or send the report without it."
+            : "That report couldn't be sent.");
     }
 }

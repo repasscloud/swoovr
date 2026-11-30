@@ -120,6 +120,7 @@ MediaRecoveryChecks.Run();
 SafetyResourceChecks.Run();
 NotificationChecks.Run();
 ReportDialogChecks.Run();
+ReportAttachmentChecks.Run();
 DialogFocusChecks.Run();
 StandingChecks.Run();
 ChatAttachmentChecks.Run();
