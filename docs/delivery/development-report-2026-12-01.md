@@ -51,17 +51,55 @@ D495–D502: see `DECISIONS.md`.
 
 ## Pull requests
 
-All PRs are based on `main`. The table is updated as work lands.
+All PRs are based on `main`. Each one was reviewed by Codex (`chatgpt-codex-connector`) until a review of its current head came back clean, and every review thread is answered and resolved. GitGuardian passes on all of them.
 
-| PR | Slice | Issues | Migration | Head reviewed by Codex | Codex rounds | Status |
-|---|---|---|---|---|---|---|
-| | PR-0 docs | — | — | | | |
+| PR | Issues | What | Migration | Codex rounds (findings fixed) |
+|---|---|---|---|---|
+| #748 | — | Docs: Q206–Q213, D495–D502, this report | — | 2 (0) |
+| #749 | #376 | ClamAV 96 h freshness gate, **off by default** (D497) | — | 1 (0) |
+| #754 | #87 | An email change needs a fresh sign-in; other sessions end (D496) | — | 2 (1: the session kept is bound to a fresh sign-in) |
+| #750 | — | Tests for API routes no test covered (59 HTTP checks) | — | 2 (1: the leak check used the real screening key) |
+| #751 | — | `check.sh`: NuGet vulnerability audit on, visible notice for skipped tests (D501) | — | 2 (1: Bash 3.2 array index) |
+| #752 | #197 | Restricted members see which feature is paused; site-wide notice (D495) | — | 2 (1: the notice refreshes) |
+| #753 | — | Focus handling for photo, album and correction dialogs; report received under Safety; sticky-sheet CSS (D502) | — | 1 (0) |
+| #756 | — | One browser-suite registry with a registration check (D501); test drift fixed in `accounts`, `name-check` (D480) and `modes` (D448). Merges #752 and #753 | — | 4 (1: from #752's banner, fixed there) |
+| #755 | #41, #38 | Archive a chat for yourself (D498) | `ConversationArchive` | 4 (3: photo visibility, list race, live archive state) |
+| #757 | #86 | Reporters can attach up to 3 images, screened and seen only by the safety team (D499) | `ReportAttachments` | 4 (5: removal race, retained after deletion, hold sealing, file count; 1 inherited) |
+| #760 | #573 | Profile section order and an optional profile accent (D500) | `ProfileLayoutPrefs` | 2+ (2 inherited from #755's old head) |
+
+**Merge order:** #748 → #749 → #754 → #750 → #751 → #752 → #753 → #756 → #755 → #757 → #760.
+- #756 already contains #752 and #753.
+- #755 → #757 → #760 are stacked because of their migrations, which run in that order.
+- The only conflicts left between PRs are append-only: `VALIDATION.md` (#750/#753/#756), and check registrations in `tests/Swoovr.Checks/Program.cs` and `PersistenceChecks.cs` (#755/#757). Keep both sides.
 
 ## Evidence
-(to be filled per PR)
+- **Combined merge** of all eleven PRs in the order above (conflicts resolved by keeping both sides):
+  - `./scripts/check.sh` with persistence: **exit 0, 1326 persistence cases** against PostgreSQL. Image-moderation Python tests SKIPPED: no local venv, now reported loudly.
+  - Owned browser suites, all PASS: `chats-web` 95, `report-dialog` 55, `profile-details` 177, `restricted-feature` 22, `accessibility-interactions` 89, `name-check` 53, `accounts` 169. Afterwards `badges` (149) and `modes` (96) also pass, once #760 and #756 updated their pinned key lists.
+- **Per PR:** each ran `check.sh` with persistence, exit 0, plus the browser suites named in its PR body.
 
 ## Not verified / limitations
-(to be filled)
+- Image-moderation Python tests weren't run (no local venv).
+- No real-browser Keycloak `UPDATE_EMAIL` journey (#754). No real Zammad or ClamAV run of the 96 h gate on UAT (#749; it's off by default).
+- The meeting and admin isolated runners weren't run end to end (#756). Their suite lists are pinned by a test.
+- #757's browser run only exercises a "flagged" image. The owned stack has no ClamAV and simulates screening, so a clean pass is covered by persistence checks only.
+- No manual screen-reader pass (#753, #760).
+- `tests/deploy/cli_scenarios.sh` failed once ("history records both releases") and passed on rerun. It looks flaky.
 
 ## Owner items
-- Answer Q206–Q213 (#742–#747, #758, #759).
+- Answer Q206–Q213 (#742–#747, #758, #759). The answers that affect this batch:
+  - **Q212**: Privacy Notice wording for report images (#757).
+  - **Q213**: whose case a blocked report image opens (#757).
+  - **Q207**: independent review of staff-subject reports.
+- **DEFAULTs to confirm:**
+  - **D495:** the restriction notice shows above the site banner, and `until` is the latest end date.
+  - **D496:** a sign-in older than 5 minutes means every session ends.
+  - **D497:** unknown freshness counts as expired after 96 h of uptime.
+  - **D498:** only the other member's visible message brings a chat back.
+  - **D499:** a photo-upload restriction doesn't stop report images; 10 report images a day.
+  - **D500:** Standard (grey) is offered as an accent, and the accent is decoration only.
+- **After merging and deploying to UAT:**
+  - set `Scanning__FreshnessGate__Enabled=true` when ready (#376);
+  - try an email change in two browsers (#87);
+  - archive a chat (#41);
+  - attach an image to a report (#86).
