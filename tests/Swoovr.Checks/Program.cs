@@ -51,6 +51,7 @@ MeetingSafetyChecks.Run();
 MeetingSafetyContactAccessChecks.Run();
 ContentRemovalChecks.Run();
 MeetupSafetyPrefillChecks.Run();
+SwoovrPlacePolicyChecks.Run();
 TextHarmChecks.Run();
 Swoovr.Checks.ModerationTransparencyChecks.Run((name,ok)=>{if(!ok)throw new Exception(name);});
 ReportOutcomeChecks.Run((name,ok)=>{if(!ok)throw new Exception("Report outcome: "+name);});

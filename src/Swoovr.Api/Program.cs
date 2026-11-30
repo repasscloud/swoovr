@@ -138,6 +138,8 @@ Swoovr.Api.Evidence.LawEnforcementEndpoints.Map(app);
 Swoovr.Api.Verification.IdentityEndpoints.Map(app);
 Swoovr.Api.Accounts.EscalationEndpoints.Map(app);
 Swoovr.Api.Notifications.SiteBannerEndpoints.Map(app);
+// D491 (issue 712): Swoovr places for meet-ups (Admin › Places and the members' place type-ahead).
+Swoovr.Api.Places.SwoovrPlaceEndpoints.Map(app);
 Swoovr.Api.Notifications.BroadcastEndpoints.Map(app);
 Swoovr.Api.Profiles.FavouriteEndpoints.Map(app);
 Swoovr.Api.Verification.PhotoVerificationEndpoints.Map(app);
