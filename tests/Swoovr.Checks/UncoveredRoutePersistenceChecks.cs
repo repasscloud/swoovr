@@ -34,6 +34,7 @@ static class UncoveredRoutePersistenceChecks
 {
     const string Scheme = "route-checks";
     const string Secret = "fictional-screening-secret-7f3a";
+    const string ApiKey = "fictional-screening-api-key-91c4";
 
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
@@ -146,6 +147,12 @@ static class UncoveredRoutePersistenceChecks
         check("routes: the registration policy is restored after the check", restored.Status == HttpStatusCode.OK && restored.Body.GetProperty("betaEnabled").GetBoolean() == before.Beta);
 
         // ---- /api/admin/media/processing (Support and Admin) and the public /health/screening probe ----
+        // The credentialed screening address and key really reach the API's screening configuration and the screener the
+        // health check uses, so the leak checks below test a configured secret, not an absent one.
+        var screeningOptions = host.App.Services.GetRequiredService<Swoovr.Infrastructure.Media.ScreeningOptions>();
+        check("routes: the fixture's screening secret is in the API's screening options and the screener in use",
+            screeningOptions.BaseUrl?.UserInfo == "screener:" + Secret && screeningOptions.ApiKey == ApiKey
+            && host.App.Services.GetRequiredService<IMediaScreening>() is ReadyScreening { Options: var used } && ReferenceEquals(used, screeningOptions));
         check("routes: image processing status refuses anonymous callers", (await Send(HttpMethod.Get, "/api/admin/media/processing", null)).Status == HttpStatusCode.Unauthorized);
         check("routes: image processing status refuses members", (await Send(HttpMethod.Get, "/api/admin/media/processing", "memberA")).Status == HttpStatusCode.Forbidden);
         check("routes: image processing status refuses Business and Legal staff",
@@ -157,7 +164,7 @@ static class UncoveredRoutePersistenceChecks
         check("routes: Admin sees image processing with the blocked count", adminStatus.Status == HttpStatusCode.OK && adminStatus.Body.GetProperty("blocked").ValueKind == JsonValueKind.Number);
         check("routes: image processing status is the documented shape and carries no provider secrets or addresses",
             Same(Keys(adminStatus.Body), "state", "screeningReady", "malwareScannerReady", "pending", "pendingOverHour", "stalled", "oldestPendingAt", "reasons", "passed", "review", "blocked", "since", "checkedAt", "paused", "signatures")
-            && !adminStatus.Raw.Contains(Secret) && !adminStatus.Raw.Contains("screening.example.test") && !adminStatus.Raw.Contains("://"));
+            && !adminStatus.Raw.Contains(Secret) && !adminStatus.Raw.Contains(ApiKey) && !adminStatus.Raw.Contains("screening.example.test") && !adminStatus.Raw.Contains("://"));
         var probe = await Send(HttpMethod.Get, "/health/screening", null);
         var probeState = probe.Body.ValueKind == JsonValueKind.Object ? probe.Body.GetProperty("status").GetString() : null;
         check("routes: the screening probe answers without signing in, 200 only when healthy", (probe.Status == HttpStatusCode.OK) == (probeState == "healthy")
@@ -166,7 +173,7 @@ static class UncoveredRoutePersistenceChecks
             Same(Keys(probe.Body), "status", "screening", "malware", "pending", "stalled", "paused", "pendingOverHour", "reasons")
             && probe.Body.GetProperty("reasons").EnumerateArray().All(r => Same(Keys(r), "code", "count", "stalled") && r.GetProperty("code").GetString()!.Length <= 32));
         check("routes: the screening probe never leaks provider secrets, credentialed URLs or the blocked count",
-            !probe.Raw.Contains(Secret) && !probe.Raw.Contains("screening.example.test") && !probe.Raw.Contains("://") && !probe.Raw.Contains("@") && !probe.Raw.Contains("blocked"));
+            !probe.Raw.Contains(Secret) && !probe.Raw.Contains(ApiKey) && !probe.Raw.Contains("screening.example.test") && !probe.Raw.Contains("://") && !probe.Raw.Contains("@") && !probe.Raw.Contains("blocked"));
 
         // ---- /api/admin/accounts/search (Support and Admin) ----
         var path = "/api/admin/accounts/search?q=" + Uri.EscapeDataString(surname);
@@ -258,7 +265,11 @@ static class UncoveredRoutePersistenceChecks
             {
                 ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false",
                 // A credentialed provider address the status routes must never repeat.
-                ["MediaScreening:BaseUrl"] = $"https://screener:{Secret}@screening.example.test/",
+                // Under the keys MediaSetup.AddSwoovrMedia reads, so the registered ScreeningOptions hold them (checked below).
+                ["Media:Screening:BaseUrl"] = $"https://screener:{Secret}@screening.example.test/",
+                ["Media:Screening:ApiKey"] = ApiKey,
+                // No screening worker in this host: it must not process other checks' pending photos (as Cli.cs does).
+                ["Media:Screening:Worker"] = "false",
             });
             using (var probe = new SwoovrDbContext(options)) builder.Configuration["ConnectionStrings:Swoovr"] = probe.Database.GetConnectionString();
             // The API's own registrations (Program.cs), without its workers; then fixture providers replace the outside services.
@@ -311,8 +322,10 @@ static class UncoveredRoutePersistenceChecks
                 ? AuthenticateResult.Success(new AuthenticationTicket(user, Scheme.Name)) : AuthenticateResult.NoResult());
     }
 
-    sealed class ReadyScreening : IMediaScreening
+    /// <summary>Holds the configured <see cref="Swoovr.Infrastructure.Media.ScreeningOptions"/> like the real screener; always ready.</summary>
+    sealed class ReadyScreening(Swoovr.Infrastructure.Media.ScreeningOptions options) : IMediaScreening
     {
+        public Swoovr.Infrastructure.Media.ScreeningOptions Options => options;
         public string Name => "image-moderation-api";
         public Task<ScreeningResponse> ScreenAsync(byte[] image, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<bool?> ReadyAsync(CancellationToken cancellationToken) => Task.FromResult<bool?>(true);
