@@ -3121,9 +3121,14 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q204 — Swoovr places for meet-ups: badge, colours and the place record
 
-- Issue: [#724](https://github.com/repasscloud/swoovr/issues/724) (for #712; D444, D488). Status: OPEN.
+- Issue: [#724](https://github.com/repasscloud/swoovr/issues/724) (for #712; D444, D488). Status: ANSWERED, owner 30 November 2026: A, A and A (**D491**).
 - **Why:** #712 asks for Swoovr-listed places (and, later, places claimed by businesses) in the meet-up place type-ahead, with a mark and a real address for the invitation and the ICS.
 - **204.1 Mark.** **A (recommended):** one bird mark in two new colours, teal (added by Swoovr) and violet (claimed by the business). **B:** mark only claimed businesses. **C:** a bird outline for Swoovr places and a green tick for businesses.
 - **204.2 Record.** **A (recommended):** a full `places` record (kind, address, map point, phone, website, status, who added it) with later hooks for the claiming business and offers. **B:** name, address and country only for now.
 - **204.3 Using it.** **A (recommended):** the meet-up card, the safety pre-fill and the ICS use the place's name and full address. **B:** name only, with the address shown on the card but not in the ICS.
 
+### Q205 — What a bot does when a member sends it a request
+
+- Issue: [#735](https://github.com/repasscloud/swoovr/issues/735) (D108, D115, D124, D483). Status: ANSWERED, owner 30 November 2026, in session: A (**D494**).
+- **Why:** a bot is a profile that can't sign in and has no API access. Nothing answers a request sent to it, so the request stays pending forever.
+- **205.1** **A (recommended):** the bot accepts at once and sends one fixed welcome message that staff edit in Admin → Bots, and after that only fixed text. No AI and no API access. **B:** staff answer as the bot from an Admin inbox. **C:** bots can't be sent requests. **D:** answer now, build later.
