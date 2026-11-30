@@ -205,10 +205,11 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
                 await SyncEntraRolesAsync(account, EntraRoleSync.Parse(user.FindAll(EntraRolesClaim).Select(c => c.Value)), now, cancellationToken);
         }
         if (identifierAuthority is not null) await identifierAuthority.DisposeAsync();
-        // #87 (D496, policy §4): like a mobile change (PhoneEndpoints), end every other session of the account. The session
-        // that brings the new address (its token's `sid`, the fresh sign-in the email step required) stays signed in.
+        // #87 (D496, policy §4): like a mobile change (PhoneEndpoints), end every other session of the account. The presenting
+        // session is kept only when it signed in within the re-authentication window, as the email step forces (max_age=0);
+        // any other session that refreshed after the change and arrived first is ended along with the rest.
         if (previousEmail is not null && facts.Realm == AccountRealm.Members)
-            await SignOutOtherSessionsAfterEmailChangeAsync(account, user.FindFirstValue("sid"), now, cancellationToken);
+            await SignOutOtherSessionsAfterEmailChangeAsync(account, EmailChangeKeepSession(user.FindFirstValue("sid"), facts.AuthenticatedAt, now), now, cancellationToken);
         // #87 (policy §4, §14): the previous address hears that it changed, never what to.
         if (previousEmail is not null && facts.Realm == AccountRealm.Members)
             await services.GetRequiredService<Swoovr.Infrastructure.Email.IEmailSender>().SendAsync(new Swoovr.Infrastructure.Email.EmailMessage(previousEmail,
@@ -235,15 +236,26 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
     }
 
     /// <summary>
-    /// #87 (D496): after a confirmed email change, the same session revocation as a mobile change. Without a `sid` claim the
-    /// current session can't be told apart, so every session ends (DEFAULT, D496). Failure is logged and audited, never fatal.
+    /// #87 (D496): the session to keep after an email change, or null to end every session. Kept only when the token has a
+    /// `sid` and its sign-in (`auth_time`) is within `Accounts:ReauthSeconds` (default 300 s, 30–900, the same rule as the
+    /// other re-authenticated account actions). A session that merely refreshed after Keycloak confirmed the new address
+    /// can't be told apart from the one that changed it, so it is never kept (DEFAULT, D496).
+    /// </summary>
+    private string? EmailChangeKeepSession(string? sessionId, DateTimeOffset authenticatedAt, DateTimeOffset now) =>
+        sessionId is { Length: > 0 } && AccountDeletionPolicy.Fresh(authenticatedAt, now,
+            TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("Accounts:ReauthSeconds", 300), 30, 900))) ? sessionId : null;
+
+    /// <summary>
+    /// #87 (D496): after a confirmed email change, the same session revocation as a mobile change. With no session to keep
+    /// (no `sid`, or not a fresh sign-in) every session ends, the presenting one included. Failure is logged and audited, never fatal.
     /// </summary>
     private async Task SignOutOtherSessionsAfterEmailChangeAsync(Account account, string? keepSessionId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var identity = services.GetService<IIdentityAdmin>();
         var ended = identity is not null && await identity.SignOutOtherSessionsAsync(account.Subject, keepSessionId, cancellationToken);
         if (!ended) log.LogWarning("Email change: other sessions could not be signed out.");
-        Audit.Record(Db!, now, account.Id, "account", "email.change-secured", "account", account.Id.ToString(), ended ? "sessions-ended" : "sessions-not-ended");
+        Audit.Record(Db!, now, account.Id, "account", "email.change-secured", "account", account.Id.ToString(),
+            !ended ? "sessions-not-ended" : keepSessionId is null ? "all-sessions-ended" : "sessions-ended");
         await Db!.SaveChangesAsync(cancellationToken);
     }
 

@@ -52,7 +52,7 @@ static class EmailChangeSessionPersistenceChecks
             return (id, subject);
         }
 
-        async Task<CurrentAccount?> Resolve(string subject, string email, string? sid, Identity identity, Mail mail, DateTimeOffset at)
+        async Task<CurrentAccount?> Resolve(string subject, string email, string? sid, Identity identity, Mail mail, DateTimeOffset at, DateTimeOffset? signedInAt = null)
         {
             await using var db = new SwoovrDbContext(options);
             var registry = new BannedIdentifierRegistry(db, bans, new EvidencePreservation(root, new EvidenceKeys(config, founders), keys));
@@ -61,7 +61,7 @@ static class EmailChangeSessionPersistenceChecks
             var claims = new List<Claim>
             {
                 new("iss", Issuer), new("sub", subject), new("email", email), new("email_verified", "true"), new("amr", "pwd"),
-                new("auth_time", at.ToUnixTimeSeconds().ToString()), new("iat", at.ToUnixTimeSeconds().ToString()),
+                new("auth_time", (signedInAt ?? at).ToUnixTimeSeconds().ToString()), new("iat", at.ToUnixTimeSeconds().ToString()),
             };
             if (sid is not null) claims.Add(new("sid", sid));
             var keycloak = new KeycloakOptions { BaseUrl = "https://issuer.example.test", MembersRealm = "members" };
@@ -75,7 +75,7 @@ static class EmailChangeSessionPersistenceChecks
             return await db.AuditEntries.AsNoTracking().Where(a => a.TargetId == id.ToString() && a.Action == "email.change-secured").ToListAsync();
         }
 
-        // A confirmed change, from the session that made it: every other session ends, this one stays.
+        // Ordering 1: the fresh changer arrives first (signed in just now, as max_age=0 forces): every other session ends, it stays.
         var (first, firstSubject) = await Member("fictional.before@example.test");
         var identity = new Identity();
         var mail = new Mail();
@@ -94,6 +94,23 @@ static class EmailChangeSessionPersistenceChecks
         var noSid = new Identity();
         await Resolve(secondSubject, "fictional.nosid.after@example.test", null, noSid, new Mail(), start);
         check("D496 without a sid every session ends", noSid.Calls is [(var who, null)] && who == secondSubject);
+        check("D496 ending every session is audited as such", (await Secured(second)) is [{ Detail: "all-sessions-ended" }]);
+
+        // Ordering 2: another browser, signed in long ago, refreshed after Keycloak confirmed the change and reached the API
+        // first. Its sid is never kept: every session ends, the presenting one included, so nothing unrelated survives.
+        var (fourth, fourthSubject) = await Member("fictional.stale.before@example.test");
+        var stale = new Identity();
+        var staleFirst = await Resolve(fourthSubject, "fictional.stale.after@example.test", "fictional-other-browser", stale, new Mail(), start, signedInAt: start.AddHours(-3));
+        check("D496 a stale session arriving first still adopts the change", staleFirst is { Account.Email: "fictional.stale.after@example.test" });
+        check("D496 a stale session arriving first is not kept: every session ends", stale.Calls is [(var staleWho, null)] && staleWho == fourthSubject);
+        check("D496 the stale-first sign-out is audited as all sessions", (await Secured(fourth)) is [{ Detail: "all-sessions-ended" }]);
+        await Resolve(fourthSubject, "fictional.stale.after@example.test", "fictional-changer-session", stale, new Mail(), start.AddMinutes(1));
+        check("D496 the changer arriving later ends nothing more (no second sign-out)", stale.Calls.Count == 1);
+        // The window edge: a sign-in just over Accounts:ReauthSeconds (300 s) old isn't kept either.
+        var (fifth, fifthSubject) = await Member("fictional.edge.before@example.test");
+        var edge = new Identity();
+        await Resolve(fifthSubject, "fictional.edge.after@example.test", "fictional-edge-session", edge, new Mail(), start, signedInAt: start.AddSeconds(-301));
+        check("D496 a sign-in just outside the window isn't kept", edge.Calls is [(_, null)] && (await Secured(fifth)).Count == 1);
 
         // The provider can't be reached: the change still applies (it is Keycloak's), the failure is audited.
         var (third, thirdSubject) = await Member("fictional.outage.before@example.test");
