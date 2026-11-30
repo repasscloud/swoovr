@@ -1,17 +1,22 @@
-@* Report a profile, request or bot (D131): a reason from the configured list, an optional note (up to 2,000
-   characters) and an optional block in the same step. The member sees only that it was submitted and, later, its
-   review status and broad general outcome; never action details. Reporting and blocking are independent. *@
+@* Report a profile, photo, bot, conversation or message (D131): a reason from the configured list, an optional note (up to
+   2,000 characters) and an optional block in the same step. The member sees only that it was submitted and, later, its
+   review status and broad general outcome; never action details. Reporting and blocking are independent.
+   D487 (issue 719, DEFAULT): this form only ever shows inside ReportDialog, the one report dialog used everywhere, so it
+   opens ready to fill in (no extra "Report" step). What was reported (the conversation, message, photo or profile) is
+   attached by the API from the subject; the member isn't asked for it. The help is international: the immediate-danger
+   line uses the member's country's checked emergency number when Safety & Support has one, else no number, with a link to
+   their country's contacts. One sentence per line. After sending, the confirmation shows the report's reference, and
+   the API has put a "we've received your report" note in the notification centre. *@
 @inject MemberClient Members
-<section class="@(InDialog ? "report-in-dialog" : "card account-section")" aria-labelledby="@(InDialog ? null : "report-heading")" data-report="@(done ? "sent" : open ? "open" : "idle")">
-    @if (!InDialog) { <h2 id="report-heading">Report</h2> }
+@inject IJSRuntime JS
+@implements IDisposable
+<section class="report-in-dialog" data-report="@(done ? "sent" : "open")">
     @if (done)
     {
-        <p role="status" data-report-done>@ReportFollowUpText.Confirmation</p>
+        <div class="report-received" role="status" data-report-done data-report-reference="@reference">
+            @foreach (var line in ReportFollowUpText.Received(reference)) { <p>@line</p> }
+        </div>
         <ReportSupport />
-    }
-    else if (!open)
-    {
-        <button type="button" class="button button-secondary" @onclick="OpenAsync" data-report-open>Report @Name</button>
     }
     else
     {
@@ -24,7 +29,12 @@
             <div class="field"><label for="report-text">Anything else we should know (optional)</label>
                 <textarea id="report-text" maxlength="2000" rows="4" @bind="text"></textarea></div>
             <label class="check"><input type="checkbox" @bind="block" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Also block @Name</label>
-            <p class="field-help">If someone is in immediate danger, contact emergency services (000 in Australia). For assault, violence, threats, stalking, coercion or child exploitation, use <a class="link" href="/me/safety">Report a serious safety incident</a>.</p>
+            <div class="report-help" data-report-help>
+                <p class="field-help" data-report-emergency="@(emergency is null ? "none" : "number")">@ReportFollowUpText.Emergency(emergency)</p>
+                <p class="field-help">@(ReportFollowUpText.ContactsBefore)<a class="link" href="/me/safety" data-report-safety>Safety &amp; Support</a>.</p>
+                <p class="field-help">@(ReportFollowUpText.SeriousBefore)<a class="link" href="@ReportFollowUpText.SeriousPath(SubjectType, SubjectId)" data-report-serious>@ReportFollowUpText.SeriousLink</a>.</p>
+                <p class="field-help">@ReportFollowUpText.Context</p>
+            </div>
             <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category))">Send report</button>
             <p role="status" aria-live="polite" class="field-help" data-report-status="@status">@message</p>
         </form>
@@ -37,18 +47,44 @@
     /// <summary>Called after a report that also blocked, so the page can show the block.</summary>
     [Parameter] public EventCallback Blocked { get; set; }
     [Parameter] public EventCallback Submitted { get; set; }
-    /// <summary>Issue 446: inside a dialog that already has its heading, the form shows straight away (still nothing is sent until Send report).</summary>
-    [Parameter] public bool InDialog { get; set; }
 
-    protected override async Task OnInitializedAsync() { if (InDialog) await OpenAsync(); }
-    private bool open, busy, done, block;
-    private string? category, text, status, message;
+    private bool busy, done, block;
+    private string? category, text, status, message, reference, emergency;
     private List<ReportCategoryView> categories = [];
 
-    private async Task OpenAsync()
+    // PR 732 review: the reasons render as soon as they arrive; the country's emergency line loads on its own and replaces the
+    // generic line when (and if) it's ready, so a slow profile or safety lookup never holds up reporting.
+    protected override async Task OnInitializedAsync()
     {
+        _ = ShowEmergencyAsync();
         categories = (await Members.ReportCategoriesAsync()).Value ?? [];
-        open = true;
+    }
+
+    private async Task ShowEmergencyAsync()
+    {
+        var number = await EmergencyAsync();
+        if (number is null || disposed) return;
+        emergency = number;
+        try { await InvokeAsync(StateHasChanged); } catch (ObjectDisposedException) { }
+    }
+
+    public void Dispose() => disposed = true;
+    private bool disposed;
+
+    // D487: the member's country as Safety & Support chooses it (their own choice, else their Home City's); never a guess.
+    // Reporting never waits on or fails because of it.
+    private async Task<string?> EmergencyAsync()
+    {
+        try
+        {
+            string? remembered = null;
+            try { remembered = await JS.InvokeAsync<string?>("localStorage.getItem", SafetyText.ChoiceKey); }
+            catch (Exception error) when (error is JSException or InvalidOperationException) { }
+            var home = SafetyText.Manual(remembered) is null ? SafetyText.HomeCountry((await Members.ProfileAsync()).Value?.HomeCity) : null;
+            if (SafetyText.Choose(remembered, home, null, "unknown").Country is not { } country) return null;
+            return ReportFollowUpText.EmergencyNumber((await Members.SafetyAsync(country)).Value);
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
     }
 
     private async Task SendAsync()
@@ -58,7 +94,7 @@
         busy = false;
         if (result.Ok)
         {
-            done = true;
+            (done, reference) = (true, result.Value?.Reference);
             await Submitted.InvokeAsync();
             if (block) await Blocked.InvokeAsync();
             return;

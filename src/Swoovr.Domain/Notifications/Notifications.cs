@@ -4,8 +4,22 @@ namespace Swoovr.Domain;
 /// What a notification is about (#49). Account notices (D135) can't be turned off; the rest follow the member's settings.
 /// Message requests in Swoovr are connection requests: people can only message once connected (D143).
 /// </summary>
-/// <remarks>Issue 588 (D446): Announcement is a notification Swoovr sends to every member; it opens its own read-only page.</remarks>
-public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified }
+/// <remarks>Issue 588 (D446): Announcement is a notification Swoovr sends to every member; it opens its own read-only page.
+/// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.</remarks>
+public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived }
+
+/// <summary>
+/// D487 (issue 719): "we've received your report". One centre item per report (the dedupe key is the report's id), for the
+/// reporter only, with no actor or mode: it never names or points to the reported member. It opens Account standing.
+/// </summary>
+public static class ReportReceivedNotice
+{
+    public static string Dedupe(Guid report) => "report-received:" + report.ToString("N");
+    public const string Link = "/me/standing";
+    public static string Title(string? reference) => reference is null
+        ? "We've received your report and will look into it. Open Account standing to follow it."
+        : $"We've received your report ({reference}) and will look into it. Open Account standing to follow it.";
+}
 
 /// <summary>
 /// A reply from Swoovr support to the member's own request (helpdesk ticket). Ids only: the ticket number is packed into the
@@ -151,10 +165,10 @@ public static class NotificationPolicy
     {
         if (!f.RecipientActive) return NotificationDecision.None;
         // Support stays open to barred members (like notices and appeals), so its replies do too.
-        if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.PhotoDecision or NotificationKind.Support)) return NotificationDecision.None;
+        if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PhotoDecision or NotificationKind.Support)) return NotificationDecision.None;
         if (f.HasActor && !f.ActorAllowed) return NotificationDecision.None;
         // D454 (#530): a Photo Verified decision is a centre item only, like a photo decision.
-        if(f.Kind is NotificationKind.ReportOutcome or NotificationKind.PolicyChange or NotificationKind.PhotoDecision or NotificationKind.PhotoVerified)return new(true,NotForKind,NotForKind);
+        if(f.Kind is NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PolicyChange or NotificationKind.PhotoDecision or NotificationKind.PhotoVerified)return new(true,NotForKind,NotForKind);
         var wanted = f.Kind is NotificationKind.Account or NotificationKind.Support || f.KindOn && !f.ModeMuted;
         string Channel(bool on, bool forKind) => !forKind ? NotForKind : !wanted || !on ? Off : f.QuietNow ? Quiet : Send;
         // Account notices are emailed by D135's own notice email; messages are never emailed.

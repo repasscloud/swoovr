@@ -320,6 +320,11 @@ public static class ModerationEndpoints
         if (category.Serious)
             db.SafetyHandoffs.Add(new SafetyHandoff { Id = Guid.NewGuid(), ReportId = report.Id, CaseId = item.Id, CategoryId = category.Id, State = SafetyHandoffState.Pending, NextAttemptAt = now, CreatedAt = now });
         Audit.Record(db, now, me, "account", category.Serious ? "report.serious" : "report.created", "moderation-case", item.Id.ToString(), $"{category.Id}:{category.Priority}");
+        // D487 (issue 719): the reporter's own "we've received your report" centre item, in the report's transaction, so it exists
+        // exactly when the report does (a retried or rolled-back attempt leaves none; the dedupe key is the report). Ids only:
+        // no actor or mode, so it never names or points to the reported member. Centre only: nothing is pushed or emailed.
+        db.Notifications.Add(new Notification { Id = Guid.NewGuid(), AccountId = me, Kind = NotificationKind.ReportReceived, SubjectId = report.Id,
+            CreatedAt = now, UpdatedAt = now, DedupeKey = ReportReceivedNotice.Dedupe(report.Id) });
         var closed = new List<Conversation>();
         if (request.Block) await Connections.RequestEndpoints.AddBlockAsync(db, me, subjectAccount, now, cancellationToken, closed);
         try { await db.SaveChangesAsync(cancellationToken); }
@@ -369,7 +374,7 @@ public static class ModerationEndpoints
         if (escalate)
             await EscalateAsync(db, item, category.Id, category.Serious, configuration, email, now, logs, cancellationToken);
         return Results.Created($"/api/me/reports/{report.Id}", new MyReportView(report.Id, Wire(subjectType), category.Id, ReportPolicy.ReporterStatus(item.Status), now,
-            null, category.Serious));
+            null, category.Serious, report.SupportReference));
     }
 
     /// <summary>

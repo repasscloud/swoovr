@@ -952,6 +952,10 @@ body:has(.public-layout) { padding-bottom: 0; }
 .report-in-dialog { margin: 0; }
 /* PR 471 review: the report form in a dialog spaces its fields like the page form (they touched: .stack is only a grid in .account-section). */
 .report-in-dialog .stack { display: grid; gap: 12px; margin-top: 8px; }
+/* D487 (issue 719): the report dialog's help and confirmation use the dialog's full width, one sentence per line. */
+.report-in-dialog p { max-width: none; }
+.report-help, .report-received { display: grid; gap: 6px; }
+.report-help p, .report-received p { margin: 0; }
 /* In a dialog the grid gap is the spacing: no paragraph margins on top of it, and the actions sit a little further down. */
 .member-dialog .stack > p { margin: 0; }
 .member-dialog .stack > .dialog-actions { margin-top: 8px; }

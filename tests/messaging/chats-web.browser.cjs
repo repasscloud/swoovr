@@ -193,7 +193,8 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
       assert.deepEqual(await page.evaluate(audit), [], 'conversation accessibility floor at ' + width); pass();
     }
     if (output) { await page.setViewportSize({ width: 390, height: 844 }); await page.screenshot({ path: output + '/chat-390.png' }); }
-    // PR 579 review: Report (header) and End conversation (menu) add their form below the thread; it comes into view with focus.
+    // PR 579 review: End conversation (menu) adds its form below the thread; it comes into view with focus. D487 (issue 719):
+    // Report (header) opens the report dialog instead, with focus on its heading (the report-dialog suite covers it).
     await page.setViewportSize({ width: 1280, height: 900 });
     const revealed = selector => page.evaluate(sel => {
       const form = document.querySelector(sel), box = document.querySelector('[data-chat-scroll]').getBoundingClientRect(), at = form?.getBoundingClientRect();
@@ -201,8 +202,10 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     }, selector);
     await page.evaluate(() => { const s = document.querySelector('[data-chat-scroll]'); s.scrollTop = 0; });
     await page.click('[data-report-conversation]');
-    await page.waitForSelector('[data-chat-report-conversation] [data-report]');
-    assert.ok(await page.waitForFunction(() => document.querySelector('[data-chat-report-conversation]')?.contains(document.activeElement)).then(() => revealed('[data-chat-report-conversation]')), 'the report form is shown and focused'); pass();
+    await page.waitForSelector('[data-member-dialog=chat-report] [data-report-form]');
+    assert.ok(await page.waitForFunction(() => document.querySelector('[data-member-dialog=chat-report]')?.contains(document.activeElement)).then(() => true), 'the report dialog is shown and focused'); pass();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-member-dialog=chat-report]', { state: 'detached' });
     await page.evaluate(() => { const s = document.querySelector('[data-chat-scroll]'); s.scrollTop = 0; });
     await page.click('[data-chat-menu]'); await page.click('[data-end-open]');
     await page.waitForSelector('[data-end-form]');

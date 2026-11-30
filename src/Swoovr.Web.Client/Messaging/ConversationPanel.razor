@@ -34,7 +34,7 @@
         }
         else { <span class="chat-who"><span class="cx-thumb" aria-hidden="true">?</span><h1 class="chat-name">@conversation.Person.DisplayName</h1></span> }
         <div class="chat-head-actions">
-            <button type="button" class="button button-secondary chat-head-button" @onclick="ReportConversation" data-report-conversation><Icon Name="flag" Size="16" />Report</button>
+            <button type="button" class="button button-secondary chat-head-button" @ref="reportButton" @onclick="ReportConversation" data-report-conversation><Icon Name="flag" Size="16" />Report</button>
             <button type="button" class="chat-icon-button" aria-label="More actions for this chat" aria-expanded="@(chatMenu ? "true" : "false")" aria-controls="chat-menu" @onclick="() => { chatMenu = !chatMenu; menuFor = null; attachMenu = false; }" data-chat-menu><Icon Name="more" Size="20" /></button>
             @if (chatMenu)
             {
@@ -151,10 +151,6 @@
             </li>
         }
     </ul>
-    @if (reporting is { } reported)
-    {
-        <div data-chat-report-message><ReportForm SubjectType="message" SubjectId="@reported.ToString()" Name="@(conversation.Person.DisplayName ?? "this person")" Submitted="() => reportSent=true" Blocked="Closed" /></div>
-    }
     @if (conversation.CanSend && messages.Count == 0 && starters.Count > 0)
     {
         <div class="starters" data-starters="@starters.Count">
@@ -180,10 +176,6 @@
                 <button type="button" class="button button-secondary" @onclick="() => ending = false">Keep chatting</button>
             </p>
         </form>
-    }
-    @if (reportingConversation)
-    {
-        <div data-chat-report-conversation><ReportForm SubjectType="conversation" SubjectId="@Id.ToString()" Name="@(conversation.Person.DisplayName ?? "this person")" Submitted="() => reportSent=true" Blocked="Closed" /></div>
     }
     </div>
     @if (conversation.CanSend)
@@ -266,12 +258,25 @@
 @* Outside the conversation block, so "This chat is closed." still shows once a block or disconnect closes it (#82). *@
 <p role="status" aria-live="polite" class="field-help" data-chat-status="@status">@message</p>
 @if(reportSent && conversation is null){<p role="status">@ReportFollowUpText.Confirmation</p><ReportSupport />}
+@* D487 (issue 719, DEFAULT): Report in the header, on a message's menu and in the photo viewer opens the one report dialog
+   (the same as on a profile), not a panel in the thread. The API attaches the conversation or message (and its photos) from
+   the subject. Outside the conversation block, so its confirmation stays after a block closes the chat. *@
+<ReportDialog Kind="chat-report" Title="@ReportTitle" Open="reportType is not null" Closed="CloseReport" ReturnFocus="@(reportFromHeader ? reportButton : thread)"
+              SubjectType="@(reportType ?? "conversation")" SubjectId="@(reportId?.ToString() ?? "")" Name="@reportName" Submitted="() => reportSent = true" Blocked="Closed" />
 @code {
     [Parameter, EditorRequired] public Guid Id { get; set; }
-    private bool loaded, busy, more, live, reportingConversation, confirmBlock, ending, reportSent;
+    private bool loaded, busy, more, live, confirmBlock, ending, reportSent;
     private string? draft, status, message, closing;
     private List<ConversationStarter> starters = [];
-    private Guid? reporting;
+    // D487 (issue 719): what the report dialog is reporting (conversation or message), and the name as it was when opened.
+    private string? reportType;
+    private Guid? reportId;
+    private string reportName = "this person";
+    private ElementReference reportButton;
+    // Focus goes back to the header's Report, or to the thread when it came from a message (its menu has closed).
+    private bool reportFromHeader;
+    private string ReportTitle => reportType == "message" ? $"Report a message from {reportName}" : $"Report your chat with {reportName}";
+    private void CloseReport() => (reportType, reportId) = (null, null);
     private DateTimeOffset? before;
     private ConversationView? conversation;
     private List<MessageView> messages = [];
@@ -311,7 +316,7 @@
     private void OpenAlbum(SharedAlbumCard card, ElementReference from) => (viewingShare, shareOpener, menuFor, chatMenu, attachMenu) = (card.ShareId, from, null, false, false);
     private int? keepFrom;
     private string? firstUnread;
-    // PR 579 review: Report and End conversation add their form below the thread; scroll it into view and focus it.
+    // PR 579 review: End conversation adds its form below the thread; scroll it into view and focus it.
     private string? reveal;
     private List<ConnectionModeView> modes = [];
     private bool reconciling,disposed;
@@ -385,9 +390,11 @@
     }
 
     private const int MaxUnreadPages = 10;
-    private void ReportConversation() { (reportingConversation, chatMenu, reveal) = (true, false, "[data-chat-report-conversation]"); }
+    private void ReportConversation() => OpenReport("conversation", Id);
     private void OpenEnding() { (ending, chatMenu, reveal) = (true, false, "[data-end-form]"); }
-    private void ReportMessage(MessageView m) { (reporting, menuFor, reveal) = (m.Id, null, "[data-chat-report-message]"); }
+    private void ReportMessage(MessageView m) => OpenReport("message", m.Id);
+    private void OpenReport(string type, Guid id) =>
+        (reportType, reportId, reportName, reportFromHeader, menuFor, chatMenu, attachMenu) = (type, id, conversation?.Person.DisplayName ?? "this person", type == "conversation", null, false, false);
 
     private string ProfileLink => conversation is { ModeId: { } mode } ? $"/people/{conversation.Person.Id}?mode={mode}" : $"/people/{conversation?.Person.Id}";
     private string ModeLabel(string id) => modes.FirstOrDefault(m => m.Id == id)?.Label ?? id;

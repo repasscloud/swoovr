@@ -1,0 +1,26 @@
+@* D487 (issue 719, DEFAULT): the one report dialog, used everywhere a member reports (a profile or bot, a profile photo, a chat
+   from its header, a message from its menu or the photo viewer). It opens straight onto the form: no in-place panel and
+   no extra "Report" step. Focus goes to the heading when it opens and after sending (the confirmation is announced by its
+   status), and back to the button that opened it when it closes. The form is made fresh each time it opens. *@
+<MemberDialog Kind="@Kind" Title="@Title" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus" FocusRequest="focus">
+    @if (Open)
+    {
+        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Name="@Name" Submitted="SubmittedAsync" Blocked="Blocked" />
+    }
+</MemberDialog>
+@code {
+    /// <summary>The dialog's name on the page (data-member-dialog); "report" unless a page holds more than one.</summary>
+    [Parameter] public string Kind { get; set; } = "report";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+    [Parameter] public ElementReference? ReturnFocus { get; set; }
+    [Parameter, EditorRequired] public string SubjectType { get; set; } = "profile";
+    [Parameter, EditorRequired] public string SubjectId { get; set; } = "";
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public EventCallback Submitted { get; set; }
+    [Parameter] public EventCallback Blocked { get; set; }
+    private int focus;
+
+    private async Task SubmittedAsync() { focus++; await Submitted.InvokeAsync(); }
+}
