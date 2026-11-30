@@ -301,6 +301,16 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     await page.waitForSelector('[data-unread-badge=chats][data-unread-chats]', { timeout: 8000 }); pass();
     assert.equal((await call(tokens.me, `/api/conversations/${withAda}/archive`, { method: 'POST' })).status, 204);
     await page.goto(web + `/chats/${withAda}`); await page.waitForSelector('[data-conversation=ready]');
+    // PR 755 review: a live reply while the archived chat is open brings it back, and the menu offers Archive again.
+    await page.click('[data-chat-menu]'); await page.waitForSelector('[data-unarchive-conversation]'); await page.click('[data-chat-menu]');
+    await page.waitForTimeout(1500); // the live connection is open
+    assert.equal((await send('ada', withAda, 'Fictional live reply while open')).status, 201);
+    await page.waitForSelector('text=Fictional live reply while open');
+    await page.click('[data-chat-menu]');
+    await page.waitForSelector('[data-chat-menu-open] [data-archive-conversation]', { timeout: 8000 }); pass();
+    await page.click('[data-chat-menu]');
+    assert.equal((await call(tokens.me, `/api/conversations/${withAda}/archive`, { method: 'POST' })).status, 204);
+    await page.reload(); await page.waitForSelector('[data-conversation=ready]');
     await page.click('[data-chat-menu]');
     await page.click('[data-unarchive-conversation]');
     await page.waitForFunction(() => location.pathname === '/chats' && location.search.includes('archived'));
