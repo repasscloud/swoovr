@@ -2,7 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # D501: anything the gate skipped or could not run is printed again at the very end, pass or fail, so it can't scroll away.
+# Bash 3.2-compatible (macOS /bin/bash): no negative array subscripts, and no "${notices[@]}" while the array is empty.
 notices=()
+notice() { notices+=("$1"); echo "$1"; }
 print_notices() { if ((${#notices[@]})); then echo; echo '==== check.sh notices (not run, or run without full data) ===='; printf '%s\n' "${notices[@]}"; fi; }
 trap print_notices EXIT
 python3 scripts/check_naming.py
@@ -17,10 +19,10 @@ if [[ -x services/image-moderation/.venv/bin/python ]]; then
 else
   venv='cd services/image-moderation && python3.12 -m venv .venv && .venv/bin/pip install -r requirements.in -r requirements-dev.txt'
   if [[ "${SWOOVR_REQUIRE_IMAGE_MODERATION:-}" == 1 ]]; then
-    notices+=("FAILED: image-moderation tests are required (SWOOVR_REQUIRE_IMAGE_MODERATION=1) but there is no venv — create it with: $venv")
-    echo "${notices[-1]}" >&2; exit 1
+    notice "FAILED: image-moderation tests are required (SWOOVR_REQUIRE_IMAGE_MODERATION=1) but there is no venv — create it with: $venv"
+    exit 1
   fi
-  notices+=("SKIPPED: image-moderation tests (no venv) — create it with: $venv"); echo "${notices[-1]}"
+  notice "SKIPPED: image-moderation tests (no venv) — create it with: $venv"
 fi
 python3 -m unittest discover -s tests/uat -p 'test_*.py'
 python3 scripts/check_design.py --check
@@ -35,8 +37,7 @@ restore_log=$(mktemp)
 dotnet restore Swoovr.Local.sln --ignore-failed-sources -p:NuGetAudit=true -p:NuGetAuditMode=all -p:NuGetAuditLevel=moderate \
   '-p:WarningsAsErrors=NU1902%3BNU1903%3BNU1904' '-p:WarningsNotAsErrors=NU1900%3BNU1905' 2>&1 | tee "$restore_log"
 if grep -Eq 'NU190[05]' "$restore_log"; then
-  audit_warning='WARN: NuGet audit could not run (offline): no vulnerability data, so vulnerable packages were NOT checked'
-  echo "$audit_warning" >&2; notices+=("$audit_warning")
+  notice 'WARN: NuGet audit could not run (offline): no vulnerability data, so vulnerable packages were NOT checked'
 fi
 rm -f "$restore_log"
 dotnet build Swoovr.Local.sln --no-restore --configuration Release
