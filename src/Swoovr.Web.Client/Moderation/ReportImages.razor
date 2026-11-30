@@ -1,0 +1,134 @@
+@* D499 (#86): optional images for a report, in the report dialog and on the serious-incident page. Each image uploads as soon
+   as it's picked (POST /api/me/report-attachments), then shows its state: checking, ready, or couldn't be used. Only the
+   reporter's own small preview is shown; the API never sends the image back. An image can be removed before sending. Up
+   to three; the report sends the ids of those that are still checking or ready, and works without any. *@
+@inject MemberClient Members
+@implements IDisposable
+<div class="report-images" data-report-images="@images.Count">
+    @* The file input comes first so its keyboard focus can outline the label that shows it. *@
+    <InputFile id="@InputId" class="visually-hidden" OnChange="AddAsync" multiple accept="image/jpeg,image/png,image/webp" disabled="@(Full || Uploading)"
+               aria-describedby="@(InputId + "-help")" data-report-image-input />
+    <label class="button button-secondary report-images-add @(Full || Uploading ? "is-disabled" : null)" for="@InputId">
+        <Icon Name="image" Size="16" /><span>@ReportFollowUpText.ImagesLabel</span>
+    </label>
+    <p class="field-help" id="@(InputId + "-help")" data-report-images-privacy>@ReportFollowUpText.ImagesPrivacy</p>
+    @if (images.Count > 0)
+    {
+        <ul class="report-images-list" aria-label="Images for this report">
+            @foreach (var image in images)
+            {
+                <li class="report-image-chip" data-report-image="@image.Key" data-report-image-state="@image.State">
+                    @if (image.Preview is not null) { <img src="@image.Preview" alt="" width="48" height="48" /> }
+                    <span class="report-image-name">@image.Name</span>
+                    <span class="report-image-state">@ReportFollowUpText.ImageState(image.State)</span>
+                    <button type="button" class="report-image-remove" @onclick="() => RemoveAsync(image)" disabled="@(image.State == "uploading")"
+                            aria-label="@($"Remove {image.Name}")" data-report-image-remove><Icon Name="x" Size="14" /></button>
+                </li>
+            }
+        </ul>
+    }
+    <p role="status" aria-live="polite" class="field-help" data-report-images-status="@status">@message</p>
+</div>
+@code {
+    /// <summary>Called whenever an image is added, changes state or is removed, so the form can re-render (its Send button).</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public string InputId { get; set; } = "report-images";
+
+    private sealed class Picked
+    {
+        public Guid Key { get; } = Guid.NewGuid();
+        public Guid? Id { get; set; }
+        public string Name { get; set; } = "";
+        public string State { get; set; } = "uploading";
+        public string? Preview { get; set; }
+    }
+
+    private readonly List<Picked> images = [];
+    private string? status, message;
+    private bool disposed;
+
+    private bool Full => images.Count >= ReportEvidencePolicyLimit;
+    private const int ReportEvidencePolicyLimit = 3;
+
+    /// <summary>True while an image is still uploading (the report waits for it).</summary>
+    public bool Uploading => images.Any(i => i.State == "uploading");
+
+    /// <summary>The ids to send: images still checking or ready, in the order they were added.</summary>
+    public List<Guid>? Ids => images.Where(i => i.Id is not null && i.State is "checking" or "ready").Select(i => i.Id!.Value).ToList() is { Count: > 0 } ids ? ids : null;
+
+    private async Task AddAsync(InputFileChangeEventArgs e)
+    {
+        var room = ReportEvidencePolicyLimit - images.Count;
+        var files = e.GetMultipleFiles(10).Take(room).ToList();
+        (status, message) = e.FileCount > room ? ("too-many", $"Up to {ReportEvidencePolicyLimit} images per report.") : (null, null);
+        foreach (var file in files)
+        {
+            var image = new Picked { Name = file.Name };
+            images.Add(image);
+            await Changed.InvokeAsync();
+            try
+            {
+                if (file.Size > 10 * 1024 * 1024) { Refuse(image, ProblemCodes.PhotoTooBig); continue; }
+                try
+                {
+                    var small = await file.RequestImageFileAsync("image/jpeg", 96, 96);
+                    await using var preview = small.OpenReadStream(512 * 1024);
+                    using var thumb = new MemoryStream();
+                    await preview.CopyToAsync(thumb);
+                    image.Preview = "data:image/jpeg;base64," + Convert.ToBase64String(thumb.ToArray());
+                }
+                catch (Exception error) when (error is IOException or InvalidOperationException or JSException) { }
+                using var stream = file.OpenReadStream(10 * 1024 * 1024);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                var result = await Members.UploadReportAttachmentAsync(buffer.ToArray(), file.Name, file.ContentType);
+                if (result.Value is { } view) (image.Id, image.State) = (view.Id, view.State);
+                else Refuse(image, result.Code);
+            }
+            catch (Exception error) when (error is IOException or HttpRequestException or TaskCanceledException) { Refuse(image, null); }
+            await Changed.InvokeAsync();
+        }
+        _ = WatchAsync();
+    }
+
+    private void Refuse(Picked image, string? code)
+    {
+        image.State = "unusable";
+        (status, message) = ("refused", ReportFollowUpText.ImageRefusal(code));
+    }
+
+    private bool watching;
+    /// <summary>Follows screening for about two minutes; an image still checking after that goes with the report as it is.</summary>
+    private async Task WatchAsync()
+    {
+        if (watching) return;
+        watching = true;
+        try
+        {
+            for (var round = 0; round < 60 && !disposed && images.Any(i => i.State == "checking"); round++)
+            {
+                await Task.Delay(2000);
+                foreach (var image in images.Where(i => i.State == "checking" && i.Id is not null).ToList())
+                    if ((await Members.ReportAttachmentAsync(image.Id!.Value)).Value is { } view && view.State != image.State)
+                    {
+                        image.State = view.State;
+                        (status, message) = view.State == "ready" ? ("ready", $"{image.Name} is ready.") : ("unusable", $"{image.Name} couldn't be used.");
+                        await Changed.InvokeAsync();
+                        await InvokeAsync(StateHasChanged);
+                    }
+            }
+        }
+        catch (Exception error) when (error is HttpRequestException or TaskCanceledException or ObjectDisposedException) { }
+        finally { watching = false; }
+    }
+
+    private async Task RemoveAsync(Picked image)
+    {
+        images.Remove(image);
+        if (image.Id is { } id) await Members.RemoveReportAttachmentAsync(id);
+        (status, message) = ("removed", $"{image.Name} removed.");
+        await Changed.InvokeAsync();
+    }
+
+    public void Dispose() => disposed = true;
+}

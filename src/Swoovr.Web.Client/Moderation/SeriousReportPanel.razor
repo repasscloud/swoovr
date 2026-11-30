@@ -2,7 +2,8 @@
    (/me/safety/report?type=…&id=…&state=…[&meeting=…][&from=people]). Opened from Privacy & safety, People you've dealt
    with, a profile, a conversation or a meeting; Back and Cancel return to Privacy & safety or the people list. A category,
    what happened, whether they have contacted or want to contact police (optional reference, kept encrypted), messages
-   chosen as evidence and an optional block. The other person is never told. Emergency services stay one tap away. *@
+   chosen as evidence, optional images (D499, up to 3, seen only by the safety team) and an optional block. The other person
+   is never told. Emergency services stay one tap away. *@
 @inject MemberClient Members
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
@@ -51,6 +52,7 @@
                     </select></div>
                 <div class="field"><label for="serious-text">Details (optional)</label>
                     <textarea id="serious-text" maxlength="2000" rows="5" @bind="text"></textarea></div>
+                <ReportImages @ref="images" InputId="serious-images" Changed="StateHasChanged" />
                 <fieldset><legend>Police</legend>
                     @foreach (var answer in new[] { "contacted", "will-contact", "not-now" })
                     {
@@ -76,7 +78,7 @@
                     <label class="check"><input type="checkbox" @bind="block" data-serious-block /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Also block them</label>
                 }
                 <div class="me-report-buttons">
-                    <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category))" data-serious-send>Send serious report</button>
+                    <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category) || images?.Uploading == true)" data-serious-send>Send serious report</button>
                     <a class="button button-secondary" href="@BackHref" data-serious-cancel>Cancel</a>
                 </div>
                 <p role="status" aria-live="polite" class="me-meta" data-serious-status="@status">@message</p>
@@ -104,6 +106,7 @@
     private List<ReportCategoryView> categories = [];
     private List<MessageView> messages = [];
     private readonly HashSet<Guid> chosen = [];
+    private ReportImages? images;
 
     private SafetyResourceView? Emergency => pack?.Resources.Where(r => r.Category == "emergency").OrderBy(r => r.Order).FirstOrDefault();
     private string BackHref => from == "people" ? SafetyText.PeoplePath(meetingContext?.ToString()) : "/me/safety" + (meetingContext is { } m ? "?meeting=" + m : "");
@@ -142,11 +145,12 @@
     {
         busy = true;
         var result = await Members.ReportAsync(new NewReport(subjectType!, subjectId!, category ?? "", text, block, police, policeReference,
-            chosen.Count > 0 ? chosen.ToList() : null, includeMeeting ? meetingContext : null));
+            chosen.Count > 0 ? chosen.ToList() : null, includeMeeting ? meetingContext : null, images?.Ids));
         busy = false;
         if (result.Ok) { done = true; return; }
         (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.NotAvailable
             ? "We couldn't find that conversation or person. Go back and choose them from People you've dealt with."
+            : result.Code == ProblemCodes.ReportAttachmentInvalid ? "One of the images can't be added. Remove it and try again, or send the report without it."
             : "That report couldn't be sent. If you're in immediate danger, contact your local emergency services.");
     }
 }

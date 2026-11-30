@@ -85,6 +85,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<CaseEvidence> CaseEvidence => Set<CaseEvidence>();
+    public DbSet<ReportAttachment> ReportAttachments => Set<ReportAttachment>();
     public DbSet<Sanction> Sanctions => Set<Sanction>();
     public DbSet<Appeal> Appeals => Set<Appeal>();
     public DbSet<MemberNotice> MemberNotices => Set<MemberNotice>();
@@ -1136,6 +1137,16 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             handoff.Property(h => h.State).HasConversion<string>().HasMaxLength(16);
             handoff.Property(h => h.FailureCode).HasMaxLength(64);
             handoff.HasIndex(h => new { h.State, h.NextAttemptAt });
+        });
+        // D499 (#86): an image a reporter attached to a report. Keyed by the image, so it belongs to one report only; it goes with
+        // its report, and with its media row once retention removes that.
+        model.Entity<ReportAttachment>(attachment =>
+        {
+            attachment.HasKey(a => a.MediaId);
+            attachment.HasOne<Report>().WithMany().HasForeignKey(a => a.ReportId).OnDelete(DeleteBehavior.Cascade);
+            attachment.HasOne<MediaItem>().WithMany().HasForeignKey(a => a.MediaId).OnDelete(DeleteBehavior.Cascade);
+            attachment.HasIndex(a => new { a.ReportId, a.Position }).IsUnique();
+            attachment.ToTable(t => t.HasCheckConstraint("ck_report_attachments_position", "position >= 0 AND position < 3"));
         });
         model.Entity<CaseEvidence>(evidence =>
         {

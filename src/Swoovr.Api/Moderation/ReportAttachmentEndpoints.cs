@@ -1,0 +1,142 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Media;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+using static Swoovr.Api.Accounts.AccountEndpoints;
+
+namespace Swoovr.Api.Moderation;
+
+/// <summary>
+/// D499 (#86): images a reporter attaches to a report. Upload first, then report, like chat photos: each image goes through
+/// the malware check, quarantine and screening as a private <see cref="MediaItem"/> with the report-evidence purpose, owned
+/// by the reporter. The reporter only ever gets its id and state back (never a link); the report names up to three, and
+/// staff see them on the case under the restricted case-view rules. Unused uploads are purged by the media sweep.
+/// </summary>
+public static class ReportAttachmentEndpoints
+{
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapPost("/me/report-attachments", async (HttpRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            // Reporting stays open to a member with pending policy steps or a photo restriction: safety comes first. The daily
+            // cap still applies.
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken, policyExempt: true);
+            if (denied is not null) return denied;
+            var pipeline = accounts.Services.GetRequiredService<MediaPipeline>();
+            if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Images can't be added right now.");
+            if (!request.HasFormContentType) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "Send the image as a file.");
+            if (request.ContentLength > MediaPolicy.MaxUploadBytes + 64 * 1024)
+                return Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Images can be up to 10 MB.");
+            var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+            if (await UploadsTodayAsync(db, me, now, cancellationToken) >= ReportEvidencePolicy.PerDay) return DailyLimit();
+            IFormCollection form;
+            try { form = await request.ReadFormAsync(cancellationToken); }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or BadHttpRequestException)
+            { return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "That upload couldn't be read."); }
+            if (form.Files.GetFile("file") is not { } file) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "Choose an image.");
+            if (file.Length > MediaPolicy.MaxUploadBytes) return Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Images can be up to 10 MB.");
+            using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, cancellationToken);
+            await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
+            if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
+            await using var mediaLease = await AccountLifecycleLease.AcquireMediaAsync(db, me, cancellationToken);
+            // Checked again under the member's media authority, so parallel uploads can't pass the daily cap.
+            if (await UploadsTodayAsync(db, me, now, cancellationToken) >= ReportEvidencePolicy.PerDay) return DailyLimit();
+            var (item, error) = await pipeline.UploadAsync(me, buffer.ToArray(), null, now, cancellationToken, purpose: ReportEvidencePolicy.Purpose);
+            return error switch
+            {
+                MediaUploadError.None => Results.Accepted($"/api/me/report-attachments/{item!.Id}", new ReportAttachmentView(item.Id, ReportEvidencePolicy.ReporterState(item))),
+                MediaUploadError.TooBig => Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Images can be up to 10 MB."),
+                MediaUploadError.UnsupportedType => Problem(StatusCodes.Status415UnsupportedMediaType, ProblemCodes.PhotoUnsupported, "Use a JPEG, PNG or WebP image."),
+                MediaUploadError.Animated => Problem(StatusCodes.Status415UnsupportedMediaType, ProblemCodes.PhotoUnsupported, "Animated images can't be used."),
+                MediaUploadError.TooSmall => Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, $"Images need to be at least {MediaPolicy.MinSide} pixels on each side."),
+                MediaUploadError.TooLarge => Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "That image has too many pixels."),
+                MediaUploadError.Malware => Problem(StatusCodes.Status422UnprocessableEntity, ProblemCodes.PhotoRefused, "That file can't be used. Choose a different image."),
+                MediaUploadError.ScanUnsupported => Problem(StatusCodes.Status422UnprocessableEntity, ProblemCodes.PhotoRefused, "That image couldn't be checked. Choose a different image."),
+                MediaUploadError.ScanUnavailable => Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.PhotoCheckUnavailable, "Images can't be checked right now. Try again in a few minutes."),
+                _ => Problem(StatusCodes.Status400BadRequest, ProblemCodes.PhotoInvalid, "That image couldn't be read."),
+            };
+        }).DisableAntiforgery();
+
+        // The reporter's own upload: its state only (checking, ready or unusable), never the image.
+        api.MapGet("/me/report-attachments/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken, policyExempt: true);
+            if (denied is not null) return denied;
+            var me = current!.Account!.Id;
+            var item = await accounts.Db!.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose, cancellationToken);
+            return item is null ? Unknown() : Results.Ok(new ReportAttachmentView(item.Id, ReportEvidencePolicy.ReporterState(item)));
+        });
+
+        // Removing an image before the report is sent. Once a report names it, it is case evidence and stays.
+        api.MapDelete("/me/report-attachments/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken, policyExempt: true);
+            if (denied is not null) return denied;
+            var (db, me) = (accounts.Db!, current!.Account!.Id);
+            var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null, cancellationToken);
+            if (item is null || await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken)) return Unknown();
+            var pipeline = accounts.Services.GetRequiredService<MediaPipeline>();
+            if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Images can't be changed right now.");
+            await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
+            return Results.NoContent();
+        });
+    }
+
+    public static Task<int> UploadsTodayAsync(SwoovrDbContext db, Guid me, DateTimeOffset now, CancellationToken cancellationToken) =>
+        db.MediaItems.CountAsync(i => i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.CreatedAt > now - ReportEvidencePolicy.Day, cancellationToken);
+
+    private static IResult DailyLimit() =>
+        Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.ReportAttachmentLimit, $"You can add up to {ReportEvidencePolicy.PerDay} report images a day. Your report can still be sent without them.");
+
+    private static IResult Unknown() => Problem(StatusCodes.Status404NotFound, ProblemCodes.ReportAttachmentInvalid, "That image isn't available.");
+
+    /// <summary>
+    /// The images a new report names, checked while the reporter's lifecycle lease is held: each must be the reporter's own
+    /// report image, kept, uploaded within 24 hours, still checking or usable, and not already part of another report. Every
+    /// failure reads the same (never whether the image was blocked). Returns them in the order given.
+    /// </summary>
+    public static async Task<(List<MediaItem>? Items, IResult? Error)> ForReportAsync(SwoovrDbContext db, Guid reporter, IReadOnlyList<Guid>? ids, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (ids is null || ids.Count == 0) return ([], null);
+        if (!ReportEvidencePolicy.ValidShape(ids)) return (null, Invalid());
+        var found = await db.MediaItems.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(cancellationToken);
+        var used = await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).AnyAsync(cancellationToken);
+        if (used || found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Linkable(i, reporter, now))) return (null, Invalid());
+        return (ids.Select(id => found.Single(i => i.Id == id)).ToList(), null);
+    }
+
+    private static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
+        "One of the images can't be added. Remove it and try again, or send the report without it.");
+
+    /// <summary>The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it).</summary>
+    public static void Link(SwoovrDbContext db, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
+    {
+        if (items.Count == 0) return;
+        for (var n = 0; n < items.Count; n++) db.ReportAttachments.Add(new ReportAttachment { MediaId = items[n].Id, ReportId = report.Id, Position = n, LinkedAt = now });
+        db.CaseEvidence.Add(new CaseEvidence
+        {
+            Id = Guid.NewGuid(), CaseId = caseId, ReportId = report.Id, Kind = "report-attachments", CapturedAt = now, MediaIds = items.Select(i => i.Id).ToArray(),
+            Snapshot = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                Attachments = items.Select((i, n) => new { Position = n + 1, Photo = i.Id, PhotoSha256 = Convert.ToHexStringLower(i.Sha256), i.Width, i.Height, i.CreatedAt }).ToList(),
+            }, json),
+        });
+    }
+
+    /// <summary>Each report's attachments with their state now, for the staff case page.</summary>
+    public static async Task<Dictionary<Guid, List<CaseReportAttachmentView>>> ForCaseAsync(SwoovrDbContext db, IReadOnlyCollection<Guid> reports, CancellationToken cancellationToken)
+    {
+        var rows = await (from a in db.ReportAttachments.AsNoTracking()
+                          where reports.Contains(a.ReportId)
+                          join m in db.MediaItems.AsNoTracking() on a.MediaId equals m.Id into media
+                          from m in media.DefaultIfEmpty()
+                          orderby a.Position
+                          select new { a.ReportId, a.MediaId, a.Position, Item = m }).ToListAsync(cancellationToken);
+        return rows.GroupBy(r => r.ReportId).ToDictionary(g => g.Key, g => g.Select(r => new CaseReportAttachmentView(r.MediaId, r.Position + 1, ReportEvidencePolicy.StaffState(r.Item))).ToList());
+    }
+}

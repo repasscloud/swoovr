@@ -14,7 +14,8 @@ public static class PhotoReviewWorkflows
     {
         var staff = actor.ToString();
         // PR 608 review: Photo Verified evidence is decided only in the Photo Identified queue, never as an ordinary photo.
-        return db.MediaItems.Where(i => i.AccountId != actor && i.Purpose != PhotoVerificationPolicy.Purpose
+        // D499 (#86): a reporter's image is seen only on its case, never in the photo review queue.
+        return db.MediaItems.Where(i => i.AccountId != actor && i.Purpose != PhotoVerificationPolicy.Purpose && i.Purpose != ReportEvidencePolicy.Purpose
             && (mayReviewStaffAffiliated || !db.MemberProfiles.Any(p => p.AccountId == i.AccountId && p.Employee))
             && !db.StaffExclusions.Any(e => e.StaffAccountId == actor && e.SubjectAccountId == i.AccountId)
             && !db.StaffMemberLinks.Any(e => e.StaffAccountId == actor && e.MemberAccountId == i.AccountId)

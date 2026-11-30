@@ -973,6 +973,21 @@ body:has(.public-layout) { padding-bottom: 0; }
 .report-in-dialog p { max-width: none; }
 .report-help, .report-received { display: grid; gap: 6px; }
 .report-help p, .report-received p { margin: 0; }
+/* D499 (#86): optional report images. A compact Add button (not full width), then one chip per image with its own preview,
+   state and a keyboard-reachable Remove. The hidden file input's focus outlines the button that shows it. */
+.report-images { display: grid; gap: 8px; justify-items: start; }
+.report-images p { margin: 0; max-width: none; }
+.report-images .report-images-add { width: auto; min-height: 40px; padding: 0 16px; gap: 8px; cursor: pointer; }
+.report-images .report-images-add.is-disabled { color: var(--placeholder); cursor: default; }
+.report-images input:focus-visible + .report-images-add { outline: 3px solid var(--text); outline-offset: 2px; }
+.report-images-list { display: grid; gap: 6px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.report-image-chip { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 2px 4px 2px 2px; border: 1px solid var(--border); border-radius: var(--radius); }
+.report-image-chip img { flex: 0 0 auto; width: 48px; height: 48px; object-fit: cover; border-radius: calc(var(--radius) - 4px); }
+.report-image-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-small); }
+.report-image-state { flex: 0 0 auto; font: var(--type-small); color: var(--muted); }
+.report-image-chip[data-report-image-state=unusable] .report-image-state { color: var(--text); }
+.report-image-remove { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: var(--text); cursor: pointer; }
+.report-image-remove:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
 /* In a dialog the grid gap is the spacing: no paragraph margins on top of it, and the actions sit a little further down. */
 .member-dialog .stack > p { margin: 0; }
 .member-dialog .stack > .dialog-actions { margin-top: 8px; }

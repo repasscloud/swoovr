@@ -213,6 +213,21 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             await DeleteSupersededCopyAsync(quarantined, cancellationToken);
             return;
         }
+        // D499 (#86): a reporter's image that cleared screening, or was only flagged, moves to its own private place for staff
+        // working the case. It never enters the photo review queue, a profile, an album or a chat, and no member link serves
+        // it. A known-content match is blocked like any other upload (below).
+        if (item.Purpose == ReportEvidencePolicy.Purpose && decision.Verdict is ScreeningVerdict.Passed or ScreeningVerdict.Uncertain)
+        {
+            var quarantined = item.ObjectKey!;
+            var flagged = decision.Verdict == ScreeningVerdict.Uncertain;
+            await Store!.PutAsync(MediaKeys.ReportEvidence(item.Id), data, item.ContentType, cancellationToken);
+            (item.Status, item.ObjectKey, item.ScreenedAt, item.KnownContentChecked, item.NextScreenAt, item.LastScreenError)
+                = (flagged ? MediaStatus.Uncertain : MediaStatus.Passed, MediaKeys.ReportEvidence(item.Id), now, decision.KnownContentChecked, null, null);
+            Audit.Record(db, now, null, "system", flagged ? "media.uncertain" : "media.passed", "media", item.Id.ToString(), "report-evidence");
+            await SaveModerationAsync(item, true, false, false, now, cancellationToken);
+            if (quarantined != item.ObjectKey) await DeleteSupersededCopyAsync(quarantined, cancellationToken);
+            return;
+        }
         switch (decision.Verdict)
         {
             case ScreeningVerdict.Pending:
@@ -321,7 +336,9 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if (reviewer is { } staff && await PhotoReviewWorkflows.AckUntilAsync(db, staff, now, cancellationToken) is null) return false;
         await db.Entry(item).ReloadAsync(cancellationToken);
         if (db.Entry(item).State == EntityState.Detached || item.RemovedAt is not null || item.ObjectKey is null || item.ObjectKey.StartsWith("evidence/", StringComparison.Ordinal)
-            || item.Status != (reviewer is null ? MediaStatus.Pending : MediaStatus.Uncertain)) return false;
+            || item.Status != (reviewer is null ? MediaStatus.Pending : MediaStatus.Uncertain)
+            // D499: a report image is never published; screening alone decides it (ScreenAsync).
+            || item.Purpose == ReportEvidencePolicy.Purpose) return false;
         return await PassCoreAsync(item, reviewer, now, cancellationToken,review:review);
     }
 
@@ -517,6 +534,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if (Store is null) return (0, 0);
         var evidence = services.GetRequiredService<Evidence.EvidencePreservation>();
         if (await evidence.TryHeldAccountsAsync(cancellationToken) is null) return null;
+        await ExpireReportEvidenceAsync(now, cancellationToken, onlyAccount);
         var (deleted, kept) = (0, 0);
         foreach (var item in await db.MediaItems.Where(i => i.ObjectKey != null && (onlyAccount == null || i.AccountId == onlyAccount)
                      && (deferredOnly ? i.RemovedAt != null && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain)
@@ -544,6 +562,29 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
                 await db.MediaItems.Where(i => i.Id == empty.Id).ExecuteDeleteAsync(cancellationToken);
             }
         return (deleted, kept);
+    }
+
+    /// <summary>
+    /// D499 (#86): report images that were never named in a report (past <see cref="ReportEvidencePolicy.PurgeAfter"/>), and
+    /// named ones whose case content reached the end of its retention (D144, D216), are marked removed. The sweep then deletes
+    /// each object and row under the usual rules: never while a hold covers the account or hold status is unknown, nor while
+    /// case evidence or a sealed copy still names it. A blocked image is left to its own known-content route.
+    /// </summary>
+    public async Task<int> ExpireReportEvidenceAsync(DateTimeOffset now, CancellationToken cancellationToken, Guid? onlyAccount = null)
+    {
+        var unused = now - ReportEvidencePolicy.PurgeAfter;
+        var ids = await db.MediaItems.Where(i => i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null && i.Status != MediaStatus.Blocked
+                && (onlyAccount == null || i.AccountId == onlyAccount)
+                && (db.ReportAttachments.Any(a => a.MediaId == i.Id)
+                    ? db.ReportAttachments.Any(a => a.MediaId == i.Id && db.Reports.Any(r => r.Id == a.ReportId && db.ModerationCases.Any(c => c.Id == r.CaseId && c.EvidencePurgedAt != null)))
+                    : i.CreatedAt < unused))
+            .Select(i => i.Id).Take(500).ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && i.Status != MediaStatus.Blocked)
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
+        foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "report-evidence-expired");
+        await db.SaveChangesAsync(cancellationToken);
+        return count;
     }
 
     /// <summary>Final deletion (D170): every item of the account leaves its profile; objects follow in the sweep unless held.</summary>
@@ -607,7 +648,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
 
     /// <summary>The bytes of a photo the member may export (never a refused one: those read the same as each other).</summary>
     public async Task<byte[]?> ExportBytesAsync(MediaItem item, CancellationToken cancellationToken) =>
-        Store is null || item.ObjectKey is null || item.Purpose == PhotoVerificationPolicy.Purpose || item.Status is MediaStatus.Blocked or MediaStatus.Rejected || item.ObjectKey.StartsWith("evidence/")
+        Store is null || item.ObjectKey is null || item.Purpose is PhotoVerificationPolicy.Purpose or ReportEvidencePolicy.Purpose || item.Status is MediaStatus.Blocked or MediaStatus.Rejected || item.ObjectKey.StartsWith("evidence/")
             ? null : await Store.GetAsync(item.ObjectKey, cancellationToken);
 
     /// <summary>Bytes for a signed link: a passed photo (member link) or an uncertain one (review link); never anything else.</summary>
@@ -617,6 +658,9 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // even after delete for both while its object is kept; never a blocked one.
         // D424 (#530): a Photo Verified evidence photo is only ever served to staff deciding it, on its own link.
         if ((item.Purpose == PhotoVerificationPolicy.Purpose) != (variant == "verification")) return null;
+        // D499 (#86): a reporter's image is only ever served to staff working its case, on a case link; never on a member,
+        // shared-album, explicit, own-preview or any other link, so neither the reporter nor the reported member can load it.
+        if (item.Purpose == ReportEvidencePolicy.Purpose && variant != "case") return null;
         var allowed = variant switch
         {
             // D423 (PR 606/607 review): the recipient's explicit chat photo, checked again on every request (below).

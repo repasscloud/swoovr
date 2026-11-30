@@ -33,6 +33,8 @@ public static class ModerationEndpoints
                 .Select(c => new ReportCategoryView(c.Id, c.Label)).ToListAsync(cancellationToken));
         });
         api.MapPost("/reports", ReportAsync);
+        // D499 (#86): images a reporter uploads first, then names in the report.
+        ReportAttachmentEndpoints.Map(api);
         api.MapGet("/me/reports", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken, barredExempt:true);
@@ -166,6 +168,9 @@ public static class ModerationEndpoints
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
         await using var barrier = await Retention.PreservationLease.ExclusiveAsync(db, cancellationToken);
         if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
+        // D499 (#86): the reporter's own images (up to 3), checked under the reporter's lifecycle lease so none is used twice.
+        var (attachments, attachmentError) = await ReportAttachmentEndpoints.ForReportAsync(db, me, request.AttachmentIds, now, cancellationToken);
+        if (attachmentError is not null) return attachmentError;
         MeetingSafetySession? meetingContext=null;
         if(request.MeetingSafetySessionId is{}meetingId)
         {
@@ -304,6 +309,7 @@ public static class ModerationEndpoints
         await using var reportTransaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = Wire(subjectType),
             Snapshot = JsonSerializer.Serialize(snapshot, SnapshotJson), MediaIds = retainedMedia.Distinct().ToArray(), CapturedAt = now });
+        ReportAttachmentEndpoints.Link(db, report, item.Id, attachments!, now, SnapshotJson);
         foreach (var plan in meetupPlans)
             db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = "meetup-plan", MediaIds = [], CapturedAt = now,
                 Snapshot = JsonSerializer.Serialize(plan, SnapshotJson) });
@@ -949,8 +955,11 @@ public static class ModerationEndpoints
         var evidence = await db.CaseEvidence.Where(e => e.CaseId == item.Id).OrderBy(e => e.CapturedAt).ToListAsync(cancellationToken);
         var sanctions = await db.Sanctions.Where(s => s.AccountId == item.SubjectAccountId && s.CaseId == item.Id).OrderByDescending(s => s.StartsAt).ToListAsync(cancellationToken);
         var subject = await db.MemberProfiles.FindAsync([item.SubjectAccountId], cancellationToken);
+        // D499 (#86): each report's images with their state now (an image is opened only through the case view, with a purpose).
+        var attachments = await ReportAttachmentEndpoints.ForCaseAsync(db, reports.Select(r => r.Id).ToList(), cancellationToken);
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
-            reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference)).ToList(),
+            reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference,
+                attachments.TryGetValue(r.Id, out var images) ? images : [])).ToList(),
             evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot, e.CapturedAt)).ToList(),
             sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt);
     }

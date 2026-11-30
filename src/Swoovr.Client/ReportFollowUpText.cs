@@ -45,6 +45,30 @@ public static class ReportFollowUpText
     public const string SeriousLink = "report a serious safety incident";
     public const string Context = "We attach the details our team needs, such as the message, photo or profile, automatically.";
 
+    /// <summary>D499 (#86): the optional report images control, the same in the report dialog and on the serious-incident page.</summary>
+    public const string ImagesLabel = "Add images (up to 3)";
+    public const string ImagesPrivacy = "Only Swoovr's safety team sees these images, never the person you're reporting.";
+    public const string ImagesOptional = "Images are optional. Your report works without them.";
+
+    /// <summary>D499: what the reporter reads about one image: checking, ready, or couldn't be used (never why).</summary>
+    public static string ImageState(string state) => state switch
+    {
+        "uploading" => "Uploading…",
+        "checking" => "Checking…",
+        "ready" => "Ready",
+        _ => "Couldn't be used",
+    };
+
+    /// <summary>D499: why an image wasn't added at all (the report itself can still be sent).</summary>
+    public static string ImageRefusal(string? code) => code switch
+    {
+        Swoovr.Contracts.ProblemCodes.PhotoTooBig => "That image is over 10 MB.",
+        Swoovr.Contracts.ProblemCodes.PhotoUnsupported => "Use a JPEG, PNG or WebP image.",
+        Swoovr.Contracts.ProblemCodes.ReportAttachmentLimit => "You've added a lot of images today. You can still send your report without more.",
+        Swoovr.Contracts.ProblemCodes.PhotoCheckUnavailable or Swoovr.Contracts.ProblemCodes.MediaUnavailable => "Images can't be checked right now. You can still send your report.",
+        _ => "That image couldn't be added. Choose a different one.",
+    };
+
     /// <summary>The serious-incident page for this subject where it takes one (profile, conversation, request, message), else Safety.</summary>
     public static string SeriousPath(string subjectType, string subjectId) => subjectType is "profile" or "conversation" or "request" or "message"
         ? $"/me/safety/report?type={subjectType}&id={Uri.EscapeDataString(subjectId)}"

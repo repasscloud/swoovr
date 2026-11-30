@@ -2,10 +2,14 @@
 // dialog as a profile's Report member (no panel in the thread, no extra Report step). Its help is international (the
 // member's country's checked number or none, a link to their Safety & Support), one sentence per line and full width. Sending
 // shows the report's reference, and the reporter gets one "we've received your report" note in the notification centre per
-// report, opening Account standing and never naming the reported member. Owned local stack; every person is fictional.
+// report, opening Account standing and never naming the reported member. D499 (#86): images picked in the dialog upload at
+// once and show their state, can be removed with the keyboard, go with the report, are never readable by the reported member
+// or returned to the reporter as anything but a state, and appear on the staff case with their state. Owned local stack;
+// every person is fictional and every image synthetic.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, memberToken, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
+const { web, admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
+const { synthetic } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
 const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
@@ -88,6 +92,23 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     assert.equal(await page.getAttribute(`${dialog} [data-report-serious]`, 'href'), `/me/safety/report?type=message&id=${sent.body.id}`); pass();
     await page.selectOption('#report-category', 'spam');
     await page.fill('#report-text', 'Fictional report note');
+    // D499 (#86): optional images. Two are picked (uploaded at once, each with its own state), one is removed with the
+    // keyboard, and the other goes with the report. Synthetic images only.
+    assert.equal(await page.textContent(`${dialog} [data-report-images-privacy]`), "Only Swoovr's safety team sees these images, never the person you're reporting."); pass();
+    assert.equal((await page.textContent(`${dialog} label[for=report-images]`)).trim(), 'Add images (up to 3)'); pass();
+    const images = [await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 86, label: 'SWOOVR REPORT IMAGE' }), await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 87, label: 'SWOOVR REPORT IMAGE' })];
+    await page.setInputFiles(`${dialog} [data-report-image-input]`, [{ name: 'fictional-evidence.jpg', mimeType: 'image/jpeg', buffer: images[0] }, { name: 'fictional-extra.jpg', mimeType: 'image/jpeg', buffer: images[1] }]);
+    await page.waitForFunction(d => document.querySelectorAll(`${d} [data-report-image]`).length === 2
+      && [...document.querySelectorAll(`${d} [data-report-image]`)].every(c => c.dataset.reportImageState !== 'uploading'), dialog, { timeout: 30000 }); pass();
+    assert.ok((await page.$$eval(`${dialog} [data-report-image]`, cs => cs.map(c => c.dataset.reportImageState))).every(s => s === 'checking' || s === 'ready'), 'each shows checking or ready'); pass();
+    assert.ok(await page.$eval(`${dialog} [data-report-image] img`, i => i.src.startsWith('data:image/jpeg')), "the reporter's own preview, made in the browser"); pass();
+    await page.focus(`${dialog} [data-report-image]:nth-child(2) [data-report-image-remove]`);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(d => document.querySelectorAll(`${d} [data-report-image]`).length === 1, dialog); pass();
+    assert.match(await page.textContent(`${dialog} [data-report-images-status]`), /fictional-extra\.jpg removed\./, 'the status region says so'); pass();
+    await page.waitForSelector(`${dialog} [data-report-image][data-report-image-state=ready]`, { timeout: 90000 }); pass();
+    assert.equal((await page.textContent(`${dialog} [data-report-image] .report-image-state`)).trim(), 'Ready'); pass();
+    if (output) await page.screenshot({ path: output + '/report-dialog-images-1440.png' });
     await page.click(`${dialog} [data-report-form] button[type=submit]`);
     await page.waitForSelector(`${dialog} [data-report=sent]`); pass();
     const reference = await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference');
@@ -96,6 +117,38 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     if (output) await page.screenshot({ path: output + '/report-dialog-sent-1440.png' });
     const reportId = await sql(`SELECT id FROM reports WHERE support_reference = '${reference}'`);
     assert.equal(await sql(`SELECT subject_ref FROM reports WHERE id = '${reportId}'`), sent.body.id, 'the message was attached'); pass();
+    // D499: exactly the kept image went with the report; the removed one is gone and in no report.
+    const imageId = await sql(`SELECT media_id FROM report_attachments WHERE report_id = '${reportId}'`);
+    assert.match(imageId, /^[0-9a-f-]{36}$/, 'one image linked'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM media_items WHERE account_id = (SELECT reporter_account_id FROM reports WHERE id = '${reportId}') AND purpose = 'report-evidence' AND removed_at IS NOT NULL`), '1', 'the removed one'); pass();
+    assert.equal(await sql(`SELECT purpose || ':' || status || ':' || split_part(object_key, '/', 1) FROM media_items WHERE id = '${imageId}'`), 'report-evidence:Passed:reports'); pass();
+    // Privacy: the reporter gets its state only; the reported member can't read it, list it or open it on the case.
+    const own = await call(tokens.me, `/api/me/report-attachments/${imageId}`);
+    assert.deepEqual([own.status, Object.keys(own.body).sort().join(',')], [200, 'id,state'], 'state only, never a link'); pass();
+    assert.equal((await call(tokens.ada, `/api/me/report-attachments/${imageId}`)).status, 404); pass();
+    const caseId = await sql(`SELECT case_id FROM reports WHERE id = '${reportId}'`);
+    for (const t of [tokens.ada, tokens.me])
+      assert.equal((await call(t, `/api/admin/media/${imageId}/case-view`, { method: 'POST', body: { caseId, purpose: 'Fictional check' } })).status, 403, 'no member opens it'); pass();
+    assert.equal((await call(tokens.me, '/api/me/photos')).body.photos.some(p => p.id === imageId), false, "never in the reporter's library"); pass();
+    // Staff: the case lists the image with its state and opens it only through the case view with a purpose.
+    const root = await rootAdminToken(browser);
+    const staffer = await createStaff('rpd-adm');
+    assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: staffer.email, role: 'admin' } })).status, 201);
+    const staffTk = await staffToken(browser, staffer); await call(staffTk, '/api/session');
+    const detail = await call(staffTk, `/api/admin/cases/${caseId}`);
+    assert.deepEqual(detail.body.reports.find(r => r.id === reportId).attachments, [{ mediaId: imageId, position: 1, state: 'ready' }]); pass();
+    const view = await call(staffTk, `/api/admin/media/${imageId}/case-view`, { method: 'POST', body: { caseId, purpose: 'Fictional check of a report image' } });
+    assert.equal(view.status, 200); pass();
+    assert.match(view.body.link, /\.case\./); pass();
+    const staffPage = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await staffPage.goto(admin + '/');
+    await staffPage.fill('#username', staffer.email); await staffPage.fill('#password', staffer.password); await staffPage.click('#kc-login');
+    await staffPage.waitForURL(admin + '/**');
+    await staffPage.goto(admin + `/cases/${caseId}`);
+    await staffPage.waitForSelector(`[data-report="${reportId}"] [data-report-attachment="${imageId}"][data-attachment-state=ready]`); pass();
+    assert.ok((await staffPage.$$eval('[data-case-photo-form] option', os => os.map(o => o.value))).includes(imageId), 'it can be opened with a purpose'); pass();
+    if (output) await staffPage.screenshot({ path: output + '/report-dialog-staff-case-1440.png', fullPage: true });
+    await staffPage.close();
 
     // One centre note per report: for the reporter only, opening Account standing, never naming who was reported.
     let notes = await received();

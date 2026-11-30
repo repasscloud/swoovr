@@ -130,10 +130,12 @@ public static class MediaKeys
     public static string Attachment(Guid id) => $"attachments/{id:N}";
     /// <summary>D424 (#530): a Photo Verified evidence photo, served only on a staff verification link, deleted 30 days after the decision.</summary>
     public static string Verification(Guid id) => $"verification/{id:N}";
+    /// <summary>D499 (#86): a reporter's image that cleared screening; served only on a staff case link, never to any member.</summary>
+    public static string ReportEvidence(Guid id) => $"reports/{id:N}";
 
     public static bool Valid(string key)
     {
         var parts = key.Split('/');
-        return parts.Length == 2 && parts[0] is "quarantine" or "photos" or "evidence" or "selftest" or "attachments" or "verification" && Guid.TryParseExact(parts[1], "N", out _);
+        return parts.Length == 2 && parts[0] is "quarantine" or "photos" or "evidence" or "selftest" or "attachments" or "verification" or "reports" && Guid.TryParseExact(parts[1], "N", out _);
     }
 }

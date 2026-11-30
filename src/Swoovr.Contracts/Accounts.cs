@@ -369,6 +369,10 @@ public static class ProblemCodes
     public const string InvalidClosing = "invalid-closing";
     /// <summary>#300 (D380): the sender reached the recipient's unanswered-message limit; they can write again once the recipient replies.</summary>
     public const string UnansweredLimit = "unanswered-limit";
+    /// <summary>D499 (#86): a report image that can't be attached (not the reporter's own report image, refused, too old or already
+    /// used), and the reporter's daily report-image limit. Both read the same whatever the reason.</summary>
+    public const string ReportAttachmentInvalid = "report-attachment-invalid";
+    public const string ReportAttachmentLimit = "report-attachment-limit";
 }
 
 public sealed record CouponRequest(string Code);

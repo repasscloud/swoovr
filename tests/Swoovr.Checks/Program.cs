@@ -117,6 +117,7 @@ MediaRecoveryChecks.Run();
 SafetyResourceChecks.Run();
 NotificationChecks.Run();
 ReportDialogChecks.Run();
+ReportAttachmentChecks.Run();
 StandingChecks.Run();
 ChatAttachmentChecks.Run();
 PhotoAlbumChecks.Run();

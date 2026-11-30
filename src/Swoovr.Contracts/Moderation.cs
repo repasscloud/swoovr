@@ -30,8 +30,16 @@ public sealed record ReportCategoryView(string Id, string Label);
 /// </summary>
 /// Serious incidents (D190) add Police ("contacted", "will-contact" or "not-now"), an optional PoliceReference (up to 100
 /// characters, kept encrypted) and MessageIds: up to 20 messages from the reported conversation chosen as evidence.
+/// D499 (#86): AttachmentIds names up to 3 images the reporter uploaded first (`POST /api/me/report-attachments`) in the last
+/// 24 hours; they are seen only by Swoovr's safety team, never by the reported member.
 public sealed record NewReport(string SubjectType, string SubjectId, string Category, string? Text, bool Block, string? Police = null,
-    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null);
+    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null, List<Guid>? AttachmentIds = null);
+
+/// <summary>
+/// D499 (#86): a reporter's own image for a report, as they see it: only its id and state ("checking", "ready" or
+/// "unusable"). Never a link: the reporter keeps their own preview, and nobody but staff on the case can load the image.
+/// </summary>
+public sealed record ReportAttachmentView(Guid Id, string State);
 
 /// <summary>
 /// What the reporter sees (D131): submitted, underReview, reviewed or closed. Outcome (D190) appears once closed:
@@ -74,8 +82,12 @@ public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom
 public sealed record ContactHistoryResult(Guid? CurrentAccountId, IReadOnlyList<ContactHistoryHit> Previous);
 
 /// <param name="SupportReference">D489 (#721): the member-facing SW- reference, so staff can match what the member reads out.</param>
+/// <param name="Attachments">D499 (#86): the reporter's images, in order, with their state now (checking, ready, flagged,
+/// withheld or removed). Only ready and flagged ones can be opened, through the case view with a recorded purpose.</param>
 public sealed record CaseReportView(Guid Id, Guid ReporterAccountId, string SubjectType, string SubjectRef, string Category, string Priority,
-    string? Text, DateTimeOffset CreatedAt, string? Police = null, string? SupportReference = null);
+    string? Text, DateTimeOffset CreatedAt, string? Police = null, string? SupportReference = null, IReadOnlyList<CaseReportAttachmentView>? Attachments = null);
+/// <summary>D499 (#86): one report image on a case, for staff: its media id, position (1–3) and state.</summary>
+public sealed record CaseReportAttachmentView(Guid MediaId, int Position, string State);
 public sealed record CaseEvidenceView(Guid ReportId, string Kind, string Snapshot, DateTimeOffset CapturedAt);
 public sealed record SanctionView(Guid Id, Guid AccountId, Guid? CaseId, string Kind, string Reason, DateTimeOffset StartsAt, DateTimeOffset? EndsAt,
     bool HideFromDiscovery, bool NoNewRequests, bool NoMessages, Guid CreatedBy, string CreatedByRole, DateTimeOffset? LiftedAt, bool Live,
