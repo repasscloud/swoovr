@@ -72,7 +72,7 @@ public static class DataExportBuilder
                     photoState = m.SenderAccountId == id && m.DeletedAt is null && m.MediaId is { } p && media.TryGetValue(p, out var item)
                         ? m.ExplicitRefusedAt is not null ? ExplicitChatPolicy.NotAccepted : MediaPolicy.MemberState(item.Status) : null,
                 }),
-            meetups = meetups[c.Id].Select(m => new { proposedBy = m.ProposerAccountId == id ? "you" : "them", m.Category, Venue = Connections.MessagingEndpoints.VisibleVenue(m), m.StartsAt, m.DurationMinutes, status = m.Status.ToString().ToLowerInvariant(), m.CreatedAt }),
+            meetups = meetups[c.Id].Select(m => new { proposedBy = m.ProposerAccountId == id ? "you" : "them", m.Category, Venue = Connections.MessagingEndpoints.VisibleVenue(m), Address = Connections.MessagingEndpoints.VisibleAddress(m), m.StartsAt, m.DurationMinutes, status = m.Status.ToString().ToLowerInvariant(), m.CreatedAt }),
         });
 
         // D479 (#569): "Ask to see albums", both ways. A request you made never says how it was answered (202.2 A).

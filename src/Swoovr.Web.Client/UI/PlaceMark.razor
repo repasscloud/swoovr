@@ -1,0 +1,14 @@
+@* D491 (issue 712, Q204.1 A): the mark next to a Swoovr place in the meet-up place search. One bird (the badge bird's
+   shape) in two fixed colours: teal, added by Swoovr; violet, run by the business that claimed it. Not a member badge, so
+   it has its own colours (app.css --place-listed / --place-claimed), outside the member schemes. *@
+<svg class="badge place-mark @(Claimed ? "place-mark-claimed" : "place-mark-listed")" width="@Size" height="@Size" viewBox="@BadgeArtwork.ViewBox(Shape)" role="img"
+     aria-label="@Label" data-place-mark="@(Claimed ? "claimed" : "listed")"><title>@Label</title>@foreach (var stroke in Shape.Strokes)
+{
+    <path class="badge-@stroke.Part" fill-rule="evenodd" transform="@BadgeArtwork.SvgTransform(stroke)" d="@stroke.Data" />
+}</svg>
+@code {
+    [Parameter] public bool Claimed { get; set; }
+    [Parameter] public int Size { get; set; } = 16;
+    private static BadgeShape Shape => BadgeArtwork.Shape("bot");
+    private string Label => Claimed ? "Swoovr place, run by the business" : "Swoovr place";
+}

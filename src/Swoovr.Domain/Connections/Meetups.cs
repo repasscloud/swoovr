@@ -19,8 +19,13 @@ public sealed class Meetup
     public Guid ProposerAccountId { get; set; }
     public Guid RecipientAccountId { get; set; }
     public string Category { get; set; } = "";
-    /// <summary>Free text (D430: a lookup of admin and partner venues comes once venue records exist, #42).</summary>
+    /// <summary>Free text (D430), or the chosen Swoovr place's name (D491). Empty once staff removed it (D444).</summary>
     public string Venue { get; set; } = "";
+    /// <summary>D491 (issue 712): the Swoovr place the member picked, if any.</summary>
+    public Guid? PlaceId { get; set; }
+    /// <summary>D491: the place's one-line address, copied when the invitation was sent, so a later edit or retirement of the
+    /// place doesn't change an invitation already sent.</summary>
+    public string? PlaceAddress { get; set; }
     public DateTimeOffset StartsAt { get; set; }
     public int? DurationMinutes { get; set; }
     public MeetupStatus Status { get; set; }
@@ -36,7 +41,7 @@ public enum MeetupRefusal { None, InvalidCategory, InvalidVenue, InvalidTime, In
 /// <summary>Issue 545 (D430): the rules for planning and answering a private meet-up. Checked again on every request.</summary>
 public static class MeetupPolicy
 {
-    public const int VenueMax = 120, NoteMax = 280, MaxDaysAhead = 90;
+    public const int VenueMax = 120, NoteMax = 280, MaxDaysAhead = 90, PlaceAddressMax = 500;
     public static readonly TimeSpan MinLead = TimeSpan.FromMinutes(15);
     public static readonly int[] Durations = [30, 60, 90, 120, 180, 240];
 

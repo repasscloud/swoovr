@@ -33,6 +33,9 @@ public static class MeetupText
     /// An iCalendar file for an accepted plan (D430 After acceptance A). Made on the device from the card; nothing is sent
     /// anywhere. Times in UTC; two hours when no duration was given. No names beyond the first name shown in the chat.
     /// </summary>
+    /// <summary>D491 (issue 712): the place in full: a Swoovr place's name and address, or the member's own words.</summary>
+    public static string Where(MeetupView m) => m.Address is { Length: > 0 } address ? $"{m.Venue}, {address}" : m.Venue;
+
     public static string Calendar(MeetupView m, string? withName, DateTimeOffset now)
     {
         static string Utc(DateTimeOffset t) => t.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
@@ -45,7 +48,7 @@ public static class MeetupText
             .Append("DTSTART:").Append(Utc(m.StartsAt)).Append("\r\n")
             .Append("DTEND:").Append(Utc(m.StartsAt.AddMinutes(m.DurationMinutes ?? 120))).Append("\r\n")
             .Append("SUMMARY:").Append(Escape(title)).Append("\r\n")
-            .Append("LOCATION:").Append(Escape(m.Venue)).Append("\r\n")
+            .Append("LOCATION:").Append(Escape(Where(m))).Append("\r\n")
             .Append("DESCRIPTION:").Append(Escape("Planned on Swoovr. Swoovr doesn't book the venue.")).Append("\r\n")
             .Append("END:VEVENT\r\nEND:VCALENDAR\r\n");
         return text.ToString();

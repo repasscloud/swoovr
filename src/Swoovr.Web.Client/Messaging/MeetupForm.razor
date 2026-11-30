@@ -1,6 +1,8 @@
-@* Issue 545 (D430): plan a meet-up, or suggest changes to one. What (the chat mode's categories), where (free text: venue
-   records and their lookup come later, #42), when (the member's own time zone), an optional length and an optional note.
-   One compact form; nothing is sent until Send. *@
+@* Issue 545 (D430): plan a meet-up, or suggest changes to one. What (the chat mode's categories), where, when (the member's
+   own time zone), an optional length and an optional note. One compact form; nothing is sent until Send.
+   D491 (issue 712, Q204 A): Where offers Swoovr places as the member types, each with the place mark (teal: added by
+   Swoovr; violet: run by the business). Picking one gives the invitation its name and full address; anything typed still
+   works as before. *@
 @inject MemberClient Members
 <form class="stack meetup-form" @onsubmit="SubmitAsync" data-meetup-form>
     <fieldset class="meetup-categories">
@@ -13,7 +15,30 @@
             }
         </div>
     </fieldset>
-    <div class="field"><label for="meetup-venue">Where</label><input id="meetup-venue" maxlength="120" required placeholder="Venue, or suburb to decide together" @bind="venue" @bind:event="oninput" data-meetup-venue-input /></div>
+    <div class="field meetup-where" data-meetup-where>
+        <label for="meetup-venue">Where</label>
+        @if (picked is { } place)
+        {
+            <p class="meetup-place-picked" data-meetup-place-picked="@place.Id"><PlaceMark Claimed="place.Claimed" />
+                <span><strong>@place.Name</strong><span class="field-help">@place.Address</span></span>
+                <button type="button" class="link-button" @onclick="ChangePlace" data-meetup-place-change>Change</button></p>
+        }
+        else
+        {
+            <input id="meetup-venue" maxlength="120" required placeholder="Venue, or suburb to decide together" autocomplete="off" value="@venue" @oninput="TypeAsync"
+                   role="combobox" aria-autocomplete="list" aria-expanded="@(matches.Count > 0 ? "true" : "false")" aria-controls="meetup-venue-list" data-meetup-venue-input />
+            @if (matches.Count > 0)
+            {
+                <ul id="meetup-venue-list" class="city-results meetup-place-results" role="listbox" aria-label="Swoovr places" data-meetup-places="@matches.Count">
+                    @foreach (var match in matches)
+                    {
+                        <li role="option" aria-selected="false"><button type="button" class="meetup-place-option" @onclick="() => Pick(match)" data-meetup-place="@match.Id">
+                            <PlaceMark Claimed="match.Claimed" /><span><strong>@match.Name</strong><span class="field-help">@match.Address</span></span></button></li>
+                    }
+                </ul>
+            }
+        }
+    </div>
     <div class="meetup-when">
         <div class="field"><label for="meetup-date">Date</label><input id="meetup-date" type="date" required min="@DateTime.Now.ToString("yyyy-MM-dd")" max="@DateTime.Now.AddDays(90).ToString("yyyy-MM-dd")" @bind="date" data-meetup-date /></div>
         <div class="field"><label for="meetup-time">Time</label><input id="meetup-time" type="time" required step="900" @bind="time" data-meetup-time /></div>
@@ -24,7 +49,7 @@
     <p class="field-help">@MeetupText.Private</p>
     <div class="dialog-actions">
         <button type="button" class="button button-secondary" @onclick="() => Cancel.InvokeAsync()">Cancel</button>
-        <button type="submit" class="button" disabled="@(busy || category is null || string.IsNullOrWhiteSpace(venue) || date is null || time is null)" data-meetup-send>@(Initial is null ? "Send invitation" : "Send suggestion")</button>
+        <button type="submit" class="button" disabled="@(busy || category is null || (picked is null && string.IsNullOrWhiteSpace(venue)) || date is null || time is null)" data-meetup-send>@(Initial is null ? "Send invitation" : "Send suggestion")</button>
     </div>
     <p role="status" aria-live="polite" class="field-help" data-meetup-form-status>@Message</p>
 </form>
@@ -38,6 +63,9 @@
     [Parameter] public EventCallback Cancel { get; set; }
     private List<MeetupCategoryView> categories = [];
     private string? category, venue, note;
+    private SwoovrPlaceMatch? picked;
+    private List<SwoovrPlaceMatch> matches = [];
+    private int searchVersion;
     private DateOnly? date;
     private TimeOnly? time;
     private int duration;
@@ -59,6 +87,8 @@
         {
             var local = m.StartsAt.ToLocalTime();
             (category, venue, date, time, duration) = (m.Category, m.Venue, DateOnly.FromDateTime(local.DateTime), TimeOnly.FromDateTime(local.DateTime), m.DurationMinutes ?? 0);
+            // D491: suggesting changes to a Swoovr place starts from that place (its mark isn't known here, so teal).
+            if (m.PlaceId is { } placeId && m.Address is { } address) picked = new(placeId, m.Venue, "", address, false);
         }
     }
 
@@ -68,6 +98,24 @@
         // The member's own clock: the offset of that local moment, so the other member sees it in their own time zone.
         var local = day.ToDateTime(at);
         var starts = new DateTimeOffset(local, TimeZoneInfo.Local.GetUtcOffset(local));
-        return Submit.InvokeAsync(new MeetupRequest(category, venue, starts, duration == 0 ? null : duration, string.IsNullOrWhiteSpace(note) ? null : note));
+        return Submit.InvokeAsync(new MeetupRequest(category, picked?.Name ?? venue, starts, duration == 0 ? null : duration, string.IsNullOrWhiteSpace(note) ? null : note, picked?.Id));
     }
+
+    /// <summary>D491: typing searches Swoovr places (two letters or more, 200 ms after the last key); a newer search wins.</summary>
+    private async Task TypeAsync(ChangeEventArgs e)
+    {
+        venue = e.Value as string ?? "";
+        var mine = ++searchVersion;
+        var text = venue.Trim();
+        if (text.Length < 2 || text.Length > 60) { matches = []; return; }
+        await Task.Delay(200);
+        if (mine != searchVersion) return;
+        var found = await Members.SwoovrPlacesAsync(text);
+        if (mine != searchVersion) return;
+        matches = found.Value ?? [];
+    }
+
+    private void Pick(SwoovrPlaceMatch place) { (picked, venue, matches) = (place, place.Name, []); searchVersion++; }
+
+    private void ChangePlace() { (picked, matches) = (null, []); }
 }

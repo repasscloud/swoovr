@@ -29,7 +29,9 @@ public static class MeetingSafetyText
         if(meetup is not{State:"accepted"}||meetup.StartsAt<=now||TooFarAhead(meetup,now))return null;
         TimeZoneInfo target;try{target=TimeZoneInfo.FindSystemTimeZoneById(zone);}catch(TimeZoneNotFoundException){return null;}catch(InvalidTimeZoneException){return null;}
         string Local(DateTimeOffset value)=>TimeZoneInfo.ConvertTime(value,target).ToString("yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);
-        var place=meetup.Venue==RemovedVenue?"":meetup.Venue.Length>PlaceMax?meetup.Venue[..PlaceMax]:meetup.Venue;
+        // D491 (issue 712): a Swoovr place fills in its name and full address.
+        var where=MeetupText.Where(meetup);
+        var place=meetup.Venue==RemovedVenue?"":where.Length>PlaceMax?where[..PlaceMax]:where;
         var ends=meetup.StartsAt.AddMinutes(meetup.DurationMinutes??DefaultMinutes);
         return new(Local(meetup.StartsAt),Local(ends),place,zone,meetup.StartsAt.ToUniversalTime(),ends.ToUniversalTime());
     }

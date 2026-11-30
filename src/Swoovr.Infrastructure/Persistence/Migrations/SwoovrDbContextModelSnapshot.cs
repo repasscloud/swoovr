@@ -4925,6 +4925,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
 
+                    b.Property<string>("PlaceAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("place_address");
+
+                    b.Property<Guid?>("PlaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("place_id");
+
                     b.Property<Guid>("ProposerAccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("proposer_account_id");
@@ -4959,6 +4968,9 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasIndex("MessageId")
                         .IsUnique()
                         .HasDatabaseName("ix_meetups_message_id");
+
+                    b.HasIndex("PlaceId")
+                        .HasDatabaseName("ix_meetups_place_id");
 
                     b.HasIndex("ProposerAccountId")
                         .HasDatabaseName("ix_meetups_proposer_account_id");
@@ -10866,6 +10878,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_meetups_messages_message_id");
+
+                    b.HasOne("Swoovr.Domain.SwoovrPlace", null)
+                        .WithMany()
+                        .HasForeignKey("PlaceId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_meetups_swoovr_places_place_id");
 
                     b.HasOne("Swoovr.Domain.Account", null)
                         .WithMany()
