@@ -1999,3 +1999,20 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Gaps:**
   - The persistence checks were skipped (no local PostgreSQL).
   - The script has not run against the real GitHub; no live release was made for testing. The first real run is the next release, which must be `1.1.1` or later because `v1.1.0` stays where it is.
+
+## API routes no test covered — 1 December 2026
+
+- **Seen:** an audit found API routes that no check referenced. Two had indirect coverage only: `tests/admin/registration.browser.cjs` (the root admin changes registration in the admin app) and `tests/auth/sign-ins.browser.cjs` (a member signs out other devices). Neither tested refusals.
+- **Added:** `tests/Swoovr.Checks/UncoveredRoutePersistenceChecks.cs` (59 checks; part of the persistence checks, and on its own with `dotnet run --project tests/Swoovr.Checks -c Release -- --route-checks`). The routes run in an in-process host with the API's own route maps, service registrations and middleware order (authentication, authorisation, member mutation authority, MFA elevation), against a real PostgreSQL. Only token validation is replaced, by fictional already-validated principals.
+- **Routes now covered:**
+  - `GET /api/admin/registration`: anonymous 401; member and Business 403; Support, Legal and Admin read without the change control; the root admin gets it; `no-store`.
+  - `PUT /api/admin/registration`: anonymous 401; member, Support and an elevated non-root Admin 403; the root admin is refused without MFA elevation (`mfa-elevation-required`, MFA sign-in over 60 minutes old, D366) and without an OTP sign-in. Missing confirmation, a blank or over-long reason (400) and a stale revision (409) change nothing and write no change audit. The elevated root admin's change is audited once, by account id, with no email or subject.
+  - `GET /api/admin/media/processing`: anonymous 401; member, Business and Legal 403; Support gets no blocked count, Admin does; exact response fields; no provider address or secret.
+  - `GET /health/screening` (anonymous by design, for monitoring): 200 only when healthy; exact fields (status, readiness, counts, reason codes); no credentialed URL, API key or blocked count, with a credentialed `Media:Screening:BaseUrl` and `Media:Screening:ApiKey` configured (a check proves they reach the registered `ScreeningOptions` and the screener in use).
+  - `GET /api/admin/accounts/search`: anonymous 401; member, Business and Legal 403; wildcard-only 400; Support and Admin 200; each hit has only the D307 fields (no date of birth, subject or issuer); the audit records kind and count, never the query.
+  - `GET /api/admin/accounts/{id}/permissions`: anonymous 401; member and Business 403; unknown account 404; Support, Legal and Admin each get their own role's permissions (exact fields).
+  - `GET /api/admin/accounts/{id}/action-history`: anonymous 401; member (even about themselves), Business and Legal 403; invalid cursor 400; Support and Admin get id, time and action only (no actor or detail).
+  - `POST /api/me/sign-ins/sessions/sign-out-others`: anonymous 401; staff 403; a session without `sid` 409; only the caller's other sessions end, the current session stays, another member's sessions are untouched, no provider session id is returned, and the audit is against the caller only.
+- **Bugs found:** none. Noted, not changed: the permissions route answers 401 rather than 503 when accounts are unavailable.
+- **Evidence:** the checks fail when the MFA elevation middleware is removed from the host (mutation check). `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0 (1197 persistence cases, including these 59). The image-moderation tests were skipped (no local `.venv`).
+- **Gaps:** token validation (Keycloak JWT) is not part of these checks; it has its own checks. Rate limiting and the sensitive access middleware are not in the in-process host.
