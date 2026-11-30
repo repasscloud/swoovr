@@ -87,8 +87,11 @@
 .settings-phone .notice { margin: 8px 0; }
 @media (min-width: 900px) {
   .settings-shell { grid-template-columns: 240px minmax(0, 1fr); gap: 40px; }
-  /* The popover list is the sidebar here: always shown, in the page flow. */
-  .settings-nav, .settings-nav[popover], .settings-nav:popover-open { display: block; position: sticky; top: calc(var(--header-offset) + 24px); inset: auto; width: auto; height: auto; margin: 0; padding: 0; overflow: visible; border: 0; background: none; color: inherit; }
+  /* The popover list is the sidebar here: always shown, in the page flow. D490 (DEFAULT, issues 716/720): it stays
+     on screen below the fixed top bar while the page scrolls, and scrolls on its own when the window is too short to
+     show every entry (the 4px padding keeps link focus rings inside its scroll box). `inset` resets the popover's
+     fixed placement and must come before `top`: the shorthand after it set `top` back to auto, so the nav never stuck. */
+  .settings-nav, .settings-nav[popover], .settings-nav:popover-open { display: block; position: sticky; inset: auto; top: calc(var(--header-offset) + 24px); width: auto; height: auto; max-height: calc(100dvh - var(--header-offset) - 48px); margin: -4px; padding: 4px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; border: 0; background: none; color: inherit; }
   .settings-nav::backdrop { display: none; }
   .settings-menu-head, .settings-menu-button { display: none; }
 }

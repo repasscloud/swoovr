@@ -1,0 +1,20 @@
+@page "/me"
+@page "/settings"
+@page "/support"
+@inject NavigationManager Navigation
+@* D490 (DEFAULT, issue 716): the bare section addresses open their root page. The Me tab and every settings menu entry
+   already link to a root (D442: Me opens /me/profile); these cover a typed or shared /me, /settings or /support. *@
+@code {
+    private static readonly Dictionary<string, string> Roots = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["me"] = "/me/profile",
+        ["settings"] = "/settings/appearance",
+        ["support"] = "/me/support",
+    };
+
+    protected override void OnInitialized()
+    {
+        var section = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        Navigation.NavigateTo(Roots.GetValueOrDefault(section, "/me/profile"), replace: true);
+    }
+}

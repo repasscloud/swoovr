@@ -1,6 +1,9 @@
 @page "/me/notices"
+@* D490 (DEFAULT, issue 720): Notices and reports sits inside the settings shell like every other Me page. It is reached
+   from Account standing (its Notices and reports link and Appeal buttons), so that entry stays highlighted. *@
 <PageTitle>Notices and reports — Swoovr</PageTitle>
-<div class="reading-page">
+<SettingsShell Current="standing">
+<div class="reading-page me-page">
 @if (!signedIn)
 {
     <div class="page-heading"><h1>Notices and reports</h1><p>Sign in to see notices about your account.</p></div>
@@ -11,6 +14,7 @@ else
     <NoticesPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
 }
 </div>
+</SettingsShell>
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private bool signedIn;
