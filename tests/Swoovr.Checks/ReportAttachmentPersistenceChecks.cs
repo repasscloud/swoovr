@@ -174,6 +174,34 @@ static class ReportAttachmentPersistenceChecks
         check("D499 the case evidence keeps the images (ids and hashes, never the bytes)", kept.MediaIds!.Order().SequenceEqual(new[] { flagged.Id, pending.Id, passed.Id }.Order())
             && kept.Snapshot.Contains($"\"photo\":\"{passed.Id}\"") && kept.Snapshot.Contains(Convert.ToHexStringLower(passed.Sha256)) && !kept.Snapshot.Contains("reports/"));
         check("D499 an image already in a report can't be used again", !await Accepted(passed.Id));
+
+        // PR 757 review: removal is serialised with report submission by the reporter's lifecycle lease, and a linked image stays.
+        check("PR 757 a linked image (still checking) can't be removed", await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, reporter, pending.Id, TimeProvider.System, token)
+            == ReportAttachmentEndpoints.RemoveOutcome.InReport && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == pending.Id && i.RemovedAt == null && i.Status == MediaStatus.Pending));
+        var racing = await Upload(reporter, ScreeningVerdict.Passed);
+        Task<ReportAttachmentEndpoints.RemoveOutcome> removal;
+        await using (var submitter = new SwoovrDbContext(new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options))
+        {
+            // A submission holds the reporter's lease while it checks and links its images.
+            await using (var lease = await AccountLifecycleLease.AcquireAsync(submitter, reporter, token))
+            {
+                removal = ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, reporter, racing.Id, TimeProvider.System, token);
+                await Task.Delay(750);
+                check("PR 757 a removal overlapping a submission waits for the reporter's lease", !removal.IsCompleted);
+                var second = new Report { Id = Guid.NewGuid(), ReporterAccountId = reporter, SubjectAccountId = subject, SubjectType = ReportSubject.Profile, SubjectRef = Guid.NewGuid().ToString(),
+                    CategoryId = "spam", Priority = ReportPriority.Normal, CaseId = item.Id, CreatedAt = now };
+                submitter.Reports.Add(second);
+                submitter.ReportAttachments.Add(new ReportAttachment { MediaId = racing.Id, ReportId = second.Id, Position = 0, LinkedAt = now });
+                await submitter.SaveChangesAsync();
+            }
+            check("PR 757 then finds the image linked and refuses, leaving it in the report", await removal == ReportAttachmentEndpoints.RemoveOutcome.InReport
+                && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == racing.Id && i.RemovedAt == null && i.Status == MediaStatus.Passed));
+        }
+        var unlinked = await Upload(reporter, ScreeningVerdict.Passed);
+        check("PR 757 an unlinked image is removed", await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, reporter, unlinked.Id, TimeProvider.System, token)
+            == ReportAttachmentEndpoints.RemoveOutcome.Removed && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == unlinked.Id && i.RemovedAt != null));
+        check("PR 757 never someone else's", await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, stranger, racing.Id, TimeProvider.System, token)
+            == ReportAttachmentEndpoints.RemoveOutcome.Unknown);
         var staffView = (await ReportAttachmentEndpoints.ForCaseAsync(db, [report.Id], token))[report.Id];
         check("D499 staff see each image's state in order: flagged, checking, ready", staffView.Select(a => (a.Position, a.State)).SequenceEqual([(1, "flagged"), (2, "checking"), (3, "ready")]));
         var retention = scope.ServiceProvider.GetRequiredService<SafetyRetention>();

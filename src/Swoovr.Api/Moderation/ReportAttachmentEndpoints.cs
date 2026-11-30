@@ -76,14 +76,35 @@ public static class ReportAttachmentEndpoints
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken, policyExempt: true);
             if (denied is not null) return denied;
-            var (db, me) = (accounts.Db!, current!.Account!.Id);
-            var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null, cancellationToken);
-            if (item is null || await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken)) return Unknown();
             var pipeline = accounts.Services.GetRequiredService<MediaPipeline>();
             if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Images can't be changed right now.");
-            await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
-            return Results.NoContent();
+            return await RemoveUnlinkedAsync(accounts.Db!, pipeline, current!.Account!.Id, id, clock, cancellationToken) switch
+            {
+                RemoveOutcome.Removed => Results.NoContent(),
+                RemoveOutcome.InReport => Problem(StatusCodes.Status409Conflict, ProblemCodes.ReportAttachmentInvalid, "That image is already part of a report, so it stays with it."),
+                _ => Unknown(),
+            };
         });
+    }
+
+    public enum RemoveOutcome { Removed, InReport, Unknown }
+
+    /// <summary>
+    /// The reporter removes one of their own report images before sending (PR 757 review). It holds the reporter's lifecycle
+    /// lease, the same one a report submission holds while it checks and links its images, from the linked check through the
+    /// removal: a removal that overlaps a submission waits for it, then finds the image linked and refuses. Once a report
+    /// names an image it is case evidence and stays.
+    /// </summary>
+    public static async Task<RemoveOutcome> RemoveUnlinkedAsync(SwoovrDbContext db, MediaPipeline pipeline, Guid me, Guid id, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
+        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null, cancellationToken);
+        if (item is null) return RemoveOutcome.Unknown;
+        await db.Entry(item).ReloadAsync(cancellationToken);
+        if (item.RemovedAt is not null) return RemoveOutcome.Unknown;
+        if (await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken)) return RemoveOutcome.InReport;
+        await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
+        return RemoveOutcome.Removed;
     }
 
     public static Task<int> UploadsTodayAsync(SwoovrDbContext db, Guid me, DateTimeOffset now, CancellationToken cancellationToken) =>
