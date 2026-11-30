@@ -34,6 +34,8 @@ public static class NotificationText
         "connection" => "New connections",
         "travel" => "Travel reminders",
         "photoVerified" => "Photo Verified",
+        // D502: the note that a member's own report arrived (D487) belongs with safety, not their account.
+        "reportReceived" => "Safety",
         _ => "Your account",
     };
 

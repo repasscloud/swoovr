@@ -11,7 +11,9 @@ const suites=Object.freeze({'messaging-lifetime':'tests/messaging/lifetime.brows
  // #281 (D349): the scheduled Home City check; with SWOOVR_OWNED_ZAMMAD=1 also its Zammad item.
  'home-city-check':'tests/location/home-city-check.browser.cjs',
  // D490 (issues 716/720): the sticky Me side nav, Notices in the shell and the section root addresses.
- 'settings-nav':'tests/member/settings-nav.browser.cjs'});
+ 'settings-nav':'tests/member/settings-nav.browser.cjs',
+ // D502: keyboard floor, rendered themes, staff pages and the photo, album, picker and correction dialogs' focus.
+ 'accessibility-interactions':'tests/accessibility/interactions.browser.cjs'});
 /** #281: opt-in local helpdesk for the owned hosts (the loopback Zammad and its provisioned identity, directory and Home City check tokens). */
 async function helpdeskSettings(){if(process.env.SWOOVR_OWNED_ZAMMAD!=='1')return {};const data=JSON.parse(await fs.readFile(path.join(root,'.local/zammad/provisioned.json'),'utf8'));
  if(!data.identity_token||!data.staff_directory_token||!data.home_city_check_token)throw Error('Provision the local helpdesk first: python3 scripts/zammad_local.py provision.');

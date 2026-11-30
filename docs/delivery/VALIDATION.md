@@ -1999,3 +1999,21 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Gaps:**
   - The persistence checks were skipped (no local PostgreSQL).
   - The script has not run against the real GitHub; no live release was made for testing. The first real run is the next release, which must be `1.1.1` or later because `v1.1.0` stays where it is.
+
+## D502 Accessible photo and correction dialogs; report received under Safety — 1 December 2026
+
+- **Change:**
+  - One shared focus behaviour (`ModalFocus` + `dialog-focus.js`) for MemberDialog, the photo picker, photo viewer, photo and album delete confirmations, New private album, and the date-of-birth and name correction prompts.
+  - The prompts can't be dismissed (D166, D429).
+  - `reportReceived` is labelled Safety.
+  - The desktop filter sheet's `inset`/`top` order is fixed so it stays sticky.
+  - The policy pages' support button wraps at 200% text on 320px.
+- **Evidence:**
+  - `tests/Swoovr.Checks/DialogFocusChecks.cs`: every member-web overlay goes through ModalFocus, the prompts have no Escape, backdrop close or later, the Safety label, and the CSS order.
+  - `accessibility-interactions` (owned runner, Release): PASS, 89 checks. This includes focus in, Tab and Shift+Tab kept inside, Escape and focus return for six photo/album dialogs, the prompts not escaping, and "report received" shown as "Safety ·".
+  - Owned regressions: `person-profile` PASS (188), `chat-albums` PASS (169), `report-dialog` PASS (31).
+  - Sticky sheet probe in Edge at 1280px with the repo's `app.css`: before the fix the sheet scrolled away (top -1170px after a 1200px scroll); after it, it stays at 88px.
+- **Gaps:**
+  - The pre-existing staff sign-in in `interactions.browser.cjs` predated staff one-time codes. It now enters the code as the moderation-pages suite does.
+  - `name-check` fails at its API step "ID Verified stays" (line 62, before any UI). This is unrelated to this change and is reported for follow-up.
+  - No human screen-reader pass.
