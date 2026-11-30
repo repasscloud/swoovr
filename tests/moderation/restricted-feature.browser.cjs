@@ -125,6 +125,17 @@ const longDate = iso => { const d = new Date(iso); return `${d.getUTCDate()} ${d
     await photoStatus.locator('[data-restricted-notice-link]').click();
     await page.waitForURL(url => url.pathname === '/me/notices');
     await page.waitForSelector('[data-notice-kind=restriction]', { timeout: 20000 }); pass(); // the link opens the notice
+
+    // PR 752 review: lifted while the page is open, the banner goes without a reload (the 30-second refresh, plus slack).
+    await page.goto(web + '/explore');
+    await banner.waitFor({ timeout: 20000 });
+    const loadedAt = await page.evaluate(() => performance.timeOrigin);
+    const live = (await call(st, `/api/admin/accounts/${id.res}/summary`)).body.sanctions.find(s => s.kind === 'restriction' && s.live);
+    assert.equal((await call(st, `/api/admin/sanctions/${live.id}/lift`, { method: 'POST', body: { reason: 'Fictional: resolved.' } })).status, 200);
+    assert.equal((await call(tk.res, '/api/me')).body.accountState, 'active'); pass();
+    await banner.waitFor({ state: 'detached', timeout: 40000 }); pass();
+    assert.equal(await page.evaluate(() => performance.timeOrigin), loadedAt, 'no reload'); pass();
+    await page.waitForSelector('[data-site-banner]'); pass(); // the site banner stays
     await context.close();
 
     // A member who isn't restricted sees no restriction banner.
@@ -137,11 +148,6 @@ const longDate = iso => { const d = new Date(iso); return `${d.getUTCDate()} ${d
     await otherPage.waitForTimeout(3000); // the island has loaded /api/me by now
     assert.equal(await otherPage.locator('[data-restriction-banner]').count(), 0); pass();
     await other.close();
-
-    // Lifted: the banner goes.
-    const live = (await call(st, `/api/admin/accounts/${id.res}/summary`)).body.sanctions.find(s => s.kind === 'restriction' && s.live);
-    assert.equal((await call(st, `/api/admin/sanctions/${live.id}/lift`, { method: 'POST', body: { reason: 'Fictional: resolved.' } })).status, 200);
-    assert.equal((await call(tk.res, '/api/me')).body.accountState, 'active'); pass();
     console.log(`PASS: restricted feature wording and banner (D495), ${passed} checks.`);
   } finally {
     if (st && bannerId) await call(st, `/api/admin/site-banners/${bannerId}/disable`, { method: 'POST' }).catch(() => {});

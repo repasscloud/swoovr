@@ -117,6 +117,15 @@ static class RestrictedFeatureChecks
         var banner = Web("Account/RestrictionBanner.razor");
         Expect(banner.Contains("me is { AccountState: \"restricted\" }") && banner.Contains("MemberText.RestrictionNotice(me.RestrictionLimits, me.RestrictedUntil)")
             && banner.Contains("class=\"site-banner\"") && !banner.Contains("button"), "the banner: restricted only, the notice's words, the banner slot, not dismissible");
+        // PR 752 review: the banner follows the account state while the page is open (lifted, ended or newly imposed).
+        Expect(banner.Contains("new PeriodicTimer(UnreadNotifications.Interval)") && Web("Notifications/UnreadNotifications.cs").Contains("Interval = TimeSpan.FromSeconds(30)"), "refreshed on the badges' 30-second rhythm");
+        Expect(banner.Contains("[JSInvokable]") && banner.Contains("public Task Visible()") && banner.Contains("SwoovrAccountState.watch"), "refreshed when the tab is visible again");
+        Expect(banner.Contains("RestrictedUntil: { } until") && banner.Contains("EndTimerCap") && banner.Contains("EndTimerCap = TimeSpan.FromHours(24)"),
+            "one read just after the known end date, capped at a day");
+        Expect(banner.Contains("IAsyncDisposable") && banner.Contains("stop.Cancel()") && banner.Contains("ending?.Dispose()") && banner.Contains("SwoovrAccountState.unwatch") && banner.Contains("self?.Dispose()"),
+            "timers, the poll and the tab listener stop with the banner");
+        var liveCounts = File.ReadAllText("src/Swoovr.Web/wwwroot/live-counts.js");
+        Expect(liveCounts.Contains("window.SwoovrAccountState") && liveCounts.Contains("if (id !== accountId) return;"), "a gone banner never unwatches its replacement");
         var layout = File.ReadAllText("src/Swoovr.Web/Components/Layout/MainLayout.razor");
         Expect(layout.IndexOf("RestrictionBanner", StringComparison.Ordinal) is > 0 and var at && at < layout.IndexOf("data-site-banner", StringComparison.Ordinal),
             "DEFAULT: the restriction notice comes first, with the site banner below it");
