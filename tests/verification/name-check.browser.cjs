@@ -59,7 +59,8 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     // Middle names only: the one-time correction, never accepted automatically. The member sees their ID's name and takes it.
     await approve('mid', 'Fictional Maria', 'Example');
     assert.equal((await me('mid')).nameCheck, 'correctionNeeded'); pass();
-    assert.ok((await me('mid')).badges.some(b => b.badge === 'idVerified'), 'ID Verified stays'); pass();
+    // D480 (#693, owner): ID Verified isn't shown while the name is unresolved (amends D439's "ID Verified stays").
+    assert.ok(!(await me('mid')).badges.some(b => b.badge === 'idVerified'), 'ID Verified waits until the name is resolved'); pass();
     const regBefore = (await call(tokens.mid, '/api/me/registered-names')).body;
     assert.deepEqual(code(await call(tokens.mid, '/api/me/registered-names', { method: 'PUT', body: { firstName: 'Typed', lastName: 'Name', mononym: false, expectedRevision: regBefore.revision, confirm: true } })),
       [409, 'name-check-open'], 'ordinary edits wait'); pass();
@@ -67,6 +68,7 @@ const canonical = v => Array.isArray(v) ? `[${v.map(canonical).join(',')}]`
     assert.equal((await call(tokens.mid, '/api/me/verification/name', { method: 'POST', body: { choice: 'typed', firstName: 'Anything' } })).status, 400, 'no free text'); pass();
     let r = await call(tokens.mid, '/api/me/verification/name', { method: 'POST', body: { choice: 'use-id' } });
     assert.deepEqual([r.status, r.body.nameCheck], [200, 'none']); pass();
+    assert.ok((await me('mid')).badges.some(b => b.badge === 'idVerified'), 'D480: ID Verified shows once the name is resolved'); pass();
     const regAfter = (await call(tokens.mid, '/api/me/registered-names')).body;
     assert.deepEqual([regAfter.firstName, regAfter.lastName, regAfter.revision], ['Fictional Maria', 'Example', regBefore.revision + 1], 'took the ID name'); pass();
     assert.equal(await sql(`SELECT display_name FROM member_profiles WHERE account_id = '${ids.mid}'`), 'Fictional Public mid', 'display name untouched'); pass();
