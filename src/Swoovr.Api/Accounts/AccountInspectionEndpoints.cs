@@ -112,7 +112,7 @@ public static class AccountInspectionEndpoints
                 db.DobReviewIdViews.Add(new DobReviewIdView{ReviewId=request.ReviewId,ActorAccountId=current.Account.Id,At=clock.GetUtcNow()});
                 await db.SaveChangesAsync(token);
             }
-            return Results.Ok(new StaffIdImages(Wire(read.Result),read.Images.Select(i=>new StaffIdImage(i.Side,i.ContentType,i.Data)).ToList()));
+            return Results.Ok(new StaffIdImages(Wire(read.Result),read.Images.Select(i=>new StaffIdImage(i.Side,i.ContentType,i.Data)).ToList(),read.Host));
         });
         group.MapGet("/profile-preview",async(Guid id,ClaimsPrincipal user,AccountResolver accounts,TimeProvider clock,CancellationToken token)=>
         {

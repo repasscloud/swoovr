@@ -5,10 +5,17 @@ using Swoovr.Domain;
 
 namespace Swoovr.Infrastructure.Verification;
 
-/// <summary>`Didit:IdImages:Enabled` (off by default) and `Didit:IdImages:Hosts`, the exact image hosts; empty refuses every image.</summary>
+/// <summary>`Didit:IdImages:Enabled` (off by default) and `Didit:IdImages:Hosts`, the exact image hosts.</summary>
 public sealed record DiditImageOptions(bool Enabled, IReadOnlyCollection<string> Hosts)
 {
+    /// <summary>Issue 709: where Didit serves document images, from the UAT API log ("Didit image host not allowed: …", 29 November 2026).
+    /// Used when `Didit:IdImages:Hosts` is empty, so no owner step is needed; a configured value replaces it.</summary>
+    public const string DefaultHosts = "service-didit-verification-production-a1c5f9b8.s3.amazonaws.com";
+
     public static IReadOnlyCollection<string> Parse(string? hosts) => (hosts ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The configured hosts, or <see cref="DefaultHosts"/> when none are set (an empty env value included).</summary>
+    public static IReadOnlyCollection<string> FromConfiguration(string? hosts) => Parse(string.IsNullOrWhiteSpace(hosts) ? DefaultHosts : hosts);
 }
 
 /// <summary>
@@ -44,7 +51,8 @@ public sealed class DiditIdImages(HttpClient http, DiditOptions options, DiditIm
                 return new(ProviderImageResult.Unavailable);
             var links = Links(body.RootElement);
             if (links.Count == 0) return new(ProviderImageResult.None);
-            if (links.Any(l => !Allowed(l.Link))) return new(ProviderImageResult.HostNotAllowed);
+            foreach (var (_, link) in links)
+                if (Refused(link) is { } host) return new(ProviderImageResult.HostNotAllowed, [], host);
             var sides = await Task.WhenAll(links.Select(l => FetchAsync(l.Side, l.Link, limit.Token)));
             return sides.FirstOrDefault(s => s.Result != ProviderImageResult.Available) ?? new(ProviderImageResult.Available, sides.SelectMany(s => s.Images).ToList());
         }
@@ -65,15 +73,17 @@ public sealed class DiditIdImages(HttpClient http, DiditOptions options, DiditIm
             .Where(x => !string.IsNullOrEmpty(x.Item2)).Select(x => (x.Item1, x.Item2!)).ToList();
     }
 
-    private bool Allowed(string link)
+    /// <summary>Null when the link may be fetched; otherwise the refused host (or "unknown"), which is logged and shown to the admin (issue 709).</summary>
+    private string? Refused(string link)
     {
         var url = Uri.TryCreate(link, UriKind.Absolute, out var parsed) ? parsed : null;
         // Plain HTTP only to this machine, for the owned tests' stand-in; hosted APIs refuse a loopback host (HostingPolicy).
         if (url is not null && url.UserInfo.Length == 0 && (url.Scheme == Uri.UriSchemeHttps || url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)
-            && images.Hosts.Contains(url.Authority, StringComparer.OrdinalIgnoreCase)) return true;
-        // The host only (letters, digits, dots, dashes and port): how the owner learns which name to approve.
-        log.LogWarning("Didit image host not allowed: {Host}.", url is not null && Uri.CheckHostName(url.Host) == UriHostNameType.Dns ? url.Authority : "unknown");
-        return false;
+            && images.Hosts.Contains(url.Authority, StringComparer.OrdinalIgnoreCase)) return null;
+        // The host only (letters, digits, dots, dashes and port): never a path or signature.
+        var host = url is not null && Uri.CheckHostName(url.Host) == UriHostNameType.Dns ? url.Authority : "unknown";
+        log.LogWarning("Didit image host not allowed: {Host}.", host);
+        return host;
     }
 
     private async Task<ProviderImages> FetchAsync(string side, string link, CancellationToken cancellationToken)

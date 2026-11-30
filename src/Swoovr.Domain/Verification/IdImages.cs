@@ -5,7 +5,8 @@ namespace Swoovr.Domain;
 public enum ProviderImageResult { Available, Gone, Unavailable, None, Refused, HostNotAllowed }
 /// <summary>One side of an ID document, held in memory for one response: never stored, cached or logged.</summary>
 public sealed record ProviderImage(string Side, string ContentType, byte[] Data);
-public sealed record ProviderImages(ProviderImageResult Result, IReadOnlyList<ProviderImage> Images)
+/// <param name="Host">Issue 709: the refused host name for HostNotAllowed (never a path or signature); otherwise null.</param>
+public sealed record ProviderImages(ProviderImageResult Result, IReadOnlyList<ProviderImage> Images, string? Host = null)
 {
     public ProviderImages(ProviderImageResult result) : this(result, []) { }
 }
