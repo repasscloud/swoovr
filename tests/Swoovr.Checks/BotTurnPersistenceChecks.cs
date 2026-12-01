@@ -247,6 +247,21 @@ static class BotTurnPersistenceChecks
         check("D506 a block cancels pending turns", await Answer(calChat) == 0 && (await Thread(calChat)).Count == before
             && (await Turns(calChat)).Last() is { Status: BotTurnStatus.Cancelled, Outcome: BotTurnCancel.Closed });
 
+        // PR 780 review: a bot under a NoMessages restriction (its account still Active) doesn't answer; its turns are cancelled.
+        var deeChat = await Chat(ben, guide, ConnectionModeIds.Friends);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Sanctions.Add(new Sanction { Id = Guid.NewGuid(), AccountId = guide, Kind = SanctionKind.Restriction, NoMessages = true, Reason = "Fictional restriction",
+                StartsAt = clock.Now.AddMinutes(-1), CreatedBy = ben, CreatedByRole = AccountRole.Admin });
+            await db.SaveChangesAsync();
+        }
+        await Send(deeChat, ben, guide, "Hello?");
+        check("PR 780 a restricted bot doesn't answer; the turn is cancelled", await Answer(deeChat) == 0
+            && (await Turns(deeChat)) is [{ Status: BotTurnStatus.Cancelled, Outcome: BotTurnCancel.Unavailable }]);
+        await using (var db = new SwoovrDbContext(options)) await db.Sanctions.Where(x => x.AccountId == guide).ExecuteDeleteAsync();
+        await using (var db = new SwoovrDbContext(options))
+            await db.Conversations.Where(c => c.Id == deeChat).ExecuteUpdateAsync(u => u.SetProperty(c => c.ClosedAt, clock.Now).SetProperty(c => c.ClosedReason, ClosedReasons.Disconnected));
+
         // A bot that stops being a bot isn't answered for.
         var benChat = await Chat(ben, guide, ConnectionModeIds.Business);
         await Send(benChat, ben, guide, "Hello");
