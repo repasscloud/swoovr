@@ -986,3 +986,22 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .json-raw { margin-top: 4px; }
 .json-raw > summary { cursor: pointer; font-size: .8125rem; font-weight: 600; padding: 6px 0; }
 @media (max-width: 640px) { .json-field { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+/* Issue 767 (D509): Admin → Bots → Conversation flows (the draft editor and its preview). */
+.flow-editor-head, .flow-step-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.flow-steps { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 14px; }
+.flow-step fieldset { margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); display: grid; gap: 12px; min-width: 0; }
+.flow-step legend { padding: 0 6px; font-weight: 700; overflow-wrap: anywhere; }
+.flow-options { display: grid; gap: 10px; }
+.flow-option { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 10px; border-radius: 10px; background: var(--soft); align-items: end; }
+.flow-row-actions, .flow-publish-actions, .flow-preview-options, .flow-preview-start, .flow-preview-type { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.flow-row-actions > button, .flow-preview-options > button, .flow-preview-start > button, .flow-preview-type > button, .flow-publish-actions button { width: auto; }
+.flow-row-actions > button[disabled] { opacity: .4; }
+.flow-preview-start > .ui-field, .flow-preview-type > .ui-field { flex: 1 1 200px; }
+.flow-errors { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.flow-json { width: 100%; box-sizing: border-box; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8125rem; }
+.flow-preview-chat { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.flow-preview-line { max-width: min(560px, 100%); padding: 10px 12px; border-radius: 12px; background: var(--soft); display: grid; gap: 6px; }
+.flow-preview-member { justify-self: end; border: 1px solid var(--border); background: var(--surface); }
+.flow-preview-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.flow-preview-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .8125rem; color: var(--muted); }
+.flow-slot select { min-width: 200px; }

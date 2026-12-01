@@ -1,0 +1,110 @@
+@page "/bots/flows/{Id:guid}"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* Issue 767 (D509): one conversation flow: its versions, who uses it, and "Start a draft from this version" (a rollback is a
+   draft copied from an older version, then published). ?version={id} shows a version's JSON and previews it. A published
+   version never changes. Admin only; changes need a recent sign-in. *@
+<PageTitle>@(flow?.Name ?? "Conversation flow") — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <p class="ui-sub"><a href="/bots">Bots</a> › <a href="/bots/flows">Conversation flows</a></p>
+    <h1>@(flow?.Name ?? "Conversation flow")</h1>
+    @if (flow is not null) { <p>@BotText.Mode(flow.ModeId) · @flow.Key</p> }
+</header>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-flow-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain($"/bots/flows/{Id}")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+@if (loadError is not null)
+{
+    <p class="notice" data-bot-flow="unavailable">@loadError</p>
+}
+else if (flow is not null)
+{
+    <section class="ui-card staff-form-card" aria-labelledby="flow-used-heading">
+        <h2 id="flow-used-heading">Used by</h2>
+        <p data-flow-used="@flow.UsedBy.Count">@BotFlowText.UsedBy(flow.UsedBy)</p>
+        @if (Draft is { } draft)
+        {
+            <p><a class="ui-button-primary" href="/bots/flows/@flow.Id/draft" data-flow-edit-draft>Edit the draft (version @draft.Number)</a></p>
+        }
+    </section>
+    <h2 class="ad-h2" id="flow-versions-heading">Versions</h2>
+    <form method="post" @formname="start-draft" @onsubmit="StartAsync" id="flow-start-draft" data-flow-start><AntiforgeryToken /></form>
+    <div class="ui-table table-scroll" role="region" aria-labelledby="flow-versions-heading" tabindex="0">
+        <table data-flow-versions="@flow.Versions.Count">
+            <thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col">Published</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+            <tbody>
+                @foreach (var v in flow.Versions)
+                {
+                    <tr data-flow-version="@v.Number" data-flow-version-status="@v.Status">
+                        <td><a href="/bots/flows/@flow.Id?version=@v.Id#flow-version-heading">Version @v.Number</a>@if (v.Seeded) { <span class="ui-sub"> (starter content)</span> }</td>
+                        <td>@BotFlowText.Status(v.Status)</td>
+                        <td><span class="ui-sub">@AccountLabels.When(v.CreatedAt)</span></td>
+                        <td><span class="ui-sub">@AccountLabels.When(v.PublishedAt, "—")</span></td>
+                        <td>
+                            @if (v.Status == "draft") { <a href="/bots/flows/@flow.Id/draft">Edit</a> }
+                            else if (Draft is null) { <button type="submit" form="flow-start-draft" name="from" value="@v.Id" class="ui-button-ghost" data-op="start-draft" data-flow-start-from="@v.Number">Start a draft from this version</button> }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="ui-help">@(Draft is null ? "To roll back, start a draft from an older version, check it in the preview, then publish it. The old version is copied; nothing published is ever changed." : "A flow has one draft at a time. Publish or discard it before starting another.")</p>
+    @if (shown is { } version)
+    {
+        <section class="ui-card staff-form-card" aria-labelledby="flow-version-heading" data-flow-version-view="@version.Number">
+            <h2 id="flow-version-heading">Version @version.Number (@BotFlowText.Status(version.Status))</h2>
+            <label class="ui-field"><span>JSON</span><textarea readonly rows="12" class="flow-json" data-flow-version-json>@version.Graph</textarea></label>
+            <p><a href="@DataUri(version.Graph)" download="@($"{flow.Key}-v{version.Number}.json")" data-flow-version-download>Download JSON</a></p>
+        </section>
+        @if (version.Status != "draft" && version.Errors.Count == 0)
+        {
+            <BotFlowPreview FlowId="flow.Id" VersionId="version.Id" ModeId="@flow.ModeId" Steps="Steps(version.Graph)" OnRefused="Refused" />
+        }
+    }
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "version")] public Guid? VersionFor { get; set; }
+    [SupplyParameterFromQuery(Name = "published")] public int? Published { get; set; }
+    [SupplyParameterFromQuery(Name = "discarded")] public int? Discarded { get; set; }
+    private BotFlowDetailView? flow;
+    private BotFlowVersionView? shown;
+    private string? message, loadError, resultCode;
+    private bool reauth;
+    private BotFlowVersionSummaryView? Draft => flow?.Versions.FirstOrDefault(v => v.Status == "draft");
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (Context?.Request.HasFormContentType == true) return;
+        if (Published is { } n) (message, resultCode) = ($"Version {n} published. New chats, and chats that go back to the main menu, use it.", "published");
+        else if (Discarded == 1) (message, resultCode) = ("Draft discarded. Published versions are unchanged.", "discarded");
+    }
+
+    private async Task LoadAsync()
+    {
+        var read = await Admin.BotFlowAsync(Id);
+        if (!read.Ok) { loadError = BotFlowText.Refusal(read.Status, read.Code); return; }
+        flow = read.Value;
+        if (VersionFor is { } v && (await Admin.BotFlowVersionAsync(Id, v)) is { Ok: true } version) shown = version.Value;
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    public static string DataUri(string json) => "data:application/json;charset=utf-8," + Uri.EscapeDataString(json);
+
+    public static IReadOnlyList<string> Steps(string json) => BotFlowText.Parse(json)?.Nodes?.Select(n => n.Id ?? "").Where(id => id.Length > 0).ToList() ?? [];
+
+    private void Refused((int Status, string? Code) refusal) =>
+        (message, resultCode, reauth) = (BotFlowText.Refusal(refusal.Status, refusal.Code), refusal.Code ?? refusal.Status.ToString(), true);
+
+    // Rollback starts here: the chosen version is copied into a new draft (nothing published changes).
+    private async Task StartAsync()
+    {
+        if (!Guid.TryParse(Field("from"), out var from)) return;
+        var result = await Admin.StartBotFlowDraftAsync(Id, from);
+        (resultCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (result.Ok) { Navigation.NavigateTo($"/bots/flows/{Id}/draft?started=1"); return; }
+        message = BotFlowText.Refusal(result.Status, result.Code);
+    }
+}

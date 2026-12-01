@@ -53,6 +53,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'moderation-pages', path: 'tests/admin/moderation-pages.browser.cjs', owned: true }),
   Object.freeze({ name: 'founding-member', path: 'tests/admin/founding-member.browser.cjs', owned: true }),
   Object.freeze({ name: 'admin-bots', path: 'tests/admin/bots.browser.cjs', owned: true }),
+  // D509 (#767): Admin conversation flow editor, preview and publishing.
+  Object.freeze({ name: 'admin-bot-flows', path: 'tests/admin/bot-flows.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
   Object.freeze({ name: 'site-banner', path: 'tests/notifications/site-banner.browser.cjs', owned: true }),
   Object.freeze({ name: 'swoovr-places', path: 'tests/places/swoovr-places.browser.cjs', owned: true }),
