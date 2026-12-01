@@ -129,12 +129,17 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-            // PR 784 review: a choice is read against the card it was made on (its version and step), not wherever the chat has
-            // moved since, so a typed message queued before it can't change what the member picked.
+            // PR 782/784 review: a choice is read against the card it was made on (already closed by the choice): its version and step,
+            // its options and the chosen option exactly as offered, never another open card or wherever the chat has moved since.
             var (pinnedVersion, pinnedNode) = (state.FlowVersionId, state.NodeId);
             if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
-                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { NodeId: { } cardNode } card && cardNode != BotCopy.PendingNodeId)
-                (pinnedVersion, pinnedNode) = (card.FlowVersionId ?? state.FlowVersionId, cardNode);
+                && !waitingCard && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } madeOn)
+            {
+                open = madeOn;
+                input = input with { Chosen = BotCardPolicy.Read(madeOn.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+                // D510: the waiting card isn't a flow step, so it never becomes the pinned step.
+                if (madeOn.NodeId is { } cardNode && cardNode != BotCopy.PendingNodeId) (pinnedVersion, pinnedNode) = (madeOn.FlowVersionId ?? state.FlowVersionId, cardNode);
+            }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options), handoff is not null);
             var result = await providers.Current.RespondAsync(context, cancellationToken);
