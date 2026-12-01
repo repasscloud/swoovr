@@ -118,7 +118,12 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             if (handoff is not null && !BotHandoffPolicy.Open(handoff.Status)) (handoff, state.HandoffId) = (null, null);
             var waitingCard = turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenCard
                 && await db.BotCards.AnyAsync(c => c.MessageId == chosenCard && c.NodeId == BotCopy.PendingNodeId, cancellationToken);
-            var cancel = waitingCard && turn.OptionId == "cancel-request"
+            var waitingOption = waitingCard ? turn.OptionId : null;
+            // PR 787 review: typing a number or label while the waiting card is open picks from that card, not the escalation step.
+            if (handoff is not null && text is not null && await db.BotCards.AnyAsync(c => c.ConversationId == turn.ConversationId && c.NodeId == BotCopy.PendingNodeId
+                    && c.SupersededAt == null && c.ChosenAt == null, cancellationToken) && BotCardPolicy.Typed(text, BotCopy.PendingCard().Options) is { } typedOption)
+                (waitingCard, waitingOption) = (true, typedOption.Id);
+            var cancel = waitingCard && waitingOption == "cancel-request"
                 || handoff is not null && text is not null && BotCardPolicy.Normalise(text) is "cancel" or "cancel request" or "cancel my request";
             if (waitingCard || cancel) input = new BotTurnInput(BotInputKind.Text, "menu");
             // D507: the newest open card, so typed text can pick one of its options.

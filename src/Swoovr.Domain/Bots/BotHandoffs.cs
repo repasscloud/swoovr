@@ -47,6 +47,8 @@ public static class BotHandoffPolicy
     public const string ReasonFallback = "fallback", ReasonAsked = "asked";
     public const string CancelMember = "member", CancelStaff = "staff", CancelClosed = "closed", CancelDeleted = "deleted";
     public const int ReplyMax = MessagingPolicy.TextMax;
+    /// <summary>How a staff reply is attributed everywhere a member sees it (chat, notifications, push): never the bot, never a person's name.</summary>
+    public const string TeamName = "Swoovr team";
     public static readonly TimeSpan QuestionRetention = TimeSpan.FromDays(90);
 
     public static bool Open(BotHandoffStatus status) => status is BotHandoffStatus.Pending or BotHandoffStatus.Assigned;

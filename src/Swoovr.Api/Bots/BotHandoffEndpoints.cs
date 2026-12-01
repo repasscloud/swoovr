@@ -88,7 +88,8 @@ public static class BotHandoffEndpoints
 
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {
-        var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, token);
+        // PR 787 review (P1): reading a question needs the same recent sign-in as changing it (D510).
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
         if (denied is not null) return denied;
         var (db, me) = (accounts.Db!, current!.Account!.Id);
         await CancelClosedAsync(db, clock.GetUtcNow(), token);
@@ -158,12 +159,13 @@ public static class BotHandoffEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await BetaMessageAudience.SendAsync(accounts.Services, handoff.MemberAccountId, MessagingEndpoints.View(message, handoff.MemberAccountId, now), token);
-        await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(handoff.MemberAccountId, NotificationKind.Message, handoff.BotAccountId, null,
+        // PR 787 review: no actor, so the notification and push say "Swoovr team", never the bot's name.
+        await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(handoff.MemberAccountId, NotificationKind.Message, null, null,
             conversation.Id, now, token, text);
         return Results.Ok((await SummariesAsync(db, [handoff], me, token))[0]);
     }
 
-    /// <summary>Support or Admin, with a recent sign-in for changes.</summary>
+    /// <summary>Support or Admin, with a recent sign-in (to read a question or change anything).</summary>
     private static async Task<(CurrentAccount? Current, IResult? Denied)> GateAsync(ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {
         var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, token);

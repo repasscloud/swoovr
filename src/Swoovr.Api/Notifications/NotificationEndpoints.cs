@@ -271,7 +271,9 @@ public static class NotificationEndpoints
                 ||!ownPublicationIds.Contains(publicationId)||!publications.TryGetValue(publicationId,out var publication)
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
             if (n.ActorAccountId is { } actor && !allowed[actor]) continue;
-            var name = n.ActorAccountId is { } who && names.TryGetValue(who, out var known) ? known : "Someone";
+            var name = n.ActorAccountId is { } who && names.TryGetValue(who, out var known) ? known
+                // D510 (PR 787 review): a message with no sender is a Swoovr team reply in a bot chat.
+                : n.Kind == NotificationKind.Message && n.ActorAccountId is null ? BotHandoffPolicy.TeamName : "Someone";
             var nameMode = n.ModeId ?? (n.Kind == NotificationKind.Message && n.SubjectId is { } conversationId ? origins.GetValueOrDefault(conversationId) : null);
             if (n.ActorAccountId is { } named) name = ModePrivacy.DisplayName(aliases.FirstOrDefault(m => m.AccountId == named && m.ModeId == nameMode)?.DisplayName, name)!;
             var mode = n.ModeId is { } id && labels.TryGetValue(id, out var label) ? label : null;

@@ -201,6 +201,7 @@ static class BotHandoffPersistenceChecks
         var list = await Send(HttpMethod.Get, "/api/admin/bot-handoffs", "support");
         check("D510 Support sees the waiting handoff without its question", list.Status == HttpStatusCode.OK && list.Body.GetArrayLength() == 1
             && list.Body[0].GetProperty("status").GetString() == "pending" && !list.Raw.Contains("username") && list.Body[0].GetProperty("memberName").GetString() == "Fictional Member");
+        check("PR 787 a stale sign-in can't read a question", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}", "support-stale")).Status == HttpStatusCode.Forbidden);
         var read = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}", "support");
         check("D510 opening one shows its question", read.Status == HttpStatusCode.OK && read.Body.GetProperty("question").GetString() == question.Body);
         long Rev(JsonElement e) => e.TryGetProperty("handoff", out var inner) ? inner.GetProperty("revision").GetInt64() : e.GetProperty("revision").GetInt64();
@@ -221,6 +222,8 @@ static class BotHandoffPersistenceChecks
             && MessagingEndpoints.View(reply, ana.Id, now) is { Kind: "staffReply", Mine: false, Text: replyText });
         await using (var db = new SwoovrDbContext(options))
         {
+            check("PR 787 a staff reply resets the member's unanswered run", await MessagingEndpoints.UnansweredCountAsync(db, chat, ana.Id, guide.Id, 10, default) == 0);
+            check("PR 787 the reply's notification has no actor, so it reads as the Swoovr team", !await db.Notifications.AnyAsync(n => n.AccountId == ana.Id && n.Kind == NotificationKind.Message && n.ActorAccountId == guide.Id && n.CreatedAt >= reply.SentAt));
             check("D510 resolving clears the chat's waiting state", (await db.BotConversationStates.SingleAsync(s => s.ConversationId == chat)).HandoffId is null);
             check("D510 the audit names the staff member, never the reply", await db.AuditEntries.AnyAsync(a => a.Action == "bot.handoff-replied" && a.ActorAccountId == support.Id)
                 && !await db.AuditEntries.AnyAsync(a => a.Detail != null && a.Detail.Contains("Usernames")));
@@ -231,8 +234,8 @@ static class BotHandoffPersistenceChecks
         await Say(chat, ana, "Can someone check my verification status?");
         await Choose(chat, ana, "ask-team");
         await Choose(chat, ana, "share");
-        await Choose(chat, ana, "cancel-request");
-        check("D510 the member cancels a waiting question", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
+        await Say(chat, ana, "2");
+        check("D510 the member cancels a waiting question (typing 2 picks Cancel my request on the waiting card)", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
             && (await Last(chat)).Kind == MessageKind.BotCard);
 
         // An Admin takes over another's claim.

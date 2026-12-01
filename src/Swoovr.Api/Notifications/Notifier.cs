@@ -188,7 +188,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
 
         // Unread messages from one conversation collapse into one item; only the first is pushed.
         if (prepared is null && kind == NotificationKind.Message && subject is not null
-            && await db.Notifications.SingleOrDefaultAsync(n => n.AccountId == recipient && n.Kind == kind && n.SubjectId == subject && n.ReadAt == null, cancellationToken) is { } open)
+            // PR 787 review: only messages from the same sender collapse, so a Swoovr team reply (no actor) never merges into the bot's.
+            && await db.Notifications.SingleOrDefaultAsync(n => n.AccountId == recipient && n.Kind == kind && n.SubjectId == subject && n.ReadAt == null && n.ActorAccountId == actor, cancellationToken) is { } open)
         {
             (open.Count, open.UpdatedAt) = (open.Count + 1, now);
             await db.SaveChangesAsync(cancellationToken);
@@ -224,7 +225,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             }
             else
             {
-                var name = actor is { } who ? await db.MemberProfiles.Where(p => p.AccountId == who).Select(p => p.DisplayName).SingleOrDefaultAsync(cancellationToken) : null;
+                var name = actor is { } who ? await db.MemberProfiles.Where(p => p.AccountId == who).Select(p => p.DisplayName).SingleOrDefaultAsync(cancellationToken)
+                    // D510: a message with no sender is a Swoovr team reply in a bot chat, never the bot.
+                    : kind == NotificationKind.Message ? BotHandoffPolicy.TeamName : null;
                 var nameMode = mode ?? (kind == NotificationKind.Message && subject is { } conversationId
                     ? await db.Conversations.Where(c => c.Id == conversationId).Select(c => c.OriginModeId).SingleOrDefaultAsync(cancellationToken) : null);
                 if (actor is { } named && nameMode is not null)
