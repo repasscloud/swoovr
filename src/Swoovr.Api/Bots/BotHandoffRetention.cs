@@ -20,17 +20,21 @@ public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation
         await db.BotInsightDays.Where(d => d.Day < oldest).ExecuteDeleteAsync(token);
         var cutoff = now - BotHandoffPolicy.QuestionRetention;
         await using var lease = await PreservationLease.ExclusiveAsync(db, token);
+        // PR 812 review: erasing questions and removing their draft copies commit together; the sweep also runs every time, so a
+        // copy an interrupted run missed is removed on the next one.
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
         var due = db.BotHandoffs.Where(h => h.Question != null && (h.Status == BotHandoffStatus.Resolved || h.Status == BotHandoffStatus.Cancelled) && h.ClosedAt < cutoff);
-        if (!await due.AnyAsync(token)) return true;
-        var held = await evidence.TryHeldAccountsAsync(token);
-        if (held is null) return false;
-        if (await db.LegalHolds.AnyAsync(h => h.RelatedAccountIds == null || h.RetentionCaseIds == null, token)) return false;
-        foreach (var related in await db.LegalHolds.Where(h => h.Status != LegalHoldStatus.Released).Select(h => h.RelatedAccountIds!).ToListAsync(token)) held.UnionWith(related);
-        var erasing = await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId)).Select(h => h.Id).ToListAsync(token);
-        await db.BotHandoffs.Where(h => erasing.Contains(h.Id))
-            .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
-        // PR 812 review: an unrewritten draft step copied from an erased question goes too.
-        await BotDraftScrub.RemoveAsync(db, erasing, token);
+        if (await due.AnyAsync(token))
+        {
+            var held = await evidence.TryHeldAccountsAsync(token);
+            if (held is null) return false;
+            if (await db.LegalHolds.AnyAsync(h => h.RelatedAccountIds == null || h.RetentionCaseIds == null, token)) return false;
+            foreach (var related in await db.LegalHolds.Where(h => h.Status != LegalHoldStatus.Released).Select(h => h.RelatedAccountIds!).ToListAsync(token)) held.UnionWith(related);
+            await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId))
+                .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
+        }
+        await BotDraftScrub.SweepAsync(db, token);
+        await transaction.CommitAsync(token);
         return true;
     }
 }
