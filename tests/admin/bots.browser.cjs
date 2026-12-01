@@ -69,7 +69,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const chat = (await call(vic, '/api/conversations')).body.find(c => c.person.id === publicId);
     // D508: the welcome is followed by the main-menu card (the Dating starter flow), so two unread messages.
     assert.ok(chat && chat.canSend && chat.unread === 2 && chat.modeId === 'dating', 'an unread chat with the bot in Dating'); pass();
-    const thread = (await call(vic, `/api/conversations/${chat.id}/messages`)).body.items;
+    const thread = (await call(vic, `/api/conversations/${chat.id}/messages`)).body.items.reverse(); // the API pages newest first
     assert.deepEqual(thread.map(m => [m.kind, m.mine]), [['text', false], ['botCard', false]]); pass();
     assert.equal(thread[0].text, welcome); pass();
     assert.ok(thread[1].botCard && thread[1].botCard.open && thread[1].botCard.options.length === 5, 'the menu card, open, with four topics and something else'); pass();
