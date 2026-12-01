@@ -136,6 +136,10 @@ static class BotFlowChecks
         var small = new BotFlowRef(Guid.NewGuid(), reachable);
         Check("a condition follows the chat's mode", BotFlowEngine.Run(Ctx("menu", Pick("b")) with { ModeId = ConnectionModeIds.Business }, small, small).NodeId == "a"
             && BotFlowEngine.Run(Ctx("menu", Pick("b")), small, small) is { NodeId: "menu" } elsewise && elsewise.Outputs[0] is BotTextOutput { Text: "Hello from B." });
+        // PR 786 review: the welcome's menu hides handoff options unless the caller says handoff can complete.
+        var menuWithPerson = new BotFlowRef(Guid.NewGuid(), reachable with { Nodes = [.. reachable.Nodes.Select(n => n.Id == "menu" ? n with { Options = [.. n.Options!, new BotNodeOption("ask", "Ask the team", BotCardAction.HandoffOffer)] } : n)] });
+        Check("the welcome menu hides handoff by default", BotFlowEngine.Menu(menuWithPerson, null).Outputs.OfType<BotCardOutput>().Single().Options.All(o => o.Action != BotCardAction.HandoffOffer)
+            && BotFlowEngine.Menu(menuWithPerson, null, handoffAvailable: true).Outputs.OfType<BotCardOutput>().Single().Options.Any(o => o.Action == BotCardAction.HandoffOffer));
         // PR 784 review: the longest rendering validation allows (five messages and a card) plus a fixed line still fits the responder.
         var chain = new BotFlowGraph(1, "menu", "fallback", [
             Choice("menu", "Pick.", Go("go", "m1")),

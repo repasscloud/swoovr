@@ -56,8 +56,11 @@ public static class BotFlowEngine
         return Render(within, within.Graph.Fallback, outputs, env, BotOutcomes.Fallback);
     }
 
-    /// <summary>The main menu, for the welcome at accept (D508) and a chat's first step.</summary>
-    public static BotFlowStep Menu(BotFlowRef latest, string? mode, bool handoffAvailable = true) =>
+    /// <summary>
+    /// The main menu, for the welcome at accept (D508) and a chat's first step. PR 786 review: handoff options are hidden unless
+    /// the caller says handoff can complete (the same gate as the structured provider).
+    /// </summary>
+    public static BotFlowStep Menu(BotFlowRef latest, string? mode, bool handoffAvailable = false) =>
         Render(latest, latest.Graph.Entry, [], new Env(new BotTurnContext(Guid.Empty, Guid.Empty, Guid.Empty, mode, null, null, new BotTurnInput(BotInputKind.Text, null)), false, handoffAvailable), BotOutcomes.Answered);
 
     /// <summary>What a turn knows besides the flow: the chat, whether a question is with the team, and whether handoff is switched on (D510).</summary>
