@@ -53,6 +53,10 @@ const suites = Object.freeze([
   Object.freeze({ name: 'moderation-pages', path: 'tests/admin/moderation-pages.browser.cjs', owned: true }),
   Object.freeze({ name: 'founding-member', path: 'tests/admin/founding-member.browser.cjs', owned: true }),
   Object.freeze({ name: 'admin-bots', path: 'tests/admin/bots.browser.cjs', owned: true }),
+  // Issue 771 (stage 1): bot chats end to end in all four modes (welcome, menu, cards, typed text, fallback, layout).
+  Object.freeze({ name: 'bot-chat-web', path: 'tests/messaging/bot-chat-web.browser.cjs', owned: true }),
+  // Issue 771 (stage 2) for issue 768: Admin → Bot conversations, staff reply as "Swoovr team", a block cancels.
+  Object.freeze({ name: 'admin-bot-handoff', path: 'tests/admin/bot-handoff.browser.cjs', owned: true }),
   // D509 (#767): Admin conversation flow editor, preview and publishing.
   Object.freeze({ name: 'admin-bot-flows', path: 'tests/admin/bot-flows.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
