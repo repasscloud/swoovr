@@ -353,7 +353,7 @@
             hub = new MessagesHubClient(new Uri(Navigation.BaseUri + "bff/hubs/messages"));
             // A photo's state changes arrive as the same message again (#41): replace it in place.
             // PR 583 review: a meet-up card re-sent for a state change isn't a new reply; only a card new to this chat ends the wait.
-            hub.Message += m => { if (m.ConversationId == Id) _ = InvokeAsync(async () => { followNew = await AtEndAsync(); var fresh = m.Kind is not ("meetup" or "botCard") || !messages.Any(x => x.Id == m.Id); Upsert(m); if (fresh) Replied(m); if (!m.Mine) _ = ReadLiveAsync(); if (!m.Mine) await RecheckArchivedAsync(); StateHasChanged(); }); };
+            hub.Message += m => { if (m.ConversationId == Id) _ = InvokeAsync(async () => { followNew = await AtEndAsync(); var fresh = m.Kind is not ("meetup" or "botCard") || !messages.Any(x => x.Id == m.Id); Upsert(m); if (fresh) Replied(m); if (m is { Kind: "botCard", Mine: false, BotCard.Open: true } && botFocusFrom is not null) botFocusNext = true; if (!m.Mine) _ = ReadLiveAsync(); if (!m.Mine) await RecheckArchivedAsync(); StateHasChanged(); }); };
             hub.Deleted += d => { if (d.ConversationId == Id) { MarkDeleted(d.MessageId); _ = InvokeAsync(StateHasChanged); } };
             hub.Reconnected += () => _ = InvokeAsync(Closed);
             hub.Closed += c => { if (c.ConversationId == Id) _ = InvokeAsync(Closed); };
@@ -382,6 +382,9 @@
             else if (keepFrom is { } height) { keepFrom = null; await JS.InvokeVoidAsync("SwoovrChat.keep", thread, height); }
             else if (followNew) { followNew = false; await JS.InvokeVoidAsync("SwoovrChat.toEnd", thread); }
             if (focusPhoto is { } back) { focusPhoto = null; if (photoButtons.TryGetValue(back, out var button)) await button.FocusAsync(); }
+            // Issue 771: keyboard focus after a bot card choice (chat.js says when it moves).
+            if (botHold is { } held) { botHold = null; await JS.InvokeVoidAsync("SwoovrChat.holdBotCard", thread, held.ToString()); }
+            if (botFocusNext) { botFocusNext = false; var from = botFocusFrom; botFocusFrom = null; await JS.InvokeVoidAsync("SwoovrChat.focusBotCard", thread, from?.ToString()); }
             if (reveal is { } selector) { reveal = null; await JS.InvokeVoidAsync("SwoovrChat.reveal", thread, selector); }
             // Issue 714: a message's menu opened near the bottom scrolls into view inside the thread.
             if (menuFor != menuShown) { menuShown = menuFor; if (menuFor is not null) await JS.InvokeVoidAsync("SwoovrChat.revealMenu", thread); }
@@ -458,6 +461,9 @@
     // D479: Not now. Only this member's card changes; the asker isn't told.
     // D507: choosing an option on a bot's card. The card closes at once (the server's answer is authoritative); a card that was
     // already answered or replaced is closed here too, with the API's neutral words.
+    private Guid? botHold, botFocusFrom;
+    private bool botFocusNext;
+
     private async Task ChooseAsync(MessageView m, string option)
     {
         if (busy || m.BotCard is not { Open: true } card) return;
@@ -472,9 +478,13 @@
             Upsert(sent);
             followNew = true;
             (status, message) = ("sent", null);
+            // Issue 771: the chosen button is now disabled; focus holds on this card, then moves to the bot's next card (which
+            // may already be here, when the live answer beat this response).
+            (botHold, botFocusFrom) = (m.Id, m.Id);
+            botFocusNext = messages.Any(x => x.Id != m.Id && x is { Mine: false, BotCard.Open: true });
             return;
         }
-        if (result.Code == ProblemCodes.BotCardStale && index >= 0) messages[index] = m with { BotCard = card with { Open = false } };
+        if (result.Code == ProblemCodes.BotCardStale && index >= 0) { messages[index] = m with { BotCard = card with { Open = false } }; botHold = m.Id; }
         (status, message) = (result.Code ?? "failed", result.Code switch
         {
             ProblemCodes.BotCardStale => BotCardText.Stale,

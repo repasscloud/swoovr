@@ -1503,4 +1503,5 @@ body:has(.public-layout) { padding-bottom: 0; }
 .bot-card-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .bot-card-options .bot-card-option { width: auto; min-height: 40px; padding: 0 14px; font-size: .875rem; text-decoration: none; text-align: start; }
 .bot-card-options .bot-card-option:disabled { opacity: .6; }
-.bot-card-options .bot-card-option[aria-pressed="true"]:disabled { opacity: 1; }
+/* Issue 771: the chosen option keeps the primary look (not the grey disabled fill), so the choice reads clearly. */
+.bot-card-options .bot-card-option[aria-pressed="true"]:disabled { opacity: 1; background: var(--primary); border-color: var(--primary); color: var(--onPrimary); cursor: default; }
