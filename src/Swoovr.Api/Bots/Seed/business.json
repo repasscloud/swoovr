@@ -1,0 +1,483 @@
+{
+  "schema": 1,
+  "entry": "menu",
+  "fallback": "fallback",
+  "nodes": [
+    {
+      "id": "menu",
+      "kind": "choice",
+      "text": "What are you working on at the moment? Pick a topic.",
+      "options": [
+        {
+          "id": "networking",
+          "label": "Professional networking",
+          "action": "goto",
+          "target": "networking"
+        },
+        {
+          "id": "starting",
+          "label": "Starting a business",
+          "action": "goto",
+          "target": "starting"
+        },
+        {
+          "id": "collaboration",
+          "label": "Collaboration",
+          "action": "goto",
+          "target": "collaboration"
+        },
+        {
+          "id": "careers",
+          "label": "Career development",
+          "action": "goto",
+          "target": "careers"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other",
+          "aliases": [
+            "something else",
+            "other"
+          ]
+        }
+      ],
+      "topic": "menu"
+    },
+    {
+      "id": "networking",
+      "kind": "choice",
+      "text": "A strong network is built one conversation at a time. Which part?",
+      "keywords": [
+        "networking",
+        "network",
+        "connections",
+        "contacts",
+        "introduce",
+        "reach out",
+        "linkedin"
+      ],
+      "back": "menu",
+      "topic": "networking",
+      "options": [
+        {
+          "id": "first-contact",
+          "label": "Making first contact",
+          "action": "goto",
+          "target": "first-contact"
+        },
+        {
+          "id": "follow-up",
+          "label": "Following up well",
+          "action": "goto",
+          "target": "follow-up"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "first-contact",
+      "kind": "information",
+      "text": "Be clear and brief: who you are, why you're reaching out to them specifically, and a small, easy ask, like a 20-minute chat. Respect their time and their answer.",
+      "back": "networking",
+      "topic": "networking",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Business",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to professional networking",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "follow-up",
+      "kind": "information",
+      "text": "Send a short thank-you after a conversation, and mention one thing you took from it. Keep in touch by sharing something useful now and then, not only when you need something.",
+      "back": "networking",
+      "topic": "networking",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to professional networking",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "starting",
+      "kind": "choice",
+      "text": "Every business starts with an idea and a first step. Which would help?",
+      "keywords": [
+        "start a business",
+        "startup",
+        "business idea",
+        "side hustle",
+        "founder",
+        "entrepreneur",
+        "starting"
+      ],
+      "back": "menu",
+      "topic": "starting",
+      "options": [
+        {
+          "id": "validate",
+          "label": "Testing an idea",
+          "action": "goto",
+          "target": "validate"
+        },
+        {
+          "id": "first-steps",
+          "label": "Practical first steps",
+          "action": "goto",
+          "target": "first-steps"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "validate",
+      "kind": "information",
+      "text": "Talk to the people you want to serve before you build anything. Ask about the problem, not your solution, and look for people who'd pay or commit time. A small, cheap test beats a big launch. Explore in Business is a good place to find people to ask.",
+      "back": "starting",
+      "topic": "starting",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Business",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to starting a business",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "first-steps",
+      "kind": "information",
+      "text": "Check the registration, licensing and tax rules that apply where you are, keep business money separate from day one, and get qualified advice for legal or financial decisions. I can't give that advice myself.",
+      "back": "starting",
+      "topic": "starting",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to starting a business",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "collaboration",
+      "kind": "choice",
+      "text": "Working with others can multiply what you can do. Which part?",
+      "keywords": [
+        "collaborate",
+        "collaboration",
+        "co-founder",
+        "cofounder",
+        "partner up",
+        "project",
+        "team up"
+      ],
+      "back": "menu",
+      "topic": "collaboration",
+      "options": [
+        {
+          "id": "finding-collaborators",
+          "label": "Finding collaborators",
+          "action": "goto",
+          "target": "finding-collaborators"
+        },
+        {
+          "id": "working-well",
+          "label": "Setting it up well",
+          "action": "goto",
+          "target": "working-well"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "finding-collaborators",
+      "kind": "information",
+      "text": "Describe the project, the skills you're looking for and what you bring in your Business profile, then reach out to people whose experience fits.",
+      "back": "collaboration",
+      "topic": "collaboration",
+      "options": [
+        {
+          "id": "go-profile",
+          "label": "Edit your profile",
+          "action": "link",
+          "target": "profile"
+        },
+        {
+          "id": "back",
+          "label": "Back to collaboration",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "working-well",
+      "kind": "information",
+      "text": "Agree early on roles, decisions, time commitment and what happens if someone steps back, and put it in writing. Clear expectations protect the working relationship.",
+      "back": "collaboration",
+      "topic": "collaboration",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to collaboration",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "careers",
+      "kind": "choice",
+      "text": "Let's think about your next step. Which helps?",
+      "keywords": [
+        "career",
+        "job",
+        "promotion",
+        "mentor",
+        "skills",
+        "interview",
+        "resume",
+        "cv",
+        "change careers"
+      ],
+      "back": "menu",
+      "topic": "careers",
+      "options": [
+        {
+          "id": "next-step",
+          "label": "Planning your next step",
+          "action": "goto",
+          "target": "next-step"
+        },
+        {
+          "id": "mentors",
+          "label": "Finding a mentor",
+          "action": "goto",
+          "target": "mentors"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "next-step",
+      "kind": "information",
+      "text": "Write down what you want more of in your work, like skills, impact, pay or flexibility, and look for people already doing that. Ask them how they got there.",
+      "back": "careers",
+      "topic": "careers",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Business",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to career development",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "mentors",
+      "kind": "information",
+      "text": "Mentorship often starts small: one good question to someone you admire. Be specific about what you'd like help with, and show you've acted on their advice.",
+      "back": "careers",
+      "topic": "careers",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to career development",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "kind": "question",
+      "text": "Type your question in a few words and I'll check whether it's one of my topics. If it isn't, I'll tell you rather than guess.",
+      "topic": "other",
+      "options": [
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "kind": "information",
+      "text": "I can't answer that one myself. I only know a few set topics, and I'd rather not guess.",
+      "topic": "fallback",
+      "options": [
+        {
+          "id": "ask-team",
+          "label": "Ask the Swoovr team",
+          "action": "handoff-offer",
+          "aliases": [
+            "ask a person",
+            "talk to a person",
+            "human",
+            "real person",
+            "swoovr team"
+          ]
+        },
+        {
+          "id": "something-else",
+          "label": "Try another question",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "escalation",
+      "kind": "escalation",
+      "text": "I can pass your question to the Swoovr team. We'll share only that question, your display name and which bot you asked, not the rest of this chat. Someone from the team will reply here when they can; we can't promise a time.",
+      "topic": "handoff",
+      "options": [
+        {
+          "id": "share",
+          "label": "Yes, pass it on",
+          "action": "handoff-accept",
+          "aliases": [
+            "yes"
+          ]
+        },
+        {
+          "id": "decline",
+          "label": "No thanks",
+          "action": "handoff-decline",
+          "aliases": [
+            "no"
+          ]
+        }
+      ]
+    }
+  ]
+}

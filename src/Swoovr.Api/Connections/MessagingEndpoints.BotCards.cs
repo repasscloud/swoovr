@@ -73,12 +73,13 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
-        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         // The member's other sessions see the choice and the card closed (the same message id, so clients update it in place).
         // PR 784 review: only while the member can still see the card (not hidden by them in another session, nor the chat).
         if ((await Swoovr.Api.Bots.BotResponder.VisibleAsync(db, me, id, [card.MessageId], cancellationToken)).GetValueOrDefault(card.MessageId) is { } cardMessage)
             await BetaMessageAudience.SendAsync(accounts.Services, me, View(cardMessage, me, now, card: card), cancellationToken);
         await BetaMessageAudience.SendAsync(accounts.Services, me, View(message, me, now), cancellationToken);
+        // PR 784 review: the bot is nudged only after the choice went out, so its answer can't overtake it on the member's screens.
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         return Results.Created($"/api/messages/{message.Id}", View(message, me, now));
     }
 }

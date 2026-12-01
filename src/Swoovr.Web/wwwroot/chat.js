@@ -145,5 +145,19 @@
       if (item.bottom > box.bottom - gap) el.scrollTop += Math.min(item.bottom - box.bottom + gap, item.top - box.top - gap);
       else if (item.top < box.top + gap) el.scrollTop -= box.top + gap - item.top;
     },
+    // Issue 771 (D507): choosing an option disables the card's buttons, which would drop keyboard focus to the page. Focus
+    // stays on the answered card (its fieldset, named by the prompt) until the bot's next card arrives, then moves to that
+    // card's first option. Only while focus is still on the answered card or lost: never taken from somewhere the member went.
+    holdBotCard(el, id) {
+      const card = el && el.querySelector(`[data-bot-card="${id}"]`), active = document.activeElement;
+      if (card && (!active || active === document.body || card.contains(active))) card.focus({ preventScroll: true });
+    },
+    focusBotCard(el, from) {
+      const card = el && [...el.querySelectorAll('[data-bot-card][data-bot-card-open="true"]')].at(-1), active = document.activeElement;
+      const answered = from && el.querySelector(`[data-bot-card="${from}"]`);
+      if (!card || !(!active || active === document.body || (answered && answered.contains(active)))) return;
+      const option = card.querySelector('button[data-bot-option]:not([disabled]), a[data-bot-option]');
+      (option || card).focus({ preventScroll: true });
+    },
   };
 })();

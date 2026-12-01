@@ -17,4 +17,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- D508 (#766): the four starter conversation flows, seeded at start. -->
+    <EmbeddedResource Include="Bots/Seed/*.json" LogicalName="Swoovr.Api.Bots.Seed.%(Filename).json" />
+  </ItemGroup>
 </Project>

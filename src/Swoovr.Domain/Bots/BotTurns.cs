@@ -70,7 +70,9 @@ public static class BotTurnCancel
 /// </summary>
 public static class BotTurnPolicy
 {
-    public const int MaxOutputs = 4, MaxAttempts = 5, Batch = 50;
+    /// <summary>PR 784 review: room for a flow's longest rendering (<see cref="BotFlowGraph.MaxRenderedOutputs"/>) plus two fixed lines
+    /// the engine may add before it (the can't-read or menu lead line, and a handoff note).</summary>
+    public const int MaxOutputs = BotFlowGraph.MaxRenderedOutputs + 2, MaxAttempts = 5, Batch = 50;
     public static readonly TimeSpan Poll = TimeSpan.FromSeconds(5);
 
     public static TimeSpan Backoff(int attempts) => TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(3, Math.Max(0, attempts - 1))));

@@ -116,14 +116,17 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-            // PR 782 review: a choice is read against the card it was made on (already closed by the choice), never another open card.
+            // PR 782/784 review: a choice is read against the card it was made on (already closed by the choice): its version and step,
+            // its options and the chosen option exactly as offered, never another open card or wherever the chat has moved since.
+            var (pinnedVersion, pinnedNode) = (state.FlowVersionId, state.NodeId);
             if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
                 && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } chosenCard)
             {
                 open = chosenCard;
                 input = input with { Chosen = BotCardPolicy.Read(chosenCard.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+                if (chosenCard.NodeId is { } cardNode) (pinnedVersion, pinnedNode) = (chosenCard.FlowVersionId ?? state.FlowVersionId, cardNode);
             }
-            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input,
+            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options));
             var result = await providers.Current.RespondAsync(context, cancellationToken);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
@@ -233,7 +236,9 @@ public static class BotOutputs
     public static List<Message> Write(SwoovrDbContext db, Guid conversation, Guid bot, BotTurnResult result, DateTimeOffset now, DateTimeOffset latest, IEnumerable<BotCard> open)
     {
         List<Message> sent = [];
-        var superseded = false;
+        // PR 786 review: any answer moves the chat on, so every card still open is closed, card or not in this answer; a new
+        // card is then the only open one.
+        if (result.Outputs.Count > 0) foreach (var old in open) old.SupersededAt ??= now;
         foreach (var (output, index) in result.Outputs.Select((o, i) => (o, i)))
         {
             var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = bot, SentAt = BotTurnPolicy.SentAt(now, latest, index) };
@@ -241,7 +246,6 @@ public static class BotOutputs
             {
                 case BotTextOutput text: (message.Kind, message.Body) = (MessageKind.Text, text.Text); break;
                 case BotCardOutput card:
-                    if (!superseded) { foreach (var old in open) old.SupersededAt = now; superseded = true; }
                     (message.Kind, message.Body) = (MessageKind.BotCard, BotCardPolicy.Fallback(card.Prompt, card.Options));
                     // A second card in one answer supersedes the first, so only the last is ever open.
                     foreach (var earlier in db.ChangeTracker.Entries<BotCard>().Where(e => e.State == EntityState.Added && e.Entity.ConversationId == conversation))

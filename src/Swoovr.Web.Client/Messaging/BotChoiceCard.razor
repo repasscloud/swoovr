@@ -1,8 +1,9 @@
 @* D507 (Issue 765): an official bot's card of choices. A fieldset whose legend is the prompt, so a screen reader hears the
    question with its options; each option is a real button (or a link to a Swoovr screen). Only the newest card can be
    answered: an answered or replaced card keeps its options visible but disabled, with the chosen one marked. Plain text
-   only; nothing on a card is HTML. *@
-<fieldset class="bot-card" data-bot-card="@MessageId" data-bot-card-open="@(Card.Open ? "true" : "false")">
+   only; nothing on a card is HTML. Issue 771: the fieldset can hold focus (tabindex -1, never a Tab stop) so choosing an
+   option, which disables it, doesn't lose keyboard focus. *@
+<fieldset class="bot-card" tabindex="-1" data-bot-card="@MessageId" data-bot-card-open="@(Card.Open ? "true" : "false")">
     <legend class="bot-card-prompt">@Card.Prompt</legend>
     <div class="bot-card-options">
         @foreach (var option in Card.Options)
