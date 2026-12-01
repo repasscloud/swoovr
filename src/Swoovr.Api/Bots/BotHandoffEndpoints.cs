@@ -115,11 +115,12 @@ public static class BotHandoffEndpoints
         var handoff = await LockAsync(db, id, me, token);
         if (Refused(BotHandoffPolicy.CanAct(handoff, expected, me, isAdmin, needsAssignee)) is { } refused) return refused;
         if (change(handoff!, me, isAdmin, now) is { } problem) return problem;
-        if (!BotHandoffPolicy.Open(handoff!.Status)) await ClearStateAsync(db, handoff, token);
+        var closedCard = !BotHandoffPolicy.Open(handoff!.Status) ? await ClearStateAsync(db, handoff, now, token) : null;
         handoff.Revision++;
         Audit.Record(db, now, me, "account", action, "bot-handoff", handoff.Id.ToString(), handoff.CancelReason);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+        await PushClosedCardAsync(accounts.Services, db, handoff.MemberAccountId, closedCard, now, token);
         return Results.Ok((await SummariesAsync(db, [handoff], me, token))[0]);
     }
 
@@ -150,10 +151,11 @@ public static class BotHandoffEndpoints
         db.Messages.Add(message);
         conversation.LastMessageAt = message.SentAt;
         handoff.RepliedAt = now;
+        Guid? closedCard = null;
         if (request.Resolve)
         {
             (handoff.Status, handoff.ClosedAt) = (BotHandoffStatus.Resolved, now);
-            await ClearStateAsync(db, handoff, token);
+            closedCard = await ClearStateAsync(db, handoff, now, token);
         }
         handoff.Revision++;
         Audit.Record(db, now, me, "account", "bot.handoff-replied", "bot-handoff", handoff.Id.ToString(), request.Resolve ? "resolved" : null);
@@ -163,6 +165,7 @@ public static class BotHandoffEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await BetaMessageAudience.SendAsync(accounts.Services, handoff.MemberAccountId, MessagingEndpoints.View(message, handoff.MemberAccountId, now), token);
+        await PushClosedCardAsync(accounts.Services, db, handoff.MemberAccountId, closedCard, now, token);
         // PR 787 review: no actor, so the notification and push say "Swoovr team", never the bot's name.
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(handoff.MemberAccountId, NotificationKind.Message, null, null,
             conversation.Id, now, token, text);
@@ -198,11 +201,28 @@ public static class BotHandoffEndpoints
 
     private static IResult NotFound() => Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That conversation isn't available.");
 
-    /// <summary>The chat no longer points at a closed handoff, so the bot stops showing the waiting card.</summary>
-    private static async Task ClearStateAsync(SwoovrDbContext db, BotHandoff handoff, CancellationToken token)
+    /// <summary>
+    /// The chat no longer points at a closed handoff, so the bot stops showing the waiting card. PR 785 review: the waiting card
+    /// still open in the chat is closed too (superseded), so "Cancel my request" is no longer offered or accepted for a question
+    /// staff already resolved or cancelled. Returns that card's message id, for <see cref="PushClosedCardAsync"/> after the commit.
+    /// </summary>
+    private static async Task<Guid?> ClearStateAsync(SwoovrDbContext db, BotHandoff handoff, DateTimeOffset now, CancellationToken token)
     {
         var state = await db.BotConversationStates.SingleOrDefaultAsync(s => s.ConversationId == handoff.ConversationId && s.HandoffId == handoff.Id, token);
         if (state is not null) state.HandoffId = null;
+        var waiting = await db.BotCards.Where(c => c.ConversationId == handoff.ConversationId && c.NodeId == BotCopy.PendingNodeId && c.SupersededAt == null && c.ChosenAt == null)
+            .ToListAsync(token);
+        foreach (var card in waiting) card.SupersededAt = now;
+        return waiting.OrderByDescending(c => c.CreatedAt).FirstOrDefault()?.MessageId;
+    }
+
+    /// <summary>After the commit: the member's open sessions show the closed waiting card in place (same message id).</summary>
+    private static async Task PushClosedCardAsync(IServiceProvider services, SwoovrDbContext db, Guid member, Guid? cardMessage, DateTimeOffset now, CancellationToken token)
+    {
+        if (cardMessage is not { } id) return;
+        var message = await db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, token);
+        var card = await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == id, token);
+        if (message is not null && card is not null) await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now, card: card), token);
     }
 
     /// <summary>
@@ -220,7 +240,7 @@ public static class BotHandoffEndpoints
         {
             (handoff.Status, handoff.ClosedAt, handoff.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelClosed);
             handoff.Revision++;
-            await ClearStateAsync(db, handoff, token);
+            await ClearStateAsync(db, handoff, now, token); // the chat is closed or blocked: nothing to push
             Audit.Record(db, now, null, "system", "bot.handoff-cancelled", "bot-handoff", handoff.Id.ToString(), BotHandoffPolicy.CancelClosed);
         }
         if (stale.Count > 0) await db.SaveChangesAsync(token);

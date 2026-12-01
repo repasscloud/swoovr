@@ -246,6 +246,18 @@ static class BotHandoffPersistenceChecks
         var c3 = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{third.Id}/claim", "support", new BotHandoffAction(third.Revision));
         var takeover = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{third.Id}/claim", "admin", new BotHandoffAction(Rev(c3.Body)));
         check("D510 an Admin can take over a claim", takeover.Status == HttpStatusCode.OK && takeover.Body.GetProperty("mine").GetBoolean());
+        // PR 785 review: when staff close it, the waiting card closes too, so Cancel my request can't be chosen afterwards.
+        Guid waitingCard;
+        await using (var db = new SwoovrDbContext(options))
+            waitingCard = (await db.BotCards.SingleAsync(c => c.ConversationId == chat && c.NodeId == BotCopy.PendingNodeId && c.SupersededAt == null && c.ChosenAt == null)).MessageId;
+        var staffResolved = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{third.Id}/resolve", "admin", new BotHandoffAction(Rev(takeover.Body)));
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 785 resolving closes the open waiting card", staffResolved.Status == HttpStatusCode.OK
+                && BotCardPolicy.CanChoose(await db.BotCards.SingleAsync(c => c.MessageId == waitingCard), "cancel-request") == BotChoiceRefusal.Stale);
+        // Another open question, for the block below.
+        await Say(chat, ana, "Can I pause my account for two months?");
+        await Choose(chat, ana, "ask-team");
+        await Choose(chat, ana, "share");
 
         // Without a question there's nothing to share.
         var benChat = await Connect(ben);
