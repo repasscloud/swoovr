@@ -5,7 +5,10 @@
 // - the member's chat shows the reply labelled "Swoovr team" (never the bot), with the usual message notification;
 // - a second Support member can't take an item someone else claimed;
 // - a block cancels an open one.
-// Desktop and 390 px screenshots of the Admin page. The owned runner switches Bots:Handoff:Enabled on for this suite.
+// - Issue 769 (D511): an Admin's Bot insights page shows counts only for the scenario (small counts as "Fewer than 5"), no
+//   message text or member names, and Support is refused; "Draft a flow answer from this question" on a resolved question
+//   adds a [REVIEW] draft step (never published) and links to the flow editor's draft.
+// Desktop and 390 px screenshots of the Admin pages. The owned runner switches Bots:Handoff:Enabled on for this suite.
 // Every person and bot is fictional.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
@@ -24,8 +27,9 @@ const ADELAIDE = 2078025;
   };
   try {
     const root = await elevatedRootToken(browser);
-    const sup = await createStaff('bh-sup'), sup2 = await createStaff('bh-sup2');
+    const sup = await createStaff('bh-sup'), sup2 = await createStaff('bh-sup2'), adm = await createStaff('bh-adm');
     for (const staff of [sup, sup2]) assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: staff.email, role: 'support' } })).status, 201);
+    assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: adm.email, role: 'admin' } })).status, 201);
     const made = await call(root, '/api/admin/bots', { method: 'POST', body: { displayName: 'Fictional Handoff Guide', modes: ['dating'], markets: ['adelaide'], welcome: 'Hi, I am a fictional Swoovr guide.' } });
     assert.equal(made.status, 201);
     const botId = made.body.id, botPid = await sql(`SELECT public_id FROM member_profiles WHERE account_id='${botId}'`);
@@ -132,6 +136,46 @@ const ADELAIDE = 2078025;
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto(admin + '/bot-conversations?status=cancelled'); await page.locator(`tr[data-handoff="${second}"]`).waitFor(); pass();
     assert.equal(await sql(`SELECT status || ':' || cancel_reason FROM bot_handoffs WHERE id='${second}'`), 'Cancelled:closed'); pass();
+    // Issue 769 (D511): Bot insights, Admin only. Counts for this bot's scenario: two questions passed on, one resolved, two
+    // unanswered, all under 5, so each shows as "Fewer than 5". No message text and no member names anywhere on the page.
+    assert.equal(await page.locator('#sidebar-home [data-nav-bot-insights]').count(), 0, 'no Bot insights link for Support'); pass();
+    await page.goto(admin + '/bot-insights'); await page.locator('[data-insights=unavailable]').waitFor(); pass();
+    const insights = await signIn(adm);
+    await insights.goto(admin + '/'); await insights.locator('#sidebar-home [data-nav-bot-insights]').waitFor();
+    await insights.click('#sidebar-home [data-nav-bot-insights]'); await insights.locator('[data-insight-totals]').waitFor(); pass();
+    const mine = await insights.locator('tr[data-insight-row]').evaluateAll(rows => rows.filter(r => r.cells[0].textContent.trim() === 'Fictional Handoff Guide')
+      .map(r => [r.dataset.insightRow, r.cells[1].textContent.trim(), r.cells[5].textContent.trim()]));
+    for (const metric of ['fallback', 'handoff-offered', 'handoff-accepted', 'handoff-resolved'])
+      assert.ok(mine.some(([m]) => m === metric), `a ${metric} row for the bot`);
+    pass();
+    assert.ok(mine.filter(([m]) => ['fallback', 'handoff-offered', 'handoff-accepted', 'handoff-resolved'].includes(m)).every(([, mode, count]) => mode === 'Dating' && count === 'Fewer than 5'),
+      'the scenario\'s small counts show as Fewer than 5: ' + JSON.stringify(mine)); pass();
+    assert.ok(mine.every(([, , count]) => count === 'Fewer than 5' || /^[0-9,]+$/.test(count) && Number(count.replace(/,/g, '')) >= 5), 'never a count from 1 to 4'); pass();
+    const shown = await insights.textContent('main');
+    for (const secret of [question, question + ' again', reply, 'Fictional Handoff Member']) assert.ok(!shown.includes(secret), 'no message text or member name: ' + secret);
+    pass();
+    assert.ok(await insights.evaluate(() => [...document.querySelectorAll('[data-insight-totals] > div')].every(row =>
+      Math.abs(row.querySelector('dt').getBoundingClientRect().top - row.querySelector('dd').getBoundingClientRect().top) < 2)), 'each total sits beside its label'); pass();
+    assert.deepEqual(await insights.evaluate(audit), [], 'insights accessibility floor at 1440'); pass();
+    if (output) await insights.screenshot({ path: `${output}/bot-insights-1440.png`, fullPage: true });
+    await insights.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await insights.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Bot insights reflows at 390px'); pass();
+    if (output) await insights.screenshot({ path: `${output}/bot-insights-390.png` });
+    await insights.setViewportSize({ width: 1440, height: 1000 });
+
+    // Draft a flow answer from the resolved question: a [REVIEW] step in the flow's draft, nothing published, a link to the editor.
+    const published = await sql(`SELECT string_agg(id::text, ',' ORDER BY id) FROM bot_flow_versions WHERE status='Published'`);
+    await insights.goto(`${admin}/bot-conversations?status=resolved&id=${first}`); await insights.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    await submit(insights, '[data-op="handoff-draft"]');
+    assert.equal(await insights.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
+    assert.match(await insights.getAttribute('[data-handoff-draft-link]', 'href'), /^\/bots\/flows\/[0-9a-f-]{36}\/draft$/, 'the link opens the flow editor\'s draft'); pass();
+    const flowId = (await insights.getAttribute('[data-handoff-draft-link]', 'href')).split('/')[3];
+    assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft' AND graph::text LIKE '%[REVIEW]%'`), '1', 'one draft with the marked step'); pass();
+    assert.equal(await sql(`SELECT string_agg(id::text, ',' ORDER BY id) FROM bot_flow_versions WHERE status='Published'`), published, 'nothing published'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id='${first}' AND detail LIKE '%fictional%'`), '0', 'no text in the audit'); pass();
+    const once = await sql(`SELECT graph::text FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft'`);
+    await submit(insights, '[data-op="handoff-draft"]');
+    assert.equal(await sql(`SELECT graph::text FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft'`), once, 'running it twice adds one step'); pass();
     console.log(`PASS: admin bot handoff (issue 768, D510; issue 771), ${passed} checks.`);
   } finally {
     await browser.close();
