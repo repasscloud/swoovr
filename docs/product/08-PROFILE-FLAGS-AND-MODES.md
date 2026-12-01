@@ -21,8 +21,16 @@ CONFIRMED, owner 23 October 2026 (D55):
 | Photo verified | Profile photos matched to a verification photo; does not prove age | The application, after a photo check; process OPEN | Blue `#087CFA` portrait with tick | Badge drawn; check OPEN |
 | ID verified | Government ID and age checked | The application, from Didit's outcome (D126; Stripe Identity in D40 is superseded) | Teal `#00AAA0` card with tick | Built in test mode (slice P, D155); revocable by an admin (D128) |
 | Admin verified | Backend only. A Swoovr admin confirms something in person, for example an employee account or someone met in person whose age was checked (CONFIRMED, D58) | A Swoovr admin, recorded and audited in the application | **No badge.** Never shows or implies ID verified, because no identity provider checked and stored ID | CONFIRMED (Q11, 24 October 2026: internal trust review, valid until revoked, never public) |
-| Bot account | An automated Swoovr account (for example a guide) | The application; never self-declared | Silver bird `#C0C0C0` ("Swoovr guide (bot)") | Badge drawn |
+| Bot account | An automated Swoovr account (for example a guide) | The application; never self-declared | Silver bird `#C0C0C0` ("Official Swoovr Bot", D504; on the bot's profile the bird sits beside that visible text) | Badge drawn |
 | Employee account | A RePass Cloud / Swoovr employee | The application, from the staff record (staff realm invitation, D31) | Ruby bird `#E0115F` ("Swoovr staff") | CONFIRMED (D57) |
+
+Bot profiles (issue 763, D505 DEFAULT): an official bot's profile shows its photo (or the grey-bird tile when it has none), the bird
+beside the visible "Official Swoovr Bot" (D504, CONFIRMED), and only what an Admin wrote in Admin → Bots → Profile: a headline
+(up to 80 characters), a short bio (160), a description (1,000), the languages it answers in and what it can help with (closed
+lists). Plain text only. It never shows the human-only facts: no age, distance, gender, orientation, pronouns, verification,
+online status, trips, profile details or "looking for". A bot has one photo for every mode, checked like a member's photo and
+shown only once it passes; Admin uploads, replaces and removes it. Display name, modes, markets and the welcome stay where they
+were; mode-specific greetings are issue 761.
 
 Rules (DEFAULT unless marked):
 

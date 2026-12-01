@@ -140,7 +140,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     assert.deepEqual(await tileBadges('fay'), ['id', 'photo', 'founding', 'staff']); pass();
     assert.deepEqual(await tileBadges('sam'), ['staff']); pass();
     assert.deepEqual(await tileBadges('bo'), ['bot']); pass();
-    assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) [data-badge=bot]`).getAttribute('aria-label'), 'Swoovr guide (bot)'); pass();
+    assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) [data-badge=bot]`).getAttribute('aria-label'), 'Official Swoovr Bot'); pass();
     if (output) await page.screenshot({ path: output + '/explore-badges-390.png', fullPage: true });
     // Issue 664 (owner): no hover text on a card's badges; one button opens the profile page's "What badges mean" dialog,
     // Escape closes it, focus goes back to the button, and the card is not opened.

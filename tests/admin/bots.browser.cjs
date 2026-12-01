@@ -3,9 +3,13 @@
 // account page's Bot section changes them. Support and members are refused. Fictional staff and members only.
 // D494 (issue 735): a bot accepts a member's request at once and posts its Admin-set welcome as the first message of the new
 // chat; the welcome is set on create or with Edit welcome, and cleared.
+// Issue 763 (D504, D505): Admin → Bots → Profile edits a bot's details (optimistic revisions) and its one photo (screened, flagged
+// in this run, approved in photo review, replaced, removed); members then see the bot layout: the grey bird beside the visible
+// "Official Swoovr Bot", no human-only facts, and the bird tile without a photo, on the profile and the Explore card.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { admin, createStaff, createMember, memberToken, staffToken, elevatedRootToken, fillStaffOtp, matchReady, call, cli, sql, claims } = require('../auth/local-tokens.cjs');
+const { api, web, admin, createStaff, createMember, memberToken, staffToken, elevatedRootToken, fillStaffOtp, matchReady, call, cli, sql, claims } = require('../auth/local-tokens.cjs');
+const { synthetic } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 
 (async () => {
@@ -143,6 +147,145 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await page.locator(`tr[data-bot="${webId}"] [data-bot-welcome]`).getAttribute('data-bot-welcome'), 'none'); pass();
     assert.equal(await sql(`SELECT bot_welcome IS NULL FROM member_profiles WHERE account_id='${webId}'`), 't'); pass();
 
+    // ---- Issue 763 (D504, D505): Admin → Bots → Profile: details, the one photo, and what members see. ----
+    const profilePath = `/api/admin/bots/${webId}/profile`, photoPath = `/api/admin/bots/${webId}/photo`;
+    const putPhoto = async (token, bytes, path = photoPath) => {
+      const form = new FormData(); form.append('file', new Blob([bytes], { type: 'image/jpeg' }), 'fictional-bot.jpg');
+      const response = await fetch(api + path, { method: 'PUT', body: form, headers: { 'Swoovr-Version': '2026-10-28', ...(token ? { Authorization: 'Bearer ' + token } : {}) } });
+      return { status: response.status, body: await response.json().catch(() => null) };
+    };
+    const canvas = await browser.newPage();
+    const jpeg = seed => synthetic(canvas, { kind: 'gradient', seed, width: 640, height: 640, type: 'image/jpeg' });
+    assert.equal((await call(null, profilePath)).status, 401); pass();
+    assert.equal((await call(vic, profilePath)).status, 403); pass();
+    assert.equal((await call(supToken, profilePath, { method: 'PUT', body: { headline: 'Hi', expectedRevision: 0 } })).status, 403); pass();
+    assert.equal((await putPhoto(vic, await jpeg(1))).status, 403); pass();
+    assert.equal((await putPhoto(supToken, await jpeg(1))).status, 403); pass();
+    assert.equal((await call(vic, photoPath, { method: 'DELETE' })).status, 403); pass();
+    for (const [bad, code] of [[{ languages: ['xx'] }, 'unknown-language'], [{ capabilities: ['tell-jokes'] }, 'unknown-capability'],
+      [{ headline: 'h'.repeat(81) }, 'invalid-profile'], [{ shortBio: 'Two\nlines' }, 'invalid-profile'], [{ description: 'd'.repeat(1001) }, 'invalid-profile']]) {
+      const r = await call(root, profilePath, { method: 'PUT', body: { ...bad, expectedRevision: 0 } });
+      assert.deepEqual([r.status, r.body.code], [400, code], JSON.stringify(bad).slice(0, 40)); pass();
+    }
+    assert.equal(await sql(`SELECT count(*) FROM bot_profile_details WHERE account_id='${webId}'`), '0', 'refusals store nothing'); pass();
+
+    // Web: edit the details.
+    await page.goto(`${admin}/bots?profile=${webId}`);
+    const editorP = page.locator(`[data-bot-profile-form="${webId}"]`); await editorP.waitFor();
+    assert.equal(await editorP.getAttribute('data-bot-profile-revision'), '0'); pass();
+    assert.equal(await page.locator('[data-bot-photo-none]').count(), 1, 'no photo yet: the bird'); pass();
+    const headline = 'Your fictional guide to Swoovr ' + suffix;
+    await editorP.locator('input[name=headline]').fill(headline);
+    await editorP.locator('textarea[name=shortBio]').fill('I answer questions about getting started.');
+    await editorP.locator('textarea[name=description]').fill('Ask me how Explore works.\n\nI never pretend to be a person.');
+    for (const l of ['en', 'fr']) await editorP.locator(`[data-bot-language=${l}]`).check();
+    for (const c of ['profile-tips', 'safety-info']) await editorP.locator(`[data-bot-capability="${c}"]`).check();
+    await Promise.all([page.waitForLoadState('load'), editorP.locator('[data-op="bot-profile-save"]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-bot-profile-result]').getAttribute('data-bot-profile-result'), 'ok'); pass();
+    assert.equal(await page.locator(`[data-bot-profile-form="${webId}"]`).getAttribute('data-bot-profile-revision'), '1'); pass();
+    assert.equal(await sql(`SELECT headline || '|' || array_to_string(languages, ',') || '|' || array_to_string(capabilities, ',') || '|' || revision FROM bot_profile_details WHERE account_id='${webId}'`),
+      `${headline}|en,fr|profile-tips,safety-info|1`); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action='bot.profile-updated' AND target_id='${webId}' AND detail NOT LIKE '%fictional guide%'`), '1'); pass();
+    // Optimistic concurrency: a save from a stale form loses with 409 and the page shows the latest version.
+    const stale = await call(root, profilePath, { method: 'PUT', body: { headline: 'Stale', expectedRevision: 0 } });
+    assert.deepEqual([stale.status, stale.body.code], [409, 'revision-conflict']); pass();
+    const newer = await call(root, profilePath, { method: 'PUT', body: { headline: headline + '!', shortBio: 'I answer questions about getting started.',
+      description: 'Ask me how Explore works.\n\nI never pretend to be a person.', languages: ['en', 'fr'], capabilities: ['profile-tips', 'safety-info'], expectedRevision: 1 } });
+    assert.deepEqual([newer.status, newer.body.revision], [200, 2]); pass();
+    await page.locator(`[data-bot-profile-form="${webId}"] input[name=headline]`).fill('From the stale form');
+    await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="bot-profile-save"]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-bot-profile-result]').getAttribute('data-bot-profile-result'), 'revision-conflict'); pass();
+    assert.equal(await page.locator(`[data-bot-profile-form="${webId}"] input[name=headline]`).inputValue(), headline + '!', 'the latest version is shown'); pass();
+    assert.equal(await sql(`SELECT revision FROM bot_profile_details WHERE account_id='${webId}'`), '2'); pass();
+
+    // The photo: uploaded from the form, checked like a member's (here flagged, so it waits for photo review), approved, shown.
+    assert.equal((await call(supToken, '/api/admin/media/safety-ack', { method: 'POST', body: { version: '2026-11-02', confirmed: true } })).status, 200);
+    const waitForPending = async (state, ms = 45000) => {
+      for (let i = 0; i < ms / 500; i++) { const v = (await call(root, profilePath)).body; if (v.pending?.state === state) return v.pending.id; await new Promise(r => setTimeout(r, 500)); }
+      throw new Error('bot photo never reached ' + state);
+    };
+    const approve = async mediaId => assert.equal((await call(supToken, `/api/admin/media/${mediaId}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_FALSE_POSITIVE' } })).status, 200);
+    const uploadFromForm = async seed => {
+      await page.goto(`${admin}/bots?profile=${webId}`); await page.locator('[data-bot-photo-form]').waitFor();
+      await page.locator('[data-bot-photo-file]').setInputFiles({ name: `fictional-bot-${seed}.jpg`, mimeType: 'image/jpeg', buffer: await jpeg(seed) });
+      await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="bot-photo-upload"]').click()]); await page.waitForLoadState('networkidle');
+      assert.equal(await page.locator('[data-bot-profile-result]').getAttribute('data-bot-profile-result'), 'ok'); pass();
+    };
+    await uploadFromForm(11);
+    const firstPhoto = await waitForPending('in-review');
+    const memberPhoto = async () => (await call(vic, `/api/profiles/${webPublic}?mode=dating`)).body.photo?.id ?? null;
+    const webPublic = await sql(`SELECT public_id FROM member_profiles WHERE account_id='${webId}'`);
+    assert.equal(await memberPhoto(), null, 'members never see a photo before it passes'); pass();
+    await approve(firstPhoto);
+    assert.equal(await memberPhoto(), firstPhoto, 'approved: the main photo'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM media_placements WHERE account_id='${webId}' AND media_id='${firstPhoto}' AND is_main`), '4', 'main in every mode'); pass();
+    await page.goto(`${admin}/bots?profile=${webId}`); await page.locator('[data-bot-photo-preview]').waitFor();
+    assert.ok(await page.locator('[data-bot-photo-preview]').evaluate(img => img.complete && img.naturalWidth > 0), 'the preview loads through the admin media proxy'); pass();
+    if (output) await page.screenshot({ path: `${output}/bots-profile-1440.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the profile editor reflows at 390px'); pass();
+    if (output) await page.screenshot({ path: `${output}/bots-profile-390.png`, fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    // Replace: the old photo shows until the new one is approved; then exactly one is left.
+    await uploadFromForm(12);
+    const secondPhoto = await waitForPending('in-review');
+    assert.equal(await memberPhoto(), firstPhoto, 'the old photo shows while the new one is checked'); pass();
+    await approve(secondPhoto);
+    assert.equal(await memberPhoto(), secondPhoto); pass();
+    assert.equal(await sql(`SELECT count(*) FROM media_items WHERE account_id='${webId}' AND removed_at IS NULL AND status <> 'Removed'`), '1', 'one photo after replacing'); pass();
+    assert.equal(await sql(`SELECT status FROM media_items WHERE id='${firstPhoto}'`), 'Removed'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action='bot.photo-set' AND target_id='${webId}'`), '2'); pass();
+
+    // What members see: the bot layout, the bird beside the visible "Official Swoovr Bot", and none of the human-only facts.
+    const seen = (await call(vic, `/api/profiles/${webPublic}?mode=dating`)).body;
+    assert.deepEqual([seen.bot.headline, seen.bot.languages, seen.bot.capabilities], [headline + '!', ['en', 'fr'], ['profile-tips', 'safety-info']]); pass();
+    assert.deepEqual([seen.age, seen.gender, seen.pronouns, seen.distance, seen.online, seen.travel, seen.badges.map(b => b.badge)], [null, null, null, null, false, null, ['bot']]); pass();
+    assert.ok(seen.modes.every(m => m.orientation === null && m.details === null && m.sharedInterests === null), 'no human-only mode facts'); pass();
+    const memberPage = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+    await memberPage.goto(web + '/account/sign-in?intro=done');
+    await memberPage.fill('#username', viewer.email); await memberPage.fill('#password', viewer.password);
+    await Promise.all([memberPage.waitForURL(u => u.href.startsWith(web) && !u.href.includes('/realms/'), { timeout: 30000 }), memberPage.click('#kc-login')]);
+    const person = async () => { await memberPage.goto(`${web}/people/${webPublic}?mode=dating`); await memberPage.locator('[data-person=ready]').waitFor({ timeout: 20000 }); };
+    await person();
+    assert.equal(await memberPage.locator('[data-person-kind]').getAttribute('data-person-kind'), 'bot'); pass();
+    const official = memberPage.locator('[data-bot-official]');
+    assert.equal((await official.innerText()).trim(), 'Official Swoovr Bot', 'visible text'); pass();
+    assert.equal(await official.locator('svg[data-badge=bot]').getAttribute('aria-hidden'), 'true', 'the bird is decorative beside the text'); pass();
+    assert.equal(await official.locator('svg[data-badge=bot]').getAttribute('aria-label'), null, 'so it is announced once'); pass();
+    assert.ok(await official.evaluate(b => { const bird = b.querySelector('svg').getBoundingClientRect(), text = b.querySelector('[data-bot-official-text]').getBoundingClientRect();
+      return Math.abs((bird.top + bird.bottom) / 2 - (text.top + text.bottom) / 2) < 8 && text.left - bird.right >= 0 && text.left - bird.right < 16; }), 'the bird sits immediately beside the text'); pass();
+    assert.equal(await memberPage.locator('[data-open-badges]').count(), 1, 'one badge control, no duplicate badge'); pass();
+    assert.equal(await memberPage.locator('[data-person-head] .person-badges').count(), 0, 'no separate badge button'); pass();
+    assert.equal(await memberPage.locator('[data-bot-headline]').innerText(), headline + '!'); pass();
+    assert.match(await memberPage.locator('[data-bot-description]').innerText(), /Ask me how Explore works\.\n+I never pretend to be a person\./); pass();
+    assert.equal(await memberPage.locator('[data-bot-languages] dd').innerText(), 'English, French'); pass();
+    assert.deepEqual(await memberPage.locator('[data-bot-capabilities] .chip').allInnerTexts(), ['Profile tips', 'Safety information']); pass();
+    assert.equal(await memberPage.locator('[data-person-age], [data-person-distance], [data-person-online], [data-person-basics], [data-person-facts], [data-person-looking-for], [data-person-more], [data-person-updated]').count(), 0,
+      'no age, distance, online status, key facts, looking-for, detail cards or update date'); pass();
+    assert.equal(await memberPage.locator('[data-person-photo="main"]').count(), 1, 'the approved photo'); pass();
+    if (output) await memberPage.screenshot({ path: `${output}/bot-profile-photo-1440.png`, fullPage: true });
+    await official.click(); await memberPage.locator('[data-badges-held] [data-badge-row=bot]').waitFor();
+    assert.match(await memberPage.locator('[data-badges-held] [data-badge-row=bot]').innerText(), /Official Swoovr Bot/); pass();
+    await memberPage.keyboard.press('Escape');
+
+    // Remove: no photo, and members see the grey bird on the profile and the Explore card.
+    await page.goto(`${admin}/bots?profile=${webId}`); await page.locator('[data-op="bot-photo-remove"]').waitFor();
+    await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="bot-photo-remove"]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-bot-photo]').getAttribute('data-bot-photo'), 'none'); pass();
+    assert.equal(await memberPhoto(), null); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action='bot.photo-removed' AND target_id='${webId}'`), '1'); pass();
+    await person();
+    assert.equal(await memberPage.locator('[data-person-bot-tile] [data-bot-avatar] svg[data-badge=bot]').count(), 1, 'the grey-bird tile'); pass();
+    if (output) await memberPage.screenshot({ path: `${output}/bot-profile-bird-1440.png`, fullPage: true });
+    await memberPage.setViewportSize({ width: 390, height: 844 }); await person();
+    assert.ok(await memberPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the bot profile reflows at 390px'); pass();
+    if (output) await memberPage.screenshot({ path: `${output}/bot-profile-bird-390.png`, fullPage: true });
+    await memberPage.goto(`${web}/explore`); await memberPage.locator('[data-explore-state=ready]').waitFor({ timeout: 20000 });
+    assert.equal(await memberPage.locator(`.member-card:has(a[href^="/people/${webPublic}"])`).getAttribute('data-tile'), 'bot', 'the Explore card shows the bird'); pass();
+    assert.equal(await memberPage.locator(`.member-card:has(a[href^="/people/${webPublic}"]) [data-badge=bot]`).first().getAttribute('aria-label'), null); pass();
+    assert.equal(await memberPage.locator(`.member-card:has(a[href^="/people/${webPublic}"]) .mc-badges`).getAttribute('aria-label'), 'Badges: Official Swoovr Bot'); pass();
+    await memberPage.context().close(); await canvas.close();
+
     await page.goto(`${admin}/accounts/${webId}/verification`); await page.locator('[data-bot-section]').waitFor();
     assert.equal(await page.locator('[data-bot-section]').getAttribute('data-bot-section'), 'on'); pass();
     assert.equal(await page.locator('[data-bot-sign-in]').getAttribute('data-bot-sign-in'), 'no'); pass();
@@ -175,7 +318,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await supPage.locator('[data-bot-section] [data-role-note]').count(), 1); pass();
     assert.equal(await supPage.locator('[data-bot-switch], [data-op="bot-modes"]').count(), 0); pass();
     assert.equal(await supPage.locator('[data-nav-bots]').count(), 0); pass();
-    console.log(`PASS: admin bots (issue 683, D483; issue 735, D494), ${passed} checks.`);
+    console.log(`PASS: admin bots (issue 683, D483; issue 735, D494; issue 763, D504, D505), ${passed} checks.`);
   } finally {
     await browser.close();
   }

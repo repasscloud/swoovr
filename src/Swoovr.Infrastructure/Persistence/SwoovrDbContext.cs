@@ -53,6 +53,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<MarketArea> MarketAreas => Set<MarketArea>();
     public DbSet<MarketMode> MarketModes => Set<MarketMode>();
     public DbSet<BotMarket> BotMarkets => Set<BotMarket>();
+    public DbSet<BotProfileDetails> BotProfileDetails => Set<BotProfileDetails>();
     public DbSet<MarketInterest> MarketInterests => Set<MarketInterest>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<HomeCityDay> HomeCityDays => Set<HomeCityDay>();
@@ -836,6 +837,16 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             mode.HasOne<Market>().WithMany().HasForeignKey(m => m.MarketId).OnDelete(DeleteBehavior.Cascade);
             mode.HasOne<ConnectionMode>().WithMany().HasForeignKey(m => m.ModeId).OnDelete(DeleteBehavior.Restrict);
             mode.HasData(ConnectionModeIds.All.Select(id => new MarketMode { MarketId = "adelaide", ModeId = id }));
+        });
+        // Issue 763 (D505): an official bot's profile details, one row per bot account, gone with the account.
+        model.Entity<BotProfileDetails>(details =>
+        {
+            details.ToTable("bot_profile_details");
+            details.HasKey(d => d.AccountId);
+            details.Property(d => d.Headline).HasMaxLength(BotProfileDetailsPolicy.HeadlineMax);
+            details.Property(d => d.ShortBio).HasMaxLength(BotProfileDetailsPolicy.ShortBioMax);
+            details.Property(d => d.Description).HasMaxLength(BotProfileDetailsPolicy.DescriptionMax);
+            details.HasOne<Account>().WithMany().HasForeignKey(d => d.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         // `*` (every open market) has no market row, so this table has no foreign key to markets; the admin route checks ids.
         model.Entity<BotMarket>(bot =>
