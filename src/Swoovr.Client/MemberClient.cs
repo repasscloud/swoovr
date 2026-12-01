@@ -403,6 +403,10 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MessageView>> SendMessageAsync(Guid conversationId, string text, CancellationToken cancellationToken = default) =>
         SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/messages") { Content = JsonContent.Create(new NewMessage(text)) }, cancellationToken);
 
+    /// <summary>D507 (#765): choose an option on an official bot's card (the option id only; the server checks the card).</summary>
+    public Task<ApiResult<MessageView>> ChooseBotOptionAsync(Guid conversationId, Guid cardMessageId, string optionId, CancellationToken cancellationToken = default) =>
+        SendAsync<MessageView>(new HttpRequestMessage(HttpMethod.Post, $"api/conversations/{conversationId}/bot-cards/{cardMessageId}/select") { Content = JsonContent.Create(new BotChoiceRequest(optionId)) }, cancellationToken);
+
     /// <summary>Delete for both, within five minutes of sending (D143).</summary>
     /// <summary>Issue 545 (D430): the meet-up categories of a mode.</summary>
     public Task<ApiResult<List<MeetupCategoryView>>> MeetupCategoriesAsync(string? mode, CancellationToken token = default) =>

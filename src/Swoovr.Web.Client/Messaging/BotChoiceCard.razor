@@ -1,0 +1,32 @@
+@* D507 (Issue 765): an official bot's card of choices. A fieldset whose legend is the prompt, so a screen reader hears the
+   question with its options; each option is a real button (or a link to a Swoovr screen). Only the newest card can be
+   answered: an answered or replaced card keeps its options visible but disabled, with the chosen one marked. Plain text
+   only; nothing on a card is HTML. *@
+<fieldset class="bot-card" data-bot-card="@MessageId" data-bot-card-open="@(Card.Open ? "true" : "false")">
+    <legend class="bot-card-prompt">@Card.Prompt</legend>
+    <div class="bot-card-options">
+        @foreach (var option in Card.Options)
+        {
+            if (option.Action == "link")
+            {
+                if (BotCardText.Path(option.Link, Mode) is { } path)
+                {
+                    <a class="button button-secondary bot-card-option" href="@path" data-bot-option="@option.Id" data-bot-option-link="@option.Link">@option.Label</a>
+                }
+            }
+            else
+            {
+                var chosen = Card.Chosen == option.Id;
+                <button type="button" class="button @(chosen ? "" : "button-secondary") bot-card-option" disabled="@(!Card.Open || Busy)" aria-pressed="@(chosen ? "true" : "false")"
+                        @onclick="() => Choose.InvokeAsync(option.Id)" data-bot-option="@option.Id" data-bot-option-action="@option.Action">@option.Label</button>
+            }
+        }
+    </div>
+</fieldset>
+@code {
+    [Parameter, EditorRequired] public BotCardView Card { get; set; } = default!;
+    [Parameter, EditorRequired] public Guid MessageId { get; set; }
+    [Parameter] public string? Mode { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<string> Choose { get; set; }
+}

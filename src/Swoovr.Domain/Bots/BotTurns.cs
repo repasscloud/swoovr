@@ -20,6 +20,9 @@ public sealed class BotTurn
     public Guid MemberAccountId { get; set; }
     public Guid TriggerMessageId { get; set; }
     public BotInputKind InputKind { get; set; }
+    /// <summary>D507: for a card choice, the card's message and the option chosen (checked against the card when it was chosen).</summary>
+    public Guid? CardMessageId { get; set; }
+    public string? OptionId { get; set; }
     public BotTurnStatus Status { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>When the responder may next try; set forward after a failed attempt.</summary>
@@ -76,6 +79,7 @@ public static class BotTurnPolicy
     public static BotInputKind? InputFor(MessageKind kind) => kind switch
     {
         MessageKind.Text => BotInputKind.Text,
+        MessageKind.BotChoice => BotInputKind.Choice,
         MessageKind.Photo or MessageKind.Location or MessageKind.Album or MessageKind.AlbumRequest or MessageKind.Meetup => BotInputKind.Media,
         _ => null,
     };
@@ -93,19 +97,27 @@ public static class BotTurnPolicy
     /// </summary>
     public static bool Acceptable(BotTurnResult result) =>
         result.Outputs.Count is > 0 and <= MaxOutputs && BotOutcomes.All.Contains(result.Outcome)
-        && result.Outputs.All(o => o is BotTextOutput t && MessagingPolicy.CleanText(t.Text) == t.Text);
+        && result.Outputs.All(o => o switch
+        {
+            BotTextOutput t => MessagingPolicy.CleanText(t.Text) == t.Text,
+            BotCardOutput card => BotCardPolicy.Valid(card),
+            _ => false,
+        });
 }
 
 /// <summary>What the member sent: their text (cleaned), or the kind of thing a bot can't read.</summary>
-public sealed record BotTurnInput(BotInputKind Kind, string? Text);
+/// <param name="OptionId">D507: the option a member chose on a card (Kind Choice); already checked against that card.</param>
+public sealed record BotTurnInput(BotInputKind Kind, string? Text, string? OptionId = null);
 
 /// <summary>
 /// D506: everything a provider gets for one turn. Ids, the mode, the pinned flow version and step, and this input. Never an
 /// account token, a credential or the chat's history. <see cref="TurnId"/> is the correlation and idempotency key.
 /// </summary>
-public sealed record BotTurnContext(Guid TurnId, Guid BotAccountId, Guid ConversationId, string? ModeId, Guid? FlowVersionId, string? NodeId, BotTurnInput Input);
+/// <param name="OpenCard">D507: the options of the chat's newest open card, if any, so typed text can pick one.</param>
+public sealed record BotTurnContext(Guid TurnId, Guid BotAccountId, Guid ConversationId, string? ModeId, Guid? FlowVersionId, string? NodeId, BotTurnInput Input,
+    IReadOnlyList<BotCardOption>? OpenCard = null);
 
-/// <summary>One thing the bot sends. Text today; cards come with D507.</summary>
+/// <summary>One thing the bot sends: text, or a card of choices (<see cref="BotCardOutput"/>, D507).</summary>
 public abstract record BotOutput;
 public sealed record BotTextOutput(string Text) : BotOutput;
 

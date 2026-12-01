@@ -22,7 +22,19 @@ public sealed record ConversationView(Guid Id, PersonSummary Person, DateTimeOff
 /// </summary>
 public sealed record MessageView(Guid Id, Guid ConversationId, bool Mine, string Kind, string Text, DateTimeOffset SentAt, bool CanDelete, bool Deleted = false,
     PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null, SharedAlbumCard? Album = null,
-    AlbumRequestCard? AlbumRequest = null);
+    AlbumRequestCard? AlbumRequest = null, BotCardView? BotCard = null);
+
+/// <summary>
+/// D507 (#765): a "botCard" message's card. Open is true only for the member while it can still be answered (the chat's newest
+/// card, nothing chosen). Chosen names the option picked, if any. Each option's Action is one of goto, link, back, menu,
+/// handoff-offer, handoff-accept, handoff-decline, handoff-cancel, restart, end; Link is a screen key for action "link".
+/// </summary>
+public sealed record BotCardView(string Prompt, IReadOnlyList<BotCardOptionView> Options, bool Open, string? Chosen);
+
+public sealed record BotCardOptionView(string Id, string Label, string Action, string? Link = null);
+
+/// <summary>D507: the member's choice on a bot's card.</summary>
+public sealed record BotChoiceRequest(string? OptionId);
 
 /// <summary>
 /// D479 (#569): an "albumRequest" message's card. Pending is true only for the album owner while it can still be answered
