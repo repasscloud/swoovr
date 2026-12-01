@@ -108,11 +108,11 @@ Admin → Bot insights (Admin only):
 Draft a flow answer from a resolved question (Admin, recent sign-in):
 - [ ] On a **resolved** question, Admin → Bot conversations offers **Draft a flow answer from this question**.
   - It adds one Information step to the bot's flow draft, creating the draft from the published version if needed.
-  - The step's text starts with **`[REVIEW]`** and carries the question.
+  - The step's text starts with **`[REVIEW]`** and links to the question in Bot conversations. It never contains the member's words: any Admin can read drafts, while the question stays behind the handoff's access rules (PR 812 review).
   - A notice links to the draft in the flow editor (`/bots/flows/{id}/draft`).
 - [ ] Running it twice adds one step. Open or erased questions are refused. The audit holds ids only.
-- [ ] **It can't publish.** Flow validation refuses to publish while any step carries `[REVIEW]`. A person must write the answer and redact the question in the editor (#786). Nothing is learned or published automatically.
-- [ ] **Draft copies follow the question.** While a step still carries the marker, it is removed from every draft once its handoff's question is gone: erased by the 90-day retention, or the member's account deleted. The retention run sweeps drafts each time, under the flow's lock. A step an Admin has rewritten (no marker) is staff copy and stays.
+- [ ] **It can't publish.** Flow validation refuses to publish while any step carries `[REVIEW]`. A person must write a general answer in the editor (#786) and remove the marker. Nothing is learned or published automatically.
+- [ ] **Draft steps follow the question.** While a step still carries the marker, it is removed from every draft once its handoff's question is gone: erased by the 90-day retention, or the member's account deleted. The retention run sweeps drafts each time, under the flow's lock. A step an Admin has rewritten (no marker) is staff copy and stays.
 
 ## 7. Profiles and badge (#781)
 

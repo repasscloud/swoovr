@@ -170,7 +170,9 @@ const ADELAIDE = 2078025;
     assert.equal(await insights.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
     assert.match(await insights.getAttribute('[data-handoff-draft-link]', 'href'), /^\/bots\/flows\/[0-9a-f-]{36}\/draft$/, 'the link opens the flow editor\'s draft'); pass();
     const flowId = (await insights.getAttribute('[data-handoff-draft-link]', 'href')).split('/')[3];
-    assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft' AND graph::text LIKE '%[REVIEW]%'`), '1', 'one draft with the marked step'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft' AND graph::text LIKE '%[REVIEW]%' AND graph::text LIKE '%${first}%'`), '1', 'one draft with the marked step, linking to the question'); pass();
+    // PR 812 review: the member's words are never copied into the draft, which any Admin can read in the flow editor.
+    assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE graph::text LIKE '%fictional email%'`), '0', 'no question text in any flow'); pass();
     assert.equal(await sql(`SELECT string_agg(id::text, ',' ORDER BY id) FROM bot_flow_versions WHERE status='Published'`), published, 'nothing published'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id='${first}' AND detail LIKE '%fictional%'`), '0', 'no text in the audit'); pass();
     const once = await sql(`SELECT graph::text FROM bot_flow_versions WHERE flow_id='${flowId}' AND status='Draft'`);
