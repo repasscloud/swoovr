@@ -108,6 +108,9 @@ static class BotFlowChecks
         var answer = BotFlowEngine.Run(Ctx("icebreakers", Pick("first-message")), v1, v1);
         Check("an answer is the authored text with its options", CardOf(answer)!.Prompt == dating.Node("first-message")!.Text && answer.NodeId == "first-message");
         Check("back returns to the topic", BotFlowEngine.Run(Ctx("first-message", Pick("back")), v1, v2) is { NodeId: "icebreakers" } back && back.VersionId == v1.VersionId);
+        var topicBackToMenu = new BotFlowRef(v1.VersionId, dating with { Nodes = [.. dating.Nodes.Select(n => n.Id == "icebreakers" ? n with { Options = [.. n.Options!, new BotNodeOption("back", "Back", BotCardAction.Back)] } : n)] });
+        Check("a back option that returns to the main menu moves to the newest version (PR 786)", BotFlowEngine.Run(Ctx("icebreakers", Pick("back")), topicBackToMenu, v2) is { NodeId: "menu" } backed
+            && backed.VersionId == v2.VersionId);
         Check("the main menu moves to the newest version", BotFlowEngine.Run(Ctx("first-message", Pick("menu")), v1, v2) is { NodeId: "menu" } m && m.VersionId == v2.VersionId);
         var open = CardOf(topic)!.Options;
         Check("typing a number picks from the open card", BotFlowEngine.Run(Ctx("icebreakers", Text("2"), open), v1, v1).NodeId == "keep-going");
