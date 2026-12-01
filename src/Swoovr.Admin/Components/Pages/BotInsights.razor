@@ -21,13 +21,14 @@ else if (view is { } v)
 {
     <section class="ui-card" aria-labelledby="insight-totals">
         <h2 id="insight-totals">@v.From.ToString("d MMM yyyy") to @v.To.ToString("d MMM yyyy")</h2>
+        @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
         <dl class="ad-dl" data-insight-totals>
             @foreach (var (metric, count) in v.Totals)
             {
-                <div><dt>@BotInsightText.Metric(metric)</dt><dd data-insight-total="@metric">@BotInsightText.Count(count)</dd></div>
+                <div><dt>@BotInsightText.Metric(metric)</dt><dd data-insight-total="@metric">@BotInsightText.Count(count)</dd><dd></dd></div>
             }
-            <div><dt>Waiting for the team now</dt><dd data-insight-waiting="@v.Waiting">@v.Waiting</dd></div>
-            <div><dt>Claimed now</dt><dd>@v.Claimed</dd></div>
+            <div><dt>Waiting for the team now</dt><dd data-insight-waiting="@v.Waiting">@v.Waiting</dd><dd></dd></div>
+            <div><dt>Claimed now</dt><dd>@v.Claimed</dd><dd></dd></div>
         </dl>
     </section>
     @if (v.Truncated) { <p class="ui-help" data-insights-truncated>Showing the first rows only; the totals above cover the whole period. Choose a shorter period to see every row.</p> }
