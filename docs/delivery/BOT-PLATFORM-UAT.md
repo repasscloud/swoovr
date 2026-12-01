@@ -1,6 +1,6 @@
 # Bot platform UAT checklist (epic #762, issue #771)
 
-Status: stage 1, 1 December 2026. It covers what has landed in the bot stack so far: #763 profiles (PR #781), #764 responder (PR #780), #765 cards (PR #782) and #766 flows, seed and welcome menu (PR #784). Handoff (#768) and insights (#769) have placeholder sections; fill them in when those PRs land.
+Status: stage 2, 1 December 2026. It covers what has landed in the bot stack so far: #763 profiles (PR #781), #764 responder (PR #780), #765 cards (PR #782), #766 flows, seed and welcome menu (PR #784), and #768 handoff (PR #787). Insights (#769) has a placeholder section; fill it in when that PR lands.
 
 Decisions: D494 (accept and welcome), D503 (deterministic only, never "AI"), D504 (badge label), D506 (responder), D507 (cards), D508 (flows and welcome menu), D510 (handoff switch) and D511 (insights). Questions: Q214 (handoff privacy and retention, which gates production handoff), Q215 and Q216. Architecture: [docs/architecture/BOTS.md](../architecture/BOTS.md).
 
@@ -12,10 +12,15 @@ UAT only, under the existing release rules. **No PROD deploy is part of this wor
 |---|---|---|
 | Unit and persistence checks | `SWOOVR_TEST_DATABASE=… ./scripts/check.sh` | Flow graph and seeds, structured provider journeys, card policy, turn ordering and retry, welcome and menu once, stale and forged choices |
 | `bot-chat-web` browser suite | `SWOOVR_OWNED_SUITES=bot-chat-web node tests/auth/run-owned.cjs` | The rest of this checklist's automated part, in all four modes (see below) |
+| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels |
 | `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create, welcome, modes and markets, RBAC |
 | Human chat regression | `SWOOVR_OWNED_SUITES=chats-web,unanswered-limit …` | Ordinary member chats are unchanged |
 
-The owned runner never sets `Bots:Handoff:Enabled`, so `bot-chat-web` runs with handoff **off**. It asserts that the fallback card offers only "Try another question" and "Main menu".
+The owned runner switches `Bots:Handoff:Enabled` on for `bot-chat-web` and `admin-bot-handoff`, as locally and in UAT. `SWOOVR_OWNED_BOT_HANDOFF=0` runs `bot-chat-web` with it off. The suite asserts per configuration:
+- **on:** the fallback card offers **Ask the Swoovr team**, **Try another question** and **Main menu**, and Dating walks the handoff;
+- **off:** it offers only the last two.
+
+`admin-bot-handoff` needs handoff on.
 
 ## 1. All four modes, end to end
 
@@ -54,12 +59,35 @@ Repeat for Dating, Friends, Activities and Business. Use a fictional adult membe
 - [ ] An ambiguous question (one that matches two topics equally) gets the fallback, never a guess.
 - [ ] "Try another question" shows the "Type your question…" prompt. A keyword typed next opens that topic.
 
-## 5. Handoff (#768): placeholder
+## 5. Handoff (#768, D510)
 
-To be filled when #768 lands. It will cover consent wording, what is shared (the question, display name and bot only), Support's queue and reply, staff attribution (never shown as the bot), cancelling and retention.
+**Switch.** `Bots:Handoff:Enabled` is **on** locally and in UAT (D321: `compose.local.yaml`, `deploy/vultr-uat/compose.yaml`), and **off** in production. With it off, no handoff option appears anywhere. The flows' escalation step says the team isn't available here yet and points to Me → Support.
 
-- [ ] `Bots:Handoff:Enabled` is **on** in UAT (D321: localhost matches UAT) and **off** in production.
-- [ ] **Manual gate:** production handoff stays off until the owner answers **Q214**.
+Member side (any mode; `bot-chat-web` automates it in Dating):
+- [ ] Type a question the bot can't answer. The fallback card offers **Ask the Swoovr team**.
+- [ ] Choose it. The offer says exactly what is shared: "only that question, your display name and which bot you asked, not the rest of this chat". It also says no reply time is promised. The options are **Yes, pass it on** and **No thanks**.
+- [ ] **No thanks**: "No problem, nothing has been shared." and the menu. No handoff exists for the chat.
+- [ ] Ask again, then **Yes, pass it on**: you get the confirmation and a waiting card (**Main menu** / **Cancel my request**). Exactly one handoff exists, holding that one question.
+- [ ] While it waits, topics and the menu still work. More unknown text gets the waiting card again, never a second offer, and isn't added to the handoff.
+- [ ] **Cancel my request** (or typing "cancel") cancels it: "Your request is cancelled…" and the menu.
+- [ ] Choosing **Ask the Swoovr team** with no question typed yet makes the bot ask you to type one first.
+
+Staff side, Admin → Bot conversations (Support and Admin):
+- [ ] Sign in with OTP. **Bot conversations** is in the navigation. The Open tab lists the item with the member, bot, mode, status and time, but **never the question**.
+- [ ] Opening an item shows the question as plain text. The read is recorded in the sensitive-access log (`bot-handoff`) and sits behind the MFA content gate.
+- [ ] **Claim**, then **Send reply** with **Resolve after sending**. The item becomes Resolved and takes no more replies.
+- [ ] The member's chat shows the reply labelled **"Swoovr team"** (also the screen-reader name). It is never shown as the bot, and the staff member's name is never shown. The member gets the usual message notification and unread count.
+- [ ] A second Support member can't claim or reply to an item someone else claimed. An Admin can take it over.
+- [ ] Two staff acting on an old copy get "Someone else changed this" (409 `bot-handoff-changed`). Actions need a recent sign-in.
+- [ ] A block, a closed chat or a deleted account cancels an open item ("The chat closed"). Staff never reply into a closed chat.
+- [ ] The audit log holds ids and the staff member only, never the question or the reply text.
+- [ ] Items whose member or bot is a conflict-of-interest subject for the staff member are left out of their queue.
+- [ ] Admin → Bot conversations reflows at 390 px with no sideways scroll.
+
+Data handling:
+- [ ] **Retention:** the question is erased **90 days after the handoff closes** (Q214 option A until Q214 is answered; `BotHandoffRetention` in `RetentionJobs`). Questions from held accounts are kept, and the job fails closed when hold status can't be read. The row keeps ids and times for counts (#769).
+- [ ] Account deletion removes the member's (or bot's) handoffs. The data export includes `botQuestions` (mode, question, status and times, never who answered).
+- [ ] **Manual gate:** production handoff stays off until the owner answers **Q214** (#775: Privacy Notice wording and retention).
 
 ## 6. Insights (#769): placeholder
 
@@ -84,20 +112,21 @@ To be confirmed when PR #781 merges.
 
 ## 9. Migrations and rollback
 
-The migrations apply in this order: `BotProfileDetails` (PR #781, from main), then `BotTurns` → `BotCards` → `BotFlows` (the stack). Before any rollback, take a database backup ([BACKUP-RESTORE.md](BACKUP-RESTORE.md)). Then stop the API, or set `Bots:Responder:Worker=false`, so no turns are answered mid-rollback.
+The migrations apply in this order: `BotProfileDetails` (PR #781, from main), then `BotTurns` → `BotCards` → `BotFlows` → `BotHandoffs` (the stack). Before any rollback, take a database backup ([BACKUP-RESTORE.md](BACKUP-RESTORE.md)). Then stop the API, or set `Bots:Responder:Worker=false`, so no turns are answered mid-rollback.
 
 Roll back in reverse order. Each step means: deploy the previous release's images, then run that migration's `Down` with `dotnet ef database update <previous migration>`, or apply a script generated with `dotnet ef migrations script <this> <previous>`.
 
-1. **BotFlows** (down to `BotCards`). Drops `bot_flows`, `bot_flow_versions` and `bot_flow_assignments`. Admin-authored flows are lost unless exported first: copy the rows (`COPY bot_flow_versions TO …`). The starter flows are re-seeded from the API's embedded JSON when it starts again. `bot_conversation_states.flow_version_id` and `node_id` then point at nothing. The engine treats a missing pinned version as no step, so the next turn answers from the latest published flow.
-2. **BotCards** (down to `BotTurns`). Drops `bot_cards` and the `card_message_id` and `option_id` columns of `bot_turns`. Bot card and choice messages stay in `messages` with the kinds `BotCard` and `BotChoice`. Their body is already the readable text version. Before running an older release that doesn't know those kinds, convert them: `UPDATE messages SET kind = 'Text' WHERE kind IN ('BotCard', 'BotChoice');`.
-3. **BotTurns** (down to `ProfileLayoutPrefs`, or to `BotProfileDetails` if #781 merged first). Drops `bot_turns` and `bot_conversation_states`. Pending turns are lost, so bots stop answering. Accept and welcome (D494) keep working.
-4. **BotProfileDetails** (PR #781). Run its `Down` (see that PR for exactly what it drops). Bot profile details added since then are lost, so export them first if they're needed.
+1. **BotHandoffs** (down to `BotFlows`). Drops `bot_handoffs` and the `handoff_id` and `pending_question_message_id` columns of `bot_conversation_states`. Open questions are lost, so export open handoffs first if staff still need to answer them. Staff replies already sent stay in `messages` with the kind `StaffReply`. Before running a release older than #768, convert them so they read as text: `UPDATE messages SET kind = 'Text' WHERE kind = 'StaffReply';`. Without the label, they then appear to come from the bot. Set `Bots:Handoff:Enabled=false` before rolling back.
+2. **BotFlows** (down to `BotCards`). Drops `bot_flows`, `bot_flow_versions` and `bot_flow_assignments`. Admin-authored flows are lost unless exported first: copy the rows (`COPY bot_flow_versions TO …`). The starter flows are re-seeded from the API's embedded JSON when it starts again. `bot_conversation_states.flow_version_id` and `node_id` then point at nothing. The engine treats a missing pinned version as no step, so the next turn answers from the latest published flow.
+3. **BotCards** (down to `BotTurns`). Drops `bot_cards` and the `card_message_id` and `option_id` columns of `bot_turns`. Bot card and choice messages stay in `messages` with the kinds `BotCard` and `BotChoice`. Their body is already the readable text version. Before running an older release that doesn't know those kinds, convert them: `UPDATE messages SET kind = 'Text' WHERE kind IN ('BotCard', 'BotChoice');`.
+4. **BotTurns** (down to `ProfileLayoutPrefs`, or to `BotProfileDetails` if #781 merged first). Drops `bot_turns` and `bot_conversation_states`. Pending turns are lost, so bots stop answering. Accept and welcome (D494) keep working.
+5. **BotProfileDetails** (PR #781). Run its `Down` (see that PR for exactly what it drops). Bot profile details added since then are lost, so export them first if they're needed.
 
 Validate each rollback on a scratch copy of the UAT database first. Record the commands and their output in the delivery report.
 
 ## 10. Manual approval gates
 
 - [ ] **No PROD deploy.** This epic deploys to UAT only, under the existing release rules. Production needs the owner's explicit approval.
-- [ ] **Production handoff is gated on Q214.** `Bots:Handoff:Enabled` stays off in production until Q214 is answered and approved.
+- [ ] **Production handoff is gated on Q214** (#775). `Bots:Handoff:Enabled` stays off in production until Q214 is answered and approved, including the Privacy Notice wording and the 90-day retention.
 - [ ] No generative AI and no external AI provider (D503). #770 stays design-only until the owner approves a provider.
 - [ ] The owner signs off this checklist on UAT before production is discussed.
