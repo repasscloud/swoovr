@@ -136,6 +136,18 @@ static class BotFlowChecks
         var small = new BotFlowRef(Guid.NewGuid(), reachable);
         Check("a condition follows the chat's mode", BotFlowEngine.Run(Ctx("menu", Pick("b")) with { ModeId = ConnectionModeIds.Business }, small, small).NodeId == "a"
             && BotFlowEngine.Run(Ctx("menu", Pick("b")), small, small) is { NodeId: "menu" } elsewise && elsewise.Outputs[0] is BotTextOutput { Text: "Hello from B." });
+        // PR 784 review: the longest rendering validation allows (five messages and a card) plus a fixed line still fits the responder.
+        var chain = new BotFlowGraph(1, "menu", "fallback", [
+            Choice("menu", "Pick.", Go("go", "m1")),
+            new("m1", BotNodeKind.Message, "One.", Next: "m2"), new("m2", BotNodeKind.Message, "Two.", Next: "m3"), new("m3", BotNodeKind.Message, "Three.", Next: "m4"),
+            new("m4", BotNodeKind.Message, "Four.", Next: "m5"), new("m5", BotNodeKind.Message, "Five.", Next: "menu"),
+            new("fallback", BotNodeKind.Information, "Can't help.", [menuOption]),
+        ]);
+        Check("five messages and a card are within the limits", chain.Validate().Count == 0);
+        var longest = new BotFlowRef(Guid.NewGuid(), chain);
+        var rendered = BotFlowEngine.Run(Ctx("menu", Pick("go")), longest, longest);
+        Check("the longest rendering is a sendable answer", rendered.Outputs.Count == BotFlowGraph.MaxRenderedOutputs && BotTurnPolicy.Acceptable(new BotTurnResult(rendered.Outputs, rendered.Outcome)));
+        Check("a fixed line before it still fits", BotTurnPolicy.Acceptable(new BotTurnResult([new BotTextOutput(BotCopy.CantRead), .. rendered.Outputs, new BotTextOutput(BotCopy.HandoffUnavailable)], BotOutcomes.Answered)));
         foreach (var (mode, json) in seeds)
             Check($"{mode}: every answer the engine gives is a card a bot may send", BotTurnPolicy.Acceptable(new BotTurnResult(
                 BotFlowEngine.Menu(new BotFlowRef(Guid.NewGuid(), BotFlowGraph.Parse(json)!), mode).Outputs, BotOutcomes.Answered)));

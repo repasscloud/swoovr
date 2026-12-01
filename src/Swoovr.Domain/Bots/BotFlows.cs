@@ -81,6 +81,8 @@ public sealed record BotNode(string Id, BotNodeKind Kind, string Text, IReadOnly
 public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IReadOnlyList<BotNode> Nodes)
 {
     public const int CurrentSchema = 1, MaxNodes = 200, MaxAutoSteps = 5, TextMax = 1500, KeywordMax = 40, MaxKeywords = 20;
+    /// <summary>PR 784 review: the most messages one step and the steps that follow it by themselves may send in one turn.</summary>
+    public const int MaxRenderedOutputs = 6;
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -188,7 +190,20 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
         // Steps that move on by themselves must reach a waiting step within MaxAutoSteps (this also refuses auto loops).
         foreach (var node in Nodes.Where(n => n.Kind is BotNodeKind.Message or BotNodeKind.Condition))
             if (AutoDepth(node.Id, 0) > MaxAutoSteps) errors.Add($"node '{node.Id}': moves on by itself more than {MaxAutoSteps} times (or loops)");
+            else if (Emitted(node.Id) > MaxRenderedOutputs) errors.Add($"node '{node.Id}': sends more than {MaxRenderedOutputs} messages in one turn");
         return errors;
+    }
+
+    /// <summary>How many messages a step sends with the steps that follow it by themselves (call only on graphs without auto loops).</summary>
+    private int Emitted(string id)
+    {
+        var node = Node(id)!;
+        return node.Kind switch
+        {
+            BotNodeKind.Message => 1 + Emitted(node.Next!),
+            BotNodeKind.Condition => (node.Branches ?? []).Select(b => b.Next).Append(node.Else!).Max(Emitted),
+            _ => 1,
+        };
     }
 
     private int AutoDepth(string id, int depth)

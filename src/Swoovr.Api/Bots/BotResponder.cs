@@ -116,7 +116,13 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input,
+            // PR 784 review: a choice is read against the card it was made on (its version and step), not wherever the chat has
+            // moved since, so a typed message queued before it can't change what the member picked.
+            var (pinnedVersion, pinnedNode) = (state.FlowVersionId, state.NodeId);
+            if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
+                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { NodeId: { } cardNode } card)
+                (pinnedVersion, pinnedNode) = (card.FlowVersionId ?? state.FlowVersionId, cardNode);
+            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options));
             var result = await providers.Current.RespondAsync(context, cancellationToken);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();

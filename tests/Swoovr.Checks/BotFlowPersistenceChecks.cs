@@ -203,9 +203,34 @@ static class BotFlowPersistenceChecks
         check("D508 an existing chat gets the lead line and the menu, without replaying the welcome", oldThread.Count == 4 && oldThread.Count(m => m.Body == welcome) == 1
             && oldThread[2].Body == BotCopy.MenuLead && oldThread[3].Kind == MessageKind.BotCard);
 
-        // A question the flow doesn't know gets the fallback, with the person option (handoff on here).
+        // A question the flow doesn't know gets the fallback. PR 784 review: the person option stays hidden until handoff can complete (#768).
         await Say(old, ben, guide, "What's the capital of Peru?");
         var fallback = await NewestCard(old);
-        check("D508 unknown text gets the fallback offering a person", fallback is { NodeId: "fallback" } && BotCardPolicy.Read(fallback.Options).Any(o => o.Action == BotCardAction.HandoffOffer));
+        check("D508 unknown text gets the fallback", fallback is { NodeId: "fallback" }
+            && BotCardPolicy.Read(fallback.Options).Any(o => o.Action == BotCardAction.HandoffOffer) == StructuredFlowProvider.HandoffConnected);
+
+        // PR 784 review: a choice is read against the card it was made on, even when typed text queued before it moved the chat.
+        await Say(old, ben, guide, "menu");
+        var menuCard = await NewestCard(old);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var latest = await db.Messages.Where(m => m.ConversationId == old).MaxAsync(m => m.SentAt);
+            var typed = new Message { Id = Guid.NewGuid(), ConversationId = old, SenderAccountId = ben, Kind = MessageKind.Text, Body = "profile", SentAt = latest.AddMilliseconds(1) };
+            var picked = new Message { Id = Guid.NewGuid(), ConversationId = old, SenderAccountId = ben, Kind = MessageKind.BotChoice, Body = "Icebreakers", SentAt = latest.AddMilliseconds(2) };
+            var card = await db.BotCards.SingleAsync(c => c.MessageId == menuCard!.MessageId);
+            (card.ChosenOptionId, card.ChosenAt) = ("icebreakers", picked.SentAt);
+            db.Messages.AddRange(typed, picked);
+            await BotTurns.EnqueueAsync(db, typed, ben, guide, typed.SentAt, default);
+            await BotTurns.EnqueueAsync(db, picked, ben, guide, picked.SentAt, default, card, "icebreakers");
+            await db.SaveChangesAsync();
+        }
+        await using (var answering = new SwoovrDbContext(options))
+            await new BotResponder(answering, services, new BotProviderRouter([new StructuredFlowProvider(answering, config)], config), TimeProvider.System, NullLogger<BotResponder>.Instance)
+                .AnswerAsync(old, default);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var lastTwo = await db.BotCards.Where(c => c.ConversationId == old).OrderByDescending(c => c.CreatedAt).Take(2).Select(c => c.NodeId).ToListAsync();
+            check("PR 784 a queued choice follows the card it was made on", lastTwo is ["icebreakers", "profile"]);
+        }
     }
 }

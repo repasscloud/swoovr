@@ -67,10 +67,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.deepEqual([asked.status, asked.body.status, asked.body.direction], [201, 'accepted', 'sent']); pass();
     assert.equal((await call(vic, '/api/connections')).body.items.filter(r => r.person.id === publicId && r.status === 'accepted').length, 1); pass();
     const chat = (await call(vic, '/api/conversations')).body.find(c => c.person.id === publicId);
-    assert.ok(chat && chat.canSend && chat.unread === 1 && chat.modeId === 'dating', 'an unread chat with the bot in Dating'); pass();
+    // D508: the welcome is followed by the main-menu card (the Dating starter flow), so two unread messages.
+    assert.ok(chat && chat.canSend && chat.unread === 2 && chat.modeId === 'dating', 'an unread chat with the bot in Dating'); pass();
     const thread = (await call(vic, `/api/conversations/${chat.id}/messages`)).body.items;
-    assert.deepEqual(thread.map(m => [m.kind, m.mine, m.text]), [['text', false, welcome]]); pass();
-    assert.equal(await sql(`SELECT count(*) FROM messages WHERE conversation_id='${chat.id}' AND sender_account_id='${id}'`), '1'); pass();
+    assert.deepEqual(thread.map(m => [m.kind, m.mine]), [['text', false], ['botCard', false]]); pass();
+    assert.equal(thread[0].text, welcome); pass();
+    assert.ok(thread[1].botCard && thread[1].botCard.open && thread[1].botCard.options.length === 5, 'the menu card, open, with four topics and something else'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM messages WHERE conversation_id='${chat.id}' AND sender_account_id='${id}'`), '2'); pass();
     assert.equal(await sql(`SELECT string_agg(kind, ',' ORDER BY kind) FROM notifications WHERE account_id='${vicId}' AND actor_account_id='${id}'`), 'Connection,Message'); pass();
     assert.equal(await sql(`SELECT count(*) FROM notifications WHERE account_id='${id}'`), '0', 'the bot is never told'); pass();
     const reply = await call(vic, `/api/conversations/${chat.id}/messages`, { method: 'POST', body: { text: 'Hello, fictional guide.' } });

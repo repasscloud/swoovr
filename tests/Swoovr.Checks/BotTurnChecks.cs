@@ -29,7 +29,7 @@ static class BotTurnChecks
         BotTurnResult Result(string outcome, params string[] texts) => new(texts.Select(t => (BotOutput)new BotTextOutput(t)).ToList(), outcome);
         Check("a clean answer may be written", BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered, "Hello")));
         Check("no output is refused", !BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered)));
-        Check("too many outputs are refused", !BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered, "a", "b", "c", "d", "e")));
+        Check("too many outputs are refused", !BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered, Enumerable.Range(0, BotTurnPolicy.MaxOutputs + 1).Select(i => "Line " + i).ToArray())));
         Check("an unknown outcome is refused", !BotTurnPolicy.Acceptable(Result("booked-a-table", "Done")));
         Check("text over 2,000 characters is refused", !BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered, new string('a', 2001))));
         Check("control characters are refused", !BotTurnPolicy.Acceptable(Result(BotOutcomes.Answered, "bell\a")));

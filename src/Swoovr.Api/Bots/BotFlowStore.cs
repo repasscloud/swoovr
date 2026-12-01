@@ -50,9 +50,15 @@ public sealed class StructuredFlowProvider(SwoovrDbContext db, IConfiguration co
         var latest = await BotFlowStore.CurrentAsync(db, context.BotAccountId, context.ModeId, cancellationToken);
         if (latest is null) return await new BotStructuredProvider().RespondAsync(context, cancellationToken);
         var pinned = await BotFlowStore.VersionAsync(db, context.FlowVersionId, cancellationToken);
-        var step = BotFlowEngine.Run(context, pinned, latest, handoffPending: false, HandoffEnabled(configuration));
+        var step = BotFlowEngine.Run(context, pinned, latest, handoffPending: false, HandoffEnabled(configuration) && HandoffConnected);
         return new BotTurnResult(step.Outputs, step.Outcome, step.VersionId, step.NodeId);
     }
+
+    /// <summary>
+    /// PR 784 review: the person option is offered only once handoff can complete (#768 connects it). Until then it stays hidden
+    /// whatever the configuration says, so "Yes, pass it on" can never be chosen and silently fail.
+    /// </summary>
+    public const bool HandoffConnected = false;
 
     /// <summary>D510: on locally and in UAT (D321), off in production until Q214 is answered.</summary>
     public static bool HandoffEnabled(IConfiguration configuration) => configuration.GetValue("Bots:Handoff:Enabled", false);
