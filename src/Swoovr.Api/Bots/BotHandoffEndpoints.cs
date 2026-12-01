@@ -107,7 +107,11 @@ public static class BotHandoffEndpoints
         var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
         var isAdmin = current.Allows(AccountRole.Admin);
         await CancelClosedAsync(db, now, token);
+        var conversationId = await db.BotHandoffs.AsNoTracking().Where(h => h.Id == id).Select(h => (Guid?)h.ConversationId).SingleOrDefaultAsync(token);
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        // PR 785 review: the conversation row first, as ReplyAsync and the bot responder take it, so a staff change and a member's
+        // cancellation (answered under that lock) are serialized and neither overwrites the other.
+        if (conversationId is { } chat) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {chat} FOR UPDATE", token);
         var handoff = await LockAsync(db, id, me, token);
         if (Refused(BotHandoffPolicy.CanAct(handoff, expected, me, isAdmin, needsAssignee)) is { } refused) return refused;
         if (change(handoff!, me, isAdmin, now) is { } problem) return problem;
