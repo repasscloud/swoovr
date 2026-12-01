@@ -240,6 +240,9 @@ static class BotFlowEditorPersistenceChecks
         check("D509 a replaced draft's save, publish and discard are revision conflicts", new[] { oldSave, oldPublish, oldDiscard }
             .All(r => r.Status == HttpStatusCode.Conflict && Code(r.Body) == BotFlowCodes.RevisionConflict));
         var replacementId = Id(replacement.Body);
+        // PR 786 review: a discard from a page that saw an older revision of the same draft is a conflict, and the draft survives.
+        var staleDiscard = await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft?draftId={replacementId}&expectedRevision={Revision(replacement.Body) + 7}", "admin");
+        check("PR 786 a stale discard is a revision conflict and keeps the draft", staleDiscard.Status == HttpStatusCode.Conflict && Code(staleDiscard.Body) == BotFlowCodes.RevisionConflict);
         await using (var db = new SwoovrDbContext(options))
             check("D509 the replacement draft is untouched", await db.BotFlowVersions.SingleAsync(v => v.Id == replacementId) is { Status: BotFlowStatus.Draft, Revision: 0 } kept
                 && kept.Graph == (await db.BotFlowVersions.SingleAsync(v => v.Id == v1.Id)).Graph);

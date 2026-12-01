@@ -246,7 +246,7 @@ else if (flow is not null)
     private async Task DiscardAsync()
     {
         var onlyDraft = flow?.Versions.Count == 1;
-        var result = await Admin.DiscardBotFlowDraftAsync(Id, DraftId());
+        var result = await Admin.DiscardBotFlowDraftAsync(Id, DraftId(), Expected());
         if (result.Ok) { Navigation.NavigateTo(onlyDraft ? "/bots/flows?discarded=1" : $"/bots/flows/{Id}?discarded=1"); return; }
         Refusal(result.Status, result.Code);
     }

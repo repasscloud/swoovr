@@ -200,15 +200,19 @@ public static class BotFlowEndpoints
             return Results.Ok(View(draft));
         });
 
-        // draftId (optional) names the draft the Admin saw, so a stale page can't discard a newer draft.
-        admin.MapDelete("/bot-flows/{id:guid}/draft", async (Guid id, Guid? draftId, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        // draftId and expectedRevision (optional) name the draft and the revision the Admin saw, so a stale page can't discard a newer
+        // draft or another Admin's unseen changes (PR 786 review).
+        admin.MapDelete("/bot-flows/{id:guid}/draft", async (Guid id, Guid? draftId, long? expectedRevision, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
             var (current, denied) = await ChangeAsync(user, accounts, clock, token);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             var draft = await db.BotFlowVersions.AsNoTracking().Where(v => v.FlowId == id && v.Status == BotFlowStatus.Draft).Select(v => new { v.Id, v.Number }).SingleOrDefaultAsync(token);
             if (draft is not null && draftId is { } expected && draft.Id != expected) return RevisionConflict();
-            if (draft is null || await db.BotFlowVersions.Where(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft).ExecuteDeleteAsync(token) != 1) return NoDraft();
+            if (draft is null) return NoDraft();
+            if (await db.BotFlowVersions.Where(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft && (expectedRevision == null || v.Revision == expectedRevision))
+                    .ExecuteDeleteAsync(token) != 1)
+                return await db.BotFlowVersions.AnyAsync(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft, token) ? RevisionConflict() : NoDraft();
             // A flow that never published anything is removed with its only draft.
             var empty = !await db.BotFlowVersions.AnyAsync(v => v.FlowId == id, token);
             if (empty) await db.BotFlows.Where(f => f.Id == id && !db.BotFlowAssignments.Any(a => a.FlowId == id)).ExecuteDeleteAsync(token);

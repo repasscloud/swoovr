@@ -548,8 +548,8 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<BotFlowPreviewView>(HttpMethod.Post, versionId is { } v ? $"api/admin/bot-flows/{id}/versions/{v}/preview" : $"api/admin/bot-flows/{id}/draft/preview", request, cancellationToken);
     public Task<ApiResult<BotFlowVersionView>> PublishBotFlowDraftAsync(Guid id, Guid draftId, long expectedRevision, CancellationToken cancellationToken = default) =>
         SendAsync<BotFlowVersionView>(HttpMethod.Post, $"api/admin/bot-flows/{id}/draft/publish", new BotFlowPublishRequest(draftId, expectedRevision), cancellationToken);
-    public Task<ApiResult<bool>> DiscardBotFlowDraftAsync(Guid id, Guid draftId, CancellationToken cancellationToken = default) =>
-        ActionAsync(HttpMethod.Delete, $"api/admin/bot-flows/{id}/draft?draftId={draftId}", null, cancellationToken);
+    public Task<ApiResult<bool>> DiscardBotFlowDraftAsync(Guid id, Guid draftId, long? expectedRevision = null, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Delete, $"api/admin/bot-flows/{id}/draft?draftId={draftId}" + (expectedRevision is { } r ? $"&expectedRevision={r}" : ""), null, cancellationToken);
     public Task<ApiResult<BotFlowSlotView>> AssignBotFlowAsync(Guid botId, string mode, Guid? flowId, CancellationToken cancellationToken = default) =>
         SendAsync<BotFlowSlotView>(HttpMethod.Put, $"api/admin/accounts/{botId}/bot-flow-assignments", new BotFlowAssignmentRequest(mode, flowId), cancellationToken);
 
