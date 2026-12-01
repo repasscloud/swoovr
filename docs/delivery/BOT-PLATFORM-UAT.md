@@ -63,6 +63,8 @@ Repeat for Dating, Friends, Activities and Business. Use a fictional adult membe
 
 **Switch.** `Bots:Handoff:Enabled` is **on** locally and in UAT (D321: `compose.local.yaml`, `deploy/vultr-uat/compose.yaml`), and **off** in production. With it off, no handoff option appears anywhere. The flows' escalation step says the team isn't available here yet and points to Me → Support.
 
+**Clients.** The member web shows a staff reply (`staffReply`) as **Swoovr team**, in the bubble and as its screen-reader name. The MAUI apps are out of scope: they are being removed (Q211). The Flutter app must give `staffReply` the same "Swoovr team" attribution and never show it as the bot (PR 785 review).
+
 Member side (any mode; `bot-chat-web` automates it in Dating):
 - [ ] Type a question the bot can't answer. The fallback card offers **Ask the Swoovr team**.
 - [ ] Choose it. The offer says exactly what is shared: "only that question, your display name and which bot you asked, not the rest of this chat". It also says no reply time is promised. The options are **Yes, pass it on** and **No thanks**.
