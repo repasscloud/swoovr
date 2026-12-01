@@ -116,6 +116,13 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+            // PR 782 review: a choice is read against the card it was made on (already closed by the choice), never another open card.
+            if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
+                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } chosenCard)
+            {
+                open = chosenCard;
+                input = input with { Chosen = BotCardPolicy.Read(chosenCard.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+            }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input,
                 open is null ? null : BotCardPolicy.Read(open.Options));
             var result = await providers.Current.RespondAsync(context, cancellationToken);

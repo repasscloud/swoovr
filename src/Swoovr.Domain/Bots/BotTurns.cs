@@ -107,7 +107,8 @@ public static class BotTurnPolicy
 
 /// <summary>What the member sent: their text (cleaned), or the kind of thing a bot can't read.</summary>
 /// <param name="OptionId">D507: the option a member chose on a card (Kind Choice); already checked against that card.</param>
-public sealed record BotTurnInput(BotInputKind Kind, string? Text, string? OptionId = null);
+/// <param name="Chosen">PR 782 review: that option exactly as the card offered it (label, action, target), from the card the member used.</param>
+public sealed record BotTurnInput(BotInputKind Kind, string? Text, string? OptionId = null, BotCardOption? Chosen = null);
 
 /// <summary>
 /// D506: everything a provider gets for one turn. Ids, the mode, the pinned flow version and step, and this input. Never an

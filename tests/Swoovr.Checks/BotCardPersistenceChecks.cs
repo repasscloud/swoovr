@@ -187,6 +187,8 @@ static class BotCardPersistenceChecks
 
         await Answer(chat);
         check("D507 the provider gets the choice", provider.Seen[^1].Input is { Kind: BotInputKind.Choice, OptionId: "icebreakers" });
+        check("PR 782 the provider gets the option as the chosen card offered it, and that card's options", provider.Seen[^1].Input.Chosen is { Id: "icebreakers", Action: BotCardAction.Goto, Target: "icebreakers" }
+            && provider.Seen[^1].OpenCard is { Count: 3 } offered && offered.Any(o => o.Id == "icebreakers"));
         var cards = await Cards(chat);
         check("D507 the new card replaces the old one", cards.Count == 2 && cards[1] is { SupersededAt: null, ChosenAt: null });
         check("D507 a replaced card can't be chosen", (await Choose("ana", chat, first.MessageId, "menu")).Status == HttpStatusCode.Conflict);
