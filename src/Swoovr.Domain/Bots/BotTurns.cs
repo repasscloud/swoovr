@@ -131,8 +131,11 @@ public sealed record BotTextOutput(string Text) : BotOutput;
 
 /// <summary>A provider's answer: what to send, where the conversation now stands, and the outcome (<see cref="BotOutcomes"/>).</summary>
 /// <param name="HandoffCancelled">D510: the member cancelled their waiting question; the responder closes it.</param>
+/// <param name="Topic">D511: the topic the answer reached, for counts.</param>
+/// <param name="Event">D511: a handoff event this turn caused (<see cref="BotMetrics"/>), for counts.</param>
+/// <param name="Unanswered">PR 787 review: the member's text matched nothing (even when the fallback step offers a person).</param>
 public sealed record BotTurnResult(IReadOnlyList<BotOutput> Outputs, string Outcome, Guid? FlowVersionId = null, string? NodeId = null, bool HandoffCancelled = false,
-    bool Unanswered = false);
+    string? Topic = null, string? Event = null, bool Unanswered = false);
 
 /// <summary>
 /// D506: the one contract every way of answering sits behind. Phase one has only "structured" (authored, deterministic text;

@@ -81,6 +81,19 @@ public sealed record BotNode(string Id, BotNodeKind Kind, string Text, IReadOnly
 public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IReadOnlyList<BotNode> Nodes)
 {
     public const int CurrentSchema = 1, MaxNodes = 200, MaxAutoSteps = 5, TextMax = 1500, KeywordMax = 40, MaxKeywords = 20;
+    /// <summary>D511: marks a step drafted from a member's question; a flow can't be published while any step still carries it.</summary>
+    public const string ReviewMarker = "[REVIEW]";
+    /// <summary>PR 812 review: a step's topic is an insight key (bot_insight_days.topic), at most 64 characters.</summary>
+    public const int TopicMax = 64;
+
+    /// <summary>
+    /// The text of a step drafted from a resolved handoff: the marker, what to do, and where to read the question. PR 812 review:
+    /// never the member's words. A draft is readable by any Admin in the flow editor, so the question stays in Bot conversations,
+    /// behind the handoff's own access rules (conflict exclusion, recent sign-in, sensitive-access log, MFA).
+    /// </summary>
+    public static string ReviewDraft(Guid handoffId) =>
+        ReviewMarker + $" Write a general answer here, with nothing personal in it, then remove this marker. The question is in Admin → Bot conversations → Resolved (/bot-conversations?status=resolved&id={handoffId}).";
+
     /// <summary>PR 784 review: the most messages one step and the steps that follow it by themselves may send in one turn.</summary>
     public const int MaxRenderedOutputs = 6;
 
@@ -130,6 +143,9 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
         {
             var at = $"node '{node.Id}'";
             if (node.Kind == BotNodeKind.Delegate) errors.Add($"{at}: delegation to another provider is not available");
+            if (node.Topic is { Length: > TopicMax }) errors.Add($"{at}: topic longer than {TopicMax} characters");
+            if (node.Text.Contains(ReviewMarker, StringComparison.Ordinal) || (node.Options ?? []).Any(o => o.Label.Contains(ReviewMarker, StringComparison.Ordinal)))
+                errors.Add($"{at}: still marked {ReviewMarker}; write the answer and redact the question first");
             if (node.Kind != BotNodeKind.Condition && (MessagingPolicy.CleanText(node.Text) != node.Text || node.Text.Length > TextMax)) errors.Add($"{at}: text must be 1–{TextMax} clean characters");
             var options = node.Options ?? [];
             switch (node.Kind)

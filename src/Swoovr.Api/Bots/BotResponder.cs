@@ -153,6 +153,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             (state.FlowVersionId, state.NodeId, state.UpdatedAt) = (result.FlowVersionId, result.NodeId, now);
             state.Revision++;
             (turn.Status, turn.CompletedAt, turn.Outcome, turn.FailureCode) = (BotTurnStatus.Done, now, result.Outcome, null);
+            // D511: this turn's counts, in the same transaction, so they are kept exactly once.
+            await BotInsightsRecorder.TurnAsync(db, now, turn.BotAccountId, state.ModeId, result, cancellationToken);
             turn.Attempts++;
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);

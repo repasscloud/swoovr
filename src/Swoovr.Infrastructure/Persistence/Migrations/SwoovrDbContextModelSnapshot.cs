@@ -1629,6 +1629,51 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("bot_handoffs");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BotInsightDay", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<Guid>("BotAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bot_account_id");
+
+                    b.Property<string>("ModeId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<Guid>("FlowVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flow_version_id");
+
+                    b.Property<string>("Topic")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("topic");
+
+                    b.Property<string>("Metric")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("metric");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("count");
+
+                    b.HasKey("Day", "BotAccountId", "ModeId", "FlowVersionId", "Topic", "Metric")
+                        .HasName("pk_bot_insight_days");
+
+                    b.HasIndex("BotAccountId")
+                        .HasDatabaseName("ix_bot_insight_days_bot_account_id");
+
+                    b.ToTable("bot_insight_days", t =>
+                        {
+                            t.HasCheckConstraint("ck_bot_insight_days_count", "count > 0");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -10986,6 +11031,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bot_handoffs_accounts_member_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotInsightDay", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("BotAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_insight_days_accounts_bot_account_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>

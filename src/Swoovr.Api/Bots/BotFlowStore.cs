@@ -51,7 +51,8 @@ public sealed class StructuredFlowProvider(SwoovrDbContext db, IConfiguration co
         if (latest is null) return await new BotStructuredProvider().RespondAsync(context, cancellationToken);
         var pinned = await BotFlowStore.VersionAsync(db, context.FlowVersionId, cancellationToken);
         var step = BotFlowEngine.Run(context, pinned, latest, context.HandoffPending, HandoffEnabled(configuration) && HandoffConnected);
-        return new BotTurnResult(step.Outputs, step.Outcome, step.VersionId, step.NodeId, step.HandoffCancelled, step.Unanswered);
+        return new BotTurnResult(step.Outputs, step.Outcome, step.VersionId, step.NodeId, step.HandoffCancelled, step.Topic,
+            step.HandoffDeclined ? BotMetrics.HandoffDeclined : null, step.Unanswered);
     }
 
     /// <summary>

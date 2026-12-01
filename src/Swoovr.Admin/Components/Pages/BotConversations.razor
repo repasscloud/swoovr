@@ -9,7 +9,7 @@
     <h1>Bot conversations</h1>
     <p>@BotHandoffText.Explainer</p>
 </header>
-@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (draftFlow is { } flow) { <a class="notice-link" href="/bots/flows/@flow/draft" data-handoff-draft-link>Open the draft</a> }@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
 <nav class="ui-tabs" aria-label="Bot conversations">
     @foreach (var (key, label) in Tabs)
     {
@@ -67,6 +67,15 @@ else
             <blockquote class="handoff-question" data-handoff-question>@d.Question</blockquote>
         }
         <p class="ui-help">@BotHandoffText.Safety <a href="/accounts/@h.MemberId">Open the member's account</a></p>
+        @if (h.Status == "resolved" && !d.QuestionErased)
+        {
+            @* D511 (Issue 769): Admins can start a draft answer from a resolved question; it is marked for review and can't be
+               published until a person writes the answer and redacts the question. *@
+            <form method="post" @formname="handoff-draft" @onsubmit="DraftAsync" class="ui-form staff-form-actions">
+                <AntiforgeryToken />
+                <button type="submit" class="ui-button-ghost" data-op="handoff-draft">Draft a flow answer from this question</button>
+            </form>
+        }
         @if (h.Status is "pending" or "assigned")
         {
             <form method="post" @formname="handoff-action" @onsubmit="ActAsync" class="ui-form staff-form-actions">
@@ -103,6 +112,8 @@ else
     private BotHandoffDetail? detail;
     private string? message, loadError, resultCode;
     private bool reauth, replied;
+    // D511: the flow whose draft got the new step (the editor, Issue 767, opens it at /bots/flows/{id}/draft).
+    private Guid? draftFlow;
 
     // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -137,6 +148,15 @@ else
         var result = await Admin.BotHandoffReplyAsync(id, Field("reply"), Revision, Field("resolve") == "yes");
         replied = result.Ok;
         Done(result.Ok, result.Status, result.Code, Field("resolve") == "yes" ? "Reply sent and resolved." : "Reply sent.");
+        await LoadAsync();
+    }
+
+    private async Task DraftAsync()
+    {
+        if (Id is not { } id) return;
+        var result = await Admin.BotDraftImprovementAsync(id);
+        Done(result.Ok, result.Status, result.Code, result.Ok ? $"Draft step “{result.Value!.NodeId}” added to the flow's draft, marked [REVIEW]. It can't be published until the marker is gone." : "");
+        draftFlow = result.Ok ? result.Value!.FlowId : null;
         await LoadAsync();
     }
 

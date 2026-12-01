@@ -6,7 +6,7 @@ public sealed record BotFlowRef(Guid VersionId, BotFlowGraph Graph);
 /// <summary>What one turn did: the bot's outputs, where the chat now stands, the outcome (<see cref="BotOutcomes"/>) and the topic
 /// reached (a step's Topic, for insights, D511).</summary>
 public sealed record BotFlowStep(IReadOnlyList<BotOutput> Outputs, Guid VersionId, string? NodeId, string Outcome, string? Topic, bool HandoffRequested = false,
-    bool HandoffCancelled = false, bool Unanswered = false);
+    bool HandoffCancelled = false, bool HandoffDeclined = false, bool Unanswered = false);
 
 /// <summary>
 /// D508 (#766): runs one turn of a structured conversation. Pure and deterministic: the same flow, step and input always give the
@@ -98,7 +98,7 @@ public static class BotFlowEngine
                 return new BotFlowStep(outputs, flow.VersionId, node.Id, BotOutcomes.HandoffRequested, node.Topic, HandoffRequested: true);
             case BotCardAction.HandoffDecline:
                 outputs.Add(new BotTextOutput(BotCopy.HandoffDeclined));
-                return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
+                return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered) with { HandoffDeclined = true };
             case BotCardAction.HandoffCancel:
                 outputs.Add(new BotTextOutput(BotCopy.HandoffCancelled));
                 return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered) with { HandoffCancelled = true };

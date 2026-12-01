@@ -32,7 +32,7 @@ public static class BotHandoffSteps
             }
             state.HandoffId = null;
             if (!result.HandoffCancelled) outputs.Insert(0, new BotTextOutput(BotCopy.HandoffCancelled));
-            return result with { Outputs = outputs };
+            return result with { Outputs = outputs, Event = handoff is not null ? BotMetrics.HandoffCancelled : null };
         }
         if (result.Outcome == BotOutcomes.HandoffRequested)
         {
@@ -52,12 +52,12 @@ public static class BotHandoffSteps
             (state.HandoffId, state.PendingQuestionMessageId) = (created.Id, null);
             // The member's consent is the action; ids and the mode only, never the question.
             Audit.Record(db, now, turn.MemberAccountId, "account", "bot.handoff-created", "bot-handoff", created.Id.ToString(), state.ModeId);
-            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }] };
+            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Event = BotMetrics.HandoffAccepted };
         }
         // PR 785 review: while a question waits, the bot never offers (or declines) a handoff again, for any input (text, a photo,
         // a place): the member gets the waiting card, with its real cancel, rather than a "nothing has been shared" that isn't true.
         if (handoff is not null && (result.Outcome == BotOutcomes.HandoffOffered || result.Outputs.Any(o => o is BotTextOutput { Text: BotCopy.HandoffDeclined })))
-            return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Outcome = BotOutcomes.Answered, NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };
+            return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Outcome = BotOutcomes.Answered, NodeId = state.NodeId, FlowVersionId = state.FlowVersionId, Event = null };
         if (handoff is not null && result.Outcome == BotOutcomes.Fallback && turn.InputKind == BotInputKind.Text)
             return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };
         // PR 787 review: also when the fallback step is an escalation (the outcome is then the offer, but the question went unanswered).

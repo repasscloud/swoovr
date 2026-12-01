@@ -182,6 +182,11 @@ public sealed partial class AdminClient(HttpClient transport)
     /// <summary>claim, release, resolve or cancel, at the revision the caller saw.</summary>
     public Task<ApiResult<BotHandoffSummary>> BotHandoffActionAsync(Guid id, string action, long expectedRevision, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/{action}", new BotHandoffAction(expectedRevision), cancellationToken);
+    // D511 (#769): Admin → Bots → Insights, and a draft step from a resolved handoff. Admin only.
+    public Task<ApiResult<BotInsightsView>> BotInsightsAsync(int days, CancellationToken cancellationToken = default) =>
+        SendAsync<BotInsightsView>(HttpMethod.Get, $"api/admin/bot-insights?days={days}", null, cancellationToken);
+    public Task<ApiResult<BotDraftImprovementView>> BotDraftImprovementAsync(Guid handoffId, CancellationToken cancellationToken = default) =>
+        SendAsync<BotDraftImprovementView>(HttpMethod.Post, $"api/admin/bot-handoffs/{handoffId}/draft-improvement", null, cancellationToken);
     public Task<ApiResult<BotHandoffSummary>> BotHandoffReplyAsync(Guid id, string text, long expectedRevision, bool resolve, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/reply", new BotHandoffReply(text, expectedRevision, resolve), cancellationToken);
     // Issue 763 (D505): a bot's profile details and its one photo (Admin → Bots → Profile).
