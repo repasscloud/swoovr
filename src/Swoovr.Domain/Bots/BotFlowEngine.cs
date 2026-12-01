@@ -63,6 +63,10 @@ public static class BotFlowEngine
     public static BotFlowStep Menu(BotFlowRef latest, string? mode, bool handoffAvailable = false) =>
         Render(latest, latest.Graph.Entry, [], new Env(new BotTurnContext(Guid.Empty, Guid.Empty, Guid.Empty, mode, null, null, new BotTurnInput(BotInputKind.Text, null)), false, handoffAvailable), BotOutcomes.Answered);
 
+    /// <summary>D509 (#767): a step as a chat would show it (and any steps that follow by themselves), for the Admin preview.</summary>
+    public static BotFlowStep Show(BotFlowRef flow, string nodeId, string? mode, bool handoffAvailable = true) =>
+        Render(flow, nodeId, [], new Env(new BotTurnContext(Guid.Empty, Guid.Empty, Guid.Empty, mode, null, null, new BotTurnInput(BotInputKind.Text, null)), false, handoffAvailable), BotOutcomes.Answered);
+
     /// <summary>What a turn knows besides the flow: the chat, whether a question is with the team, and whether handoff is switched on (D510).</summary>
     private sealed record Env(BotTurnContext Context, bool HandoffPending, bool HandoffAvailable);
 
