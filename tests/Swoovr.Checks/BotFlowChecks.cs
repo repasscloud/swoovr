@@ -124,6 +124,10 @@ static class BotFlowChecks
         var offer = BotFlowEngine.Run(Ctx("fallback", Pick("ask-team")), v1, v1);
         Check("asking for a person offers the handoff and says what is shared", offer.NodeId == "escalation" && offer.Outcome == BotOutcomes.HandoffOffered
             && CardOf(offer)!.Prompt.Contains("only that question"));
+        var consentCard = CardOf(offer)!.Options;
+        Check("PR 787 a question mentioning yes is not consent", BotFlowEngine.Run(Ctx("escalation", Text("What happens if I say yes?"), consentCard), v1, v1) is { HandoffRequested: false });
+        Check("PR 787 an explicit yes is consent", BotFlowEngine.Run(Ctx("escalation", Text("Yes"), consentCard), v1, v1) is { HandoffRequested: true }
+            && BotFlowEngine.Run(Ctx("escalation", Text("1"), consentCard), v1, v1) is { HandoffRequested: true });
         Check("accepting requests the handoff", BotFlowEngine.Run(Ctx("escalation", Pick("share")), v1, v1) is { HandoffRequested: true, Outcome: BotOutcomes.HandoffRequested });
         Check("declining shares nothing and shows the menu", BotFlowEngine.Run(Ctx("escalation", Pick("decline")), v1, v1)
             is { HandoffRequested: false, NodeId: "menu" } declined && declined.Outputs[0] is BotTextOutput { Text: BotCopy.HandoffDeclined });

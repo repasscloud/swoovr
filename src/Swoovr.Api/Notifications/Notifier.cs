@@ -162,7 +162,12 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         var settings = await SettingsAsync(db, recipient, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).Select(m => m.ModeId).ToListAsync(cancellationToken);
         var modeMuted = mode is not null && muted.Contains(mode);
-        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && actor is { } sender && muted.Count > 0)
+        // PR 787 review: a Swoovr team reply has no actor; its mute check uses the chat's other participant (the bot).
+        var muteSender = actor ?? (kind == NotificationKind.Message && subject is { } chat && muted.Count > 0
+            ? await db.Conversations.Where(c => c.Id == chat && (c.PairLow == recipient || c.PairHigh == recipient))
+                .Select(c => (Guid?)(c.PairLow == recipient ? c.PairHigh : c.PairLow)).SingleOrDefaultAsync(cancellationToken)
+            : null);
+        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && muteSender is { } sender && muted.Count > 0)
         {
             // A conversation is shared across modes (D143): muted only when every mode connecting the pair is muted.
             var (low, high) = ConnectionRequest.Pair(recipient, sender);
