@@ -232,5 +232,21 @@ static class BotFlowPersistenceChecks
             var lastTwo = await db.BotCards.Where(c => c.ConversationId == old).OrderByDescending(c => c.CreatedAt).Take(2).Select(c => c.NodeId).ToListAsync();
             check("PR 784 a queued choice follows the card it was made on", lastTwo is ["icebreakers", "profile"]);
         }
+
+        // PR 785 review: a bot under a NoMessages restriction (its account still Active) doesn't answer; the turn is cancelled.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Sanctions.Add(new Sanction { Id = Guid.NewGuid(), AccountId = guide, Kind = SanctionKind.Restriction, NoMessages = true, Reason = "Fictional restriction", StartsAt = now.AddMinutes(-1),
+                CreatedBy = ana, CreatedByRole = AccountRole.Admin });
+            await db.SaveChangesAsync();
+        }
+        var beforeRestricted = (await Thread(ben, guide)).Count;
+        await Say(old, ben, guide, "menu");
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var last = await db.BotTurns.Where(t => t.ConversationId == old).OrderByDescending(t => t.CreatedAt).FirstAsync();
+            check("PR 785 a restricted bot's pending turn is cancelled, not answered", last.Status == BotTurnStatus.Cancelled && last.Outcome == BotTurnCancel.Unavailable
+                && (await Thread(ben, guide)).Count == beforeRestricted + 1);
+        }
     }
 }
