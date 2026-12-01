@@ -113,17 +113,23 @@ public static class BotProfileEndpoints
         var pipeline = accounts.Services.GetRequiredService<MediaPipeline>();
         if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
         if (upload.Length > MediaPolicy.MaxUploadBytes) return Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Photos can be up to 10 MB.");
-        var (now, actor) = (clock.GetUtcNow(), current!.Account!.Id);
-        foreach (var waiting in await Library(db, id).Where(i => i.Status == MediaStatus.Pending || i.Status == MediaStatus.Uncertain).ToListAsync(token))
-            await pipeline.RemoveAsync(waiting, actor, now, token);
+        var actor = current!.Account!.Id;
+        // PR 781 review: under the account and media leases, so overlapping uploads are serialised with each other and with
+        // screening, and an earlier upload still being checked is withdrawn only once the new one has been accepted (a refused
+        // upload leaves it alone). The pipeline's removal takes the same media lease again on this session (re-entrant).
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, id, token);
         if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == id && a.Status == AccountStatus.Active, token)) return NotABot();
         await using var media = await AccountLifecycleLease.AcquireMediaAsync(db, id, token);
+        var now = clock.GetUtcNow();
         var approved = await Library(db, id).Where(i => i.Status == MediaStatus.Passed).OrderByDescending(i => i.CreatedAt).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(token);
-        var (item, error) = await pipeline.UploadAsync(id, upload, approved, now, token);
+        var (item, error) = await pipeline.UploadAsync(id, upload, approved, now, token, deferScreening: true);
         if (error != MediaUploadError.None) return MediaEndpoints.UploadProblem(error);
+        foreach (var waiting in await Library(db, id).Where(i => i.Id != item!.Id && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Uncertain)).ToListAsync(token))
+            await pipeline.RemoveAsync(waiting, actor, now, token);
         Audit.Record(db, now, actor, "account", "bot.photo-set", "account", id.ToString(), item!.Id.ToString());
         await db.SaveChangesAsync(token);
+        // Screening starts only after the older upload is withdrawn, so the new photo can never be retired by it.
+        pipeline.ScheduleScreening(item.Id);
         db.ChangeTracker.Clear();
         return Results.Accepted($"/api/admin/bots/{id}/profile", await ViewAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), bot.Account, bot.Profile, now, token));
     }

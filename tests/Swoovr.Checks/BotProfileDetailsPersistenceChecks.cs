@@ -232,6 +232,18 @@ static class BotProfileDetailsPersistenceChecks
         mains = await Mains();
         check("bot photo: a flagged photo waits for review and the approved one still shows", view.Body.GetProperty("pending").GetProperty("state").GetString() == "in-review"
             && view.Body.GetProperty("photo").GetProperty("id").GetGuid() == kept[0].Id && mains[(bot.Id, ConnectionModeIds.Friends)].Id == kept[0].Id);
+        // PR 781 review: a refused replacement leaves the upload waiting for review alone.
+        var waitingId = view.Body.GetProperty("pending").GetProperty("id").GetGuid();
+        check("bot photo: a refused replacement keeps the photo waiting for review",
+            (await Send(HttpMethod.Put, Photo(bot.Id), "admin", content: Upload("not a photo"u8.ToArray()))).Status is HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType
+            && (await Kept()).Any(i => i.Id == waitingId && i.Status == MediaStatus.Uncertain)
+            && (await Send(HttpMethod.Get, Profile(bot.Id), "admin")).Body.GetProperty("pending").GetProperty("id").GetGuid() == waitingId);
+        // Two overlapping uploads are serialised: exactly one stays waiting.
+        var racing = await Task.WhenAll(Send(HttpMethod.Put, Photo(bot.Id), "admin", content: Upload(MediaChecks.SyntheticJpeg(480, 360))),
+            Send(HttpMethod.Put, Photo(bot.Id), "admin", content: Upload(MediaChecks.SyntheticJpeg(500, 380))));
+        var waitingNow = (await Kept()).Where(i => i.Status is MediaStatus.Pending or MediaStatus.Uncertain).ToList();
+        check("bot photo: overlapping uploads leave exactly one waiting", racing.All(r => r.Status == HttpStatusCode.Accepted) && waitingNow.Count == 1
+            && waitingNow[0].Id != waitingId);
 
         // Remove: no photo and nothing waiting; members see the bird.
         var removed = await Send(HttpMethod.Delete, Photo(bot.Id), "admin");
@@ -239,7 +251,7 @@ static class BotProfileDetailsPersistenceChecks
             && removed.Body.GetProperty("pending").ValueKind == JsonValueKind.Null && (await Kept()).Count == 0 && (await Mains()).Count == 0);
         await using (var db = new SwoovrDbContext(options))
         {
-            check("bot photo: changes are audited by the Admin with ids only", await db.AuditEntries.CountAsync(a => a.Action == "bot.photo-set" && a.ActorAccountId == staffAdmin.Id && a.TargetId == bot.Id.ToString()) == 4
+            check("bot photo: changes are audited by the Admin with ids only", await db.AuditEntries.CountAsync(a => a.Action == "bot.photo-set" && a.ActorAccountId == staffAdmin.Id && a.TargetId == bot.Id.ToString()) == 6
                 && await db.AuditEntries.AnyAsync(a => a.Action == "bot.photo-removed" && a.ActorAccountId == staffAdmin.Id && a.TargetId == bot.Id.ToString()));
             check("bot photo: no bot photo is ever in an album or a chat", !await db.MediaItems.AnyAsync(i => i.AccountId == bot.Id && (i.AlbumId != null || i.Purpose != null)));
         }

@@ -63,7 +63,8 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     let fayProfile = await call(tokens.vic, `/api/profiles/${pid.fay}`);
     assert.deepEqual(fayProfile.body.badges.map(b => [b.badge, b.checkedAt?.slice(0, 10) ?? null]),
       [['founder', null], ['photoVerified', '2026-10-17'], ['idVerified', '2026-10-18']]); pass();
-    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'accent', 'age', 'badges', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'sectionOrder', 'travel']); pass(); // D410 online, D436 lastUpdated, D448 favourite, D460 travel, D500 accent and sectionOrder. D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
+    assert.equal(fayProfile.body.bot, null, 'a person has no bot block'); pass();
+    assert.deepEqual(Object.keys(fayProfile.body).sort(), ['about', 'accent', 'age', 'badges', 'bot', 'displayName', 'distance', 'favourite', 'gender', 'id', 'lastUpdated', 'modes', 'online', 'photo', 'pictureText', 'pronouns', 'sectionOrder', 'travel']); pass(); // D410 online, D436 lastUpdated, D448 favourite, D460 travel, D500 accent and sectionOrder, issue 763 bot (null for a person). D203: the main photo (null without one) // age, gender and pronouns only as allowed (D138, D139)
     assert.ok(!JSON.stringify(fayProfile.body).toLowerCase().includes('admin')); pass();
     await sql(`UPDATE member_profiles SET id_status = 'Expired' WHERE account_id = '${ids.fay}'`); // rule 13: an expired check shows nothing
     assert.deepEqual((await card('fay')).badges.map(b => b.badge), ['founder', 'photoVerified']); pass();
@@ -136,11 +137,13 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     await Promise.all([page.waitForURL(web+'/explore'),page.click('#kc-login')]);await page.goto(web+'/account');
     await page.goto(web + '/explore');
     await page.waitForSelector('[data-explore-state=ready]', { timeout: 20000 });
-    const tileBadges = key => page.locator(`.member-card:has(a[href^="/people/${pid[key]}"]) [data-badge]`).evaluateAll(els => els.map(e => e.dataset.badge));
+    const tileBadges = key => page.locator(`.member-card:has(a[href^="/people/${pid[key]}"]) .mc-badges [data-badge]`).evaluateAll(els => els.map(e => e.dataset.badge));
     assert.deepEqual(await tileBadges('fay'), ['id', 'photo', 'founding', 'staff']); pass();
     assert.deepEqual(await tileBadges('sam'), ['staff']); pass();
     assert.deepEqual(await tileBadges('bo'), ['bot']); pass();
-    assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) [data-badge=bot]`).getAttribute('aria-label'), 'Official Swoovr Bot'); pass();
+    assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) .mc-badges [data-badge=bot]`).getAttribute('aria-label'), 'Official Swoovr Bot'); pass();
+    // Issue 763: a bot without a photo shows the grey-bird tile (decorative) above its one badge.
+    assert.equal(await page.locator(`.member-card:has(a[href^="/people/${pid.bo}"]) [data-bot-avatar]`).getAttribute('aria-hidden'), 'true'); pass();
     if (output) await page.screenshot({ path: output + '/explore-badges-390.png', fullPage: true });
     // Issue 664 (owner): no hover text on a card's badges; one button opens the profile page's "What badges mean" dialog,
     // Escape closes it, focus goes back to the button, and the card is not opened.
