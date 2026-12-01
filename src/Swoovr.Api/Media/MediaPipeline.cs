@@ -386,16 +386,40 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         Audit.Record(db, now, reviewer, reviewer is null ? "system" : "account", "media.passed", "media", item.Id.ToString(), reviewer is null ? null : "review");
         // The original leaves in the same save that publishes its replacement, so nobody ever sees both or neither.
         var original = item.ReplacesId is { } replaced && await db.MediaItems.FindAsync([replaced], cancellationToken) is { Status: MediaStatus.Passed } found ? found : null;
-        if (original is not null)
+        var retired = original is null ? new List<MediaItem>() : [original];
+        // Issue 763 (D505): an official bot profile (no sign-in) has one photo, set by an Admin, shown in every mode. Its approval
+        // makes it the main photo in each mode and retires any other approved photo, in this same save.
+        if (item.AlbumId is null && await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Issuer == BotProfiles.Issuer, cancellationToken))
+            retired.AddRange(await BotPhotoAsync(item, original?.Id, cancellationToken));
+        foreach (var gone in retired)
         {
-            (original.Status, original.RemovedAt) = (MediaStatus.Removed, now);
-            Audit.Record(db, now, item.AccountId, "account", "media.removed", "media", original.Id.ToString(), "replaced");
+            (gone.Status, gone.RemovedAt) = (MediaStatus.Removed, now);
+            Audit.Record(db, now, item.AccountId, "account", "media.removed", "media", gone.Id.ToString(), "replaced");
         }
         await SaveModerationAsync(item,inspectionCompleted,false,false,now,cancellationToken);
         if (quarantined != published) await DeleteSupersededCopyAsync(quarantined, cancellationToken);
-        if (original is not null) await DeleteObjectIfAllowedAsync(original, now, cancellationToken);
+        foreach (var gone in retired) await DeleteObjectIfAllowedAsync(gone, now, cancellationToken);
         await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Issue 763 (D505): a bot profile's approved photo becomes its main photo in every connection mode (one photo, independent
+    /// of mode; where the bot is listed still follows its authorised modes). Staged only; the caller saves. Returns the bot's
+    /// other approved profile photos, which the caller retires.
+    /// </summary>
+    private async Task<List<MediaItem>> BotPhotoAsync(MediaItem item, Guid? original, CancellationToken cancellationToken)
+    {
+        var modes = await db.ConnectionModes.Select(m => m.Id).ToListAsync(cancellationToken);
+        var existing = await db.MediaPlacements.Where(p => p.AccountId == item.AccountId).ToListAsync(cancellationToken);
+        foreach (var mode in modes)
+        {
+            if (existing.FirstOrDefault(p => p.Scope == mode && p.Position == 0) is { } slot) (slot.MediaId, slot.IsMain) = (item.Id, true);
+            else db.MediaPlacements.Add(new MediaPlacement { AccountId = item.AccountId, Scope = mode, Position = 0, MediaId = item.Id, IsMain = true });
+        }
+        db.MediaPlacements.RemoveRange(existing.Where(p => p.Position != 0 || !modes.Contains(p.Scope)));
+        return await db.MediaItems.Where(i => i.AccountId == item.AccountId && i.Id != item.Id && i.Id != original && i.Purpose == null && i.AlbumId == null
+            && i.Status == MediaStatus.Passed && i.RemovedAt == null).ToListAsync(cancellationToken);
     }
 
     /// <summary>

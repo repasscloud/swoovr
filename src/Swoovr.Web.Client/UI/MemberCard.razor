@@ -8,11 +8,16 @@
    favourite without opening the profile. Shown only when Favourite is set (never on the member's own preview).
    Slots for issue 476: Overlays sits over the media block's corners (travel, photo count), Meta replaces the detail line
    (presence, distance, connection), Badges follows the name. The whole card is the name link's target. *@
-<article class="member-card @(Photo is null ? "is-quote" : "is-photo")" data-tile="@(Photo is null ? "quote" : "photo")">
+<article class="member-card @(Photo is null ? (Bot ? "is-bot" : "is-quote") : "is-photo")" data-tile="@(Photo is null ? (Bot ? "bot" : "quote") : "photo")">
     <div class="mc-media">
         @if (Photo is not null)
         {
             @Photo
+        }
+        else if (Bot)
+        {
+            @* Issue 763 (D505): an official bot without an approved photo shows the grey bird, never an initial. *@
+            <BotAvatar Size="88" Class="mc-bot" />
         }
         else if (!string.IsNullOrWhiteSpace(Quote))
         {
@@ -66,6 +71,8 @@
     /// <summary>The text shown when there's no photo: the member's text picture or the start of their about.</summary>
     [Parameter] public string? Quote { get; set; }
     [Parameter] public RenderFragment? Photo { get; set; }
+    /// <summary>Issue 763: an official bot (the API gave it the bot badge); without a photo it shows the grey bird.</summary>
+    [Parameter] public bool Bot { get; set; }
     [Parameter] public RenderFragment? Badges { get; set; }
     /// <summary>Issue 476: small labels over the media block: "New member" top-left, the photo count bottom-right (D443).</summary>
     [Parameter] public RenderFragment? Overlays { get; set; }
