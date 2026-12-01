@@ -104,11 +104,11 @@ public static class BotInsightEndpoints
         var nodeId = BotDraftScrub.NodeId(handoff.Id);
         if (graph.Node(nodeId) is null)
         {
-            var step = new BotNode(nodeId, BotNodeKind.Information, BotFlowGraph.ReviewDraft(handoff.Question), [new("menu", "Main menu", BotCardAction.Menu)], Topic: "review");
+            var step = new BotNode(nodeId, BotNodeKind.Information, BotFlowGraph.ReviewDraft(handoff.Id), [new("menu", "Main menu", BotCardAction.Menu)], Topic: "review");
             draft.Graph = (graph with { Nodes = [.. graph.Nodes, step] }).Write();
             draft.Revision++;
         }
-        // Ids only: the question stays in the staff-only draft, never in the audit.
+        // Ids only: the question is never copied into the draft (PR 812 review) or the audit.
         Audit.Record(db, now, me, "account", "bot.flow-draft-from-handoff", "bot-flow", flowId.Value.ToString(), nodeId);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);

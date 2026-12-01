@@ -5,8 +5,8 @@ using Swoovr.Infrastructure.Persistence;
 namespace Swoovr.Api.Bots;
 
 /// <summary>
-/// D511 (PR 812 review): a draft step started from a handoff (<c>rv-&lt;the full handoff id in base32&gt;</c>, collision-safe) holds that member's
-/// question until a person rewrites it. While the step still carries the <see cref="BotFlowGraph.ReviewMarker"/>, it follows its
+/// D511 (PR 812 review): a draft step started from a handoff (<c>rv-&lt;the full handoff id in base32&gt;</c>, collision-safe) links to that member's
+/// question (never its text) until a person rewrites it. While the step still carries the <see cref="BotFlowGraph.ReviewMarker"/>, it follows its
 /// source: once the handoff's question is gone (erased by retention, or the account deleted), the sweep removes the step from
 /// every draft.
 /// - A step an Admin has rewritten (no marker) is staff copy and stays.
