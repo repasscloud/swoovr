@@ -13,6 +13,8 @@ public static class BotInsightsRecorder
     public static async Task CountAsync(SwoovrDbContext db, DateTimeOffset now, Guid bot, string? mode, Guid? flowVersion, string metric, string? topic, CancellationToken token)
     {
         var day = DateOnly.FromDateTime(now.UtcDateTime);
+        // PR 812 review: the key columns are bounded; validation limits topics, and this keeps a count from ever failing a reply.
+        topic = topic is { Length: > BotFlowGraph.TopicMax } ? topic[..BotFlowGraph.TopicMax] : topic;
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO bot_insight_days (day, bot_account_id, mode_id, flow_version_id, topic, metric, count)
             VALUES ({day}, {bot}, {mode ?? ""}, {flowVersion ?? Guid.Empty}, {topic ?? ""}, {metric}, 1)

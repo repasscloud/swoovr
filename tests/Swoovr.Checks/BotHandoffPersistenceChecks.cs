@@ -382,7 +382,7 @@ static class BotHandoffPersistenceChecks
         var again = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{resolvedId}/draft-improvement", "admin");
         await using (var db = new SwoovrDbContext(options))
             check("D511 drafting the same question twice adds one step", again.Status == HttpStatusCode.OK
-                && BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft)).Graph)!.Nodes.Count(n => n.Id.StartsWith("review-")) == 1);
+                && BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft)).Graph)!.Nodes.Count(n => n.Id.StartsWith(BotDraftScrub.Prefix)) == 1);
         var openId = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {

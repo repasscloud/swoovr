@@ -83,6 +83,8 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
     public const int CurrentSchema = 1, MaxNodes = 200, MaxAutoSteps = 5, TextMax = 1500, KeywordMax = 40, MaxKeywords = 20;
     /// <summary>D511: marks a step drafted from a member's question; a flow can't be published while any step still carries it.</summary>
     public const string ReviewMarker = "[REVIEW]";
+    /// <summary>PR 812 review: a step's topic is an insight key (bot_insight_days.topic), at most 64 characters.</summary>
+    public const int TopicMax = 64;
 
     /// <summary>The text of a step drafted from a resolved handoff: the marker, what to do, and the question to answer (trimmed to fit).</summary>
     public static string ReviewDraft(string question)
@@ -141,6 +143,7 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
         {
             var at = $"node '{node.Id}'";
             if (node.Kind == BotNodeKind.Delegate) errors.Add($"{at}: delegation to another provider is not available");
+            if (node.Topic is { Length: > TopicMax }) errors.Add($"{at}: topic longer than {TopicMax} characters");
             if (node.Text.Contains(ReviewMarker, StringComparison.Ordinal) || (node.Options ?? []).Any(o => o.Label.Contains(ReviewMarker, StringComparison.Ordinal)))
                 errors.Add($"{at}: still marked {ReviewMarker}; write the answer and redact the question first");
             if (node.Kind != BotNodeKind.Condition && (MessagingPolicy.CleanText(node.Text) != node.Text || node.Text.Length > TextMax)) errors.Add($"{at}: text must be 1–{TextMax} clean characters");

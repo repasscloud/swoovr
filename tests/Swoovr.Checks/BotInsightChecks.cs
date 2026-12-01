@@ -16,6 +16,12 @@ static class BotInsightChecks
         Check("counts are kept 13 months", BotMetrics.Retention.TotalDays is >= 395 and <= 400);
         var draft = BotFlowGraph.ReviewDraft("Line one\nline two " + new string('x', 3000));
         Check("a review draft is one marked line within the limit", draft.StartsWith(BotFlowGraph.ReviewMarker) && !draft.Contains('\n') && draft.Length <= BotFlowGraph.TextMax);
+        var ids = Enumerable.Range(0, 2000).Select(_ => Guid.NewGuid()).ToList();
+        Check("draft step ids are valid step ids", ids.All(i => BotCardPolicy.ValidId(Swoovr.Api.Bots.BotDraftScrub.NodeId(i))));
+        Check("draft step ids keep the whole handoff id (no collisions)", ids.Select(Swoovr.Api.Bots.BotDraftScrub.NodeId).Distinct().Count() == ids.Count
+            && Swoovr.Api.Bots.BotDraftScrub.NodeId(Guid.Parse("00000000-0000-0000-0000-000000000001")) != Swoovr.Api.Bots.BotDraftScrub.NodeId(Guid.Parse("00000000-0000-0000-0000-000000000002")));
+        Check("a topic over 64 characters is refused", new BotFlowGraph(1, "m", "m", [new("m", BotNodeKind.Choice, "Pick.", [new("x", "Menu", BotCardAction.Menu)], Topic: new string('t', 65))])
+            .Validate().Any(e => e.Contains("topic longer")));
         Console.WriteLine($"PASS: bot insights ({count} checks).");
     }
 }

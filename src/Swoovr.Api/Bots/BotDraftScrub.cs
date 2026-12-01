@@ -5,7 +5,7 @@ using Swoovr.Infrastructure.Persistence;
 namespace Swoovr.Api.Bots;
 
 /// <summary>
-/// D511 (PR 812 review): a draft step started from a handoff (<c>review-&lt;first 8 hex of the handoff id&gt;</c>) holds that member's
+/// D511 (PR 812 review): a draft step started from a handoff (<c>rv-&lt;the full handoff id in base32&gt;</c>, collision-safe) holds that member's
 /// question until a person rewrites it. While the step still carries the <see cref="BotFlowGraph.ReviewMarker"/>, it follows its
 /// source: once the handoff's question is gone (erased by retention, or the account deleted), the sweep removes the step from
 /// every draft.
@@ -16,9 +16,25 @@ namespace Swoovr.Api.Bots;
 /// </summary>
 public static class BotDraftScrub
 {
-    public const string Prefix = "review-";
+    public const string Prefix = "rv-";
+    private const string Alphabet = "abcdefghijklmnopqrstuvwxyz234567";
 
-    public static string NodeId(Guid handoff) => Prefix + handoff.ToString("N")[..8];
+    /// <summary>The whole 128-bit handoff id in lower-case base32 (26 characters), so two handoffs never share a step id. It fits
+    /// a step id (at most 32 characters, <see cref="BotCardPolicy.ValidId"/>).</summary>
+    public static string NodeId(Guid handoff)
+    {
+        var bytes = handoff.ToByteArray();
+        var text = new System.Text.StringBuilder(Prefix, Prefix.Length + 26);
+        int buffer = 0, bits = 0;
+        foreach (var b in bytes)
+        {
+            buffer = buffer << 8 | b;
+            bits += 8;
+            while (bits >= 5) { text.Append(Alphabet[buffer >> (bits - 5) & 31]); bits -= 5; }
+        }
+        if (bits > 0) text.Append(Alphabet[buffer << (5 - bits) & 31]);
+        return text.ToString();
+    }
 
     public static async Task<int> SweepAsync(SwoovrDbContext db, CancellationToken token)
     {
