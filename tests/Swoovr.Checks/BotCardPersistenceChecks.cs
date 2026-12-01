@@ -62,6 +62,7 @@ static class BotCardPersistenceChecks
     {
         public List<BotTurnContext> Seen { get; } = [];
         public bool TwoCards { get; set; }
+        public bool TextOnly { get; set; }
         public string Key => BotProviders.Structured;
         public static BotCardOutput Menu(string prompt) => new(prompt, [new("icebreakers", "Icebreakers", BotCardAction.Goto, "icebreakers"),
             new("explore", "Explore Friends", BotCardAction.Link, BotLinks.Explore), new("menu", "Main menu", BotCardAction.Menu)]);
@@ -70,6 +71,7 @@ static class BotCardPersistenceChecks
             Seen.Add(context);
             List<BotOutput> outputs = context.Input.Kind == BotInputKind.Choice ? [new BotTextOutput("You chose " + context.Input.OptionId + "."), Menu("Anything else?")] : [Menu("How can I help?")];
             if (TwoCards) outputs.Add(Menu("Or this?"));
+            if (TextOnly) outputs = [new BotTextOutput("Type your question in a few words.")];
             return Task.FromResult(new BotTurnResult(outputs, BotOutcomes.Answered, null, "menu"));
         }
     }
@@ -210,6 +212,13 @@ static class BotCardPersistenceChecks
         // PR 782 review: a bot's card answers the member, so their choices never hit a limit the bot account might have.
         await using (var db = new SwoovrDbContext(options))
             check("PR 782 a card resets the member's unanswered run", await MessagingEndpoints.UnansweredCountAsync(db, chat, ana.Id, guide.Id, 10, default) == 0);
+
+        // PR 786 review: an answer with text only still moves the chat on, so no card stays open to be used again.
+        provider.TextOnly = true;
+        await Say(chat, "2");
+        await Answer(chat);
+        provider.TextOnly = false;
+        check("PR 786 a text-only answer closes the open card", (await Cards(chat)).All(c => c.SupersededAt is not null || c.ChosenAt is not null));
 
         // A card from another chat is never answered through this one.
         var other = await Chat(ben, guide);

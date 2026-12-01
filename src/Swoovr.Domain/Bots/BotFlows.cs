@@ -177,7 +177,8 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
         if (errors.Count > 0) return errors;
         // Every step reachable from the entry or the fallback.
         var reached = new HashSet<string>(StringComparer.Ordinal);
-        var queue = new Queue<string>([Entry, Fallback]);
+        // PR 786 review: typed text reaches a topic's keywords from anywhere (BotFlowEngine.Topic), so those steps are entry points too.
+        var queue = new Queue<string>([Entry, Fallback, .. Nodes.Where(n => n.Keywords is { Count: > 0 }).Select(n => n.Id)]);
         while (queue.TryDequeue(out var id))
         {
             if (!reached.Add(id) || Node(id) is not { } node) continue;

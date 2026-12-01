@@ -70,6 +70,7 @@ static class BotFlowChecks
         ]);
         Check("a small valid graph is valid (" + string.Join("; ", good.Validate()) + ")", good.Validate().Count == 0);
         var reachable = good;
+        Check("a step reached only by its keywords is reachable (PR 786)", (good with { Nodes = [.. good.Nodes, new("typed", BotNodeKind.Information, "Typed answer.", [menuOption], Keywords: ["typed topic"])] }).Validate().Count == 0);
         Check("an unreachable step is refused", (good with { Nodes = [.. good.Nodes, new("lost", BotNodeKind.End, "Bye.")] }).Validate().Any(e => e.Contains("'lost': unreachable")));
         Check("offering a person needs an escalation step", (good with { Nodes = [.. good.Nodes.Where(n => n.Id != "esc")] }).Validate().Any(e => e.Contains("no escalation step")));
         Check("a missing goto target is refused", (reachable with { Nodes = [.. reachable.Nodes.Select(n => n.Id == "menu" ? Choice("menu", "Pick.", Go("a", "nowhere")) : n)] })

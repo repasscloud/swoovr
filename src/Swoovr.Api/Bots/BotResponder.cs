@@ -219,7 +219,9 @@ public static class BotOutputs
     public static List<Message> Write(SwoovrDbContext db, Guid conversation, Guid bot, BotTurnResult result, DateTimeOffset now, DateTimeOffset latest, IEnumerable<BotCard> open)
     {
         List<Message> sent = [];
-        var superseded = false;
+        // PR 786 review: any answer moves the chat on, so every card still open is closed, card or not in this answer; a new
+        // card is then the only open one.
+        if (result.Outputs.Count > 0) foreach (var old in open) old.SupersededAt ??= now;
         foreach (var (output, index) in result.Outputs.Select((o, i) => (o, i)))
         {
             var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = bot, SentAt = BotTurnPolicy.SentAt(now, latest, index) };
@@ -227,7 +229,6 @@ public static class BotOutputs
             {
                 case BotTextOutput text: (message.Kind, message.Body) = (MessageKind.Text, text.Text); break;
                 case BotCardOutput card:
-                    if (!superseded) { foreach (var old in open) old.SupersededAt = now; superseded = true; }
                     (message.Kind, message.Body) = (MessageKind.BotCard, BotCardPolicy.Fallback(card.Prompt, card.Options));
                     // A second card in one answer supersedes the first, so only the last is ever open.
                     foreach (var earlier in db.ChangeTracker.Entries<BotCard>().Where(e => e.State == EntityState.Added && e.Entity.ConversationId == conversation))
