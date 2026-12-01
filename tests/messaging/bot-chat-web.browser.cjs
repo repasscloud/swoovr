@@ -8,9 +8,12 @@
 //   superseded card is refused (409 bot-card-stale) and the page says so in neutral words.
 // - D506/D508 (issues 764, 766): typed text picks a numbered option, a topic keyword opens that topic, anything else gets the
 //   fallback card; a photo or place gets the can't-read line.
-// - D510: handoff options show only while Bots:Handoff:Enabled is on. The owned runner never sets it (and drops every
-//   `__` variable from its own environment), so this suite runs with handoff OFF and asserts the fallback offers only
-//   "Try another question" and "Main menu". Handoff (issue 768) and insights (issue 769) extend this suite later.
+// - D510 (issue 768): handoff options show only while Bots:Handoff:Enabled is on. The owned runner switches it on for this
+//   suite (as locally and in UAT, D321); SWOOVR_OWNED_BOT_HANDOFF=0 runs it off. The suite reads the setting from its
+//   environment and asserts per configuration: on, the fallback adds "Ask the Swoovr team" and Dating walks the handoff
+//   (the offer says what is shared; No thanks shares nothing; Yes creates one handoff and the waiting card; more unknown
+//   text gets the waiting card; Cancel my request; one left pending). Staff replies are in admin-bot-handoff. Insights
+//   (issue 769) extend this suite later.
 // - Layout and accessibility: the card wraps at 390 px with no sideways scroll; focus is never lost after a choice.
 // Expected copy comes from the seeds (src/Swoovr.Api/Bots/Seed/<mode>.json) and the C# constants, never retyped here.
 // Every person and bot is fictional; nothing here says "AI" (D503).
@@ -38,6 +41,11 @@ const UNKNOWN = 'Can you recommend a plumber for my leaky kitchen tap please';
 // A typed keyword per mode, and the topic it must open (checked below to be that topic's keyword and no other's).
 const KEYWORDS = { dating: 'first message', friends: 'new friends', activities: 'things to do', business: 'networking' };
 const HANDOFF_ACTIONS = ['handoff-offer', 'handoff-accept'];
+const HANDOFF = process.env.Bots__Handoff__Enabled === 'true';
+const HANDOFF_DECLINED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffDeclined');
+const HANDOFF_CREATED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCreated');
+const HANDOFF_PENDING = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffPendingPrompt');
+const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCancelled');
 
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -199,9 +207,10 @@ const HANDOFF_ACTIONS = ['handoff-offer', 'handoff-accept'];
       await type(KEYWORDS[mode], keywordTopic.text); pass();
       await type(UNKNOWN, fallback.text); pass();
       assert.match(fallback.text, /^I can't answer that one myself/); pass();
-      // Handoff is off under the owned runner (D510): no person option, only Try another question and Main menu.
-      assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), ['Try another question', 'Main menu']); pass();
-      assert.equal(await newest().locator('[data-bot-option-action^=handoff]').count(), 0, 'no handoff option while Bots:Handoff:Enabled is off'); pass();
+      // D510: with handoff on the fallback adds the person option first; with it off, only Try another question and Main menu.
+      assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())),
+        HANDOFF ? ['Ask the Swoovr team', 'Try another question', 'Main menu'] : ['Try another question', 'Main menu'], 'handoff ' + (HANDOFF ? 'on' : 'off')); pass();
+      assert.equal(await newest().locator('[data-bot-option-action=handoff-offer]').count(), HANDOFF ? 1 : 0); pass();
       await choose(fallback.options.find(o => o.label === 'Try another question'), node('other').text); pass();
 
       // 5. A shared place gets the can't-read line, and the current card again.
@@ -241,6 +250,45 @@ const HANDOFF_ACTIONS = ['handoff-offer', 'handoff-accept'];
       assert.equal((await page.textContent('[data-chat-status]')).trim(), STALE); pass();
       assert.equal(await page.locator(`[data-bot-card="${openCard}"]`).getAttribute('data-bot-card-open'), 'false', 'and the card closes'); pass();
       assert.ok(!(await page.textContent('[data-chat-scroll]')).match(/\bAI\b/), 'nothing in the chat says "AI" (D503)'); pass();
+
+      // D510 (issue 768): the handoff, in Dating only (the copy and steps are shared by every mode).
+      if (HANDOFF && mode === 'dating') {
+        const escalation = flow.nodes.find(n => n.kind === 'escalation');
+        const ask = fallback.options.find(o => o.action === 'handoff-offer');
+        const share = escalation.options.find(o => o.action === 'handoff-accept'), decline = escalation.options.find(o => o.action === 'handoff-decline');
+        const botSaid = text => page.locator('[data-message-kind=text][data-mine=false]', { hasText: text }).last().waitFor({ timeout: 30000 });
+        const handoffs = where => sql(`SELECT count(*) FROM bot_handoffs WHERE conversation_id='${chat.id}'${where ? ' AND ' + where : ''}`);
+        const question = 'Can I change the fictional email address on my account';
+        await type(question, fallback.text); pass();
+        // The offer says exactly what is shared.
+        await choose(ask, escalation.text); pass();
+        assert.match(escalation.text, /We'll share only that question, your display name and which bot you asked, not the rest of this chat\./); pass();
+        assert.match(escalation.text, /we can't promise a time/); pass();
+        assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), [share.label, decline.label]); pass();
+        // No thanks shares nothing.
+        await choose(decline, menu.text); await botSaid(HANDOFF_DECLINED); pass();
+        assert.equal(await handoffs(), '0', 'No thanks shares nothing'); pass();
+        // Ask again, then Yes, pass it on: one handoff with that one question, the confirmation and the waiting card.
+        await type(question, fallback.text);
+        await choose(ask, escalation.text);
+        await choose(share, HANDOFF_PENDING); await botSaid(HANDOFF_CREATED); pass();
+        assert.equal(await handoffs(`status='Pending' AND question='${question}'`), '1', 'one handoff with the question'); pass();
+        assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), ['Main menu', 'Cancel my request']); pass();
+        // More unknown text gets the waiting card again, and is not added to the handoff.
+        await type('Another fictional question nobody wrote a topic for', HANDOFF_PENDING); pass();
+        assert.equal(await handoffs(), '1', 'no second handoff'); pass();
+        assert.equal(await handoffs(`question='${question}'`), '1', 'the question is unchanged'); pass();
+        // Cancel my request.
+        await choose({ id: 'cancel-request', label: 'Cancel my request' }, menu.text); await botSaid(HANDOFF_CANCELLED); pass();
+        assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '1'); pass();
+        // Ask once more and leave it pending.
+        await type(question + ' please', fallback.text);
+        await choose(ask, escalation.text);
+        await choose(share, HANDOFF_PENDING); pass();
+        assert.equal(await handoffs(`status='Pending'`), '1', 'one open handoff left pending'); pass();
+        assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the waiting card'); pass();
+        if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-1280.png` });
+      }
       await context.close();
       console.log(`  ${mode}: done (${passed} checks so far)`);
     }
@@ -267,7 +315,7 @@ const HANDOFF_ACTIONS = ['handoff-offer', 'handoff-accept'];
       if (output) await page.screenshot({ path: `${output}/bot-chat-blank-welcome-1280.png` });
       await context.close();
     }
-    console.log(`PASS: bot chat web (issue 771 stage 1; D494, D506-D508, D510 off), ${passed} checks.`);
+    console.log(`PASS: bot chat web (issue 771; D494, D506-D508, D510 handoff ${HANDOFF ? 'on' : 'off'}), ${passed} checks.`);
   } finally {
     await browser.close();
   }
