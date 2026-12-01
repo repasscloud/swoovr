@@ -9,7 +9,7 @@
     <h1>Bot conversations</h1>
     <p>@BotHandoffText.Explainer</p>
 </header>
-@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (draftFlow is { } flow) { <a class="notice-link" href="/bots/flows/@flow/draft" data-handoff-draft-link>Open the draft</a> }@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
 <nav class="ui-tabs" aria-label="Bot conversations">
     @foreach (var (key, label) in Tabs)
     {
@@ -112,6 +112,8 @@ else
     private BotHandoffDetail? detail;
     private string? message, loadError, resultCode;
     private bool reauth, replied;
+    // D511: the flow whose draft got the new step (the editor, Issue 767, opens it at /bots/flows/{id}/draft).
+    private Guid? draftFlow;
 
     // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -153,7 +155,8 @@ else
     {
         if (Id is not { } id) return;
         var result = await Admin.BotDraftImprovementAsync(id);
-        Done(result.Ok, result.Status, result.Code, result.Ok ? $"Draft step “{result.Value!.NodeId}” added to the flow's draft, marked [REVIEW]. Edit it in Conversation flows; it can't be published until the marker is gone." : "");
+        Done(result.Ok, result.Status, result.Code, result.Ok ? $"Draft step “{result.Value!.NodeId}” added to the flow's draft, marked [REVIEW]. It can't be published until the marker is gone." : "");
+        draftFlow = result.Ok ? result.Value!.FlowId : null;
         await LoadAsync();
     }
 

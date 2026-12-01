@@ -349,6 +349,7 @@ static class BotHandoffPersistenceChecks
             await Answer(chat);
             check("D511 answering again counts nothing", await db.BotInsightDays.SumAsync(d => d.Count) == before);
         }
+        check("PR 812 the insights say whether rows were cut (not here)", (await Send(HttpMethod.Get, "/api/admin/bot-insights", "admin")).Body.GetProperty("truncated").GetBoolean() == false);
         check("D511 Support can't read insights", (await Send(HttpMethod.Get, "/api/admin/bot-insights", "support")).Status == HttpStatusCode.Forbidden);
         var insights = await Send(HttpMethod.Get, "/api/admin/bot-insights?days=7", "admin");
         check("D511 an Admin reads the counts, small ones suppressed, with no text", insights.Status == HttpStatusCode.OK
@@ -383,6 +384,14 @@ static class BotHandoffPersistenceChecks
             check("D511 drafting the same question twice adds one step", again.Status == HttpStatusCode.OK
                 && BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft)).Graph)!.Nodes.Count(n => n.Id.StartsWith("review-")) == 1);
         check("D511 an open question can't start a draft", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{third.Id}/draft-improvement", "admin")).Status == HttpStatusCode.Conflict);
+
+        // PR 812 review: an unrewritten draft step copied from a question goes when the question is erased.
+        await using (var db = new SwoovrDbContext(options))
+            await db.BotHandoffs.Where(x => x.Id == resolvedId).ExecuteUpdateAsync(u => u.SetProperty(x => x.ClosedAt, now.AddDays(-91)));
+        await using (var scope = host.App.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default);
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 812 the draft copy goes with the erased question", BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft)).Graph)!
+                .Nodes.All(n => n.Id != BotDraftScrub.NodeId(resolvedId)) && (await db.BotHandoffs.SingleAsync(x => x.Id == resolvedId)).Question is null);
 
         // D511: counts go after 13 months.
         await using (var db = new SwoovrDbContext(options))

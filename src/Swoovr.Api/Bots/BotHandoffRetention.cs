@@ -26,8 +26,11 @@ public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation
         if (held is null) return false;
         if (await db.LegalHolds.AnyAsync(h => h.RelatedAccountIds == null || h.RetentionCaseIds == null, token)) return false;
         foreach (var related in await db.LegalHolds.Where(h => h.Status != LegalHoldStatus.Released).Select(h => h.RelatedAccountIds!).ToListAsync(token)) held.UnionWith(related);
-        await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId))
+        var erasing = await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId)).Select(h => h.Id).ToListAsync(token);
+        await db.BotHandoffs.Where(h => erasing.Contains(h.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
+        // PR 812 review: an unrewritten draft step copied from an erased question goes too.
+        await BotDraftScrub.RemoveAsync(db, erasing, token);
         return true;
     }
 }

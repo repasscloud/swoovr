@@ -34,8 +34,9 @@ public static class BotHandoffCodes
 public sealed record BotInsightRow(Guid BotId, string? BotName, string? ModeId, int? FlowVersion, string Topic, string Metric, int? Count);
 
 /// <summary>D511: counts for a period, totals by metric (suppressed the same way) and the handoff queue's state, all without text.</summary>
+/// <param name="Truncated">More detail rows exist than are listed (totals still cover the whole period).</param>
 public sealed record BotInsightsView(DateOnly From, DateOnly To, IReadOnlyList<BotInsightRow> Rows, IReadOnlyDictionary<string, int?> Totals, int Waiting, int Claimed,
-    int? ResolvedInPeriod, int? CancelledInPeriod);
+    int? ResolvedInPeriod, int? CancelledInPeriod, bool Truncated = false);
 
 /// <summary>D511: a draft step started from a resolved handoff; the editor opens the flow's draft at that step.</summary>
 public sealed record BotDraftImprovementView(Guid FlowId, Guid DraftVersionId, string NodeId);

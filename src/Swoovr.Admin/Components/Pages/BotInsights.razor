@@ -30,6 +30,7 @@ else if (view is { } v)
             <div><dt>Claimed now</dt><dd>@v.Claimed</dd></div>
         </dl>
     </section>
+    @if (v.Truncated) { <p class="ui-help" data-insights-truncated>Showing the first rows only; the totals above cover the whole period. Choose a shorter period to see every row.</p> }
     @if (v.Rows.Count == 0)
     {
         <p class="ui-help" data-insights="0">No bot activity in this period.</p>

@@ -283,6 +283,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         // D508: a bot's flow choices go with it (its chats' states and turns go with the conversations and messages).
         await db.BotFlowAssignments.Where(b => b.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D510: questions a member passed to the team are theirs; they go with the account (staff keep the audit ids only).
+        // PR 812 review: unrewritten draft steps copied from their questions go with them.
+        await Swoovr.Api.Bots.BotDraftScrub.RemoveAsync(db, await db.BotHandoffs.Where(h => h.MemberAccountId == id).Select(h => h.Id).ToListAsync(cancellationToken), cancellationToken);
         await db.BotHandoffs.Where(h => h.MemberAccountId == id || h.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.MarketInterests.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Trips.Where(t => t.AccountId == id).ExecuteDeleteAsync(cancellationToken);

@@ -23,7 +23,7 @@ namespace Swoovr.Api.Bots;
 /// </summary>
 public static class BotInsightEndpoints
 {
-    public const int MaxDays = 400, DefaultDays = 30;
+    public const int MaxDays = 400, DefaultDays = 30, RowLimit = 2000;
 
     public static void Map(WebApplication app)
     {
@@ -45,21 +45,26 @@ public static class BotInsightEndpoints
         var grouped = await db.BotInsightDays.AsNoTracking().Where(d => d.Day >= from && d.Day <= to && !excluded.Contains(d.BotAccountId))
             .GroupBy(d => new { d.BotAccountId, d.ModeId, d.FlowVersionId, d.Topic, d.Metric })
             .Select(g => new { g.Key.BotAccountId, g.Key.ModeId, g.Key.FlowVersionId, g.Key.Topic, g.Key.Metric, Count = g.Sum(d => d.Count) })
-            .OrderBy(r => r.BotAccountId).ThenBy(r => r.ModeId).ThenBy(r => r.Metric).ThenBy(r => r.Topic).Take(2000).ToListAsync(token);
+            .OrderBy(r => r.BotAccountId).ThenBy(r => r.ModeId).ThenBy(r => r.Metric).ThenBy(r => r.Topic).Take(RowLimit + 1).ToListAsync(token);
+        // PR 812 review: totals come from the whole period, never from the (possibly cut) detail rows.
+        var metricTotals = await db.BotInsightDays.AsNoTracking().Where(d => d.Day >= from && d.Day <= to && !excluded.Contains(d.BotAccountId))
+            .GroupBy(d => d.Metric).Select(g => new { Metric = g.Key, Count = g.Sum(d => d.Count) }).ToDictionaryAsync(g => g.Metric, g => g.Count, token);
+        var truncated = grouped.Count > RowLimit;
+        if (truncated) grouped.RemoveAt(grouped.Count - 1);
         var bots = grouped.Select(r => r.BotAccountId).Distinct().ToList();
         var names = await db.MemberProfiles.AsNoTracking().Where(p => bots.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName, token);
         var versions = grouped.Select(r => r.FlowVersionId).Distinct().ToList();
         var numbers = await db.BotFlowVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number, token);
         var rows = grouped.Select(r => new BotInsightRow(r.BotAccountId, names.GetValueOrDefault(r.BotAccountId), r.ModeId.Length == 0 ? null : r.ModeId,
             numbers.TryGetValue(r.FlowVersionId, out var n) ? n : null, r.Topic, r.Metric, BotMetrics.Shown(r.Count))).ToList();
-        var totals = BotMetrics.All.ToDictionary(m => m, m => BotMetrics.Shown(grouped.Where(r => r.Metric == m).Sum(r => r.Count)));
+        var totals = BotMetrics.All.ToDictionary(m => m, m => BotMetrics.Shown(metricTotals.GetValueOrDefault(m)));
         var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var handoffs = db.BotHandoffs.AsNoTracking().Where(h => !excluded.Contains(h.MemberAccountId) && !excluded.Contains(h.BotAccountId));
         return Results.Ok(new BotInsightsView(from, to, rows, totals,
             await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Pending, token),
             await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Assigned, token),
             BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Resolved && h.ClosedAt >= start, token)),
-            BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Cancelled && h.ClosedAt >= start, token))));
+            BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Cancelled && h.ClosedAt >= start, token)), truncated));
     }
 
     private static async Task<IResult> DraftAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
@@ -90,7 +95,7 @@ public static class BotInsightEndpoints
             db.BotFlowVersions.Add(draft);
         }
         if (BotFlowGraph.Parse(draft.Graph) is not { } graph) return Problem(StatusCodes.Status409Conflict, ProblemCodes.NotAvailable, "The draft can't be read; fix it in the editor first.");
-        var nodeId = "review-" + handoff.Id.ToString("N")[..8];
+        var nodeId = BotDraftScrub.NodeId(handoff.Id);
         if (graph.Node(nodeId) is null)
         {
             var step = new BotNode(nodeId, BotNodeKind.Information, BotFlowGraph.ReviewDraft(handoff.Question), [new("menu", "Main menu", BotCardAction.Menu)], Topic: "review");
