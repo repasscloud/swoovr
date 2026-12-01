@@ -169,6 +169,12 @@ static class BotTurnPersistenceChecks
         check("D506 the failed turn waits with a back-off and a code", waiting is { Status: BotTurnStatus.Pending, Attempts: 1, FailureCode: "TimeoutException" }
             && waiting.NextAttemptAt > clock.Now);
         check("D506 a later turn waits behind it", turns.Single(t => t.TriggerMessageId == behind.Id) is { Status: BotTurnStatus.Pending, Attempts: 0 });
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var due = await BotResponder.DueAsync(db, clock.Now, 50, default);
+            check("PR 780 a chat whose oldest turn is backing off isn't due, though a later turn is", !due.Contains(anaChat));
+            check("PR 780 it is due once the back-off ends", (await BotResponder.DueAsync(db, waiting.NextAttemptAt.AddSeconds(1), 50, default)).Contains(anaChat));
+        }
         var calls = provider.Calls;
         check("D506 nothing is retried before the back-off", await Answer(anaChat) == 0 && provider.Calls == calls);
         provider.Failing = false;

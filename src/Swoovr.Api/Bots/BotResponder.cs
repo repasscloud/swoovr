@@ -63,6 +63,15 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
         return written;
     }
 
+    /// <summary>
+    /// The conversations whose oldest pending turn is due, oldest first. PR 780 review: a later due turn waits behind a turn
+    /// that is backing off, so such a chat isn't due and never fills the batch.
+    /// </summary>
+    public static Task<List<Guid>> DueAsync(SwoovrDbContext db, DateTimeOffset now, int take, CancellationToken cancellationToken) =>
+        db.BotTurns.Where(t => t.Status == BotTurnStatus.Pending && t.NextAttemptAt <= now
+                && !db.BotTurns.Any(o => o.ConversationId == t.ConversationId && o.Status == BotTurnStatus.Pending && o.CreatedAt < t.CreatedAt))
+            .OrderBy(t => t.CreatedAt).Select(t => t.ConversationId).Distinct().Take(take).ToListAsync(cancellationToken);
+
     /// <returns>Messages written, 0 when the turn was cancelled, -1 when it failed and waits.</returns>
     private async Task<int> AnswerOneAsync(BotTurn head, CancellationToken cancellationToken)
     {
@@ -78,6 +87,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             var turn = await db.BotTurns.SingleOrDefaultAsync(t => t.Id == head.Id, cancellationToken);
             // Another host answered it while this one waited for the lock.
             if (turn is not { Status: BotTurnStatus.Pending }) return 0;
+            // PR 780 review: another responder may have failed it meanwhile and set its back-off; it waits, and so do later turns.
+            if (turn.NextAttemptAt > now) return -1;
             if (await UnavailableAsync(turn, now, cancellationToken) is { } reason)
             {
                 await CancelPendingAsync(turn.ConversationId, reason, now, cancellationToken);
@@ -217,8 +228,7 @@ public sealed class BotResponderWorker(IServiceScopeFactory scopes, BotTurnSigna
                 {
                     var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
                     var now = clock.GetUtcNow();
-                    due = await db.BotTurns.Where(t => t.Status == BotTurnStatus.Pending && t.NextAttemptAt <= now)
-                        .GroupBy(t => t.ConversationId).OrderBy(g => g.Min(t => t.CreatedAt)).Select(g => g.Key).Take(BotTurnPolicy.Batch).ToListAsync(token);
+                    due = await BotResponder.DueAsync(db, now, BotTurnPolicy.Batch, token);
                 }
                 foreach (var conversation in due) await AnswerAsync(conversation, token);
             }
