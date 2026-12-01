@@ -294,6 +294,22 @@ static class BotHandoffPersistenceChecks
         await Choose(benChat, ben, "share");
         check("D510 without a question the bot asks for one first", (await Handoffs(benChat)).Count == 0 && (await Last(benChat)).Body == BotCopy.HandoffNeedsQuestion);
 
+        // PR 787 review (P1): a legal hold captures the member's handoffs (question, consent, assignment, resolution) before deletion.
+        await using (var scope = host.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+            var hold = new LegalHold { Id = Guid.NewGuid(), Status = LegalHoldStatus.Active, Reason = "Fictional handoff hold", PlacedBy = staffAdmin.Id, PlacedByRole = AccountRole.Legal,
+                PlacedAt = now.AddDays(-1), ReviewDue = now.AddDays(1), RelatedAccountIds = [ana.Id], RetentionCaseIds = [] };
+            db.LegalHolds.Add(hold);
+            db.LegalHoldScopes.Add(new() { HoldId = hold.Id, Kind = HoldScopeKind.Account, TargetId = ana.Id });
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Evidence.EvidencePreservation>().CaptureAsync(hold, staffAdmin.Id, now, default);
+            check("PR 787 a hold captures the member's handoffs and bot cards", await db.EvidenceItems.CountAsync(e => e.HoldId == hold.Id && e.Kind == "bot-handoff" && e.AccountId == ana.Id)
+                == await db.BotHandoffs.CountAsync(h => h.MemberAccountId == ana.Id));
+            await db.LegalHoldScopes.Where(x => x.HoldId == hold.Id).ExecuteDeleteAsync();
+            await db.LegalHolds.Where(x => x.Id == hold.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, LegalHoldStatus.Released));
+        }
+
         // PR 785/787 review: the team reply's notification shows as the Swoovr team, and only while the member can still reach the bot.
         await using (var db = new SwoovrDbContext(options))
             check("PR 787 the team reply shows in the centre as the Swoovr team", (await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, DateTimeOffset.UtcNow, default))
@@ -335,7 +351,8 @@ static class BotHandoffPersistenceChecks
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
-            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false", ["Media:Screening:Worker"] = "false" });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false", ["Media:Screening:Worker"] = "false",
+                ["Evidence:Keys:1"] = Convert.ToBase64String(Enumerable.Repeat((byte)42, 32).ToArray()) });
             using (var probe = new SwoovrDbContext(options)) builder.Configuration["ConnectionStrings:Swoovr"] = probe.Database.GetConnectionString();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddSingleton(keycloak);

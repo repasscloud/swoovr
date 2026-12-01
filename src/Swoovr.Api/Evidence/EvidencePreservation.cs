@@ -188,6 +188,8 @@ public sealed class EvidencePreservation(IServiceProvider services, EvidenceKeys
                             // PR 583 review: a meet-up card's plan (place, time, category, state) lives on its own row, which the
                             // message's deletion cascades away; held evidence keeps it.
                             Meetup = message.MeetupId is { } plan ? await db.Meetups.AsNoTracking().SingleOrDefaultAsync(x => x.Id == plan, cancellationToken) : null,
+                            // PR 787 review: a bot card's prompt, options and choice live on their own row, which goes with the message.
+                            BotCard = message.Kind == MessageKind.BotCard ? await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == message.Id, cancellationToken) : null,
                         });
                         if (message.MediaId is { } photo && await db.MediaItems.FindAsync([photo], cancellationToken) is { } attachment)
                             await AddMediaAsync(attachment, Add, cancellationToken);
@@ -234,6 +236,9 @@ public sealed class EvidencePreservation(IServiceProvider services, EvidenceKeys
                 Add("beta-enrolment","beta_enrolments",enrolment.Id.ToString(),id,enrolment);
             foreach(var observation in await db.Set<BetaJourneyDay>().AsNoTracking().Where(r=>r.AccountId==id).ToListAsync(cancellationToken))
                 Add("beta-journey","beta_journey_days",id+"/"+observation.Day.ToString("yyyy-MM-dd")+"/"+observation.Dataset,id,observation);
+            // D510 (PR 787 review): a question handed to the team, with its consent, assignment and resolution, before deletion removes it.
+            foreach(var handoff in await db.BotHandoffs.AsNoTracking().Where(h=>h.MemberAccountId==id||h.BotAccountId==id).ToListAsync(cancellationToken))
+                if(InPeriod(handoff.CreatedAt))Add("bot-handoff","bot_handoffs",handoff.Id.ToString(),handoff.MemberAccountId,handoff);
             if(await Accounts.AdviceAcknowledgements.ReadAsync(db,id,cancellationToken) is{}advice && advice.AcknowledgedAt is{}acknowledgedAt && InPeriod(acknowledgedAt))
                 Add("safety-advice-acknowledgement","safety_advice_acknowledgements",id+"/"+advice.Revision,id,new{accountId=id,advice.Revision,advice.AcknowledgedAt});
             foreach(var acceptance in await db.Set<PolicyAcceptance>().AsNoTracking().Where(p=>p.AccountId==id).ToListAsync(cancellationToken))
