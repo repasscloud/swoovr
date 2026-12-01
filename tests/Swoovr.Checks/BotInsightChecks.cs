@@ -11,6 +11,9 @@ static class BotInsightChecks
         Check("a fallback counts once, not as a topic", BotMetrics.ForTurn(BotOutcomes.Fallback, "fallback", null).SequenceEqual([(BotMetrics.Fallback, "fallback")]));
         Check("an offer counts as offered", BotMetrics.ForTurn(BotOutcomes.HandoffOffered, "handoff", null).Any(m => m.Metric == BotMetrics.HandoffOffered));
         Check("an accepted handoff counts the acceptance", BotMetrics.ForTurn(BotOutcomes.HandoffRequested, "handoff", BotMetrics.HandoffAccepted).Select(m => m.Metric).Contains(BotMetrics.HandoffAccepted));
+        Check("PR 812 unanswered text that reaches an escalation fallback counts as a fallback and an offer, not a topic",
+            BotMetrics.ForTurn(BotOutcomes.HandoffOffered, "handoff", null, unanswered: true).Select(m => m.Metric).ToHashSet() is var u
+            && u.SetEquals([BotMetrics.Fallback, BotMetrics.HandoffOffered]));
         Check("an unknown event is ignored", !BotMetrics.ForTurn(BotOutcomes.Answered, null, "rank-member").Any(m => m.Metric == "rank-member"));
         Check("1–4 are suppressed, 0 and 5+ shown", BotMetrics.Shown(1) is null && BotMetrics.Shown(4) is null && BotMetrics.Shown(0) == 0 && BotMetrics.Shown(5) == 5);
         Check("counts are kept 13 months", BotMetrics.Retention.TotalDays is >= 395 and <= 400);
