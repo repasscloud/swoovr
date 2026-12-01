@@ -136,12 +136,18 @@ public static class BotFlowEndpoints
             var draft = await db.BotFlowVersions.AsNoTracking().SingleOrDefaultAsync(v => v.FlowId == id && v.Status == BotFlowStatus.Draft, token);
             if (draft is null) return NoDraft();
             var json = graph.Write();
-            // Conditional on the revision the editor read, so two Admins can't overwrite each other unseen.
-            var changed = await db.BotFlowVersions.Where(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft && v.Revision == request.ExpectedRevision)
-                .ExecuteUpdateAsync(set => set.SetProperty(v => v.Graph, json).SetProperty(v => v.Revision, v => v.Revision + 1), token);
-            if (changed != 1) return RevisionConflict();
-            Audit.Record(db, clock.GetUtcNow(), current!.Account!.Id, "account", "bot.flow-draft-saved", "bot-flow", id.ToString(), $"v{draft.Number}:r{request.ExpectedRevision + 1}");
-            await db.SaveChangesAsync(token);
+            // Under the flow lock publishing takes, so a save can never slip in between publish's check and its commit; and
+            // conditional on the revision the editor read, so two Admins can't overwrite each other unseen.
+            await using (var transaction = await db.Database.BeginTransactionAsync(token))
+            {
+                await LockAsync(db, id, token);
+                var changed = await db.BotFlowVersions.Where(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft && v.Revision == request.ExpectedRevision)
+                    .ExecuteUpdateAsync(set => set.SetProperty(v => v.Graph, json).SetProperty(v => v.Revision, v => v.Revision + 1), token);
+                if (changed != 1) return RevisionConflict();
+                Audit.Record(db, clock.GetUtcNow(), current!.Account!.Id, "account", "bot.flow-draft-saved", "bot-flow", id.ToString(), $"v{draft.Number}:r{request.ExpectedRevision + 1}");
+                await db.SaveChangesAsync(token);
+                await transaction.CommitAsync(token);
+            }
             return Results.Ok(View(await db.BotFlowVersions.AsNoTracking().SingleAsync(v => v.Id == draft.Id, token)));
         });
 
@@ -184,6 +190,7 @@ public static class BotFlowEndpoints
                 // The one-published index is checked per statement, so the old version is retired before the draft publishes.
                 await db.SaveChangesAsync(token);
             }
+            // Saves take the same lock, so the draft validated above is the draft published.
             (draft.Status, draft.PublishedAt, draft.PublishedBy, draft.Revision) = (BotFlowStatus.Published, now, actor, draft.Revision + 1);
             Audit.Record(db, now, actor, "account", "bot.flow-published", "bot-flow", id.ToString(), published is null ? $"v{draft.Number}" : $"v{draft.Number}:retired:v{published.Number}");
             await db.SaveChangesAsync(token);
@@ -256,7 +263,7 @@ public static class BotFlowEndpoints
         var mode = string.IsNullOrEmpty(request.Mode) ? flow.ModeId : request.Mode;
         if (!ConnectionModeIds.All.Contains(mode)) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.UnknownMode, "Preview as one of the four connection modes.");
         if (request.NodeId is { } node && graph.Node(node) is null) return Problem(StatusCodes.Status400BadRequest, BotFlowCodes.InvalidPreview, "That step isn't in the flow.");
-        var step = BotFlowEditing.Preview(graph, mode, request.Kind ?? "", request.NodeId, request.Text, request.OptionId, StructuredFlowProvider.HandoffEnabled(configuration));
+        var step = BotFlowEditing.Preview(graph, mode, request.Kind ?? "", request.NodeId, request.Text, request.OptionId, StructuredFlowProvider.HandoffEnabled(configuration) && StructuredFlowProvider.HandoffConnected);
         if (step is null) return Problem(StatusCodes.Status400BadRequest, BotFlowCodes.InvalidPreview, "Type a message or choose an option.");
         return Results.Ok(new BotFlowPreviewView(step.Outputs.Select(o => o switch
         {

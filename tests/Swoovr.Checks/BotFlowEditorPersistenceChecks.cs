@@ -236,6 +236,26 @@ static class BotFlowEditorPersistenceChecks
         await using (var db = new SwoovrDbContext(options))
             check("D509 discarding leaves the published versions alone", await db.BotFlowVersions.CountAsync(v => v.FlowId == dating) == 3);
 
+        // A save that arrives while a publish holds the flow lock waits, then finds the draft published (409), never changing it.
+        var raceDraft = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest());
+        var raceId = raceDraft.Body.GetProperty("id").GetGuid();
+        Task<(HttpStatusCode Status, JsonElement Body)> racingSave;
+        await using (var publisher = new SwoovrDbContext(options))
+        {
+            await using var transaction = await publisher.Database.BeginTransactionAsync();
+            await publisher.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM bot_flows WHERE id = {dating} FOR UPDATE");
+            racingSave = Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Revision(raceDraft.Body)));
+            await Task.Delay(1500);
+            check("D509 a save waits while a publish holds the flow", !racingSave.IsCompleted);
+            await publisher.Database.ExecuteSqlInterpolatedAsync($"UPDATE bot_flow_versions SET status = 'Retired' WHERE flow_id = {dating} AND status = 'Published'");
+            await publisher.Database.ExecuteSqlInterpolatedAsync($"UPDATE bot_flow_versions SET status = 'Published', published_at = now(), revision = revision + 1 WHERE id = {raceId}");
+            await transaction.CommitAsync();
+        }
+        var raced = await racingSave;
+        await using (var db = new SwoovrDbContext(options))
+            check("D509 the save then conflicts and the published graph is the one validated", raced.Status == HttpStatusCode.Conflict && Code(raced.Body) == BotFlowCodes.RevisionConflict
+                && BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Id == raceId)).Graph)!.Write() == graphV1.Write());
+
         // New flows and assignments.
         var badName = await Send(HttpMethod.Post, "/api/admin/bot-flows", "admin", new BotFlowCreateRequest("friends", "  "));
         check("D509 a flow needs a name and a known mode", badName.Status == HttpStatusCode.BadRequest
