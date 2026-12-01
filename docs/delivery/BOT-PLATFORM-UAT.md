@@ -1,6 +1,6 @@
 # Bot platform UAT checklist (epic #762, issue #771)
 
-Status: stage 2, 1 December 2026. It covers what has landed in the bot stack so far: #763 profiles (PR #781), #764 responder (PR #780), #765 cards (PR #782), #766 flows, seed and welcome menu (PR #784), and #768 handoff (PR #787). Insights (#769) has a placeholder section; fill it in when that PR lands.
+Status: stage 3, 1 December 2026. It covers what has landed in the bot stack so far: #763 profiles (PR #781), #764 responder (PR #780), #765 cards (PR #782), #766 flows, seed and welcome menu (PR #784), #768 handoff (PR #787) and #769 insights (PR #812). The flow editor (#767, PR #786) is checked only as far as the draft link from a handoff.
 
 Decisions: D494 (accept and welcome), D503 (deterministic only, never "AI"), D504 (badge label), D506 (responder), D507 (cards), D508 (flows and welcome menu), D510 (handoff switch) and D511 (insights). Questions: Q214 (handoff privacy and retention, which gates production handoff), Q215 and Q216. Architecture: [docs/architecture/BOTS.md](../architecture/BOTS.md).
 
@@ -12,7 +12,7 @@ UAT only, under the existing release rules. **No PROD deploy is part of this wor
 |---|---|---|
 | Unit and persistence checks | `SWOOVR_TEST_DATABASE=… ./scripts/check.sh` | Flow graph and seeds, structured provider journeys, card policy, turn ordering and retry, welcome and menu once, stale and forged choices |
 | `bot-chat-web` browser suite | `SWOOVR_OWNED_SUITES=bot-chat-web node tests/auth/run-owned.cjs` | The rest of this checklist's automated part, in all four modes (see below) |
-| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels |
+| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
 | `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create, welcome, modes and markets, RBAC |
 | Human chat regression | `SWOOVR_OWNED_SUITES=chats-web,unanswered-limit …` | Ordinary member chats are unchanged |
 
@@ -89,9 +89,28 @@ Data handling:
 - [ ] Account deletion removes the member's (or bot's) handoffs. The data export includes `botQuestions` (mode, question, status and times, never who answered).
 - [ ] **Manual gate:** production handoff stays off until the owner answers **Q214** (#775: Privacy Notice wording and retention).
 
-## 6. Insights (#769): placeholder
+## 6. Insights (#769, D511)
 
-To be filled when #769 lands. It will cover count-only analytics (no message text, no member ids in metrics), Admin access, and 13-month retention.
+Admin → Bot insights (Admin only):
+- [ ] **Counts only.** The page shows counts by bot, mode, flow version, topic and what happened:
+  - Answered, Couldn't answer, Topic reached;
+  - Offered the team, Passed to the team, Declined the team, Request cancelled, Resolved by the team.
+
+  It also shows totals and the queue's waiting and claimed counts. It never shows message text, questions, replies or member names. `bot_insight_days` has no member id or text column.
+- [ ] **Suppression.** Counts from 1 to 4 show as **"Fewer than 5"**, in rows and totals, following the beta scorecard rule. A count of 0 has no row.
+- [ ] **Each turn counts once.** Retries and repeats never double count. A staff cancel counts as Request cancelled. Resolve, or reply with Resolve, counts as Resolved by the team.
+- [ ] **Access.** Support has no Bot insights link and is refused at `/bot-insights` and `GET /api/admin/bot-insights`. Bots that are a conflict-of-interest subject for the Admin are left out.
+- [ ] The page reflows at 390 px. The totals list lines up (each label beside its count).
+- [ ] **Retention.** Counts older than **13 months (397 days)** are deleted in the retention run.
+
+Draft a flow answer from a resolved question (Admin, recent sign-in):
+- [ ] On a **resolved** question, Admin → Bot conversations offers **Draft a flow answer from this question**.
+  - It adds one Information step to the bot's flow draft, creating the draft from the published version if needed.
+  - The step's text starts with **`[REVIEW]`** and carries the question.
+  - A notice links to the draft in the flow editor (`/bots/flows/{id}/draft`).
+- [ ] Running it twice adds one step. Open or erased questions are refused. The audit holds ids only.
+- [ ] **It can't publish.** Flow validation refuses to publish while any step carries `[REVIEW]`. A person must write the answer and redact the question in the editor (#786). Nothing is learned or published automatically.
+- [ ] **Draft copies follow the question.** While a step still carries the marker, it is removed from every draft once its handoff's question is gone: erased by the 90-day retention, or the member's account deleted. The retention run sweeps drafts each time, under the flow's lock. A step an Admin has rewritten (no marker) is staff copy and stays.
 
 ## 7. Profiles and badge (#781)
 
@@ -112,15 +131,16 @@ To be confirmed when PR #781 merges.
 
 ## 9. Migrations and rollback
 
-The migrations apply in this order: `BotProfileDetails` (PR #781, from main), then `BotTurns` → `BotCards` → `BotFlows` → `BotHandoffs` (the stack). Before any rollback, take a database backup ([BACKUP-RESTORE.md](BACKUP-RESTORE.md)). Then stop the API, or set `Bots:Responder:Worker=false`, so no turns are answered mid-rollback.
+The migrations apply in this order: `BotProfileDetails` (PR #781, from main), then `BotTurns` → `BotCards` → `BotFlows` → `BotHandoffs` → `BotInsights` (the stack). Before any rollback, take a database backup ([BACKUP-RESTORE.md](BACKUP-RESTORE.md)). Then stop the API, or set `Bots:Responder:Worker=false`, so no turns are answered mid-rollback.
 
 Roll back in reverse order. Each step means: deploy the previous release's images, then run that migration's `Down` with `dotnet ef database update <previous migration>`, or apply a script generated with `dotnet ef migrations script <this> <previous>`.
 
-1. **BotHandoffs** (down to `BotFlows`). Drops `bot_handoffs` and the `handoff_id` and `pending_question_message_id` columns of `bot_conversation_states`. Open questions are lost, so export open handoffs first if staff still need to answer them. Staff replies already sent stay in `messages` with the kind `StaffReply`. Before running a release older than #768, convert them so they read as text: `UPDATE messages SET kind = 'Text' WHERE kind = 'StaffReply';`. Without the label, they then appear to come from the bot. Set `Bots:Handoff:Enabled=false` before rolling back.
-2. **BotFlows** (down to `BotCards`). Drops `bot_flows`, `bot_flow_versions` and `bot_flow_assignments`. Admin-authored flows are lost unless exported first: copy the rows (`COPY bot_flow_versions TO …`). The starter flows are re-seeded from the API's embedded JSON when it starts again. `bot_conversation_states.flow_version_id` and `node_id` then point at nothing. The engine treats a missing pinned version as no step, so the next turn answers from the latest published flow.
-3. **BotCards** (down to `BotTurns`). Drops `bot_cards` and the `card_message_id` and `option_id` columns of `bot_turns`. Bot card and choice messages stay in `messages` with the kinds `BotCard` and `BotChoice`. Their body is already the readable text version. Before running an older release that doesn't know those kinds, convert them: `UPDATE messages SET kind = 'Text' WHERE kind IN ('BotCard', 'BotChoice');`.
-4. **BotTurns** (down to `ProfileLayoutPrefs`, or to `BotProfileDetails` if #781 merged first). Drops `bot_turns` and `bot_conversation_states`. Pending turns are lost, so bots stop answering. Accept and welcome (D494) keep working.
-5. **BotProfileDetails** (PR #781). Run its `Down` (see that PR for exactly what it drops). Bot profile details added since then are lost, so export them first if they're needed.
+1. **BotInsights** (down to `BotHandoffs`). Drops `bot_insight_days`, so the counts are lost; nothing else depends on them. Any `[REVIEW]` draft steps stay in flow drafts. Before rolling back, remove them in the editor or delete those drafts, because the older code doesn't sweep them when questions are erased.
+2. **BotHandoffs** (down to `BotFlows`). Drops `bot_handoffs` and the `handoff_id` and `pending_question_message_id` columns of `bot_conversation_states`. Open questions are lost, so export open handoffs first if staff still need to answer them. Staff replies already sent stay in `messages` with the kind `StaffReply`. Before running a release older than #768, convert them so they read as text: `UPDATE messages SET kind = 'Text' WHERE kind = 'StaffReply';`. Without the label, they then appear to come from the bot. Set `Bots:Handoff:Enabled=false` before rolling back.
+3. **BotFlows** (down to `BotCards`). Drops `bot_flows`, `bot_flow_versions` and `bot_flow_assignments`. Admin-authored flows are lost unless exported first: copy the rows (`COPY bot_flow_versions TO …`). The starter flows are re-seeded from the API's embedded JSON when it starts again. `bot_conversation_states.flow_version_id` and `node_id` then point at nothing. The engine treats a missing pinned version as no step, so the next turn answers from the latest published flow.
+4. **BotCards** (down to `BotTurns`). Drops `bot_cards` and the `card_message_id` and `option_id` columns of `bot_turns`. Bot card and choice messages stay in `messages` with the kinds `BotCard` and `BotChoice`. Their body is already the readable text version. Before running an older release that doesn't know those kinds, convert them: `UPDATE messages SET kind = 'Text' WHERE kind IN ('BotCard', 'BotChoice');`.
+5. **BotTurns** (down to `ProfileLayoutPrefs`, or to `BotProfileDetails` if #781 merged first). Drops `bot_turns` and `bot_conversation_states`. Pending turns are lost, so bots stop answering. Accept and welcome (D494) keep working.
+6. **BotProfileDetails** (PR #781). Run its `Down` (see that PR for exactly what it drops). Bot profile details added since then are lost, so export them first if they're needed.
 
 Validate each rollback on a scratch copy of the UAT database first. Record the commands and their output in the delivery report.
 
