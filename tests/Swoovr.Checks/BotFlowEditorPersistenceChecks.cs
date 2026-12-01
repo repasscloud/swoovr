@@ -106,6 +106,7 @@ static class BotFlowEditorPersistenceChecks
         }
         static string? Code(JsonElement body) => body.ValueKind == JsonValueKind.Object && body.TryGetProperty("code", out var c) ? c.GetString() : null;
         static long Revision(JsonElement body) => body.GetProperty("revision").GetInt64();
+        static Guid Id(JsonElement body) => body.GetProperty("id").GetGuid();
 
         Guid dating;
         BotFlowVersion v1;
@@ -137,26 +138,26 @@ static class BotFlowEditorPersistenceChecks
             && started.Body.GetProperty("status").GetString() == "draft" && BotFlowGraph.Parse(started.Body.GetProperty("graph").GetString()!)!.Write() == graphV1.Write());
         var again = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest());
         check("D509 a flow has one draft at a time", again.Status == HttpStatusCode.Conflict && Code(again.Body) == BotFlowCodes.DraftExists);
-        check("D509 a stale sign-in can't save", (await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin-stale", new BotFlowSaveRequest(graphV1.Write(), 0))).Status == HttpStatusCode.Forbidden);
+        check("D509 a stale sign-in can't save", (await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin-stale", new BotFlowSaveRequest(graphV1.Write(), Guid.Empty, 0))).Status == HttpStatusCode.Forbidden);
         const string edited = "Fictional edited icebreakers prompt from the flow editor.";
         var target = graphV1.Node("menu")!.Options![0].Target!;
         var editedGraph = graphV1 with { Nodes = [.. graphV1.Nodes.Select(n => n.Id == target ? n with { Text = edited } : n)] };
         var invalidGraph = editedGraph with { Entry = "nowhere" };
-        var saved = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(invalidGraph.Write(), Revision(started.Body)));
+        var saved = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(invalidGraph.Write(), Id(started.Body), Revision(started.Body)));
         check("D509 an invalid draft saves, with its errors", saved.Status == HttpStatusCode.OK && Revision(saved.Body) == Revision(started.Body) + 1
             && saved.Body.GetProperty("errors").EnumerateArray().Any(e => e.GetString() == "entry: missing"));
-        var conflict = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Revision(started.Body)));
+        var conflict = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Id(started.Body), Revision(started.Body)));
         check("D509 saving over someone else's save is a revision conflict", conflict.Status == HttpStatusCode.Conflict && Code(conflict.Body) == BotFlowCodes.RevisionConflict);
-        var notJson = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest("{\"nodes\": \"menu\"}", Revision(saved.Body)));
+        var notJson = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest("{\"nodes\": \"menu\"}", Id(saved.Body), Revision(saved.Body)));
         check("D509 JSON that isn't a flow is refused", notJson.Status == HttpStatusCode.BadRequest && Code(notJson.Body) == BotFlowCodes.InvalidFlowJson);
         var validate = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/validate", "admin");
         check("D509 validate lists the problems", validate.Status == HttpStatusCode.OK && validate.Body.GetProperty("errors").GetArrayLength() > 0);
-        var refused = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Revision(saved.Body)));
+        var refused = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Id(saved.Body), Revision(saved.Body)));
         check("D509 an invalid draft can't publish (400 with the errors)", refused.Status == HttpStatusCode.BadRequest && Code(refused.Body) == BotFlowCodes.InvalidFlow
             && refused.Body.GetProperty("errors").GetArrayLength() > 0);
         check("D509 preview refuses an invalid draft", (await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/preview", "admin",
             new BotFlowPreviewRequest("start", null, null, null, null))).Status == HttpStatusCode.BadRequest);
-        var fixedDraft = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Revision(saved.Body)));
+        var fixedDraft = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Id(saved.Body), Revision(saved.Body)));
         check("D509 the fixed draft is valid", fixedDraft.Status == HttpStatusCode.OK && fixedDraft.Body.GetProperty("errors").GetArrayLength() == 0);
 
         // Preview writes nothing.
@@ -181,9 +182,9 @@ static class BotFlowEditorPersistenceChecks
         check("D509 preview writes no message, notification, turn, state, audit, card or version change", (await Counts()).SequenceEqual(before));
 
         // Publish: stale revision refused; then the draft publishes and v1 retires.
-        var stalePublish = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Revision(saved.Body)));
+        var stalePublish = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Id(saved.Body), Revision(saved.Body)));
         check("D509 publishing a stale draft is a revision conflict", stalePublish.Status == HttpStatusCode.Conflict && Code(stalePublish.Body) == BotFlowCodes.RevisionConflict);
-        var publish = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Revision(fixedDraft.Body)));
+        var publish = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Id(fixedDraft.Body), Revision(fixedDraft.Body)));
         check("D509 a valid draft publishes", publish.Status == HttpStatusCode.OK && publish.Body.GetProperty("status").GetString() == "published");
         Guid v2;
         await using (var db = new SwoovrDbContext(options))
@@ -196,7 +197,7 @@ static class BotFlowEditorPersistenceChecks
             catch (PostgresException error) when (error.SqlState == PostgresErrorCodes.CheckViolation) { refusedSql = true; }
             check("D509 the published version can't be edited", refusedSql);
         }
-        check("D509 there is no draft to save after publishing", Code((await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), 0))).Body) == BotFlowCodes.NoDraft);
+        check("D509 there is no draft to save after publishing", Code((await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Guid.Empty, 0))).Body) == BotFlowCodes.NoDraft);
 
         // A live chat pinned to version 1 keeps it until the main menu.
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("Bots:Handoff:Enabled", "true")]).Build();
@@ -216,7 +217,7 @@ static class BotFlowEditorPersistenceChecks
         // Rollback: a draft from version 1, published.
         var rollback = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest(v1.Id));
         check("D509 a draft can start from an older version", rollback.Status == HttpStatusCode.Created && rollback.Body.GetProperty("number").GetInt32() == 3);
-        var rolledBack = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Revision(rollback.Body)));
+        var rolledBack = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Id(rollback.Body), Revision(rollback.Body)));
         await using (var db = new SwoovrDbContext(options))
         {
             var versions = await db.BotFlowVersions.Where(v => v.FlowId == dating).OrderBy(v => v.Number).ToListAsync();
@@ -228,8 +229,22 @@ static class BotFlowEditorPersistenceChecks
         check("D509 the flow lists its versions, newest first", detail.Body.GetProperty("versions").EnumerateArray().Select(v => v.GetProperty("status").GetString())
             .SequenceEqual(["published", "retired", "retired"]));
 
-        // Discard.
-        await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest());
+        // A page drawn from a draft that was discarded and replaced (both at revision 0) can't save, publish or discard the new one.
+        var replaced = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest());
+        await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft?draftId={Id(replaced.Body)}", "admin");
+        var replacement = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowDraftRequest(v1.Id));
+        check("D509 the replacement draft has the same revision as the discarded one", Revision(replacement.Body) == Revision(replaced.Body) && Id(replacement.Body) != Id(replaced.Body));
+        var oldSave = await Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Id(replaced.Body), Revision(replaced.Body)));
+        var oldPublish = await Send(HttpMethod.Post, $"/api/admin/bot-flows/{dating}/draft/publish", "admin", new BotFlowPublishRequest(Id(replaced.Body), Revision(replaced.Body)));
+        var oldDiscard = await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft?draftId={Id(replaced.Body)}", "admin");
+        check("D509 a replaced draft's save, publish and discard are revision conflicts", new[] { oldSave, oldPublish, oldDiscard }
+            .All(r => r.Status == HttpStatusCode.Conflict && Code(r.Body) == BotFlowCodes.RevisionConflict));
+        var replacementId = Id(replacement.Body);
+        await using (var db = new SwoovrDbContext(options))
+            check("D509 the replacement draft is untouched", await db.BotFlowVersions.SingleAsync(v => v.Id == replacementId) is { Status: BotFlowStatus.Draft, Revision: 0 } kept
+                && kept.Graph == (await db.BotFlowVersions.SingleAsync(v => v.Id == v1.Id)).Graph);
+
+        // Discard (the replacement draft above).
         check("D509 a stale sign-in can't discard", (await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft", "admin-stale")).Status == HttpStatusCode.Forbidden);
         check("D509 discard removes the draft", (await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft", "admin")).Status == HttpStatusCode.NoContent
             && (await Send(HttpMethod.Delete, $"/api/admin/bot-flows/{dating}/draft", "admin")).Status == HttpStatusCode.NotFound);
@@ -244,7 +259,7 @@ static class BotFlowEditorPersistenceChecks
         {
             await using var transaction = await publisher.Database.BeginTransactionAsync();
             await publisher.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM bot_flows WHERE id = {dating} FOR UPDATE");
-            racingSave = Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Revision(raceDraft.Body)));
+            racingSave = Send(HttpMethod.Put, $"/api/admin/bot-flows/{dating}/draft", "admin", new BotFlowSaveRequest(editedGraph.Write(), Id(raceDraft.Body), Revision(raceDraft.Body)));
             await Task.Delay(1500);
             check("D509 a save waits while a publish holds the flow", !racingSave.IsCompleted);
             await publisher.Database.ExecuteSqlInterpolatedAsync($"UPDATE bot_flow_versions SET status = 'Retired' WHERE flow_id = {dating} AND status = 'Published'");
@@ -273,7 +288,7 @@ static class BotFlowEditorPersistenceChecks
         var unpublished = await Send(HttpMethod.Put, Path(guide.Id), "admin", new BotFlowAssignmentRequest("friends", friendsFlow));
         check("D509 an unpublished flow can't be assigned", unpublished.Status == HttpStatusCode.Conflict && Code(unpublished.Body) == BotFlowCodes.FlowNotPublished);
         check("D509 publishing the new flow works", (await Send(HttpMethod.Post, $"/api/admin/bot-flows/{friendsFlow}/draft/publish", "admin",
-            new BotFlowPublishRequest(Revision(created.Body)))).Status == HttpStatusCode.OK);
+            new BotFlowPublishRequest(Id(created.Body), Revision(created.Body)))).Status == HttpStatusCode.OK);
         var mismatch = await Send(HttpMethod.Put, Path(guide.Id), "admin", new BotFlowAssignmentRequest("dating", friendsFlow));
         check("D509 a flow for another mode is refused", mismatch.Status == HttpStatusCode.BadRequest && Code(mismatch.Body) == BotFlowCodes.FlowModeMismatch);
         var notAuthorised = await Send(HttpMethod.Put, Path(guide.Id), "admin", new BotFlowAssignmentRequest("business", null));

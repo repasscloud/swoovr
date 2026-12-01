@@ -48,10 +48,11 @@ public sealed record BotFlowCreateRequest(string? ModeId, string? Name, Guid? Co
 /// <summary>Start a draft from the published version, or from an older version (rollback).</summary>
 public sealed record BotFlowDraftRequest(Guid? FromVersionId = null);
 
-/// <summary>Save the draft's graph (JSON), naming the revision it was read at.</summary>
-public sealed record BotFlowSaveRequest(string? Graph, long ExpectedRevision);
+/// <summary>Save the draft's graph (JSON), naming the draft and the revision it was read at (a replaced draft is a conflict).</summary>
+public sealed record BotFlowSaveRequest(string? Graph, Guid DraftId, long ExpectedRevision);
 
-public sealed record BotFlowPublishRequest(long ExpectedRevision);
+/// <summary>Publish the draft the Admin reviewed: its id and revision.</summary>
+public sealed record BotFlowPublishRequest(Guid DraftId, long ExpectedRevision);
 
 /// <summary>Validation's answer: an empty list means the draft can be published.</summary>
 public sealed record BotFlowErrorsView(IReadOnlyList<string> Errors);

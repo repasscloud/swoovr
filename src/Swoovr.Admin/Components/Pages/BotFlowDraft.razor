@@ -40,7 +40,7 @@ else if (draft is not null && graph is not null)
         <AntiforgeryToken />
         @* Enter in a field saves (the first submit button is the form's default). *@
         <button type="submit" name="op" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true">Save draft</button>
-        <input type="hidden" name="expectedRevision" value="@draft.Revision" data-flow-expected />
+        <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" data-flow-expected />
         <input type="hidden" name="schema" value="@graph.Schema" />
         <input type="hidden" name="count" value="@(graph.Nodes?.Count ?? 0)" />
         <div class="flow-editor-head">
@@ -129,11 +129,12 @@ else if (draft is not null && graph is not null)
         <div class="flow-publish-actions">
             <form method="post" @formname="flow-publish" @onsubmit="PublishAsync" data-confirm="Publish version @draft.Number? Bots using this flow start answering with it." data-flow-publish>
                 <AntiforgeryToken />
-                <input type="hidden" name="expectedRevision" value="@draft.Revision" />
+                <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
                 <button type="submit" class="ui-button-primary" data-op="publish">Publish version @draft.Number</button>
             </form>
             <form method="post" @formname="flow-discard" @onsubmit="DiscardAsync" data-confirm="Discard this draft? Its changes are lost. Published versions stay as they are." data-flow-discard>
                 <AntiforgeryToken />
+                <input type="hidden" name="draftId" value="@draft.Id" />
                 <button type="submit" class="ui-button-ghost" data-op="discard">Discard draft</button>
             </form>
         </div>
@@ -145,7 +146,7 @@ else if (draft is not null && graph is not null)
         <p><a href="@BotFlow.DataUri(draft.Graph)" download="@($"{flow.Key}-v{draft.Number}-draft.json")" data-flow-download>Download JSON</a></p>
         <form method="post" @formname="flow-import" @onsubmit="ImportAsync" class="ui-form" data-flow-import>
             <AntiforgeryToken />
-            <input type="hidden" name="expectedRevision" value="@draft.Revision" />
+            <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
             <label class="ui-field"><span>Import JSON into the draft</span><textarea name="json" rows="6" class="flow-json" data-flow-import-json>@importText</textarea></label>
             <p class="ui-help">Replaces the whole draft. It must be a flow's JSON; it can still have problems to fix before publishing.</p>
             <div class="staff-form-actions"><button type="submit" class="ui-button-ghost" data-op="import">Import into draft</button></div>
@@ -194,6 +195,8 @@ else if (flow is not null)
 
     private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
     private long Expected() => long.TryParse(Field("expectedRevision"), out var r) ? r : -1;
+    /// <summary>The draft this page was drawn from (a replaced draft is a conflict, never overwritten).</summary>
+    private Guid DraftId() => Guid.TryParse(Field("draftId"), out var d) ? d : Guid.Empty;
 
     private void Refusal(int status, string? code)
     {
@@ -209,7 +212,7 @@ else if (flow is not null)
         if (draft is null || Context is null) return;
         var op = Field("op");
         var posted = BotFlowText.Apply(BotFlowText.Read(Context.Request.Form), op);
-        var result = await Admin.SaveBotFlowDraftAsync(Id, BotFlowText.Write(posted), Expected());
+        var result = await Admin.SaveBotFlowDraftAsync(Id, DraftId(), BotFlowText.Write(posted), Expected());
         if (!result.Ok)
         {
             Refusal(result.Status, result.Code);
@@ -233,7 +236,7 @@ else if (flow is not null)
     {
         if (draft is null) return;
         var number = draft.Number;
-        var result = await Admin.PublishBotFlowDraftAsync(Id, Expected());
+        var result = await Admin.PublishBotFlowDraftAsync(Id, DraftId(), Expected());
         if (result.Ok) { Navigation.NavigateTo($"/bots/flows/{Id}?published={number}"); return; }
         Refusal(result.Status, result.Code);
         if (result.Code == BotFlowCodes.InvalidFlow && await Admin.ValidateBotFlowDraftAsync(Id) is { Ok: true } check) (errors, showErrors) = (check.Value!.Errors, true);
@@ -242,7 +245,7 @@ else if (flow is not null)
     private async Task DiscardAsync()
     {
         var onlyDraft = flow?.Versions.Count == 1;
-        var result = await Admin.DiscardBotFlowDraftAsync(Id);
+        var result = await Admin.DiscardBotFlowDraftAsync(Id, DraftId());
         if (result.Ok) { Navigation.NavigateTo(onlyDraft ? "/bots/flows?discarded=1" : $"/bots/flows/{Id}?discarded=1"); return; }
         Refusal(result.Status, result.Code);
     }
@@ -251,7 +254,7 @@ else if (flow is not null)
     {
         if (draft is null) return;
         var json = Field("json");
-        var result = await Admin.SaveBotFlowDraftAsync(Id, json, Expected());
+        var result = await Admin.SaveBotFlowDraftAsync(Id, DraftId(), json, Expected());
         if (!result.Ok) { Refusal(result.Status, result.Code); importText = json; return; }
         Show(result.Value!);
         (message, resultCode) = (errors.Count == 0 ? "Imported. The draft is ready to publish." : "Imported. Fix the problems listed before publishing.", "ok");

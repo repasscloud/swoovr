@@ -135,6 +135,8 @@ public static class BotFlowEndpoints
             if (graph is null) return InvalidJson(error);
             var draft = await db.BotFlowVersions.AsNoTracking().SingleOrDefaultAsync(v => v.FlowId == id && v.Status == BotFlowStatus.Draft, token);
             if (draft is null) return NoDraft();
+            // A page drawn from a draft that was discarded and replaced must not write over the new one.
+            if (draft.Id != request.DraftId) return RevisionConflict();
             var json = graph.Write();
             // Under the flow lock publishing takes, so a save can never slip in between publish's check and its commit; and
             // conditional on the revision the editor read, so two Admins can't overwrite each other unseen.
@@ -179,7 +181,7 @@ public static class BotFlowEndpoints
             await LockAsync(db, id, token);
             var draft = await db.BotFlowVersions.SingleOrDefaultAsync(v => v.FlowId == id && v.Status == BotFlowStatus.Draft, token);
             if (draft is null) return NoDraft();
-            if (draft.Revision != request.ExpectedRevision) return RevisionConflict();
+            if (draft.Id != request.DraftId || draft.Revision != request.ExpectedRevision) return RevisionConflict();
             if (Errors(draft.Graph) is { Count: > 0 } errors)
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Fix the problems listed before publishing.",
                     extensions: new Dictionary<string, object?> { ["code"] = BotFlowCodes.InvalidFlow, ["errors"] = errors });
@@ -198,12 +200,14 @@ public static class BotFlowEndpoints
             return Results.Ok(View(draft));
         });
 
-        admin.MapDelete("/bot-flows/{id:guid}/draft", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        // draftId (optional) names the draft the Admin saw, so a stale page can't discard a newer draft.
+        admin.MapDelete("/bot-flows/{id:guid}/draft", async (Guid id, Guid? draftId, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
             var (current, denied) = await ChangeAsync(user, accounts, clock, token);
             if (denied is not null) return denied;
             var db = accounts.Db!;
             var draft = await db.BotFlowVersions.AsNoTracking().Where(v => v.FlowId == id && v.Status == BotFlowStatus.Draft).Select(v => new { v.Id, v.Number }).SingleOrDefaultAsync(token);
+            if (draft is not null && draftId is { } expected && draft.Id != expected) return RevisionConflict();
             if (draft is null || await db.BotFlowVersions.Where(v => v.Id == draft.Id && v.Status == BotFlowStatus.Draft).ExecuteDeleteAsync(token) != 1) return NoDraft();
             // A flow that never published anything is removed with its only draft.
             var empty = !await db.BotFlowVersions.AnyAsync(v => v.FlowId == id, token);

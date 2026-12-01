@@ -40,7 +40,7 @@ All copy is shown as plain text. Nothing is rendered as HTML or markdown.
 ## Version policy
 
 - A flow has **at most one draft**, enforced by a unique index. Starting a second one returns `409 draft-exists`.
-- **Concurrent edits.** Each save names the revision it was read at, and the update only applies at that revision. If someone saved first, the save returns `409 revision-conflict` and the page shows the latest saved draft.
+- **Concurrent edits.** Each save, publish and discard names the draft and the revision it was read at, and applies only to that draft at that revision. A page drawn from a draft that was discarded and replaced gets `409 revision-conflict`. Saves take the same flow-row lock as publishing. If someone saved first, the save returns `409 revision-conflict` and the page shows the latest saved draft.
 - **Publishing** happens in one transaction with the flow row locked. It retires the current published version and marks the draft published, recording who published it and when.
 - **A published version never changes.** The code never edits one, and a database trigger refuses any change to its graph.
 - **Live chats** (D508). A chat keeps the version it is pinned to until the member goes back to the main menu, restarts or ends. It then moves to the newest published version. A chat whose pinned step no longer exists goes back to the menu.
@@ -74,12 +74,12 @@ All routes are under `/api/admin`:
 | `GET /bot-flows/{id}/versions/{versionId}` | A version's graph (JSON) and its validation errors |
 | `POST /bot-flows` | Create a flow (`modeId`, `name`, optional `copyFrom`) |
 | `POST /bot-flows/{id}/draft` | Start the draft (optional `fromVersionId` for a rollback) |
-| `PUT /bot-flows/{id}/draft` | Save the draft (`graph`, `expectedRevision`) |
-| `DELETE /bot-flows/{id}/draft` | Discard the draft |
+| `PUT /bot-flows/{id}/draft` | Save the draft (`graph`, `draftId`, `expectedRevision`) |
+| `DELETE /bot-flows/{id}/draft` | Discard the draft (optional `?draftId=`) |
 | `POST /bot-flows/{id}/draft/validate` | The draft's errors |
 | `POST /bot-flows/{id}/draft/preview` | Preview the draft (`kind` start/text/choice/media, `nodeId`, `text`, `optionId`, `mode`) |
 | `POST /bot-flows/{id}/versions/{versionId}/preview` | Preview a published or retired version |
-| `POST /bot-flows/{id}/draft/publish` | Publish the draft (`expectedRevision`) |
+| `POST /bot-flows/{id}/draft/publish` | Publish the draft (`draftId`, `expectedRevision`) |
 | `PUT /accounts/{botId}/bot-flow-assignments` | Choose a bot's flow in one mode (`modeId`, `flowId` or null) |
 
 Assignment rules:
