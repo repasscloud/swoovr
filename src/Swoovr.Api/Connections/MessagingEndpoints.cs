@@ -137,6 +137,7 @@ public static partial class MessagingEndpoints
             var meetups = await MeetupsForAsync(db, conversation, page, me, now, cancellationToken);
             var albums = await AlbumCardsAsync(db, page, me, cancellationToken); // D470
             var albumRequests = await AlbumRequestCardsAsync(db, page, me, conversation.ClosedAt is null, cancellationToken); // D479
+            var botCards = await BotCardsForAsync(db, page, cancellationToken); // D507
             // D423 (182.4): their explicit photos load only while this member may receive them now, in an open conversation.
             var otherId = conversation.PairLow == me ? conversation.PairHigh : conversation.PairLow;
             // D466: a photo sent from an album is checked with its album (still the sender's, still in the mode the switch is on for).
@@ -153,7 +154,7 @@ public static partial class MessagingEndpoints
                 {
                     var item = media.GetValueOrDefault(m.MediaId ?? Guid.Empty);
                     return View(m, me, now, item, links, meetups.GetValueOrDefault(m.Id), ExplicitAllowed(item), albums.GetValueOrDefault(m.Id),
-                        albumRequests.GetValueOrDefault(m.Id));
+                        albumRequests.GetValueOrDefault(m.Id), botCards.GetValueOrDefault(m.Id), conversation.ClosedAt is null);
                 }).ToList(),
                 rows.Count > MessagingPolicy.PageSize, page.LastOrDefault()?.SentAt, firstUnread));
         });
@@ -563,10 +564,10 @@ public static partial class MessagingEndpoints
     public static async Task<int> UnansweredCountAsync(SwoovrDbContext db, Guid conversation, Guid sender, Guid recipient, int cap, CancellationToken cancellationToken)
     {
         var lastReply = await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == recipient
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album || m.Kind == MessageKind.BotCard || m.Kind == MessageKind.BotChoice))
             .MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken);
         return await db.Messages.Where(m => m.ConversationId == conversation && m.SenderAccountId == sender
-                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album) && (lastReply == null || m.SentAt > lastReply))
+                && (m.Kind == MessageKind.Text || m.Kind == MessageKind.Photo || m.Kind == MessageKind.Meetup || m.Kind == MessageKind.Location || m.Kind == MessageKind.Album || m.Kind == MessageKind.BotCard || m.Kind == MessageKind.BotChoice) && (lastReply == null || m.SentAt > lastReply))
             .Take(cap).CountAsync(cancellationToken);
     }
 
@@ -629,7 +630,7 @@ public static partial class MessagingEndpoints
     /// <param name="album">D470: an "album" message's card for this viewer (<see cref="AlbumCardsAsync"/>).</param>
     /// <param name="albumRequest">D479: an "albumRequest" message's card for this viewer (<see cref="AlbumRequestCardsAsync"/>).</param>
     public static MessageView View(Message message, Guid viewer, DateTimeOffset now, MediaItem? media = null, Media.MediaLinks? links = null, MeetupView? meetup = null,
-        bool explicitAllowed = false, SharedAlbumCard? album = null, AlbumRequestCard? albumRequest = null)
+        bool explicitAllowed = false, SharedAlbumCard? album = null, AlbumRequestCard? albumRequest = null, BotCard? card = null, bool chatOpen = true)
     {
         // PR 583 review: removing a meet-up's note keeps its card and controls (the note reads "Removed by Swoovr."), so the plan
         // can still be answered and never blocks the chat's next invitation.
@@ -658,7 +659,20 @@ public static partial class MessagingEndpoints
             MessagingPolicy.MayDeleteForBoth(message, viewer, now), message.DeletedAt is not null, photo, state, meetup, explicitPhoto ? true : null,
             place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label),
             message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null,
-            message.Kind == MessageKind.AlbumRequest && message.DeletedAt is null ? albumRequest ?? new AlbumRequestCard(Guid.Empty, false) : null);
+            message.Kind == MessageKind.AlbumRequest && message.DeletedAt is null ? albumRequest ?? new AlbumRequestCard(Guid.Empty, false) : null,
+            message.Kind == MessageKind.BotCard && card is not null ? BotCardView(card, message.SenderAccountId != viewer && chatOpen) : null);
+    }
+
+    /// <summary>D507: a bot card for one viewer. Only the member (not the bot) sees it open, and only while it can be answered.</summary>
+    public static BotCardView BotCardView(BotCard card, bool member) =>
+        new(card.Prompt, BotCardPolicy.Read(card.Options).Select(o => new BotCardOptionView(o.Id, o.Label, BotCardPolicy.ActionWire(o.Action), o.Action == BotCardAction.Link ? o.Target : null)).ToList(),
+            member && card.SupersededAt is null && card.ChosenAt is null, card.ChosenOptionId);
+
+    /// <summary>D507: the bot cards of a page of messages, by message id.</summary>
+    public static async Task<Dictionary<Guid, BotCard>> BotCardsForAsync(SwoovrDbContext db, IEnumerable<Message> messages, CancellationToken cancellationToken)
+    {
+        var ids = messages.Where(m => m.Kind == MessageKind.BotCard).Select(m => m.Id).ToList();
+        return ids.Count == 0 ? [] : await db.BotCards.AsNoTracking().Where(c => ids.Contains(c.MessageId)).ToDictionaryAsync(c => c.MessageId, cancellationToken);
     }
 
     private static async Task<Dictionary<Guid, MediaItem>> MediaForAsync(SwoovrDbContext db, IEnumerable<Message> messages, CancellationToken cancellationToken)

@@ -172,6 +172,10 @@ public static class ProblemCodes
     public const string BotProfileWithoutSignIn = "bot-profile-without-sign-in";
     public const string NotAvailable = "not-available";
     public const string BotCannotInitiate = "bot-cannot-initiate";
+    /// <summary>D507 (#765): the card was answered or replaced by a newer one.</summary>
+    public const string BotCardStale = "bot-card-stale";
+    /// <summary>D507: the card never offered that option (or it is a link, opened in the client).</summary>
+    public const string BotOptionUnknown = "bot-option-unknown";
     /// <summary>Issue 763 (D505): a save named a revision that is no longer current; reload and try again.</summary>
     public const string RevisionConflict = "revision-conflict";
     /// <summary>Issue 763 (D505): only the closed lists of bot languages and capabilities.</summary>

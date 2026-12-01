@@ -139,6 +139,7 @@ static class PersistenceChecks
             await BotWelcomePersistenceChecks.Run(options, Check);
             await BotProfileDetailsPersistenceChecks.Run(options, Check);
             await BotTurnPersistenceChecks.Run(options, Check);
+            await BotCardPersistenceChecks.Run(options, Check);
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);

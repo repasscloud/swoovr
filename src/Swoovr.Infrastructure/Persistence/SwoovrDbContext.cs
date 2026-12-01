@@ -76,6 +76,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<ConversationArchive> ConversationArchives => Set<ConversationArchive>();
     public DbSet<BotTurn> BotTurns => Set<BotTurn>();
     public DbSet<BotConversationState> BotConversationStates => Set<BotConversationState>();
+    public DbSet<BotCard> BotCards => Set<BotCard>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -1025,6 +1026,19 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             turn.HasIndex(t => t.NextAttemptAt, "ix_bot_turns_due").HasFilter("status = 'Pending'");
             turn.Property(t => t.Outcome).HasMaxLength(32);
             turn.Property(t => t.FailureCode).HasMaxLength(64);
+            turn.Property(t => t.OptionId).HasMaxLength(BotCardPolicy.IdMax);
+        });
+        // D507 (#765): a bot's card of choices; it goes with its message. Only the newest open card in a chat can be answered.
+        model.Entity<BotCard>(card =>
+        {
+            card.HasKey(c => c.MessageId);
+            card.HasOne<Message>().WithMany().HasForeignKey(c => c.MessageId).OnDelete(DeleteBehavior.Cascade);
+            card.HasOne<Conversation>().WithMany().HasForeignKey(c => c.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            card.HasIndex(c => new { c.ConversationId, c.CreatedAt });
+            card.Property(c => c.Prompt).HasMaxLength(BotCardPolicy.PromptMax);
+            card.Property(c => c.Options).HasColumnType("jsonb");
+            card.Property(c => c.NodeId).HasMaxLength(64);
+            card.Property(c => c.ChosenOptionId).HasMaxLength(BotCardPolicy.IdMax);
         });
         // D506: where one bot conversation stands (mode, pinned flow version and step); it goes with the conversation.
         model.Entity<BotConversationState>(state =>

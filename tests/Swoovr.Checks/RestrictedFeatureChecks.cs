@@ -110,7 +110,7 @@ static class RestrictedFeatureChecks
                      ("Profiles/PhotosPanel.razor", "status"), ("Profiles/AlbumPanel.razor", "status"), ("Travel/TravelPanel.razor", "visitorStatus"), ("Account/PhotoVerificationPanel.razor", "messageCode") })
             Expect(Web(panel).Contains($"<RestrictedNoticeLink Status=\"@{status}\" />"), $"{panel}: the Notices link beside {status}");
         var conversation = Web("Messaging/ConversationPanel.razor");
-        Expect(Regex.Matches(conversation, @"if \(Paused\(result, ""(messages|photos)""\)\) return;").Count == 7, "the chat's message, photo, library, album, share, location and meet-up sends");
+        Expect(Regex.Matches(conversation, @"if \(Paused\(result, ""(messages|photos)""\)\) return;").Count == 8, "the chat's message, photo, library, album, share, location, meet-up and bot-card (D507) sends");
         Expect(!conversation.Contains("\"You can't send messages right now.\"") && !Web("Profiles/PersonPanel.razor").Contains("\"You can't send messages right now.\""), "no generic restricted wording left");
         foreach (var panel in new[] { "Profiles/PersonPanel.razor", "Profiles/PhotosPanel.razor", "Profiles/AlbumPanel.razor", "Account/PhotoVerificationPanel.razor" })
             Expect(Web(panel).Contains("MemberText.RestrictedFeature(") || Web(panel).Contains("MemberText.RequestProblem(result.Code, result.Restriction)"), panel + ": the tailored wording");

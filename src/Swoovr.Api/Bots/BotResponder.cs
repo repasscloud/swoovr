@@ -15,14 +15,15 @@ namespace Swoovr.Api.Bots;
 public static class BotTurns
 {
     /// <summary>Adds a turn when the other person in the chat is an official bot and the message is something to answer.</summary>
-    public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken,
+        BotCard? card = null, string? optionId = null)
     {
         if (BotTurnPolicy.InputFor(message.Kind) is not { } input) return false;
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
         db.BotTurns.Add(new BotTurn
         {
             Id = Guid.NewGuid(), ConversationId = message.ConversationId, BotAccountId = other, MemberAccountId = member, TriggerMessageId = message.Id,
-            InputKind = input, Status = BotTurnStatus.Pending, CreatedAt = now, NextAttemptAt = now,
+            InputKind = input, Status = BotTurnStatus.Pending, CreatedAt = now, NextAttemptAt = now, CardMessageId = card?.MessageId, OptionId = optionId,
         });
         return true;
     }
@@ -76,6 +77,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
     private async Task<int> AnswerOneAsync(BotTurn head, CancellationToken cancellationToken)
     {
         List<Message> sent = [];
+        List<Guid> closed = [];
         // PR 782 review: the attempt count this responder saw under the lock; a failure is recorded only if it is still that.
         var observed = head.Attempts;
         db.ChangeTracker.Clear();
@@ -110,21 +112,25 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             }
             // A message the member deleted for both, or Swoovr removed, is answered as if it said nothing readable.
             var text = trigger.DeletedAt is null && trigger.ModerationRemovedAt is null && turn.InputKind == BotInputKind.Text ? trigger.Body : null;
-            var input = new BotTurnInput(text is null && turn.InputKind == BotInputKind.Text ? BotInputKind.Media : turn.InputKind, text);
-            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input);
+            var input = new BotTurnInput(text is null && turn.InputKind == BotInputKind.Text ? BotInputKind.Media : turn.InputKind, text, turn.OptionId);
+            // D507: the newest open card, so typed text can pick one of its options.
+            var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
+                .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
+            // PR 782 review: a choice is read against the card it was made on (already closed by the choice), never another open card.
+            if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
+                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } chosenCard)
+            {
+                open = chosenCard;
+                input = input with { Chosen = BotCardPolicy.Read(chosenCard.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+            }
+            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input,
+                open is null ? null : BotCardPolicy.Read(open.Options));
             var result = await providers.Current.RespondAsync(context, cancellationToken);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
-            foreach (var (output, index) in result.Outputs.Select((o, i) => (o, i)))
-            {
-                var message = new Message
-                {
-                    Id = Guid.NewGuid(), ConversationId = turn.ConversationId, SenderAccountId = turn.BotAccountId, Kind = MessageKind.Text,
-                    Body = ((BotTextOutput)output).Text, SentAt = BotTurnPolicy.SentAt(now, latest, index),
-                };
-                db.Messages.Add(message);
-                sent.Add(message);
-            }
+            var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);
+            sent.AddRange(BotOutputs.Write(db, turn.ConversationId, turn.BotAccountId, result, now, latest, openCards));
+            closed.AddRange(openCards.Where(c => c.SupersededAt is not null).Select(c => c.MessageId));
             conversation.LastMessageAt = sent[^1].SentAt;
             (state.FlowVersionId, state.NodeId, state.UpdatedAt) = (result.FlowVersionId, result.NodeId, now);
             state.Revision++;
@@ -139,9 +145,12 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             await FailedAsync(head.Id, observed, error.GetType().Name, cancellationToken);
             return -1;
         }
-        await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, cancellationToken);
+        await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, closed, cancellationToken);
         return sent.Count;
     }
+
+    private Task<List<BotCard>> OpenCardsAsync(Guid conversation, CancellationToken cancellationToken) =>
+        db.BotCards.Where(c => c.ConversationId == conversation && c.SupersededAt == null && c.ChosenAt == null).ToListAsync(cancellationToken);
 
     /// <summary>Why a turn can no longer be answered, or null when it can.</summary>
     private async Task<string?> UnavailableAsync(BotTurn turn, DateTimeOffset now, CancellationToken cancellationToken)
@@ -179,15 +188,75 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
         if (changed == 1) log.LogWarning("Bot turn {Turn} not answered ({Code}, attempt {Attempts}).", turnId, code, attempts);
     }
 
+    /// <summary>
+    /// PR 784 review: the replaced cards the member may still see. Never one they hid, or one from before they hid the chat (the
+    /// history's own rules), so a live update can't bring back what they removed from view.
+    /// </summary>
+    public static async Task<Dictionary<Guid, Message>> VisibleAsync(SwoovrDbContext db, Guid member, Guid conversation, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var hiddenAt = await db.ConversationHides.Where(h => h.AccountId == member && h.ConversationId == conversation).Select(h => (DateTimeOffset?)h.HiddenAt)
+            .SingleOrDefaultAsync(cancellationToken);
+        return await db.Messages.AsNoTracking().Where(m => ids.Contains(m.Id) && !db.MessageHides.Any(h => h.MessageId == m.Id && h.AccountId == member)
+                && (hiddenAt == null || m.SentAt > hiddenAt))
+            .ToDictionaryAsync(m => m.Id, cancellationToken);
+    }
+
     /// <summary>After the commit: the member gets the bot's messages like any message (live push, unread, "message" notification).</summary>
-    private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, CancellationToken cancellationToken)
+    private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, IReadOnlyList<Guid> closed, CancellationToken cancellationToken)
     {
         // Without the API host (the persistence checks) there is nobody to tell; the messages are already saved.
         if (sent.Count == 0 || services.GetService<Notifications.Notifier>() is not { } notifier) return;
         var now = clock.GetUtcNow();
+        // PR 782 review: a card the new one replaced is pushed again (same id, now closed), so open chats disable it at once.
+        if (closed.Count > 0)
+        {
+            var replaced = await db.BotCards.AsNoTracking().Where(c => closed.Contains(c.MessageId)).ToListAsync(cancellationToken);
+            var messages = await VisibleAsync(db, member, sent[0].ConversationId, closed, cancellationToken);
+            foreach (var card in replaced)
+                if (messages.GetValueOrDefault(card.MessageId) is { } cardMessage)
+                    await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(cardMessage, member, now, card: card), cancellationToken);
+        }
+        var cards = await db.BotCards.AsNoTracking().Where(c => sent.Select(m => m.Id).Contains(c.MessageId)).ToDictionaryAsync(c => c.MessageId, cancellationToken);
         foreach (var message in sent)
-            await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now), cancellationToken);
+            await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now, card: cards.GetValueOrDefault(message.Id)), cancellationToken);
         await notifier.NotifyAsync(member, NotificationKind.Message, bot, null, sent[0].ConversationId, now, cancellationToken, sent[^1].Body);
+    }
+}
+
+/// <summary>
+/// D507: writes a provider's answer as the bot's messages (text, or a card with its <see cref="BotCard"/> row), in order, after
+/// the newest message. A new card supersedes every card still open in the chat, so only the newest can be answered. Shared by
+/// the responder and the welcome at accept (D508).
+/// </summary>
+public static class BotOutputs
+{
+    public static List<Message> Write(SwoovrDbContext db, Guid conversation, Guid bot, BotTurnResult result, DateTimeOffset now, DateTimeOffset latest, IEnumerable<BotCard> open)
+    {
+        List<Message> sent = [];
+        var superseded = false;
+        foreach (var (output, index) in result.Outputs.Select((o, i) => (o, i)))
+        {
+            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = bot, SentAt = BotTurnPolicy.SentAt(now, latest, index) };
+            switch (output)
+            {
+                case BotTextOutput text: (message.Kind, message.Body) = (MessageKind.Text, text.Text); break;
+                case BotCardOutput card:
+                    if (!superseded) { foreach (var old in open) old.SupersededAt = now; superseded = true; }
+                    (message.Kind, message.Body) = (MessageKind.BotCard, BotCardPolicy.Fallback(card.Prompt, card.Options));
+                    // A second card in one answer supersedes the first, so only the last is ever open.
+                    foreach (var earlier in db.ChangeTracker.Entries<BotCard>().Where(e => e.State == EntityState.Added && e.Entity.ConversationId == conversation))
+                        earlier.Entity.SupersededAt ??= now;
+                    db.BotCards.Add(new BotCard
+                    {
+                        MessageId = message.Id, ConversationId = conversation, FlowVersionId = result.FlowVersionId, NodeId = result.NodeId,
+                        Prompt = card.Prompt, Options = BotCardPolicy.Write(card.Options), CreatedAt = message.SentAt,
+                    });
+                    break;
+            }
+            db.Messages.Add(message);
+            sent.Add(message);
+        }
+        return sent;
     }
 }
 
