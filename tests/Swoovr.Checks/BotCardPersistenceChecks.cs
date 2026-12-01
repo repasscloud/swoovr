@@ -207,6 +207,10 @@ static class BotCardPersistenceChecks
         check("D507 two cards in one answer leave only the last open", cards.Count(c => c.SupersededAt is null && c.ChosenAt is null) == 1
             && cards[^1].SupersededAt is null && cards[^2].SupersededAt is not null);
 
+        // PR 782 review: a bot's card answers the member, so their choices never hit a limit the bot account might have.
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 782 a card resets the member's unanswered run", await MessagingEndpoints.UnansweredCountAsync(db, chat, ana.Id, guide.Id, 10, default) == 0);
+
         // A card from another chat is never answered through this one.
         var other = await Chat(ben, guide);
         check("D507 a card from another chat is not available", (await Choose("ana", chat, Guid.Empty, "menu")).Status == HttpStatusCode.NotFound

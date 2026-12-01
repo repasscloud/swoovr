@@ -56,6 +56,8 @@ static class BotCardChecks
         Check("an answered card is stale", BotCardPolicy.CanChoose(new BotCard { Options = card.Options, ChosenAt = DateTimeOffset.UtcNow }, "menu") == BotChoiceRefusal.Stale);
         Check("a replaced card is stale", BotCardPolicy.CanChoose(new BotCard { Options = card.Options, SupersededAt = DateTimeOffset.UtcNow }, "menu") == BotChoiceRefusal.Stale);
 
+        Check("a card and a choice count like messages for the unanswered limit (PR 782)", MessagingPolicy.CountsAsUnanswered(MessageKind.BotCard) && MessagingPolicy.CountsAsUnanswered(MessageKind.BotChoice));
+        Check("a bot's card is a reply for the web's waiting line", MessageText.IsReply(new Swoovr.Contracts.MessageView(Guid.NewGuid(), Guid.NewGuid(), false, "botCard", "", DateTimeOffset.UtcNow, false)));
         foreach (var key in BotLinks.All) Check($"the web has a route for '{key}'", BotCardText.Path(key, "dating") is ['/', ..]);
         Check("Explore opens in the chat's mode", BotCardText.Path(BotLinks.Explore, "business") == "/explore?mode=business");
         Check("an unknown key has no route", BotCardText.Path("https://example.test", null) is null && BotCardText.Path(null, null) is null);

@@ -77,6 +77,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
     private async Task<int> AnswerOneAsync(BotTurn head, CancellationToken cancellationToken)
     {
         List<Message> sent = [];
+        List<Guid> closed = [];
         // PR 782 review: the attempt count this responder saw under the lock; a failure is recorded only if it is still that.
         var observed = head.Attempts;
         db.ChangeTracker.Clear();
@@ -120,7 +121,9 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             var result = await providers.Current.RespondAsync(context, cancellationToken);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
-            sent.AddRange(BotOutputs.Write(db, turn.ConversationId, turn.BotAccountId, result, now, latest, await OpenCardsAsync(turn.ConversationId, cancellationToken)));
+            var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);
+            sent.AddRange(BotOutputs.Write(db, turn.ConversationId, turn.BotAccountId, result, now, latest, openCards));
+            closed.AddRange(openCards.Where(c => c.SupersededAt is not null).Select(c => c.MessageId));
             conversation.LastMessageAt = sent[^1].SentAt;
             (state.FlowVersionId, state.NodeId, state.UpdatedAt) = (result.FlowVersionId, result.NodeId, now);
             state.Revision++;
@@ -135,7 +138,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             await FailedAsync(head.Id, observed, error.GetType().Name, cancellationToken);
             return -1;
         }
-        await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, cancellationToken);
+        await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, closed, cancellationToken);
         return sent.Count;
     }
 
@@ -178,11 +181,20 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
     }
 
     /// <summary>After the commit: the member gets the bot's messages like any message (live push, unread, "message" notification).</summary>
-    private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, CancellationToken cancellationToken)
+    private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, IReadOnlyList<Guid> closed, CancellationToken cancellationToken)
     {
         // Without the API host (the persistence checks) there is nobody to tell; the messages are already saved.
         if (sent.Count == 0 || services.GetService<Notifications.Notifier>() is not { } notifier) return;
         var now = clock.GetUtcNow();
+        // PR 782 review: a card the new one replaced is pushed again (same id, now closed), so open chats disable it at once.
+        if (closed.Count > 0)
+        {
+            var replaced = await db.BotCards.AsNoTracking().Where(c => closed.Contains(c.MessageId)).ToListAsync(cancellationToken);
+            var messages = await db.Messages.AsNoTracking().Where(m => closed.Contains(m.Id)).ToDictionaryAsync(m => m.Id, cancellationToken);
+            foreach (var card in replaced)
+                if (messages.GetValueOrDefault(card.MessageId) is { } cardMessage)
+                    await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(cardMessage, member, now, card: card), cancellationToken);
+        }
         var cards = await db.BotCards.AsNoTracking().Where(c => sent.Select(m => m.Id).Contains(c.MessageId)).ToDictionaryAsync(c => c.MessageId, cancellationToken);
         foreach (var message in sent)
             await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now, card: cards.GetValueOrDefault(message.Id)), cancellationToken);

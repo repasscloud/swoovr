@@ -165,7 +165,9 @@ public static class MessagingPolicy
     /// out, removed by moderation). Farewells and system events never count; nor do receipts, typing or reading, which
     /// aren't messages at all. Time never resets it; only a reply does.
     /// </summary>
-    public static bool CountsAsUnanswered(MessageKind kind) => kind is MessageKind.Text or MessageKind.Photo or MessageKind.Location or MessageKind.Album;
+    /// PR 782 review (D507): a bot's card and a member's choice on one are messages too, so a card answers and a choice counts.
+    public static bool CountsAsUnanswered(MessageKind kind) => kind is MessageKind.Text or MessageKind.Photo or MessageKind.Location or MessageKind.Album
+        or MessageKind.BotCard or MessageKind.BotChoice;
 
     /// <summary>
     /// #300: the sender has reached the recipient's limit and waits for a reply. Read against the recipient's setting at
