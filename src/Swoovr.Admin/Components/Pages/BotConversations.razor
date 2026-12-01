@@ -51,11 +51,12 @@ else
     <section class="ui-card staff-form-card" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision">
         <h2 id="handoff-heading">Question from @(h.MemberName ?? "a member") to @(h.BotName ?? "a bot")</h2>
         <dl class="ad-dl">
-            <div><dt>Status</dt><dd data-handoff-detail-status="@h.Status">@BotHandoffText.Status(h.Status)</dd></div>
-            <div><dt>Mode</dt><dd>@(h.ModeId is { } mode ? BotText.Mode(mode) : "—")</dd></div>
-            <div><dt>Asked</dt><dd>@AccountLabels.When(h.CreatedAt)</dd></div>
-            <div><dt>Claimed by</dt><dd>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</dd></div>
-            @if (h.RepliedAt is { } repliedAt) { <div><dt>Last reply</dt><dd>@AccountLabels.When(repliedAt)</dd></div> }
+            @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
+            <div><dt>Status</dt><dd data-handoff-detail-status="@h.Status">@BotHandoffText.Status(h.Status)</dd><dd></dd></div>
+            <div><dt>Mode</dt><dd>@(h.ModeId is { } mode ? BotText.Mode(mode) : "—")</dd><dd></dd></div>
+            <div><dt>Asked</dt><dd>@AccountLabels.When(h.CreatedAt)</dd><dd></dd></div>
+            <div><dt>Claimed by</dt><dd>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</dd><dd></dd></div>
+            @if (h.RepliedAt is { } repliedAt) { <div><dt>Last reply</dt><dd>@AccountLabels.When(repliedAt)</dd><dd></dd></div> }
         </dl>
         @if (d.QuestionErased)
         {
