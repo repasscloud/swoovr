@@ -340,9 +340,9 @@ static class BotHandoffPersistenceChecks
         {
             var counts = await db.BotInsightDays.Where(d => d.BotAccountId == guide.Id).GroupBy(d => d.Metric).ToDictionaryAsync(g => g.Key, g => g.Sum(d => d.Count));
             check("D511 each unanswered question is counted once (six in this chat)", counts.GetValueOrDefault(BotMetrics.Fallback) == 6);
-            check("D511 offers, declines, acceptances, member cancels and resolutions are counted", counts.GetValueOrDefault(BotMetrics.HandoffOffered) == 5
+            check("D511 offers, declines, acceptances, cancellations (member and closed chat, PR 812) and resolutions are counted", counts.GetValueOrDefault(BotMetrics.HandoffOffered) == 5
                 && counts.GetValueOrDefault(BotMetrics.HandoffDeclined) == 1 && counts.GetValueOrDefault(BotMetrics.HandoffAccepted) == 4
-                && counts.GetValueOrDefault(BotMetrics.HandoffCancelled) == 1 && counts.GetValueOrDefault(BotMetrics.HandoffResolved) == 2);
+                && counts.GetValueOrDefault(BotMetrics.HandoffCancelled) == 2 && counts.GetValueOrDefault(BotMetrics.HandoffResolved) == 2);
             check("D511 a topic reached is counted", await db.BotInsightDays.AnyAsync(d => d.Metric == BotMetrics.Topic && d.Topic == "icebreakers" && d.Count == 1));
             check("D511 counts never hold a member or text", typeof(BotInsightDay).GetProperties().All(p => p.Name is not ("MemberAccountId" or "Question" or "Body" or "Text")));
             var before = await db.BotInsightDays.SumAsync(d => d.Count);

@@ -243,16 +243,31 @@ public static class BotHandoffEndpoints
                 && (db.Conversations.Any(c => c.Id == h.ConversationId && c.ClosedAt != null)
                     || db.Blocks.Any(b => b.BlockerAccountId == h.MemberAccountId && b.BlockedAccountId == h.BotAccountId || b.BlockerAccountId == h.BotAccountId && b.BlockedAccountId == h.MemberAccountId)
                     || !db.Accounts.Any(a => a.Id == h.MemberAccountId && a.Status == AccountStatus.Active)))
-            .ToListAsync(token);
-        foreach (var handoff in stale)
+            .AsNoTracking().ToListAsync(token);
+        if (stale.Count == 0) return 0;
+        // PR 812 review: each cancellation and its count commit together, and only the reader whose update moved the row counts
+        // it, so two queue reads at once never count one cancellation twice.
+        var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(token) : null;
+        var cancelled = 0;
+        try
         {
-            (handoff.Status, handoff.ClosedAt, handoff.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelClosed);
-            handoff.Revision++;
-            await ClearStateAsync(db, handoff, now, token); // the chat is closed or blocked: nothing to push
-            Audit.Record(db, now, null, "system", "bot.handoff-cancelled", "bot-handoff", handoff.Id.ToString(), BotHandoffPolicy.CancelClosed);
+            foreach (var handoff in stale)
+            {
+                var moved = await db.BotHandoffs.Where(h => h.Id == handoff.Id && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned))
+                    .ExecuteUpdateAsync(u => u.SetProperty(h => h.Status, BotHandoffStatus.Cancelled).SetProperty(h => h.ClosedAt, now)
+                        .SetProperty(h => h.CancelReason, BotHandoffPolicy.CancelClosed).SetProperty(h => h.Revision, h => h.Revision + 1), token);
+                if (moved == 0) continue;
+                cancelled++;
+                (handoff.Status, handoff.ClosedAt, handoff.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelClosed);
+                await ClearStateAsync(db, handoff, now, token); // the chat is closed or blocked: nothing to push
+                Audit.Record(db, now, null, "system", "bot.handoff-cancelled", "bot-handoff", handoff.Id.ToString(), BotHandoffPolicy.CancelClosed);
+                await BotInsightsRecorder.CountAsync(db, now, handoff.BotAccountId, handoff.ModeId, handoff.FlowVersionId, BotMetrics.HandoffCancelled, "handoff", token);
+            }
+            await db.SaveChangesAsync(token);
+            if (own is not null) await own.CommitAsync(token);
         }
-        if (stale.Count > 0) await db.SaveChangesAsync(token);
-        return stale.Count;
+        finally { if (own is not null) await own.DisposeAsync(); }
+        return cancelled;
     }
 
     private static async Task<List<BotHandoffSummary>> SummariesAsync(SwoovrDbContext db, IReadOnlyList<BotHandoff> page, Guid me, CancellationToken token)
