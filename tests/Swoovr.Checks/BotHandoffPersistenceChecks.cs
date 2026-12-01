@@ -258,6 +258,24 @@ static class BotHandoffPersistenceChecks
         await Say(chat, ana, "Can I pause my account for two months?");
         await Choose(chat, ana, "ask-team");
         await Choose(chat, ana, "share");
+        // PR 785 review: a staff reply (no actor) still honours the member's mode mutes: with every mode connecting them to the
+        // bot muted, it is not pushed, as the bot's own messages aren't. The reply doesn't resolve, so the block below still has it open.
+        var fourth = (await Handoffs(chat)).Last();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.NotificationModeMutes.Add(new NotificationModeMute { AccountId = ana.Id, ModeId = ConnectionModeIds.Dating });
+            await db.Notifications.Where(n => n.AccountId == ana.Id && n.ReadAt == null).ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now));
+            await db.SaveChangesAsync();
+        }
+        var c4 = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{fourth.Id}/claim", "admin", new BotHandoffAction(fourth.Revision));
+        var mutedReply = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{fourth.Id}/reply", "admin", new BotHandoffReply("A fictional muted reply.", Rev(c4.Body)));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var pushes = await db.NotificationDeliveries.Where(d => d.Channel == "push" && db.Notifications.Any(n => n.Id == d.NotificationId && n.AccountId == ana.Id && n.Kind == NotificationKind.Message
+                && n.SubjectId == chat && n.ActorAccountId == null && n.ReadAt == null)).Select(d => d.Status).ToListAsync();
+            check("PR 785 a staff reply respects the member's mode mutes (not pushed)", mutedReply.Status == HttpStatusCode.OK && pushes.Count > 0 && pushes.All(p => p == NotificationPolicy.Off));
+            await db.NotificationModeMutes.Where(m => m.AccountId == ana.Id).ExecuteDeleteAsync();
+        }
 
         // Without a question there's nothing to share.
         var benChat = await Connect(ben);
