@@ -135,7 +135,7 @@ else if (draft is not null && graph is not null)
             </form>
             <form method="post" @formname="flow-discard" @onsubmit="DiscardAsync" data-confirm="Discard this draft? Its changes are lost. Published versions stay as they are." data-flow-discard>
                 <AntiforgeryToken />
-                <input type="hidden" name="draftId" value="@draft.Id" />
+                <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
                 <button type="submit" class="ui-button-ghost" data-op="discard">Discard draft</button>
             </form>
         </div>
