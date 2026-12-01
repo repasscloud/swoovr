@@ -60,8 +60,10 @@ if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.Messag
 if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.BotAnswerStartup>();
 // D506 (#764): bots answer through one provider contract; only "structured" (authored, deterministic) may be configured.
 Swoovr.Api.Bots.BotProviderRouter.Validate(builder.Configuration);
-builder.Services.AddSingleton<Swoovr.Domain.IBotResponseProvider, Swoovr.Domain.BotStructuredProvider>();
-builder.Services.AddSingleton<Swoovr.Api.Bots.BotProviderRouter>();
+// D508: "structured" answers from the bot's conversation flow (seeded once per start, never over Admin edits).
+if (persistence) builder.Services.AddScoped<Swoovr.Domain.IBotResponseProvider, Swoovr.Api.Bots.StructuredFlowProvider>();
+if (persistence) builder.Services.AddScoped<Swoovr.Api.Bots.BotProviderRouter>();
+if (persistence) builder.Services.AddHostedService<Swoovr.Api.Bots.BotFlowSeedStartup>();
 builder.Services.AddSingleton<Swoovr.Api.Bots.BotTurnSignal>();
 if (persistence) builder.Services.AddScoped<Swoovr.Api.Bots.BotResponder>();
 if (persistence && builder.Configuration.GetValue("Bots:Responder:Worker", true)) builder.Services.AddHostedService<Swoovr.Api.Bots.BotResponderWorker>();

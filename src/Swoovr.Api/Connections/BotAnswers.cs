@@ -17,7 +17,8 @@ namespace Swoovr.Api.Connections;
 public static class BotAnswers
 {
     /// <summary>A request a bot accepted, and the welcome it posted (null when it had none or the chat was already open).</summary>
-    public sealed record Accepted(ConnectionRequest Request, Message? Welcome);
+    /// <param name="Menu">D508: the main-menu card sent straight after the welcome, when the bot's mode has a published flow.</param>
+    public sealed record Accepted(ConnectionRequest Request, Message? Welcome, Message? Menu = null);
 
     /// <summary>
     /// Accepts one pending request sent to an active bot by a member it can still deal with (active, no block either way), and
@@ -50,7 +51,7 @@ public static class BotAnswers
                 .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), cancellationToken);
             var (low, high) = (request.PairLow, request.PairHigh);
             var open = await db.Conversations.AnyAsync(c => c.PairLow == low && c.PairHigh == high && c.ClosedAt == null, cancellationToken);
-            Message? welcome = null;
+            Message? welcome = null, menu = null;
             if (BotProfiles.WelcomeFor(bot.BotWelcome, open) is { } text)
             {
                 // The chat starts in the accepted request's mode, as a member opening it from this connection would.
@@ -60,6 +61,16 @@ public static class BotAnswers
                 db.Messages.Add(welcome);
                 Audit.Record(db, now, bot.AccountId, "system", "conversation.started", "conversation", conversation.Id.ToString());
                 Audit.Record(db, now, bot.AccountId, "system", "message.bot-welcome", "conversation", conversation.Id.ToString(), request.ModeId);
+                // D508 (CONFIRMED, owner 1 December 2026): the welcome is followed by the main menu, once, in the same save. A blank
+                // welcome still sends nothing (D494), so no menu either; that chat gets the menu on the member's first message.
+                if (await Swoovr.Api.Bots.BotFlowStore.CurrentAsync(db, bot.AccountId, request.ModeId, cancellationToken) is { } flow)
+                {
+                    var step = BotFlowEngine.Menu(flow, request.ModeId);
+                    var result = new BotTurnResult(step.Outputs, step.Outcome, step.VersionId, step.NodeId);
+                    menu = Swoovr.Api.Bots.BotOutputs.Write(db, conversation.Id, bot.AccountId, result, now, now, []).LastOrDefault();
+                    db.BotConversationStates.Add(new BotConversationState { ConversationId = conversation.Id, BotAccountId = bot.AccountId, ModeId = request.ModeId,
+                        FlowVersionId = step.VersionId, NodeId = step.NodeId, CreatedAt = now, UpdatedAt = now, Revision = 1 });
+                }
             }
             try
             {
@@ -75,7 +86,7 @@ public static class BotAnswers
                 continue;
             }
             (request.Status, request.AnsweredAt) = (ConnectionRequestStatus.Accepted, now);
-            return new(request, welcome);
+            return new(request, welcome, menu);
         }
     }
 
@@ -86,11 +97,16 @@ public static class BotAnswers
     /// </summary>
     public static async Task DeliverAsync(IServiceProvider services, Accepted accepted, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var (request, welcome) = accepted;
+        var (request, welcome, menu) = accepted;
         var notifier = services.GetRequiredService<Notifications.Notifier>();
         await notifier.NotifyAsync(request.FromAccountId, NotificationKind.Connection, request.ToAccountId, request.ModeId, request.Id, now, cancellationToken);
         if (welcome is null) return;
         await BetaMessageAudience.SendAsync(services, request.FromAccountId, MessagingEndpoints.View(welcome, request.FromAccountId, now), cancellationToken);
+        if (menu is not null)
+        {
+            var card = await services.GetRequiredService<SwoovrDbContext>().BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == menu.Id, cancellationToken);
+            await BetaMessageAudience.SendAsync(services, request.FromAccountId, MessagingEndpoints.View(menu, request.FromAccountId, now, card: card), cancellationToken);
+        }
         await notifier.NotifyAsync(request.FromAccountId, NotificationKind.Message, request.ToAccountId, null, welcome.ConversationId, now, cancellationToken, welcome.Body);
     }
 

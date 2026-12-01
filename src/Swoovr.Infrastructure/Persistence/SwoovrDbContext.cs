@@ -76,6 +76,9 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotTurn> BotTurns => Set<BotTurn>();
     public DbSet<BotConversationState> BotConversationStates => Set<BotConversationState>();
     public DbSet<BotCard> BotCards => Set<BotCard>();
+    public DbSet<BotFlow> BotFlows => Set<BotFlow>();
+    public DbSet<BotFlowVersion> BotFlowVersions => Set<BotFlowVersion>();
+    public DbSet<BotFlowAssignment> BotFlowAssignments => Set<BotFlowAssignment>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -1016,6 +1019,32 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             turn.Property(t => t.Outcome).HasMaxLength(32);
             turn.Property(t => t.FailureCode).HasMaxLength(64);
             turn.Property(t => t.OptionId).HasMaxLength(BotCardPolicy.IdMax);
+        });
+        // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
+        model.Entity<BotFlow>(flow =>
+        {
+            flow.HasIndex(f => f.Key).IsUnique();
+            flow.Property(f => f.Key).HasMaxLength(64);
+            flow.Property(f => f.ModeId).HasMaxLength(32);
+            flow.Property(f => f.Name).HasMaxLength(80);
+            flow.HasOne<ConnectionMode>().WithMany().HasForeignKey(f => f.ModeId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<BotFlowVersion>(version =>
+        {
+            version.HasOne<BotFlow>().WithMany().HasForeignKey(v => v.FlowId).OnDelete(DeleteBehavior.Cascade);
+            version.HasIndex(v => new { v.FlowId, v.Number }).IsUnique();
+            version.HasIndex(v => v.FlowId, "ix_bot_flow_versions_one_draft").IsUnique().HasFilter("status = 'Draft'");
+            version.HasIndex(v => v.FlowId, "ix_bot_flow_versions_one_published").IsUnique().HasFilter("status = 'Published'");
+            version.Property(v => v.Status).HasConversion<string>().HasMaxLength(16);
+            version.Property(v => v.Graph).HasColumnType("jsonb");
+            version.Property(v => v.SeedHash).HasMaxLength(64);
+        });
+        model.Entity<BotFlowAssignment>(assignment =>
+        {
+            assignment.HasKey(a => new { a.BotAccountId, a.ModeId });
+            assignment.Property(a => a.ModeId).HasMaxLength(32);
+            assignment.HasOne<Account>().WithMany().HasForeignKey(a => a.BotAccountId).OnDelete(DeleteBehavior.Cascade);
+            assignment.HasOne<BotFlow>().WithMany().HasForeignKey(a => a.FlowId).OnDelete(DeleteBehavior.Cascade);
         });
         // D507 (#765): a bot's card of choices; it goes with its message. Only the newest open card in a chat can be answered.
         model.Entity<BotCard>(card =>

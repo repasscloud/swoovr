@@ -21,6 +21,11 @@ public static class BotCopy
 {
     public const string CantRead = "I can only read text and the choices I offer, so I can't open photos, places or albums. Type your question instead and I'll do my best to point you in the right direction.";
 
+    public const string MenuLead = "Here's what I can help with.";
+    public const string Goodbye = "Thanks for chatting. Send me a message any time and I'll show you the menu again.";
+    public const string HandoffUnavailable = "Passing questions to the Swoovr team isn't available here yet. You can contact Support any time from Me → Support.";
+    public const string HandoffDeclined = "No problem, nothing has been shared. Here's the menu again.";
+
     /// <summary>The mode's holding reply when no conversation flow is published yet.</summary>
     public static string Holding(string? mode) => mode switch
     {

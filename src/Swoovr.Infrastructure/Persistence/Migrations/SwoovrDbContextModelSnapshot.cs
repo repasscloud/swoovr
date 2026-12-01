@@ -1366,6 +1366,151 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("bot_conversation_states");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BotFlow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key");
+
+                    b.Property<string>("ModeId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bot_flows");
+
+                    b.HasIndex("Key")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_flows_key");
+
+                    b.HasIndex("ModeId")
+                        .HasDatabaseName("ix_bot_flows_mode_id");
+
+                    b.ToTable("bot_flows");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotFlowAssignment", b =>
+                {
+                    b.Property<Guid>("BotAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bot_account_id");
+
+                    b.Property<string>("ModeId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid?>("AssignedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_by");
+
+                    b.Property<Guid>("FlowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flow_id");
+
+                    b.HasKey("BotAccountId", "ModeId")
+                        .HasName("pk_bot_flow_assignments");
+
+                    b.HasIndex("FlowId")
+                        .HasDatabaseName("ix_bot_flow_assignments_flow_id");
+
+                    b.ToTable("bot_flow_assignments");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotFlowVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("FlowId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flow_id");
+
+                    b.Property<string>("Graph")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("graph");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<Guid?>("PublishedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("published_by");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("SeedHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("seed_hash");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bot_flow_versions");
+
+                    b.HasIndex("FlowId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_flow_versions_flow_id_number");
+
+                    b.HasIndex(new[] { "FlowId" }, "ix_bot_flow_versions_one_draft")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_flow_versions_one_draft")
+                        .HasFilter("status = 'Draft'");
+
+                    b.HasIndex(new[] { "FlowId" }, "ix_bot_flow_versions_one_published")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_flow_versions_one_published")
+                        .HasFilter("status = 'Published'");
+
+                    b.ToTable("bot_flow_versions");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -10607,6 +10752,43 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bot_conversation_states_conversations_conversation_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotFlow", b =>
+                {
+                    b.HasOne("Swoovr.Domain.ConnectionMode", null)
+                        .WithMany()
+                        .HasForeignKey("ModeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_flows_connection_modes_mode_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotFlowAssignment", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("BotAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_flow_assignments_accounts_bot_account_id");
+
+                    b.HasOne("Swoovr.Domain.BotFlow", null)
+                        .WithMany()
+                        .HasForeignKey("FlowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_flow_assignments_bot_flows_flow_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotFlowVersion", b =>
+                {
+                    b.HasOne("Swoovr.Domain.BotFlow", null)
+                        .WithMany()
+                        .HasForeignKey("FlowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_flow_versions_bot_flows_flow_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>

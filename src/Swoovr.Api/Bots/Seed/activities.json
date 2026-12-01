@@ -1,0 +1,493 @@
+{
+  "schema": 1,
+  "entry": "menu",
+  "fallback": "fallback",
+  "nodes": [
+    {
+      "id": "menu",
+      "kind": "choice",
+      "text": "What do you enjoy doing, or what have you always wanted to try? Pick a topic.",
+      "options": [
+        {
+          "id": "ideas",
+          "label": "Activity ideas",
+          "action": "goto",
+          "target": "ideas"
+        },
+        {
+          "id": "hobbies",
+          "label": "Hobbies to try",
+          "action": "goto",
+          "target": "hobbies"
+        },
+        {
+          "id": "partners",
+          "label": "Finding activity partners",
+          "action": "goto",
+          "target": "partners"
+        },
+        {
+          "id": "outings",
+          "label": "Planning an outing",
+          "action": "goto",
+          "target": "outings"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other",
+          "aliases": [
+            "something else",
+            "other"
+          ]
+        }
+      ],
+      "topic": "menu"
+    },
+    {
+      "id": "ideas",
+      "kind": "choice",
+      "text": "Let's find some inspiration. What kind of thing?",
+      "keywords": [
+        "ideas",
+        "what to do",
+        "bored",
+        "weekend",
+        "something to do",
+        "activity ideas",
+        "things to do"
+      ],
+      "back": "menu",
+      "topic": "ideas",
+      "options": [
+        {
+          "id": "outdoors",
+          "label": "Getting outdoors",
+          "action": "goto",
+          "target": "outdoors"
+        },
+        {
+          "id": "indoors",
+          "label": "Indoors and rainy days",
+          "action": "goto",
+          "target": "indoors"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "outdoors",
+      "kind": "information",
+      "text": "Try a coastal or bush walk, a sunrise swim, a picnic in a park you haven't visited, a bike path, or a beginner climbing or kayaking session. Start with something easy and check the weather and conditions before you go.",
+      "back": "ideas",
+      "topic": "ideas",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Activities",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to activity ideas",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "indoors",
+      "kind": "information",
+      "text": "Think board-game cafés, a cooking or pottery class, trivia nights, indoor climbing, galleries and museums, or a film you'd never pick on your own.",
+      "back": "ideas",
+      "topic": "ideas",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Activities",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to activity ideas",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "hobbies",
+      "kind": "choice",
+      "text": "Trying something new is easier with a plan. Which helps?",
+      "keywords": [
+        "hobby",
+        "hobbies",
+        "learn",
+        "new skill",
+        "try something new",
+        "class",
+        "classes"
+      ],
+      "back": "menu",
+      "topic": "hobbies",
+      "options": [
+        {
+          "id": "choosing",
+          "label": "Choosing a hobby",
+          "action": "goto",
+          "target": "choosing"
+        },
+        {
+          "id": "sticking",
+          "label": "Sticking with it",
+          "action": "goto",
+          "target": "sticking"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "choosing",
+      "kind": "information",
+      "text": "Think about what you'd like more of: moving your body, making something, learning, or meeting people. Then try a one-off taster before you commit to gear or memberships.",
+      "back": "hobbies",
+      "topic": "hobbies",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to hobbies to try",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "sticking",
+      "kind": "information",
+      "text": "Put it in your calendar like any other plan, and go with someone if you can; it's harder to skip when someone's expecting you. Expect the first few sessions to feel awkward. That's normal.",
+      "back": "hobbies",
+      "topic": "hobbies",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Activities",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to hobbies to try",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "partners",
+      "kind": "choice",
+      "text": "Most things are more fun with company. What would help?",
+      "keywords": [
+        "partner",
+        "partners",
+        "someone to go with",
+        "buddy",
+        "group",
+        "join",
+        "company"
+      ],
+      "back": "menu",
+      "topic": "partners",
+      "options": [
+        {
+          "id": "finding-partners",
+          "label": "Finding someone to go with",
+          "action": "goto",
+          "target": "finding-partners"
+        },
+        {
+          "id": "first-outing",
+          "label": "Your first outing together",
+          "action": "goto",
+          "target": "first-outing"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "finding-partners",
+      "kind": "information",
+      "text": "Explore in Activities shows people looking for company for the same things. Send a request that says what you'd like to do and when, for example \"keen for a Sunday walk along the coast?\".",
+      "back": "partners",
+      "topic": "partners",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Activities",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to finding activity partners",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "first-outing",
+      "kind": "information",
+      "text": "Pick somewhere public and easy to get to, share your plans with a friend, and keep the first one short. A coffee after a walk is plenty.",
+      "back": "partners",
+      "topic": "partners",
+      "options": [
+        {
+          "id": "go-meeting-safety",
+          "label": "Meeting safety",
+          "action": "link",
+          "target": "meeting-safety"
+        },
+        {
+          "id": "back",
+          "label": "Back to finding activity partners",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "outings",
+      "kind": "choice",
+      "text": "A little planning goes a long way. Which part?",
+      "keywords": [
+        "outing",
+        "plan",
+        "planning",
+        "trip",
+        "day out",
+        "plan a day",
+        "organise"
+      ],
+      "back": "menu",
+      "topic": "outings",
+      "options": [
+        {
+          "id": "plan-checklist",
+          "label": "A simple plan",
+          "action": "goto",
+          "target": "plan-checklist"
+        },
+        {
+          "id": "outing-safety",
+          "label": "Staying safe on the day",
+          "action": "goto",
+          "target": "outing-safety"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "plan-checklist",
+      "kind": "information",
+      "text": "Agree on the time, the meeting point, how everyone gets there and home, and what to bring. Check the weather and opening hours, and have a backup if it rains.",
+      "back": "outings",
+      "topic": "outings",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to planning an outing",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "outing-safety",
+      "kind": "information",
+      "text": "Tell someone where you're going and when you'll be back, keep your phone charged, and know your way out. Outdoors, stay on marked tracks and within your ability.",
+      "back": "outings",
+      "topic": "outings",
+      "options": [
+        {
+          "id": "go-meeting-safety",
+          "label": "Meeting safety",
+          "action": "link",
+          "target": "meeting-safety"
+        },
+        {
+          "id": "back",
+          "label": "Back to planning an outing",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "kind": "question",
+      "text": "Type your question in a few words and I'll check whether it's one of my topics. If it isn't, I'll tell you rather than guess.",
+      "topic": "other",
+      "options": [
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "kind": "information",
+      "text": "I can't answer that one myself. I only know a few set topics, and I'd rather not guess.",
+      "topic": "fallback",
+      "options": [
+        {
+          "id": "ask-team",
+          "label": "Ask the Swoovr team",
+          "action": "handoff-offer",
+          "aliases": [
+            "ask a person",
+            "talk to a person",
+            "human",
+            "real person",
+            "swoovr team"
+          ]
+        },
+        {
+          "id": "something-else",
+          "label": "Try another question",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "escalation",
+      "kind": "escalation",
+      "text": "I can pass your question to the Swoovr team. We'll share only that question, your display name and which bot you asked, not the rest of this chat. Someone from the team will reply here when they can; we can't promise a time.",
+      "topic": "handoff",
+      "options": [
+        {
+          "id": "share",
+          "label": "Yes, pass it on",
+          "action": "handoff-accept",
+          "aliases": [
+            "yes"
+          ]
+        },
+        {
+          "id": "decline",
+          "label": "No thanks",
+          "action": "handoff-decline",
+          "aliases": [
+            "no"
+          ]
+        }
+      ]
+    }
+  ]
+}

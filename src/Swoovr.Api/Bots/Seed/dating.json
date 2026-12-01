@@ -1,0 +1,577 @@
+{
+  "schema": 1,
+  "entry": "menu",
+  "fallback": "fallback",
+  "nodes": [
+    {
+      "id": "menu",
+      "kind": "choice",
+      "text": "So, what brings you to Swoovr? Pick a topic and I'll share what I know.",
+      "options": [
+        {
+          "id": "icebreakers",
+          "label": "Icebreakers",
+          "action": "goto",
+          "target": "icebreakers"
+        },
+        {
+          "id": "profile",
+          "label": "Your dating profile",
+          "action": "goto",
+          "target": "profile"
+        },
+        {
+          "id": "expectations",
+          "label": "Relationship expectations",
+          "action": "goto",
+          "target": "expectations"
+        },
+        {
+          "id": "safety",
+          "label": "Staying safe",
+          "action": "goto",
+          "target": "safety"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other",
+          "aliases": [
+            "something else",
+            "other"
+          ]
+        }
+      ],
+      "topic": "menu"
+    },
+    {
+      "id": "icebreakers",
+      "kind": "choice",
+      "text": "Starting a conversation is the hardest part. Which would help?",
+      "keywords": [
+        "icebreaker",
+        "icebreakers",
+        "first message",
+        "opener",
+        "opening line",
+        "what to say",
+        "start a conversation",
+        "break the ice"
+      ],
+      "back": "menu",
+      "topic": "icebreakers",
+      "options": [
+        {
+          "id": "first-message",
+          "label": "Writing a first message",
+          "action": "goto",
+          "target": "first-message"
+        },
+        {
+          "id": "keep-going",
+          "label": "Keeping a chat going",
+          "action": "goto",
+          "target": "keep-going"
+        },
+        {
+          "id": "no-reply",
+          "label": "When they don't reply",
+          "action": "goto",
+          "target": "no-reply"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "first-message",
+      "kind": "information",
+      "text": "Skip \"hey\". Mention one specific thing from their profile, like a photo, an interest or something in their about, and ask an open question about it. \"You've been to Lisbon! What should I not miss?\" gives them something easy to answer. Keep it short, friendly and about them, and don't open with compliments about their body.",
+      "back": "icebreakers",
+      "topic": "icebreakers",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Dating",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to icebreakers",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "keep-going",
+      "kind": "information",
+      "text": "Ask questions that can't be answered with yes or no, and share a little about yourself in return so it feels balanced. If replies slow down, that's normal: people are busy. One friendly follow-up is fine; several in a row can feel like pressure, so give them space.",
+      "back": "icebreakers",
+      "topic": "icebreakers",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to icebreakers",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "no-reply",
+      "kind": "information",
+      "text": "Silence usually isn't about you. People get busy, take breaks or aren't feeling a spark, and that's their choice to make. Send one friendly follow-up at most, then let it go and put your energy into conversations that are flowing.",
+      "back": "icebreakers",
+      "topic": "icebreakers",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Dating",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to icebreakers",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "profile",
+      "kind": "choice",
+      "text": "A good profile does a lot of the work for you. What would you like to look at?",
+      "keywords": [
+        "profile",
+        "bio",
+        "about me",
+        "photos",
+        "pictures",
+        "my profile",
+        "profile tips"
+      ],
+      "back": "menu",
+      "topic": "profile",
+      "options": [
+        {
+          "id": "profile-photos",
+          "label": "Choosing photos",
+          "action": "goto",
+          "target": "profile-photos"
+        },
+        {
+          "id": "profile-about",
+          "label": "Writing your about",
+          "action": "goto",
+          "target": "profile-about"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "profile-photos",
+      "kind": "information",
+      "text": "Lead with a clear, recent photo of just you, smiling and looking at the camera. Add a few that show what you enjoy, like a hobby, a place you love or something you're good at. Skip heavy filters and group shots where it's hard to tell who you are.",
+      "back": "profile",
+      "topic": "profile",
+      "options": [
+        {
+          "id": "go-photos",
+          "label": "Your photos",
+          "action": "link",
+          "target": "photos"
+        },
+        {
+          "id": "back",
+          "label": "Back to your dating profile",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "profile-about",
+      "kind": "information",
+      "text": "Be specific: \"I make a mean laksa and I'm learning to surf (badly)\" says more than \"I like food and the beach\". Mention what you're looking for, keep it positive, and give people something easy to ask you about.",
+      "back": "profile",
+      "topic": "profile",
+      "options": [
+        {
+          "id": "go-profile",
+          "label": "Edit your profile",
+          "action": "link",
+          "target": "profile"
+        },
+        {
+          "id": "back",
+          "label": "Back to your dating profile",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "expectations",
+      "kind": "choice",
+      "text": "Being clear about what you want saves everyone time. Which part?",
+      "keywords": [
+        "expectations",
+        "relationship",
+        "what i want",
+        "looking for",
+        "serious",
+        "casual",
+        "boundaries",
+        "pace"
+      ],
+      "back": "menu",
+      "topic": "expectations",
+      "options": [
+        {
+          "id": "what-you-want",
+          "label": "Knowing what you want",
+          "action": "goto",
+          "target": "what-you-want"
+        },
+        {
+          "id": "boundaries",
+          "label": "Boundaries and pace",
+          "action": "goto",
+          "target": "boundaries"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "what-you-want",
+      "kind": "information",
+      "text": "Think about what you're open to right now, whether something serious, something casual or seeing where it goes, and say so kindly and early. It isn't pushy to be honest; it helps you find people who want the same thing.",
+      "back": "expectations",
+      "topic": "expectations",
+      "options": [
+        {
+          "id": "go-profile",
+          "label": "Edit your profile",
+          "action": "link",
+          "target": "profile"
+        },
+        {
+          "id": "back",
+          "label": "Back to relationship expectations",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "boundaries",
+      "kind": "information",
+      "text": "You set your own pace, and so do they. It's fine to say \"I'd like to chat a bit longer before meeting\" or \"I'm not comfortable with that\". Anyone who pushes past a clear no isn't someone to keep talking to. You can block or report from their profile or the chat.",
+      "back": "expectations",
+      "topic": "expectations",
+      "options": [
+        {
+          "id": "go-safety",
+          "label": "Safety centre",
+          "action": "link",
+          "target": "safety"
+        },
+        {
+          "id": "back",
+          "label": "Back to relationship expectations",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "safety",
+      "kind": "choice",
+      "text": "Your safety comes first. What would you like to know?",
+      "keywords": [
+        "safety",
+        "safe",
+        "first date",
+        "meeting",
+        "meet up",
+        "scam",
+        "report",
+        "uncomfortable",
+        "harassment"
+      ],
+      "back": "menu",
+      "topic": "safety",
+      "options": [
+        {
+          "id": "first-date",
+          "label": "Meeting for the first time",
+          "action": "goto",
+          "target": "first-date"
+        },
+        {
+          "id": "red-flags",
+          "label": "Red flags and scams",
+          "action": "goto",
+          "target": "red-flags"
+        },
+        {
+          "id": "get-help",
+          "label": "Getting help",
+          "action": "goto",
+          "target": "get-help"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "first-date",
+      "kind": "information",
+      "text": "Meet somewhere public, tell a friend where you'll be and who you're meeting, and arrange your own way there and back. Keep your personal details private until you're comfortable, and leave whenever you want to; you don't owe anyone an explanation.",
+      "back": "safety",
+      "topic": "safety",
+      "options": [
+        {
+          "id": "go-meeting-safety",
+          "label": "Meeting safety",
+          "action": "link",
+          "target": "meeting-safety"
+        },
+        {
+          "id": "back",
+          "label": "Back to staying safe",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "red-flags",
+      "kind": "information",
+      "text": "Be wary of anyone who asks for money or gift cards, rushes to move off Swoovr, avoids video or meeting, or pressures you. Never send money to someone you haven't met. If something feels off, trust that feeling.",
+      "back": "safety",
+      "topic": "safety",
+      "options": [
+        {
+          "id": "go-report",
+          "label": "Report someone",
+          "action": "link",
+          "target": "report"
+        },
+        {
+          "id": "back",
+          "label": "Back to staying safe",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "get-help",
+      "kind": "information",
+      "text": "If someone makes you uncomfortable, you can block them, which hides you from each other, and report them so our safety team can review it. If you're ever in danger, contact your local emergency number first.",
+      "back": "safety",
+      "topic": "safety",
+      "options": [
+        {
+          "id": "go-safety-advice",
+          "label": "Safety advice",
+          "action": "link",
+          "target": "safety-advice"
+        },
+        {
+          "id": "back",
+          "label": "Back to staying safe",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "kind": "question",
+      "text": "Type your question in a few words and I'll check whether it's one of my topics. If it isn't, I'll tell you rather than guess.",
+      "topic": "other",
+      "options": [
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "kind": "information",
+      "text": "I can't answer that one myself. I only know a few set topics, and I'd rather not guess.",
+      "topic": "fallback",
+      "options": [
+        {
+          "id": "ask-team",
+          "label": "Ask the Swoovr team",
+          "action": "handoff-offer",
+          "aliases": [
+            "ask a person",
+            "talk to a person",
+            "human",
+            "real person",
+            "swoovr team"
+          ]
+        },
+        {
+          "id": "something-else",
+          "label": "Try another question",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "escalation",
+      "kind": "escalation",
+      "text": "I can pass your question to the Swoovr team. We'll share only that question, your display name and which bot you asked, not the rest of this chat. Someone from the team will reply here when they can; we can't promise a time.",
+      "topic": "handoff",
+      "options": [
+        {
+          "id": "share",
+          "label": "Yes, pass it on",
+          "action": "handoff-accept",
+          "aliases": [
+            "yes"
+          ]
+        },
+        {
+          "id": "decline",
+          "label": "No thanks",
+          "action": "handoff-decline",
+          "aliases": [
+            "no"
+          ]
+        }
+      ]
+    }
+  ]
+}

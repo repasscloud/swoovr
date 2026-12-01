@@ -280,6 +280,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.WithdrawnAt, now).SetProperty(c => c.WithdrawnReason, RestrictedDetailConsents.AccountClosed), cancellationToken);
         await db.BotModeAuthorisations.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.BotMarkets.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // D508: a bot's flow choices go with it (its chats' states and turns go with the conversations and messages).
+        await db.BotFlowAssignments.Where(b => b.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.MarketInterests.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Trips.Where(t => t.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Itineraries.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);

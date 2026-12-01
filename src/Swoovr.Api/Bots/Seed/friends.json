@@ -1,0 +1,492 @@
+{
+  "schema": 1,
+  "entry": "menu",
+  "fallback": "fallback",
+  "nodes": [
+    {
+      "id": "menu",
+      "kind": "choice",
+      "text": "Tell me a little about what you're after. Pick a topic and we'll go from there.",
+      "options": [
+        {
+          "id": "meeting-people",
+          "label": "Meeting new people",
+          "action": "goto",
+          "target": "meeting-people"
+        },
+        {
+          "id": "conversation",
+          "label": "Conversation ideas",
+          "action": "goto",
+          "target": "conversation"
+        },
+        {
+          "id": "shared-interests",
+          "label": "Shared interests",
+          "action": "goto",
+          "target": "shared-interests"
+        },
+        {
+          "id": "building-friendships",
+          "label": "Building friendships",
+          "action": "goto",
+          "target": "building-friendships"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other",
+          "aliases": [
+            "something else",
+            "other"
+          ]
+        }
+      ],
+      "topic": "menu"
+    },
+    {
+      "id": "meeting-people",
+      "kind": "choice",
+      "text": "New friends can come from all sorts of places. What would help?",
+      "keywords": [
+        "meet people",
+        "meeting people",
+        "new friends",
+        "make friends",
+        "lonely",
+        "new in town",
+        "moved",
+        "where to meet"
+      ],
+      "back": "menu",
+      "topic": "meeting-people",
+      "options": [
+        {
+          "id": "new-in-town",
+          "label": "New to the area",
+          "action": "goto",
+          "target": "new-in-town"
+        },
+        {
+          "id": "reaching-out",
+          "label": "Making the first move",
+          "action": "goto",
+          "target": "reaching-out"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "new-in-town",
+      "kind": "information",
+      "text": "Start with what you already enjoy, like a class, a sport, a walking group or a regular café, and turn up more than once. Friendships usually grow from seeing the same faces again. Explore in Friends shows people nearby who are looking for the same.",
+      "back": "meeting-people",
+      "topic": "meeting-people",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Friends",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to meeting new people",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "reaching-out",
+      "kind": "information",
+      "text": "Most people are waiting for someone else to say hello, so it's often welcome. Send a friendly request with a line about something you have in common. If it doesn't click, that's fine; try someone else.",
+      "back": "meeting-people",
+      "topic": "meeting-people",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Friends",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to meeting new people",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "conversation",
+      "kind": "choice",
+      "text": "Running out of things to say happens to everyone. Pick one:",
+      "keywords": [
+        "conversation",
+        "what to talk about",
+        "small talk",
+        "awkward",
+        "chat ideas",
+        "topics"
+      ],
+      "back": "menu",
+      "topic": "conversation",
+      "options": [
+        {
+          "id": "starters",
+          "label": "Easy conversation starters",
+          "action": "goto",
+          "target": "starters"
+        },
+        {
+          "id": "going-deeper",
+          "label": "Getting past small talk",
+          "action": "goto",
+          "target": "going-deeper"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "starters",
+      "kind": "information",
+      "text": "Try \"What's something you're looking forward to this month?\", \"Best thing you've eaten lately?\" or \"What do you do when you've got a free Saturday?\". Questions about plans and favourites are light and easy to answer.",
+      "back": "conversation",
+      "topic": "conversation",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Friends",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to conversation ideas",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "going-deeper",
+      "kind": "information",
+      "text": "Follow up on what they say: \"Why that one?\" or \"How did you get into it?\". Share a story of your own in return. Real conversations come from curiosity, not from having the perfect question.",
+      "back": "conversation",
+      "topic": "conversation",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to conversation ideas",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "shared-interests",
+      "kind": "choice",
+      "text": "Shared interests make friendships easier. What would you like to do?",
+      "keywords": [
+        "interests",
+        "hobbies",
+        "in common",
+        "shared interests",
+        "same interests",
+        "intentions"
+      ],
+      "back": "menu",
+      "topic": "shared-interests",
+      "options": [
+        {
+          "id": "show-interests",
+          "label": "Showing your interests",
+          "action": "goto",
+          "target": "show-interests"
+        },
+        {
+          "id": "find-common",
+          "label": "Finding things in common",
+          "action": "goto",
+          "target": "find-common"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "show-interests",
+      "kind": "information",
+      "text": "Add the things you love to your Friends profile so people with the same interests can find you. Be specific: \"bouldering on weeknights\" beats \"sport\".",
+      "back": "shared-interests",
+      "topic": "shared-interests",
+      "options": [
+        {
+          "id": "go-profile",
+          "label": "Edit your profile",
+          "action": "link",
+          "target": "profile"
+        },
+        {
+          "id": "back",
+          "label": "Back to shared interests",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "find-common",
+      "kind": "information",
+      "text": "When you look at someone's profile, pick one interest you share and start there. Even small overlaps, like the same coffee order or a favourite show, are a great start.",
+      "back": "shared-interests",
+      "topic": "shared-interests",
+      "options": [
+        {
+          "id": "go-explore",
+          "label": "Explore Friends",
+          "action": "link",
+          "target": "explore"
+        },
+        {
+          "id": "back",
+          "label": "Back to shared interests",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "building-friendships",
+      "kind": "choice",
+      "text": "Turning a new connection into a real friend takes a little effort. Which part?",
+      "keywords": [
+        "keep in touch",
+        "friendship",
+        "close friends",
+        "stay in touch",
+        "building friendships",
+        "follow up",
+        "plans"
+      ],
+      "back": "menu",
+      "topic": "building-friendships",
+      "options": [
+        {
+          "id": "making-plans",
+          "label": "Making plans",
+          "action": "goto",
+          "target": "making-plans"
+        },
+        {
+          "id": "keeping-up",
+          "label": "Keeping in touch",
+          "action": "goto",
+          "target": "keeping-up"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "making-plans",
+      "kind": "information",
+      "text": "Suggest something specific and low-key, like \"coffee Saturday morning?\". Specific plans are easier to say yes to than \"we should hang out sometime\". Meet somewhere public the first time.",
+      "back": "building-friendships",
+      "topic": "building-friendships",
+      "options": [
+        {
+          "id": "go-meeting-safety",
+          "label": "Meeting safety",
+          "action": "link",
+          "target": "meeting-safety"
+        },
+        {
+          "id": "back",
+          "label": "Back to building friendships",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "keeping-up",
+      "kind": "information",
+      "text": "Friendships grow from small, regular contact: a quick message, a photo of something that reminded you of them, or a standing catch-up. It doesn't need to be big; it needs to be consistent.",
+      "back": "building-friendships",
+      "topic": "building-friendships",
+      "options": [
+        {
+          "id": "back",
+          "label": "Back to building friendships",
+          "action": "back"
+        },
+        {
+          "id": "something-else",
+          "label": "Something else",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "other",
+      "kind": "question",
+      "text": "Type your question in a few words and I'll check whether it's one of my topics. If it isn't, I'll tell you rather than guess.",
+      "topic": "other",
+      "options": [
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "fallback",
+      "kind": "information",
+      "text": "I can't answer that one myself. I only know a few set topics, and I'd rather not guess.",
+      "topic": "fallback",
+      "options": [
+        {
+          "id": "ask-team",
+          "label": "Ask the Swoovr team",
+          "action": "handoff-offer",
+          "aliases": [
+            "ask a person",
+            "talk to a person",
+            "human",
+            "real person",
+            "swoovr team"
+          ]
+        },
+        {
+          "id": "something-else",
+          "label": "Try another question",
+          "action": "goto",
+          "target": "other"
+        },
+        {
+          "id": "menu",
+          "label": "Main menu",
+          "action": "menu"
+        }
+      ]
+    },
+    {
+      "id": "escalation",
+      "kind": "escalation",
+      "text": "I can pass your question to the Swoovr team. We'll share only that question, your display name and which bot you asked, not the rest of this chat. Someone from the team will reply here when they can; we can't promise a time.",
+      "topic": "handoff",
+      "options": [
+        {
+          "id": "share",
+          "label": "Yes, pass it on",
+          "action": "handoff-accept",
+          "aliases": [
+            "yes"
+          ]
+        },
+        {
+          "id": "decline",
+          "label": "No thanks",
+          "action": "handoff-decline",
+          "aliases": [
+            "no"
+          ]
+        }
+      ]
+    }
+  ]
+}
