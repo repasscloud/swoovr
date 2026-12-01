@@ -2436,3 +2436,125 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - **DEFAULT (builder):** Escape and a click on the dimmed backdrop close the photo viewer, pickers and photo/album confirmations, as the backdrop click already did. The date-of-birth (D166) and name (D429) correction prompts have no Escape, no backdrop close and no "later": neither decision allows dismissing them.
 - **DEFAULT (builder):** only `reportReceived` moves to Safety (label "Safety", shield icon). Other kinds that fall back to "Your account" (account notices, report outcomes, photo decisions, support) are unchanged. The label is shared with the app through `NotificationText.KindLabel`.
 - **DEFAULT (builder):** the desktop Explore filter sheet sets `inset: auto` before `top`, so `position: sticky` works (the PR 726 pattern). Found by the newly run 200% text check: the policy pages' support address now wraps inside its button at 320px (WCAG 1.4.10).
+
+### D503 — Bots answer with scripted replies only, and are not called "AI" (#762, #761, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session). Phase one of the bot platform (epic #762) uses predefined, deterministic replies authored by staff. It has no generative AI, no external or local model, and no external API call. D494's "fixed text only" still holds: every bot message is text an Admin authored or published.
+- #761's welcome and personality copy is seeded with the word "AI" removed (for example "I'm Swoovr's dating companion"), so a member is never told that scripted replies come from AI. The word comes back only with an approved AI provider (Q216, #770).
+- #761's tone matrix is expressed in the authored copy. Its "LLM/system instructions" are future-only (#770).
+- Amends #761's wording; D108 and D494 are otherwise unchanged.
+
+### D504 — The bot badge reads "Official Swoovr Bot" (#763, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session). The grey bird keeps its artwork and colour (D475). Its label becomes **"Official Swoovr Bot"** on every surface: the accessible name, the tooltip, the badge dialog, Admin and the product docs. This replaces "Swoovr guide (bot)".
+- On a bot's profile page, the bird has the visible text "Official Swoovr Bot" next to it. No other badge is added.
+- Amends D114's client label and `docs/product/BADGES.md`.
+
+### D505 — Bot profile details and image in Admin (#763, 1 December 2026)
+
+**DEFAULT (builder).** This closes D483's OPEN item ("photos and the about not editable in Admin yet").
+- **Details:** Admin → Bots edits a bot's headline (80 characters), short bio (160), description (1,000), supported languages and capabilities. Capabilities come from a closed list. All of it is plain text. The details are stored in `bot_profile_details` with a `Revision`, and a stale save gets 409 `revision-conflict`.
+- **Image:** one profile image per bot, the same in every mode. It goes through the member photo pipeline: malware check, processing, screening and review. Replacing it retires the old image.
+- **Profile page:** a bot's profile shows only bot fields: image or grey-bird fallback, the D504 label, headline, bio, description, languages and capabilities. It never shows age, distance, gender, orientation, verification, compatibility, online status or intimate details.
+- **Admin rules:** Admin only, a sign-in within 15 minutes for changes, the conflict-of-interest exclusion, and audit with ids only.
+
+### D506 — How a bot answers: turns, providers and the kill switch (#764, 1 December 2026)
+
+**DEFAULT (builder).** A member's message to a bot is stored as usual. In the same transaction it adds a **bot turn** (`bot_turns`, unique per triggering message). A background responder then:
+- claims the turn with a lease;
+- locks the conversation;
+- answers the oldest pending turn first;
+- saves the bot's reply and marks the turn done in one transaction.
+
+So a retry, a restart or two quick messages never duplicate or reorder replies. A turn is cancelled if the chat is closed or blocked, or either account isn't active.
+
+**Providers:**
+- Replies come from a provider behind one contract (`IBotResponseProvider`). The context it receives has ids, the mode, the pinned flow version, the current step and this input only. It carries no tokens and no chat history.
+- `structured` is the only provider. The API refuses to start if `Bots:Provider` names anything else (the kill switch).
+- Handing a question to a person is an asynchronous outcome, not a fake reply.
+- Answers every bot (Q215, A until answered).
+
+**Message kinds and side effects:**
+- A photo, location or album sent to a bot gets a short "I can read text and choices" reply.
+- Chats that already exist answer on the member's next message, with no greeting replay.
+- Messages to a bot no longer create notification rows for the bot account.
+- Metrics hold counts only, never message text.
+
+### D507 — Interactive cards in chat (#765, 1 December 2026)
+
+**DEFAULT (builder).** Message kinds `BotCard` (from the bot) and `BotChoice` (the member's pick) are added after the existing kinds, so stored values don't change. A card has:
+- a prompt;
+- options with stable ids, a label and an action from a closed list: go to step, internal link, back, main menu, offer/accept/decline/cancel handoff, restart, end.
+
+Links are route keys from an allow-list, never URLs. No code runs.
+
+**Choosing an option:**
+- The server checks four things: the member is in the chat, the card is the current one in that chat, the option exists, and it wasn't already chosen. Stale, repeated and made-up choices are refused without effect.
+- A choice shows in the chat as the member's message.
+- The card's text and numbered options are also stored as the message body. Other clients and notifications stay readable, and typing a number or label works the same.
+
+Cards are a `fieldset` with a legend and buttons, so a keyboard and a screen reader can use them.
+
+### D508 — Versioned conversation flows and starter content (#766, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session): when a request is accepted and a welcome is set, the bot sends the welcome and then one main-menu card, once. A blank welcome still sends nothing (D494).
+
+**DEFAULT (builder): flows**
+- Each mode has a flow, and a bot can be assigned its own. Flows are versioned: one draft at a time, and published versions never change.
+- Validation refuses broken references, unreachable steps, a missing entry step, and loops that don't wait for the member. A turn may move through at most 5 automatic steps.
+- Steps are: message, choice, free-text question, information, internal link, condition (mode or handoff state only), escalation, restart and end. A "delegate to provider" step is reserved and refused.
+- **Version policy:** a chat stays on its version until it goes back to the main menu or restarts, then moves to the newest published version.
+
+**DEFAULT (builder): typed text**
+- Typed text is matched against the current options' labels and aliases, then the main topics.
+- If exactly one matches, that option is followed. Otherwise the bot says it can't answer that itself and offers the options and a person (D510). It never makes up an answer.
+
+**DEFAULT (builder): starter content**
+- Starter flows for Dating, Friends, Activities and Business are seeded once per key and never overwrite Admin edits.
+- Each topic has real answers, a next step, back, main menu and "something else".
+- There are no event listings and no claims of actions taken.
+
+### D509 — Admin conversation flow editor (#767, 1 December 2026)
+
+**DEFAULT (builder).** Admin → Bots → Conversation flows is a form and list editor (no canvas). It supports:
+- drafts; step text, options, aliases and targets; reordering; the entry step;
+- JSON export and import of a draft;
+- validation and a dependency view (which bots and modes use the flow);
+- **preview:** a dry run on the server that writes no chat message and sends no notification;
+- **publish** (409 `revision-conflict` on a stale draft) and **rollback** (an older version copied to a new draft and published).
+
+Admin only, a recent sign-in for changes, audit with ids only, and copy shown as plain text.
+
+### D510 — A person can take over a question, with the member's consent (#768, 1 December 2026)
+
+**CONFIRMED** (owner, 1 December 2026, in session): Support and Admin answer handoffs (Trust & Safety counts as Support).
+
+**DEFAULT (builder): what is shared**
+- When the bot can't help, it offers to pass the question on and says exactly what is shared: this question, the member's display name, and which bot and mode. The rest of the chat is never shared.
+- Declining shares nothing.
+- Accepting creates one queue item per chat.
+
+**DEFAULT (builder): the queue**
+- Admin → Bot conversations lists items by unassigned, assigned, resolved and cancelled. Staff claim, reassign, reply and resolve. Races are settled by conditional updates.
+- Access is controlled by:
+  - a recent sign-in;
+  - the conflict-of-interest exclusion;
+  - the sensitive-access log and an MFA check for reading the question;
+  - an audit record with ids only.
+
+**DEFAULT (builder): in the chat**
+- A staff reply appears in the chat as **Swoovr team** (`StaffReply`), never as the bot. It is delivered and notified like any message.
+- While a question waits, the member can go back to the menu or cancel it. Messages sent meanwhile get a "with the team" card and are not added to the question.
+- A block, a closed chat or a deleted account cancels the item.
+- Staff point the member to the existing report and safety routes. Nothing is forwarded automatically, and no reply time is promised.
+
+**Production gate:** `Bots:Handoff:Enabled` is on locally and in UAT (D321) and stays off in production until Q214 (Privacy Notice and retention) is answered.
+
+### D511 — Bot insights and retention (#769, 1 December 2026)
+
+**DEFAULT (builder).**
+- **What is counted:** answered, fallback, handoff offered/accepted/declined/cancelled/resolved, and topic chosen. Counts are kept by day, bot, mode, flow version and step, and are written in the same transaction as the turn, so each turn counts once.
+- **What is never stored:** the text of an unanswered question that wasn't passed on. Small counts are suppressed (the beta scorecard rule).
+- **Draft improvement:** from a resolved handoff, a reviewer can start a new draft step pre-filled with the question. They must edit and redact it before saving, and nothing publishes automatically. Members are never scored, and discovery is unaffected.
+- **Retention (Q214 A until answered):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
+- **Deletion and holds:** bot rows are included in account deletion, data export (a member's own handoffs) and legal holds.

@@ -3181,3 +3181,20 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: OPEN.
 - **Why:** a known-content match on an upload opens a Serious Safety Incident and a hold over the uploader. For a report image, the uploader is the reporter, who may be a victim sending evidence.
 - **213.1** **A (recommended):** the case and hold are about the reported member, with the reporter recorded as the source; the image is still sealed and never viewable; the reporter isn't restricted automatically. **B:** keep the standard route; staff decide by hand. #757 keeps B until answered.
+
+### Q214 — Bot handoff: Privacy Notice wording and retention
+
+- Issue: [#775](https://github.com/repasscloud/swoovr/issues/775) (for #768, D510, D511; D288, D310). Status: OPEN.
+- **Why:** staff see a question a member chose to share with a bot's team. This is a new staff view of member-written text (evidence policy §15).
+- **214.1** **A (recommended):** add one sentence at the next notice revision. Handoff stays on for local and UAT, and off in production until then. **B:** the current wording covers it. **C:** hold handoff for legal review.
+- **214.2** **A (recommended):** question text deleted 90 days after resolution or cancellation; counts kept 13 months. **B:** another period.
+
+### Q215 — Scripted replies for members marked as bots
+
+- Issue: [#776](https://github.com/repasscloud/swoovr/issues/776) (for #764, D494, D506). Status: OPEN.
+- **215.1** **A (recommended):** the responder answers for every bot; Admin warns when marking an account a person still uses. **B:** only bot profiles with no sign-in. The build uses A until answered.
+
+### Q216 — Approval gate before any AI provider for bots
+
+- Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: OPEN (not blocking).
+- **216.1** **A (recommended):** a design and threat model (#770) reviewed by the owner, then a separate approval for each step: building against mocks, any credentials or network calls, UAT, and production. Privacy Notice wording first, and "AI" returns to bot copy only then. **B:** another gate.
