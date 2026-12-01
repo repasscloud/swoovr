@@ -294,12 +294,19 @@ static class BotHandoffPersistenceChecks
         await Choose(benChat, ben, "share");
         check("D510 without a question the bot asks for one first", (await Handoffs(benChat)).Count == 0 && (await Last(benChat)).Body == BotCopy.HandoffNeedsQuestion);
 
+        // PR 785/787 review: the team reply's notification shows as the Swoovr team, and only while the member can still reach the bot.
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 787 the team reply shows in the centre as the Swoovr team", (await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, DateTimeOffset.UtcNow, default))
+                .Items.Any(i => i.Kind == "message" && i.Title.Contains(BotHandoffPolicy.TeamName)));
         // A block cancels the open handoff when the queue is read.
         await using (var db = new SwoovrDbContext(options))
         {
             db.Blocks.Add(new Block { BlockerAccountId = ana.Id, BlockedAccountId = guide.Id, CreatedAt = now });
             await db.SaveChangesAsync();
         }
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 787 after a block the team reply leaves the centre", !(await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, DateTimeOffset.UtcNow, default))
+                .Items.Any(i => i.Title.Contains(BotHandoffPolicy.TeamName)));
         await Send(HttpMethod.Get, "/api/admin/bot-handoffs", "support");
         check("D510 a block cancels the open handoff", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelClosed });
 

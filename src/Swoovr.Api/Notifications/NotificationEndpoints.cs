@@ -248,6 +248,10 @@ public static class NotificationEndpoints
         var actors = rows.Where(n => n.ActorAccountId is not null).Select(n => n.ActorAccountId!.Value).Distinct().ToList();
         var allowed = new Dictionary<Guid, bool>();
         foreach (var actor in actors) allowed[actor] = await Notifier.AllowedAsync(db, me, actor, now, cancellationToken);
+        var teamAllowed = new Dictionary<Guid, bool>();
+        foreach (var chat in rows.Where(n => n.Kind == NotificationKind.Message && n.ActorAccountId is null && n.SubjectId is not null).Select(n => n.SubjectId!.Value).Distinct())
+            teamAllowed[chat] = await Notifier.TeamReplyParticipantAsync(db, me, NotificationKind.Message, chat, cancellationToken) is { } other
+                && await Notifier.AllowedAsync(db, me, other, now, cancellationToken);
         var names = await db.MemberProfiles.Where(p => actors.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName ?? "Someone", cancellationToken);
         var aliases = await db.MemberModes.Where(m => actors.Contains(m.AccountId)).ToListAsync(cancellationToken);
         var conversationIds = rows.Where(n => n.Kind == NotificationKind.Message && n.SubjectId != null).Select(n => n.SubjectId!.Value).ToList();
@@ -271,6 +275,8 @@ public static class NotificationEndpoints
                 ||!ownPublicationIds.Contains(publicationId)||!publications.TryGetValue(publicationId,out var publication)
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
             if (n.ActorAccountId is { } actor && !allowed[actor]) continue;
+            // PR 785/787 review: a Swoovr team reply (no actor) shows only while the chat's other participant may still reach the member.
+            if (n.Kind == NotificationKind.Message && n.ActorAccountId is null && (n.SubjectId is not { } teamChat || !teamAllowed.GetValueOrDefault(teamChat))) continue;
             var name = n.ActorAccountId is { } who && names.TryGetValue(who, out var known) ? known
                 // D510 (PR 787 review): a message with no sender is a Swoovr team reply in a bot chat.
                 : n.Kind == NotificationKind.Message && n.ActorAccountId is null ? BotHandoffPolicy.TeamName : "Someone";
