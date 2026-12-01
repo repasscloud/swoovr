@@ -685,7 +685,11 @@
         if(reconciling)refreshArrivals.Add(m);
         m=Project(m);
         var index = messages.FindIndex(x => x.Id == m.Id);
-        if (index >= 0) messages[index] = m; else messages.Add(m);
+        if (index >= 0) { messages[index] = m; return; }
+        // PR 784 review: a live message goes where its time puts it (sent time, then id, as the server orders the thread), so an
+        // answer that arrives before the message it answers still shows after it.
+        var at = messages.FindIndex(x => x.SentAt > m.SentAt || x.SentAt == m.SentAt && x.Id.CompareTo(m.Id) > 0);
+        if (at < 0) messages.Add(m); else messages.Insert(at, m);
     }
 
     private async Task SendPhotoAsync(InputFileChangeEventArgs e)
