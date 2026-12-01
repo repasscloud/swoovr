@@ -220,7 +220,10 @@ public static class BotHandoffEndpoints
     private static async Task PushClosedCardAsync(IServiceProvider services, SwoovrDbContext db, Guid member, Guid? cardMessage, DateTimeOffset now, CancellationToken token)
     {
         if (cardMessage is not { } id) return;
-        var message = await db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id, token);
+        // PR 787 review: never push back a card the member hid, or one from before they hid the chat (BotResponder.VisibleAsync).
+        var conversation = await db.Messages.AsNoTracking().Where(m => m.Id == id).Select(m => (Guid?)m.ConversationId).SingleOrDefaultAsync(token);
+        if (conversation is null) return;
+        var message = (await BotResponder.VisibleAsync(db, member, conversation.Value, [id], token)).GetValueOrDefault(id);
         var card = await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == id, token);
         if (message is not null && card is not null) await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now, card: card), token);
     }
