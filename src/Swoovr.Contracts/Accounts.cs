@@ -172,6 +172,13 @@ public static class ProblemCodes
     public const string BotProfileWithoutSignIn = "bot-profile-without-sign-in";
     public const string NotAvailable = "not-available";
     public const string BotCannotInitiate = "bot-cannot-initiate";
+    /// <summary>Issue 763 (D505): a save named a revision that is no longer current; reload and try again.</summary>
+    public const string RevisionConflict = "revision-conflict";
+    /// <summary>Issue 763 (D505): only the closed lists of bot languages and capabilities.</summary>
+    public const string UnknownLanguage = "unknown-language";
+    public const string UnknownCapability = "unknown-capability";
+    /// <summary>Issue 763 (D505): a member an Admin marked as a bot signs in and manages their own photos.</summary>
+    public const string BotSignsIn = "bot-signs-in";
     public const string AlreadyConnected = "already-connected";
     public const string RequestPending = "request-pending";
     public const string RecentlyDeclined = "recently-declined";
@@ -419,6 +426,18 @@ public sealed record BotWelcomeRequest(string? Welcome);
 public sealed record BotWelcomeView(string? Welcome);
 /// <summary>D483: the account page's Bot section.</summary>
 public sealed record BotStateView(bool Bot, bool SignIn, IReadOnlyList<string> Modes, IReadOnlyList<string> Markets);
+/// <summary>
+/// Issue 763 (D505, DEFAULT): an official bot's profile details for Admin → Bots. Plain text only. Languages are short codes and
+/// Capabilities machine ids, each from a closed list. Revision is what a save must name as ExpectedRevision (0 before the first
+/// save). Photo is the approved photo members see (a short-lived link Admin shows through its media proxy); Pending is a new
+/// photo still being checked (no link). Mode-specific greetings and personality are not here (issue 761).
+/// </summary>
+public sealed record BotProfileDetailsView(Guid Id, string? DisplayName, string? Headline, string? ShortBio, string? Description, IReadOnlyList<string> Languages,
+    IReadOnlyList<string> Capabilities, long Revision, bool SignIn, BotPhotoView? Photo = null, BotPhotoView? Pending = null);
+public sealed record BotProfileDetailsRequest(string? Headline, string? ShortBio, string? Description, IReadOnlyList<string>? Languages, IReadOnlyList<string>? Capabilities,
+    long ExpectedRevision);
+/// <summary>Issue 763: one bot photo. State is the member photo state (approved, checking, in-review, not-approved); Link only when approved.</summary>
+public sealed record BotPhotoView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt);
 public sealed record StaffAffiliationRequest(bool Active, string? ReasonCode = null);
 
 /// <summary>Admin view and replacement of one market (D125, D146): status planned, beta, active or suspended; one or more

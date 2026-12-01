@@ -46,7 +46,11 @@ static class AppParityChecks
             var shape = BadgeArtwork.Shape(kind);
             var token = BadgeArtwork.ColourToken(kind);
             Expect(badges.TryGetProperty(token, out var entry), $"{kind} colour is a brand token");
-            Expect(entry.GetProperty("label").GetString() == BadgeArtwork.Label(kind), $"{kind} label matches brand-colours.json");
+            // D504 (CONFIRMED, owner 1 December 2026): the bot badge reads "Official Swoovr Bot". docs/design is a read-only copy of
+            // swoovr-marketing design/, which still says "Swoovr guide (bot)" until the owner updates the source and it is copied
+            // again; every other label still comes from brand-colours.json.
+            var label = kind == "bot" && entry.GetProperty("label").GetString() == "Swoovr guide (bot)" ? "Official Swoovr Bot" : entry.GetProperty("label").GetString();
+            Expect(label == BadgeArtwork.Label(kind), $"{kind} label matches brand-colours.json (bot: D504)");
             Expect(colours.Contains($"x:Key=\"Badge{char.ToUpperInvariant(token[0])}{token[1..]}\">{entry.GetProperty("hex").GetString()}<"), $"{kind} colour generated into Colors.xaml");
             Expect(shape.Width > 0 && shape.Height > 0 && shape.Strokes.Count > 0, $"{kind} has a view box and strokes");
             foreach (var stroke in shape.Strokes)

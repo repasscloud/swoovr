@@ -151,7 +151,13 @@ public sealed record MarketInterestUpdate(bool Interested);
 public sealed record PersonProfile(Guid Id, string DisplayName, string? About, IReadOnlyList<SharedModeView> Modes, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, PhotoView? Photo = null, DistanceView? Distance = null, string? PictureText = null,
     bool Online = false, DateOnly? LastUpdated = null, bool Favourite = false, ProfileTravelView? Travel = null,
-    IReadOnlyList<string>? SectionOrder = null, string? Accent = null);
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null);
+/// <summary>
+/// Issue 763 (D505): an official bot's public details, present only on a bot's profile (null for every person). Plain text;
+/// Languages are short codes and Capabilities machine ids (clients label both). A bot's profile carries none of the human-only
+/// facts: no age, distance, gender, orientation, pronouns, verification, online status, trip or profile details.
+/// </summary>
+public sealed record PersonBotView(string? Headline, string? ShortBio, string? Description, IReadOnlyList<string> Languages, IReadOnlyList<string> Capabilities);
 // D500 (#573): SectionOrder is every card key in the person's chosen order (always the full list, so it never says which
 // cards they filled in), or null for the default order. Accent is their header's scheme id, or null.
 

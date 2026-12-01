@@ -26,6 +26,7 @@
         {
             <a class="chat-who" href="@ProfileLink" data-chat-profile>
                 @if (conversation.Person.Photo is { } photo) { <img class="cx-thumb" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" draggable="false" @oncontextmenu:preventDefault="true" @ondragstart:preventDefault="true" data-photo-guard data-head-photo /> }
+                else if (BotAvatar.IsBot(conversation.Person.Badges)) { <BotAvatar Size="26" Class="cx-thumb" /> }
                 else { <span class="cx-thumb" aria-hidden="true">@Initial(conversation.Person.DisplayName)</span> }
                 <span class="cx-who">
                     <h1 class="chat-name">@(conversation.Person.DisplayName ?? "Someone")@if (conversation.Person.Age is { } age) { <span class="cx-age" data-head-age>, @age</span> }</h1>
