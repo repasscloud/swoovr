@@ -15,6 +15,9 @@ public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation
 {
     public async Task<bool> EraseAsync(DateTimeOffset now, CancellationToken token)
     {
+        // D511: daily bot counts (no member, no text) go after 13 months.
+        var oldest = DateOnly.FromDateTime((now - BotMetrics.Retention).UtcDateTime);
+        await db.BotInsightDays.Where(d => d.Day < oldest).ExecuteDeleteAsync(token);
         var cutoff = now - BotHandoffPolicy.QuestionRetention;
         await using var lease = await PreservationLease.ExclusiveAsync(db, token);
         var due = db.BotHandoffs.Where(h => h.Question != null && (h.Status == BotHandoffStatus.Resolved || h.Status == BotHandoffStatus.Cancelled) && h.ClosedAt < cutoff);

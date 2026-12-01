@@ -1,0 +1,70 @@
+@page "/bot-insights"
+@inject AdminClient Admin
+@* D511 (Issue 769): Admin → Bot insights. Counts only, by bot, mode, flow version, topic and metric, with small counts shown
+   as "fewer than 5". No message text and no members. Admin only. *@
+<PageTitle>Bot insights — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Bot insights</h1>
+    <p>@BotInsightText.Explainer</p>
+</header>
+<nav class="ui-tabs" aria-label="Period">
+    @foreach (var d in new[] { 7, 30, 90, 365 })
+    {
+        <a href="/bot-insights?days=@d" class="@(Days == d ? "active" : null)" aria-current="@(Days == d ? "page" : null)" data-insight-days="@d">Last @d days</a>
+    }
+</nav>
+@if (error is not null)
+{
+    <p class="notice" data-insights="unavailable">@error</p>
+}
+else if (view is { } v)
+{
+    <section class="ui-card" aria-labelledby="insight-totals">
+        <h2 id="insight-totals">@v.From.ToString("d MMM yyyy") to @v.To.ToString("d MMM yyyy")</h2>
+        <dl class="ad-dl" data-insight-totals>
+            @foreach (var (metric, count) in v.Totals)
+            {
+                <div><dt>@BotInsightText.Metric(metric)</dt><dd data-insight-total="@metric">@BotInsightText.Count(count)</dd></div>
+            }
+            <div><dt>Waiting for the team now</dt><dd data-insight-waiting="@v.Waiting">@v.Waiting</dd></div>
+            <div><dt>Claimed now</dt><dd>@v.Claimed</dd></div>
+        </dl>
+    </section>
+    @if (v.Rows.Count == 0)
+    {
+        <p class="ui-help" data-insights="0">No bot activity in this period.</p>
+    }
+    else
+    {
+        <div class="ui-table table-scroll" role="region" aria-label="Bot counts" tabindex="0">
+            <table data-insights="@v.Rows.Count">
+                <thead><tr><th scope="col">Bot</th><th scope="col">Mode</th><th scope="col">Flow version</th><th scope="col">Topic</th><th scope="col">What happened</th><th scope="col">Count</th></tr></thead>
+                <tbody>
+                    @foreach (var row in v.Rows)
+                    {
+                        <tr data-insight-row="@row.Metric" data-insight-topic="@row.Topic">
+                            <td>@(row.BotName ?? "Bot")</td>
+                            <td>@(row.ModeId is { } mode ? BotText.Mode(mode) : "—")</td>
+                            <td>@(row.FlowVersion is { } n ? "v" + n : "None")</td>
+                            <td>@(row.Topic.Length == 0 ? "—" : row.Topic)</td>
+                            <td>@BotInsightText.Metric(row.Metric)</td>
+                            <td>@BotInsightText.Count(row.Count)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+@code {
+    [SupplyParameterFromQuery(Name = "days")] public int? DaysQuery { get; set; }
+    private int Days => DaysQuery is 7 or 90 or 365 ? DaysQuery.Value : 30;
+    private BotInsightsView? view;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Admin.BotInsightsAsync(Days);
+        if (result.Ok) view = result.Value; else error = AdminText.Refusal(result.Status, result.Code);
+    }
+}

@@ -81,6 +81,17 @@ public sealed record BotNode(string Id, BotNodeKind Kind, string Text, IReadOnly
 public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IReadOnlyList<BotNode> Nodes)
 {
     public const int CurrentSchema = 1, MaxNodes = 200, MaxAutoSteps = 5, TextMax = 1500, KeywordMax = 40, MaxKeywords = 20;
+    /// <summary>D511: marks a step drafted from a member's question; a flow can't be published while any step still carries it.</summary>
+    public const string ReviewMarker = "[REVIEW]";
+
+    /// <summary>The text of a step drafted from a resolved handoff: the marker, what to do, and the question to answer (trimmed to fit).</summary>
+    public static string ReviewDraft(string question)
+    {
+        var lead = ReviewMarker + " Write the answer here and remove this marker. Redact anything personal from the question before publishing. Question: ";
+        var text = (lead + question.Replace('\r', ' ').Replace('\n', ' ').Trim()).Trim();
+        return text.Length <= TextMax ? text : text[..TextMax].TrimEnd();
+    }
+
     /// <summary>PR 784 review: the most messages one step and the steps that follow it by themselves may send in one turn.</summary>
     public const int MaxRenderedOutputs = 6;
 
@@ -130,6 +141,8 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
         {
             var at = $"node '{node.Id}'";
             if (node.Kind == BotNodeKind.Delegate) errors.Add($"{at}: delegation to another provider is not available");
+            if (node.Text.Contains(ReviewMarker, StringComparison.Ordinal) || (node.Options ?? []).Any(o => o.Label.Contains(ReviewMarker, StringComparison.Ordinal)))
+                errors.Add($"{at}: still marked {ReviewMarker}; write the answer and redact the question first");
             if (node.Kind != BotNodeKind.Condition && (MessagingPolicy.CleanText(node.Text) != node.Text || node.Text.Length > TextMax)) errors.Add($"{at}: text must be 1–{TextMax} clean characters");
             var options = node.Options ?? [];
             switch (node.Kind)

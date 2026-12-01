@@ -334,6 +334,65 @@ static class BotHandoffPersistenceChecks
         var erased = (await Handoffs(chat)).Single(x => x.Id == handoff.Id);
         check("D511 the question is erased 90 days after closing; the row stays", erased is { Question: null, QuestionErasedAt: not null, Status: BotHandoffStatus.Resolved });
         check("D511 newer closed questions are kept", (await Handoffs(chat)).Where(x => x.Id != handoff.Id).All(x => x.Question is not null));
+
+        // D511 (#769): counts, written with each turn and staff action; no text, no members.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var counts = await db.BotInsightDays.Where(d => d.BotAccountId == guide.Id).GroupBy(d => d.Metric).ToDictionaryAsync(g => g.Key, g => g.Sum(d => d.Count));
+            check("D511 each unanswered question is counted once (five in this chat)", counts.GetValueOrDefault(BotMetrics.Fallback) == 5);
+            check("D511 offers, declines, acceptances, member cancels and resolutions are counted", counts.GetValueOrDefault(BotMetrics.HandoffOffered) == 4
+                && counts.GetValueOrDefault(BotMetrics.HandoffDeclined) == 1 && counts.GetValueOrDefault(BotMetrics.HandoffAccepted) == 3
+                && counts.GetValueOrDefault(BotMetrics.HandoffCancelled) == 1 && counts.GetValueOrDefault(BotMetrics.HandoffResolved) == 1);
+            check("D511 a topic reached is counted", await db.BotInsightDays.AnyAsync(d => d.Metric == BotMetrics.Topic && d.Topic == "icebreakers" && d.Count == 1));
+            check("D511 counts never hold a member or text", typeof(BotInsightDay).GetProperties().All(p => p.Name is not ("MemberAccountId" or "Question" or "Body" or "Text")));
+            var before = await db.BotInsightDays.SumAsync(d => d.Count);
+            await Answer(chat);
+            check("D511 answering again counts nothing", await db.BotInsightDays.SumAsync(d => d.Count) == before);
+        }
+        check("D511 Support can't read insights", (await Send(HttpMethod.Get, "/api/admin/bot-insights", "support")).Status == HttpStatusCode.Forbidden);
+        var insights = await Send(HttpMethod.Get, "/api/admin/bot-insights?days=7", "admin");
+        check("D511 an Admin reads the counts, small ones suppressed, with no text", insights.Status == HttpStatusCode.OK
+            && insights.Body.GetProperty("totals").GetProperty(BotMetrics.HandoffDeclined).ValueKind == JsonValueKind.Null
+            && insights.Body.GetProperty("totals").GetProperty(BotMetrics.Fallback).GetInt32() == 5
+            && !insights.Raw.Contains("restaurant") && !insights.Raw.Contains(ana.Id.ToString()));
+
+        // D511: a draft answer from a resolved question, marked for review, never published by itself.
+        Guid resolvedId;
+        await using (var db = new SwoovrDbContext(options))
+        {
+            resolvedId = Guid.NewGuid();
+            db.BotHandoffs.Add(new BotHandoff { Id = resolvedId, ConversationId = benChat, BotAccountId = guide.Id, MemberAccountId = ben.Id, ModeId = ConnectionModeIds.Dating,
+                Question = "Is there a dress code for speed dating nights?", Status = BotHandoffStatus.Resolved, CreatedAt = now, ClosedAt = now, Revision = 3 });
+            await db.SaveChangesAsync();
+        }
+        check("D511 Support can't start a draft", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{resolvedId}/draft-improvement", "support")).Status == HttpStatusCode.Forbidden);
+        var drafted = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{resolvedId}/draft-improvement", "admin");
+        check("D511 an Admin starts a draft step from the question", drafted.Status == HttpStatusCode.OK);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var draft = await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft && v.Id == drafted.Body.GetProperty("draftVersionId").GetGuid());
+            var graph = BotFlowGraph.Parse(draft.Graph)!;
+            var step = graph.Node(drafted.Body.GetProperty("nodeId").GetString());
+            check("D511 the step carries the question and the review marker", step is { Kind: BotNodeKind.Information } && step.Text.StartsWith(BotFlowGraph.ReviewMarker) && step.Text.Contains("dress code"));
+            check("D511 it can't be published until a person edits it", graph.Validate().Any(e => e.Contains(BotFlowGraph.ReviewMarker)));
+            check("D511 nothing was published", await db.BotFlowVersions.CountAsync(v => v.Status == BotFlowStatus.Published) == 4);
+            check("D511 the audit holds ids only", await db.AuditEntries.AnyAsync(a => a.Action == "bot.flow-draft-from-handoff") && !await db.AuditEntries.AnyAsync(a => a.Detail != null && a.Detail.Contains("dress")));
+        }
+        var again = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{resolvedId}/draft-improvement", "admin");
+        await using (var db = new SwoovrDbContext(options))
+            check("D511 drafting the same question twice adds one step", again.Status == HttpStatusCode.OK
+                && BotFlowGraph.Parse((await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft)).Graph)!.Nodes.Count(n => n.Id.StartsWith("review-")) == 1);
+        check("D511 an open question can't start a draft", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{third.Id}/draft-improvement", "admin")).Status == HttpStatusCode.Conflict);
+
+        // D511: counts go after 13 months.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.BotInsightDays.Add(new BotInsightDay { Day = DateOnly.FromDateTime(now.AddDays(-400).UtcDateTime), BotAccountId = guide.Id, Metric = BotMetrics.Answered, Count = 9 });
+            await db.SaveChangesAsync();
+        }
+        await using (var scope = host.App.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default);
+        await using (var db = new SwoovrDbContext(options))
+            check("D511 counts older than 13 months are deleted", !await db.BotInsightDays.AnyAsync(d => d.Count == 9) && await db.BotInsightDays.AnyAsync());
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
@@ -380,6 +439,7 @@ static class BotHandoffPersistenceChecks
             app.UseMiddleware<MemberMutationAuthority>();
             app.UseMiddleware<MfaPrivilegedMiddleware>();
             BotHandoffEndpoints.Map(app);
+            BotInsightEndpoints.Map(app);
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             return new Host { App = app, Http = new HttpClient { BaseAddress = new Uri(address) } };

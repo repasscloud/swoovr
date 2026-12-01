@@ -80,6 +80,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotFlowVersion> BotFlowVersions => Set<BotFlowVersion>();
     public DbSet<BotFlowAssignment> BotFlowAssignments => Set<BotFlowAssignment>();
     public DbSet<BotHandoff> BotHandoffs => Set<BotHandoff>();
+    public DbSet<BotInsightDay> BotInsightDays => Set<BotInsightDay>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -1020,6 +1021,16 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             turn.Property(t => t.Outcome).HasMaxLength(32);
             turn.Property(t => t.FailureCode).HasMaxLength(64);
             turn.Property(t => t.OptionId).HasMaxLength(BotCardPolicy.IdMax);
+        });
+        // D511 (#769): daily bot counts (no member id, no text); kept 13 months.
+        model.Entity<BotInsightDay>(day =>
+        {
+            day.HasKey(d => new { d.Day, d.BotAccountId, d.ModeId, d.FlowVersionId, d.Topic, d.Metric });
+            day.HasOne<Account>().WithMany().HasForeignKey(d => d.BotAccountId).OnDelete(DeleteBehavior.Cascade);
+            day.Property(d => d.ModeId).HasMaxLength(32);
+            day.Property(d => d.Topic).HasMaxLength(64);
+            day.Property(d => d.Metric).HasMaxLength(32);
+            day.ToTable(t => t.HasCheckConstraint("ck_bot_insight_days_count", "count > 0"));
         });
         // D510 (#768): a question handed to the Swoovr team with the member's consent; one open per chat.
         model.Entity<BotHandoff>(handoff =>

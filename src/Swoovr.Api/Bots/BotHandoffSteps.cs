@@ -32,7 +32,7 @@ public static class BotHandoffSteps
             }
             state.HandoffId = null;
             if (!result.HandoffCancelled) outputs.Insert(0, new BotTextOutput(BotCopy.HandoffCancelled));
-            return result with { Outputs = outputs };
+            return result with { Outputs = outputs, Event = handoff is not null ? BotMetrics.HandoffCancelled : null };
         }
         if (result.Outcome == BotOutcomes.HandoffRequested)
         {
@@ -52,7 +52,7 @@ public static class BotHandoffSteps
             (state.HandoffId, state.PendingQuestionMessageId) = (created.Id, null);
             // The member's consent is the action; ids and the mode only, never the question.
             Audit.Record(db, now, turn.MemberAccountId, "account", "bot.handoff-created", "bot-handoff", created.Id.ToString(), state.ModeId);
-            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }] };
+            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Event = BotMetrics.HandoffAccepted };
         }
         if (handoff is not null && result.Outcome == BotOutcomes.Fallback && turn.InputKind == BotInputKind.Text)
             return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };

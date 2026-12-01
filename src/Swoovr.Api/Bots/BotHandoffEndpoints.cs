@@ -118,6 +118,10 @@ public static class BotHandoffEndpoints
         var closedCard = !BotHandoffPolicy.Open(handoff!.Status) ? await ClearStateAsync(db, handoff, now, token) : null;
         handoff.Revision++;
         Audit.Record(db, now, me, "account", action, "bot-handoff", handoff.Id.ToString(), handoff.CancelReason);
+        // D511: resolutions and staff cancellations are counted (never who did them).
+        if (handoff.Status is BotHandoffStatus.Resolved or BotHandoffStatus.Cancelled)
+            await BotInsightsRecorder.CountAsync(db, now, handoff.BotAccountId, handoff.ModeId, handoff.FlowVersionId,
+                handoff.Status == BotHandoffStatus.Resolved ? BotMetrics.HandoffResolved : BotMetrics.HandoffCancelled, "handoff", token);
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         await PushClosedCardAsync(accounts.Services, db, handoff.MemberAccountId, closedCard, now, token);
@@ -159,7 +163,11 @@ public static class BotHandoffEndpoints
         }
         handoff.Revision++;
         Audit.Record(db, now, me, "account", "bot.handoff-replied", "bot-handoff", handoff.Id.ToString(), request.Resolve ? "resolved" : null);
-        if (request.Resolve) Audit.Record(db, now, me, "account", "bot.handoff-resolved", "bot-handoff", handoff.Id.ToString());
+        if (request.Resolve)
+        {
+            Audit.Record(db, now, me, "account", "bot.handoff-resolved", "bot-handoff", handoff.Id.ToString());
+            await BotInsightsRecorder.CountAsync(db, now, handoff.BotAccountId, handoff.ModeId, handoff.FlowVersionId, BotMetrics.HandoffResolved, "handoff", token);
+        }
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         await barrier.DisposeAsync();
