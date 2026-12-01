@@ -91,7 +91,8 @@ public static class BotFlowEngine
                 outputs.Add(new BotTextOutput(BotCopy.HandoffDeclined));
                 return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
             case BotCardAction.HandoffCancel:
-                return new BotFlowStep(outputs, latest.VersionId, latest.Graph.Entry, BotOutcomes.Answered, null, HandoffCancelled: true);
+                outputs.Add(new BotTextOutput(BotCopy.HandoffCancelled));
+                return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered) with { HandoffCancelled = true };
             default: return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
         }
     }

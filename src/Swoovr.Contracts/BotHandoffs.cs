@@ -1,0 +1,31 @@
+namespace Swoovr.Contracts;
+
+/// <summary>
+/// D510 (#768): a handed-off question in Admin → Bot conversations. The list never carries the question; it is read one
+/// handoff at a time (logged as sensitive access). Status: pending, assigned, resolved or cancelled. Mine: assigned to the caller.
+/// ChatOpen: the member can still receive a reply.
+/// </summary>
+public sealed record BotHandoffSummary(Guid Id, string Status, string? ModeId, Guid BotId, string? BotName, Guid MemberId, string? MemberName, string Reason,
+    DateTimeOffset CreatedAt, DateTimeOffset? ClaimedAt, DateTimeOffset? RepliedAt, DateTimeOffset? ClosedAt, string? CancelReason, Guid? AssigneeId, string? AssigneeName,
+    bool Mine, bool ChatOpen, long Revision);
+
+/// <summary>One handoff with its question (null once erased by retention, D511).</summary>
+public sealed record BotHandoffDetail(BotHandoffSummary Handoff, string? Question, bool QuestionErased);
+
+/// <summary>A staff action on a handoff, at the revision the caller saw.</summary>
+public sealed record BotHandoffAction(long ExpectedRevision);
+
+/// <summary>A staff reply, shown in the chat as "Swoovr team"; Resolve closes the handoff at the same time.</summary>
+public sealed record BotHandoffReply(string? Text, long ExpectedRevision, bool Resolve = false);
+
+public static class BotHandoffCodes
+{
+    /// <summary>Someone else changed the handoff since the caller loaded it.</summary>
+    public const string Changed = "bot-handoff-changed";
+    /// <summary>It is resolved or cancelled.</summary>
+    public const string Closed = "bot-handoff-closed";
+    /// <summary>Only the person it's assigned to (or an Admin) can do this.</summary>
+    public const string NotAssignee = "bot-handoff-not-assignee";
+    /// <summary>The chat is closed (a block, a disconnect or a deleted account), so no reply can be sent.</summary>
+    public const string ChatClosed = "bot-handoff-chat-closed";
+}

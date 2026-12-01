@@ -74,6 +74,7 @@ await BotProfileChecks.Run();
 await BotTurnChecks.Run();
 BotCardChecks.Run();
 BotFlowChecks.Run();
+BotHandoffChecks.Run();
 RegistrationPolicyChecks.Run();
 RegisteredNameChecks.Run();
 ProfileShownChangeChecks.Run();

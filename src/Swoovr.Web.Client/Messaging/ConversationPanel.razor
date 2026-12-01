@@ -77,9 +77,9 @@
             {
                 <li class="chat-unread-divider" role="separator" aria-label="New messages" data-unread-divider><span>New messages</span></li>
             }
-            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) || (m.Kind == "albumRequest" && m.AlbumRequest is not null) || (m.Kind == "botCard" && m.BotCard is not null) ? " meetup location" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
+            <li class="@(m.Kind == "system" ? "chat-system" : "bubble" + (m.Mine ? " mine" : "") + (m.Kind == "meetup" ? " meetup" : (m.Kind == "location" && m.Location is not null) || (m.Kind == "album" && m.Album is not null) || (m.Kind == "albumRequest" && m.AlbumRequest is not null) || (m.Kind == "botCard" && m.BotCard is not null) ? " meetup location" : "") + (m.Kind == "staffReply" ? " staff-reply" : "") + (m.Deleted ? " deleted" : "") + (menuFor == m.Id ? " has-menu" : ""))" data-message-kind="@m.Kind" data-message="@m.Id" data-mine="@(m.Mine ? "true" : "false")" data-deleted="@(m.Deleted ? "true" : "false")"
                 @oncontextmenu="() => OpenMessageMenu(m)" @oncontextmenu:preventDefault="@(m.Kind != "system")">
-                <span class="visually-hidden">@(m.Kind == "system" ? "Swoovr" : m.Mine ? "You" : conversation.Person.DisplayName): </span>
+                <span class="visually-hidden">@(m.Kind == "system" ? "Swoovr" : m.Mine ? "You" : m.Kind == "staffReply" ? "Swoovr team" : conversation.Person.DisplayName): </span>
                 @if (m.Kind == "farewell") { <p class="field-help">Predefined farewell</p> }
                 @if (m.Deleted) { <p>This message was deleted</p> }
                 else if (m.Kind == "photo")
@@ -142,6 +142,12 @@
                 {
                     @* D479: Ask to see albums. Share an album opens the D470 dialog; sharing answers it. *@
                     @if (m.AlbumRequest is { } asked) { <AlbumAskCard Card="asked" Mine="m.Mine" Busy="busy" Share="OpenAlbums" NotNow="() => NotNowAsync(m, asked)" /> }
+                }
+                else if (m.Kind == "staffReply")
+                {
+                    @* D510 (Issue 768): a Swoovr team member answering a question the member chose to pass on; never shown as the bot. *@
+                    <p class="staff-reply-label" data-staff-reply>Swoovr team</p>
+                    <p>@m.Text</p>
                 }
                 else if (m.Kind == "botCard" && m.BotCard is { } card)
                 {
