@@ -2457,6 +2457,11 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
 - **Image:** one profile image per bot, the same in every mode. It goes through the member photo pipeline: malware check, processing, screening and review. Replacing it retires the old image.
 - **Profile page:** a bot's profile shows only bot fields: image or grey-bird fallback, the D504 label, headline, bio, description, languages and capabilities. It never shows age, distance, gender, orientation, verification, compatibility, online status or intimate details.
 - **Admin rules:** Admin only, a sign-in within 15 minutes for changes, the conflict-of-interest exclusion, and audit with ids only.
+- **DEFAULT (builder, PR #781):**
+  - The photo routes work only for bot profiles without sign-in. A member an Admin marked as a bot keeps managing their own photos (409 `bot-signs-in`).
+  - An approved bot photo becomes the main photo in every mode and retires the previous one.
+  - Profile versions include the bot details, so a reported headline or bio can still be recovered after an edit.
+  - `docs/design/` still says "Swoovr guide (bot)" until the marketing source is updated (#783).
 
 ### D506 — How a bot answers: turns, providers and the kill switch (#764, 1 December 2026)
 
@@ -2479,6 +2484,13 @@ So a retry, a restart or two quick messages never duplicate or reorder replies. 
 - Chats that already exist answer on the member's next message, with no greeting replay.
 - Messages to a bot no longer create notification rows for the bot account.
 - Metrics hold counts only, never message text.
+
+**DEFAULT (builder, review rounds on #780, #782, #784):**
+- A failure is recorded only if no other responder moved the turn on.
+- The poll picks only chats whose oldest pending turn is due.
+- A suspended or message-restricted bot doesn't answer.
+- An answer may hold up to 8 messages.
+- A choice is read against the card it was made on.
 
 ### D507 — Interactive cards in chat (#765, 1 December 2026)
 
@@ -2524,6 +2536,12 @@ Cards are a `fieldset` with a legend and buttons, so a keyboard and a screen rea
 - **publish** (409 `revision-conflict` on a stale draft) and **rollback** (an older version copied to a new draft and published).
 
 Admin only, a recent sign-in for changes, audit with ids only, and copy shown as plain text.
+- **DEFAULT (builder, PR #786):**
+  - The recent sign-in is the existing D481 window for Admin (2 hours), not a new 15-minute rule.
+  - Save, publish and discard carry the draft's id as well as its revision, so a page for a discarded draft gets 409.
+  - A draft that doesn't validate can be saved but not previewed or published.
+  - Discarding the only draft of a never-published flow removes the flow.
+  - A step may send at most 6 messages in one turn.
 
 ### D510 — A person can take over a question, with the member's consent (#768, 1 December 2026)
 
@@ -2549,6 +2567,12 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - Staff point the member to the existing report and safety routes. Nothing is forwarded automatically, and no reply time is promised.
 
 **Production gate:** `Bots:Handoff:Enabled` is on locally and in UAT (D321) and stays off in production until Q214 (Privacy Notice and retention) is answered.
+- **DEFAULT (builder, PR #787):**
+  - Reading a question needs the same recent sign-in as changing it.
+  - A staff reply's notification and push read "New message from Swoovr team", never the bot's name.
+  - Typing a number or label while the waiting card is open picks from that card.
+  - The welcome's menu offers a person only when handoff is on.
+  - A member's handed-off questions are in their data export and go with their account.
 
 ### D511 — Bot insights and retention (#769, 1 December 2026)
 
