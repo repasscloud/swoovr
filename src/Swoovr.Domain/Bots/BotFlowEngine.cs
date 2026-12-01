@@ -6,7 +6,7 @@ public sealed record BotFlowRef(Guid VersionId, BotFlowGraph Graph);
 /// <summary>What one turn did: the bot's outputs, where the chat now stands, the outcome (<see cref="BotOutcomes"/>) and the topic
 /// reached (a step's Topic, for insights, D511).</summary>
 public sealed record BotFlowStep(IReadOnlyList<BotOutput> Outputs, Guid VersionId, string? NodeId, string Outcome, string? Topic, bool HandoffRequested = false,
-    bool HandoffCancelled = false);
+    bool HandoffCancelled = false, bool Unanswered = false);
 
 /// <summary>
 /// D508 (#766): runs one turn of a structured conversation. Pure and deterministic: the same flow, step and input always give the
@@ -53,7 +53,9 @@ public static class BotFlowEngine
             if (node is null) outputs.Add(new BotTextOutput(BotCopy.MenuLead));
             return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
         }
-        return Render(within, within.Graph.Fallback, outputs, env, BotOutcomes.Fallback);
+        // PR 787 review: the text matched nothing, whatever the fallback step is (an escalation fallback offers consent straight away),
+        // so the handoff steps can remember it as the question to pass on.
+        return Render(within, within.Graph.Fallback, outputs, env, BotOutcomes.Fallback) with { Unanswered = true };
     }
 
     /// <summary>
