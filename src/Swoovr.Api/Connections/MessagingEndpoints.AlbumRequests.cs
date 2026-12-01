@@ -131,6 +131,8 @@ public static partial class MessagingEndpoints
         var message = new Message { Id = Guid.NewGuid(), ConversationId = open.Id, SenderAccountId = me, Kind = MessageKind.AlbumRequest, Body = "", SentAt = now };
         var request = new AlbumRequest { Id = Guid.NewGuid(), PairLow = low, PairHigh = high, AskerAccountId = me, OwnerAccountId = owner, ConversationId = open.Id,
             MessageId = message.Id, CreatedAt = now };
+        // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, owner, now, cancellationToken);
         db.Messages.Add(message);
         db.AlbumRequests.Add(request);
         open.LastMessageAt = now;
@@ -140,6 +142,7 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(open.Id);
         await PushAlbumRequestAsync(accounts.Services, db, message, [me, owner], now, cancellationToken);
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(owner, NotificationKind.Message, me, null, open.Id, now, cancellationToken, AlbumRequestPreview);
         var cards = await AlbumRequestCardsAsync(db, [message], me, true, cancellationToken);

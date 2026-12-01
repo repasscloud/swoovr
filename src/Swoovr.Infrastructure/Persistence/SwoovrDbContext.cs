@@ -73,6 +73,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<MessageHide> MessageHides => Set<MessageHide>();
     public DbSet<ConversationHide> ConversationHides => Set<ConversationHide>();
     public DbSet<ConversationArchive> ConversationArchives => Set<ConversationArchive>();
+    public DbSet<BotTurn> BotTurns => Set<BotTurn>();
+    public DbSet<BotConversationState> BotConversationStates => Set<BotConversationState>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -999,6 +1001,29 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             archive.HasKey(a => new { a.ConversationId, a.AccountId });
             archive.HasOne<Conversation>().WithMany().HasForeignKey(a => a.ConversationId).OnDelete(DeleteBehavior.Cascade);
             archive.HasOne<Account>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // D506 (#764): one member message waiting for a bot's answer; it goes with the message, the conversation and either account.
+        model.Entity<BotTurn>(turn =>
+        {
+            turn.HasOne<Conversation>().WithMany().HasForeignKey(t => t.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            turn.HasOne<Message>().WithMany().HasForeignKey(t => t.TriggerMessageId).OnDelete(DeleteBehavior.Cascade);
+            turn.HasOne<Account>().WithMany().HasForeignKey(t => t.BotAccountId).OnDelete(DeleteBehavior.Cascade);
+            turn.HasOne<Account>().WithMany().HasForeignKey(t => t.MemberAccountId).OnDelete(DeleteBehavior.Cascade);
+            turn.HasIndex(t => t.TriggerMessageId).IsUnique();
+            turn.HasIndex(t => new { t.ConversationId, t.CreatedAt });
+            turn.HasIndex(t => t.NextAttemptAt, "ix_bot_turns_due").HasFilter("status = 'Pending'");
+            turn.Property(t => t.Outcome).HasMaxLength(32);
+            turn.Property(t => t.FailureCode).HasMaxLength(64);
+        });
+        // D506: where one bot conversation stands (mode, pinned flow version and step); it goes with the conversation.
+        model.Entity<BotConversationState>(state =>
+        {
+            state.HasKey(s => s.ConversationId);
+            state.HasOne<Conversation>().WithMany().HasForeignKey(s => s.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            state.HasOne<Account>().WithMany().HasForeignKey(s => s.BotAccountId).OnDelete(DeleteBehavior.Cascade);
+            state.HasIndex(s => s.BotAccountId);
+            state.Property(s => s.ModeId).HasMaxLength(32);
+            state.Property(s => s.NodeId).HasMaxLength(64);
         });
         // Issue 541: the member's own read position per conversation (unread counts only; never a read receipt).
         model.Entity<ConversationRead>(read =>

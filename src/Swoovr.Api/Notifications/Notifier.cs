@@ -156,6 +156,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         CancellationToken cancellationToken, Notification? prepared = null)
     {
         var db = Db;
+        // D506 (#764): nobody reads a bot's notifications; its answer comes from the responder, not a notice.
+        if(kind==NotificationKind.Message&&await db.MemberProfiles.AnyAsync(p=>p.AccountId==recipient&&p.Bot,cancellationToken))return;
         if(kind==NotificationKind.Message&&!await Swoovr.Api.Connections.BetaMessageAudience.AllowsAsync(services,recipient,cancellationToken))return;
         var settings = await SettingsAsync(db, recipient, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).Select(m => m.ModeId).ToListAsync(cancellationToken);

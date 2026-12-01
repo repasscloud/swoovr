@@ -1,0 +1,248 @@
+using System.Threading.Channels;
+using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Connections;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+
+namespace Swoovr.Api.Bots;
+
+/// <summary>
+/// D506 (#764): the member side of a bot chat. A send route calls <see cref="EnqueueAsync"/> before its save, so the member's
+/// message and the turn the bot owes commit together; after the commit it calls <see cref="BotTurnSignal.Nudge"/>, so the
+/// answer comes at once rather than at the worker's next poll.
+/// </summary>
+public static class BotTurns
+{
+    /// <summary>Adds a turn when the other person in the chat is an official bot and the message is something to answer.</summary>
+    public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (BotTurnPolicy.InputFor(message.Kind) is not { } input) return false;
+        if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
+        db.BotTurns.Add(new BotTurn
+        {
+            Id = Guid.NewGuid(), ConversationId = message.ConversationId, BotAccountId = other, MemberAccountId = member, TriggerMessageId = message.Id,
+            InputKind = input, Status = BotTurnStatus.Pending, CreatedAt = now, NextAttemptAt = now,
+        });
+        return true;
+    }
+}
+
+/// <summary>An in-memory nudge (conversation ids) so a fresh turn is answered at once. Losing one is harmless: the worker polls.</summary>
+public sealed class BotTurnSignal
+{
+    private readonly Channel<Guid> channel = Channel.CreateBounded<Guid>(new BoundedChannelOptions(1024) { FullMode = BoundedChannelFullMode.DropWrite });
+    public void Nudge(Guid conversation) => channel.Writer.TryWrite(conversation);
+    public ChannelReader<Guid> Reader => channel.Reader;
+}
+
+/// <summary>
+/// D506: answers the pending turns of one conversation, oldest first, one turn per transaction under the conversation's row
+/// lock, so two hosts, a retry or two quick messages never answer twice or out of order. The bot's messages, the conversation
+/// state and the turn's "done" commit together. A provider failure leaves the turn pending with a back-off (and later turns
+/// wait behind it), and after <see cref="BotTurnPolicy.MaxAttempts"/> it is cancelled. A closed chat, a block, an inactive or
+/// sanctioned member, or a bot that is no longer a bot cancels every pending turn. Logs ids, counts and codes only.
+/// </summary>
+public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, BotProviderRouter providers, TimeProvider clock, ILogger<BotResponder> log)
+{
+    private const int MaxTurnsPerPass = 20;
+
+    /// <summary>Answers what is due in one conversation. Returns the number of bot messages written.</summary>
+    public async Task<int> AnswerAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        var written = 0;
+        for (var pass = 0; pass < MaxTurnsPerPass; pass++)
+        {
+            var head = await db.BotTurns.AsNoTracking().Where(t => t.ConversationId == conversationId && t.Status == BotTurnStatus.Pending)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id).FirstOrDefaultAsync(cancellationToken);
+            if (head is null || head.NextAttemptAt > clock.GetUtcNow()) break;
+            var step = await AnswerOneAsync(head, cancellationToken);
+            if (step < 0) break;
+            written += step;
+        }
+        return written;
+    }
+
+    /// <returns>Messages written, 0 when the turn was cancelled, -1 when it failed and waits.</returns>
+    private async Task<int> AnswerOneAsync(BotTurn head, CancellationToken cancellationToken)
+    {
+        List<Message> sent = [];
+        db.ChangeTracker.Clear();
+        try
+        {
+            await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, head.MemberAccountId, cancellationToken);
+            await using var barrier = await Retention.PreservationLease.SharedAsync(db, cancellationToken);
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {head.ConversationId} FOR UPDATE", cancellationToken);
+            var now = clock.GetUtcNow();
+            var turn = await db.BotTurns.SingleOrDefaultAsync(t => t.Id == head.Id, cancellationToken);
+            // Another host answered it while this one waited for the lock.
+            if (turn is not { Status: BotTurnStatus.Pending }) return 0;
+            if (await UnavailableAsync(turn, now, cancellationToken) is { } reason)
+            {
+                await CancelPendingAsync(turn.ConversationId, reason, now, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                log.LogInformation("Bot turns cancelled ({Reason}) for conversation {Conversation}.", reason, turn.ConversationId);
+                return 0;
+            }
+            var trigger = await db.Messages.AsNoTracking().SingleAsync(m => m.Id == turn.TriggerMessageId, cancellationToken);
+            var conversation = await db.Conversations.SingleAsync(c => c.Id == turn.ConversationId, cancellationToken);
+            var state = await db.BotConversationStates.SingleOrDefaultAsync(s => s.ConversationId == turn.ConversationId, cancellationToken);
+            if (state is null)
+            {
+                state = new BotConversationState { ConversationId = turn.ConversationId, BotAccountId = turn.BotAccountId, ModeId = conversation.OriginModeId, CreatedAt = now, UpdatedAt = now };
+                db.BotConversationStates.Add(state);
+            }
+            // A message the member deleted for both, or Swoovr removed, is answered as if it said nothing readable.
+            var text = trigger.DeletedAt is null && trigger.ModerationRemovedAt is null && turn.InputKind == BotInputKind.Text ? trigger.Body : null;
+            var input = new BotTurnInput(text is null && turn.InputKind == BotInputKind.Text ? BotInputKind.Media : turn.InputKind, text);
+            var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, state.FlowVersionId, state.NodeId, input);
+            var result = await providers.Current.RespondAsync(context, cancellationToken);
+            if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
+            var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
+            foreach (var (output, index) in result.Outputs.Select((o, i) => (o, i)))
+            {
+                var message = new Message
+                {
+                    Id = Guid.NewGuid(), ConversationId = turn.ConversationId, SenderAccountId = turn.BotAccountId, Kind = MessageKind.Text,
+                    Body = ((BotTextOutput)output).Text, SentAt = BotTurnPolicy.SentAt(now, latest, index),
+                };
+                db.Messages.Add(message);
+                sent.Add(message);
+            }
+            conversation.LastMessageAt = sent[^1].SentAt;
+            (state.FlowVersionId, state.NodeId, state.UpdatedAt) = (result.FlowVersionId, result.NodeId, now);
+            state.Revision++;
+            (turn.Status, turn.CompletedAt, turn.Outcome, turn.FailureCode) = (BotTurnStatus.Done, now, result.Outcome, null);
+            turn.Attempts++;
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OperationCanceledException)
+        {
+            db.ChangeTracker.Clear();
+            await FailedAsync(head.Id, error.GetType().Name, cancellationToken);
+            return -1;
+        }
+        await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, cancellationToken);
+        return sent.Count;
+    }
+
+    /// <summary>Why a turn can no longer be answered, or null when it can.</summary>
+    private async Task<string?> UnavailableAsync(BotTurn turn, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (await MessagingEndpoints.OpenAsync(db, turn.ConversationId, turn.BotAccountId, cancellationToken) is null) return BotTurnCancel.Closed;
+        if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == turn.BotAccountId && p.Bot, cancellationToken)) return BotTurnCancel.NotABot;
+        if (!await db.Accounts.AnyAsync(a => a.Id == turn.BotAccountId && a.Status == AccountStatus.Active, cancellationToken)
+            || !await MessagingEndpoints.ParticipatesAsync(db, turn.MemberAccountId, now, cancellationToken)) return BotTurnCancel.Unavailable;
+        return null;
+    }
+
+    private async Task CancelPendingAsync(Guid conversationId, string reason, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var pending in await db.BotTurns.Where(t => t.ConversationId == conversationId && t.Status == BotTurnStatus.Pending).ToListAsync(cancellationToken))
+            (pending.Status, pending.CompletedAt, pending.Outcome) = (BotTurnStatus.Cancelled, now, reason);
+    }
+
+    private async Task FailedAsync(Guid turnId, string code, CancellationToken cancellationToken)
+    {
+        var now = clock.GetUtcNow();
+        var turn = await db.BotTurns.SingleOrDefaultAsync(t => t.Id == turnId && t.Status == BotTurnStatus.Pending, cancellationToken);
+        if (turn is null) return;
+        turn.Attempts++;
+        turn.FailureCode = code.Length > 64 ? code[..64] : code;
+        if (turn.Attempts >= BotTurnPolicy.MaxAttempts) (turn.Status, turn.CompletedAt, turn.Outcome) = (BotTurnStatus.Cancelled, now, BotTurnCancel.Failed);
+        else turn.NextAttemptAt = now + BotTurnPolicy.Backoff(turn.Attempts);
+        await db.SaveChangesAsync(cancellationToken);
+        log.LogWarning("Bot turn {Turn} not answered ({Code}, attempt {Attempts}).", turnId, turn.FailureCode, turn.Attempts);
+    }
+
+    /// <summary>After the commit: the member gets the bot's messages like any message (live push, unread, "message" notification).</summary>
+    private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, CancellationToken cancellationToken)
+    {
+        // Without the API host (the persistence checks) there is nobody to tell; the messages are already saved.
+        if (sent.Count == 0 || services.GetService<Notifications.Notifier>() is not { } notifier) return;
+        var now = clock.GetUtcNow();
+        foreach (var message in sent)
+            await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now), cancellationToken);
+        await notifier.NotifyAsync(member, NotificationKind.Message, bot, null, sent[0].ConversationId, now, cancellationToken, sent[^1].Body);
+    }
+}
+
+/// <summary>A provider returned something the responder may not write (no output, too many, unclean text, unknown outcome).</summary>
+public sealed class BotAnswerRefusedException() : InvalidOperationException("The bot provider's answer was refused.");
+
+/// <summary>
+/// D506 kill switch: picks the provider named by <c>Bots:Provider</c> (default "structured"). Only an allowed key with a
+/// registered provider may be configured; anything else stops the API at start (<see cref="Validate"/>).
+/// </summary>
+public sealed class BotProviderRouter(IEnumerable<IBotResponseProvider> registered, IConfiguration configuration)
+{
+    public IBotResponseProvider Current { get; } = Resolve(registered, configuration);
+
+    public static string Configured(IConfiguration configuration) => configuration["Bots:Provider"] is { Length: > 0 } key ? key : BotProviders.Structured;
+
+    private static IBotResponseProvider Resolve(IEnumerable<IBotResponseProvider> registered, IConfiguration configuration)
+    {
+        var key = Configured(configuration);
+        if (!BotProviders.Allowed.Contains(key)) throw new InvalidOperationException("Bots:Provider must be one of: " + string.Join(", ", BotProviders.Allowed) + ".");
+        return registered.SingleOrDefault(p => p.Key == key) ?? throw new InvalidOperationException("No bot provider is registered for Bots:Provider.");
+    }
+
+    /// <summary>Fails start-up when the configuration names a provider that isn't allowed.</summary>
+    public static void Validate(IConfiguration configuration)
+    {
+        if (!BotProviders.Allowed.Contains(Configured(configuration)))
+            throw new InvalidOperationException("Bots:Provider must be one of: " + string.Join(", ", BotProviders.Allowed) + ".");
+    }
+}
+
+/// <summary>
+/// D506: answers bot turns. Wakes on a nudge (a fresh message) and polls every few seconds for anything due (after a restart,
+/// a failure's back-off, or a nudge lost). Each conversation is answered in its own scope. On by default with a database
+/// (<c>Bots:Responder:Worker</c> turns it off for a host).
+/// </summary>
+public sealed class BotResponderWorker(IServiceScopeFactory scopes, BotTurnSignal signal, TimeProvider clock, ILogger<BotResponderWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken token)
+    {
+        var nudges = Task.Run(() => NudgesAsync(token), token);
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                List<Guid> due;
+                await using (var scope = scopes.CreateAsyncScope())
+                {
+                    var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                    var now = clock.GetUtcNow();
+                    due = await db.BotTurns.Where(t => t.Status == BotTurnStatus.Pending && t.NextAttemptAt <= now)
+                        .GroupBy(t => t.ConversationId).OrderBy(g => g.Min(t => t.CreatedAt)).Select(g => g.Key).Take(BotTurnPolicy.Batch).ToListAsync(token);
+                }
+                foreach (var conversation in due) await AnswerAsync(conversation, token);
+            }
+            catch (Exception error) when (!token.IsCancellationRequested)
+            { log.LogError("Bot responder poll failed ({ErrorType}); it tries again.", error.GetType().Name); }
+            try { await Task.Delay(BotTurnPolicy.Poll, clock, token); } catch (OperationCanceledException) { break; }
+        }
+        try { await nudges; } catch (OperationCanceledException) { }
+    }
+
+    private async Task NudgesAsync(CancellationToken token)
+    {
+        await foreach (var conversation in signal.Reader.ReadAllAsync(token))
+            await AnswerAsync(conversation, token);
+    }
+
+    private async Task AnswerAsync(Guid conversation, CancellationToken token)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<BotResponder>().AnswerAsync(conversation, token);
+        }
+        catch (Exception error) when (!token.IsCancellationRequested)
+        { log.LogError("Bot responder failed for conversation {Conversation} ({ErrorType}).", conversation, error.GetType().Name); }
+    }
+}

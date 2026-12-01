@@ -128,6 +128,8 @@ public static partial class MessagingEndpoints
         // Swoovr place isn't; staff wrote it.
         if (place is null && kept is null) harm.Enqueue(me, TextHarmSource.MeetupVenue, meetup.Id, null, meetup.Venue, now);
         if (previous is not null) (previous.Status, previous.AnsweredAt, previous.AnsweredBy) = (MeetupStatus.Superseded, now, me);
+        // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
         db.Messages.Add(message);
         db.Meetups.Add(meetup);
         conversation.LastMessageAt = now;
@@ -138,6 +140,7 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         if (previous is not null) await SendCardAsync(accounts.Services, db, previous, conversation, now, cancellationToken);
         await SendCardAsync(accounts.Services, db, meetup, conversation, now, cancellationToken);
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Message, me, null, id, now, cancellationToken,
