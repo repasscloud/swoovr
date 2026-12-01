@@ -1010,6 +1010,18 @@ body:has(.public-layout) { padding-bottom: 0; }
 .person-gallery { display: grid; gap: 8px; }
 .person-gallery .person-photo { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 10px; }
 .person-gallery .person-photo-lead { border-radius: 16px; }
+/* Issue 763 (D504, D505): an official bot. The grey bird (the bot badge's own artwork and colour) on a soft tile stands in for a
+   photo; on its profile the bird sits immediately beside the visible "Official Swoovr Bot". Theme tokens only. */
+.bot-avatar { display: inline-flex; align-items: center; justify-content: center; background: var(--soft); }
+.person-bot-tile { display: flex; width: 100%; aspect-ratio: 1 / 1; border-radius: 16px; }
+.member-card.is-bot .mc-media { display: flex; }
+.mc-bot { flex: 1; }
+.bot-official { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: 0; padding: 4px 8px; border: 0; border-radius: 12px; background: none;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.bot-official:hover { background: var(--soft); }
+.bot-official:focus-visible { outline: 2px solid var(--text); outline-offset: 0; }
+.person-bot-headline { margin: 4px 0 0; font-size: 1.0625rem; font-weight: 600; }
+.person-header .person-bot-bio { margin: 12px 0 0; }
 .person-lead { position: relative; }
 .person-thumbs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 /* Issue 467: each gallery photo is a button that opens the photo viewer. */

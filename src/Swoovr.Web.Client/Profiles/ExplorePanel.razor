@@ -135,7 +135,7 @@
                     @* D348: a band only when both members show their distance; never a distance. *@
                     @* Issue 443 (D398): one card shape for photo and quote cards; issue 476 fills its overlay and detail slots. *@
                     <MemberCard Name="@person.DisplayName" Age="@person.Age" Identity="@MemberText.CardIdentity(person)" Online="@(person.Online && !onlineExpired)" Href="@($"/people/{person.Id}?mode={selected}")" Detail="@(person.Visiting is { } where ? $"Visiting {where}" : MemberText.Distance(person.Distance) ?? "")"
-                                Quote="@(person.PictureText ?? Quote(person.About))" Photo="@(person.Photo is { } photo ? TilePhoto(photo, person.DisplayName) : null)" Overlays="@Overlays(person)" Status="@MemberText.CardStatus(person)"
+                                Quote="@(person.PictureText ?? Quote(person.About))" Bot="@BotAvatar.IsBot(person.Badges)" Photo="@(person.Photo is { } photo ? TilePhoto(photo, person.DisplayName) : null)" Overlays="@Overlays(person)" Status="@MemberText.CardStatus(person)"
                                 Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)">
                         <Badges><CardBadges Badges="person.Badges" Opened="b => OpenBadges(person, b)" /></Badges>
                     </MemberCard>

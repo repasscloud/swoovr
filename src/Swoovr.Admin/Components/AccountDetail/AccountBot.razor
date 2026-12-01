@@ -23,7 +23,7 @@
         </div>
         <p class="ui-help" id="bot-switch-help">@(state.Bot && !state.SignIn
             ? "Created in Admin with no sign-in, so it stays a bot. Choose no modes or markets to list it nowhere."
-            : "A bot shows only the bot badge (no staff, Photo, ID or founding badges) and is listed only where you authorise it.")</p>
+            : "A bot shows only the Official Swoovr Bot badge (no staff, Photo, ID or founding badges) and is listed only where you authorise it.")</p>
         @if (note is not null) { <p class="notice" role="status" data-bot-result="@noteCode">@note</p> }
         @if (state.Bot)
         {
@@ -55,8 +55,8 @@
             @* The action shown when the dialog opened goes with the form, so a change made meanwhile never flips it. *@
             <input type="hidden" name="bot" value="@(state.Bot ? "false" : "true")" />
             <p class="ui-help">@(state.Bot
-                ? "The bot badge leaves the profile and every mode and market authorisation is removed."
-                : "The profile shows only the bot badge. A Staff badge is turned off. It is listed nowhere until you choose its modes and markets.")</p>
+                ? "The Official Swoovr Bot badge leaves the profile and every mode and market authorisation is removed."
+                : "The profile shows only the Official Swoovr Bot badge. A Staff badge is turned off. It is listed nowhere until you choose its modes and markets.")</p>
         </ConfirmDialog>
     }
 </div>

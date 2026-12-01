@@ -1,0 +1,16 @@
+@* Issue 763 (D504, CONFIRMED): on an official bot's profile, the existing grey bird immediately beside the visible text
+   "Official Swoovr Bot". The visible text is the button's name and the bird is decorative, so a screen reader hears it once.
+   It replaces the badge button on a bot's profile (no second badge), and opens the same badges dialog (D417). *@
+<button type="button" class="bot-official" @ref="button" aria-haspopup="dialog" data-bot-official data-open-badges @onclick="OpenAsync">
+    <Badge Kind="bot" Size="22" Decorative="true" /><span data-bot-official-text>@BotProfileText.Official</span>
+</button>
+<BadgesDialog Badges="Badges" Name="@Name" Open="open" Closed="() => open = false" ReturnFocus="button" />
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BadgeView> Badges { get; set; } = [];
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>Raised before the dialog opens, so anything else open on the page can close.</summary>
+    [Parameter] public EventCallback Opening { get; set; }
+    private ElementReference button;
+    private bool open;
+    private async Task OpenAsync() { await Opening.InvokeAsync(); open = true; }
+}

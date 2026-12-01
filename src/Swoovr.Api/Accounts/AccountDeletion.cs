@@ -284,6 +284,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.BotFlowAssignments.Where(b => b.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D510: questions a member passed to the team are theirs; they go with the account (staff keep the audit ids only).
         await db.BotHandoffs.Where(h => h.MemberAccountId == id || h.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // Issue 763 (D505): an official bot's profile details.
+        await db.BotProfileDetails.Where(b => b.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.MarketInterests.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Trips.Where(t => t.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Itineraries.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);

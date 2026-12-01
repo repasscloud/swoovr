@@ -21,6 +21,8 @@ public static class BotEndpoints
 
     public static void Map(WebApplication app)
     {
+        // Issue 763 (D505): the bot's profile details and photo.
+        BotProfileEndpoints.Map(app);
         var admin = app.MapGroup("/api/admin").RequireAuthorization();
 
         // Every bot account, including members an Admin reclassified as bots, apart from those a conflict of interest hides.
