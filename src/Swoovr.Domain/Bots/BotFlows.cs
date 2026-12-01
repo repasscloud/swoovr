@@ -86,13 +86,13 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
     /// <summary>PR 812 review: a step's topic is an insight key (bot_insight_days.topic), at most 64 characters.</summary>
     public const int TopicMax = 64;
 
-    /// <summary>The text of a step drafted from a resolved handoff: the marker, what to do, and the question to answer (trimmed to fit).</summary>
-    public static string ReviewDraft(string question)
-    {
-        var lead = ReviewMarker + " Write the answer here and remove this marker. Redact anything personal from the question before publishing. Question: ";
-        var text = (lead + question.Replace('\r', ' ').Replace('\n', ' ').Trim()).Trim();
-        return text.Length <= TextMax ? text : text[..TextMax].TrimEnd();
-    }
+    /// <summary>
+    /// The text of a step drafted from a resolved handoff: the marker, what to do, and where to read the question. PR 812 review:
+    /// never the member's words. A draft is readable by any Admin in the flow editor, so the question stays in Bot conversations,
+    /// behind the handoff's own access rules (conflict exclusion, recent sign-in, sensitive-access log, MFA).
+    /// </summary>
+    public static string ReviewDraft(Guid handoffId) =>
+        ReviewMarker + $" Write a general answer here, with nothing personal in it, then remove this marker. The question is in Admin → Bot conversations → Resolved (/bot-conversations?status=resolved&id={handoffId}).";
 
     /// <summary>PR 784 review: the most messages one step and the steps that follow it by themselves may send in one turn.</summary>
     public const int MaxRenderedOutputs = 6;

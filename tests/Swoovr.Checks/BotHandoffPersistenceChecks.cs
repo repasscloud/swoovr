@@ -386,7 +386,8 @@ static class BotHandoffPersistenceChecks
             var draft = await db.BotFlowVersions.SingleAsync(v => v.Status == BotFlowStatus.Draft && v.Id == drafted.Body.GetProperty("draftVersionId").GetGuid());
             var graph = BotFlowGraph.Parse(draft.Graph)!;
             var step = graph.Node(drafted.Body.GetProperty("nodeId").GetString());
-            check("D511 the step carries the question and the review marker", step is { Kind: BotNodeKind.Information } && step.Text.StartsWith(BotFlowGraph.ReviewMarker) && step.Text.Contains("dress code"));
+            check("D511 the step carries the review marker and points at the handoff", step is { Kind: BotNodeKind.Information } && step.Text.StartsWith(BotFlowGraph.ReviewMarker) && step.Text.Contains(resolvedId.ToString()));
+            check("PR 812 the member's question is never copied into the draft", !draft.Graph.Contains("dress", StringComparison.OrdinalIgnoreCase));
             check("D511 it can't be published until a person edits it", graph.Validate().Any(e => e.Contains(BotFlowGraph.ReviewMarker)));
             check("D511 nothing was published", await db.BotFlowVersions.CountAsync(v => v.Status == BotFlowStatus.Published) == 4);
             check("D511 the audit holds ids only", await db.AuditEntries.AnyAsync(a => a.Action == "bot.flow-draft-from-handoff") && !await db.AuditEntries.AnyAsync(a => a.Detail != null && a.Detail.Contains("dress")));

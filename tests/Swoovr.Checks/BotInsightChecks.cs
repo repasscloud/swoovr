@@ -14,8 +14,10 @@ static class BotInsightChecks
         Check("an unknown event is ignored", !BotMetrics.ForTurn(BotOutcomes.Answered, null, "rank-member").Any(m => m.Metric == "rank-member"));
         Check("1–4 are suppressed, 0 and 5+ shown", BotMetrics.Shown(1) is null && BotMetrics.Shown(4) is null && BotMetrics.Shown(0) == 0 && BotMetrics.Shown(5) == 5);
         Check("counts are kept 13 months", BotMetrics.Retention.TotalDays is >= 395 and <= 400);
-        var draft = BotFlowGraph.ReviewDraft("Line one\nline two " + new string('x', 3000));
-        Check("a review draft is one marked line within the limit", draft.StartsWith(BotFlowGraph.ReviewMarker) && !draft.Contains('\n') && draft.Length <= BotFlowGraph.TextMax);
+        var source = Guid.NewGuid();
+        var draft = BotFlowGraph.ReviewDraft(source);
+        Check("a review draft is one marked line within the limit, pointing at the handoff", draft.StartsWith(BotFlowGraph.ReviewMarker) && !draft.Contains('\n')
+            && draft.Length <= BotFlowGraph.TextMax && draft.Contains(source.ToString()));
         var ids = Enumerable.Range(0, 2000).Select(_ => Guid.NewGuid()).ToList();
         Check("draft step ids are valid step ids", ids.All(i => BotCardPolicy.ValidId(Swoovr.Api.Bots.BotDraftScrub.NodeId(i))));
         Check("draft step ids keep the whole handoff id (no collisions)", ids.Select(Swoovr.Api.Bots.BotDraftScrub.NodeId).Distinct().Count() == ids.Count
