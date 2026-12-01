@@ -73,6 +73,12 @@ public static class BotInsightEndpoints
         if (denied is not null) return denied;
         var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
         if (!current.RecentlyAuthenticated(now)) return Problem(StatusCodes.Status403Forbidden, ProblemCodes.StaleSession, "Sign in again to do this.");
+        var peek = await db.BotHandoffs.AsNoTracking().Where(h => h.Id == id).Select(h => (Guid?)h.MemberAccountId).SingleOrDefaultAsync(token);
+        if (peek is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That conversation isn't available.");
+        // PR 812 review: the member's lifecycle lease and the preservation barrier are held from reading the question to saving
+        // the draft, so retention (exclusive barrier) or account deletion can't erase the source in between and miss the copy.
+        await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, peek.Value, token);
+        await using var barrier = await Retention.PreservationLease.SharedAsync(db, token);
         var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
         if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token))
             return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That conversation isn't available.");
