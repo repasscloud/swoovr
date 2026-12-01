@@ -196,6 +196,17 @@ static class BotTurnPersistenceChecks
         check("D506 a turn is cancelled after the last attempt", (await Turns(anaChat)).Single(t => t.TriggerMessageId == doomed.Id)
             is { Status: BotTurnStatus.Cancelled, Outcome: BotTurnCancel.Failed, Attempts: BotTurnPolicy.MaxAttempts });
 
+        // PR 782 review: a failure recorded by one responder never overwrites another's progress. Two responders fail the same
+        // turn at once: the attempt count rises by one per real attempt, and an answered turn is never marked failed afterwards.
+        provider.Failing = true;
+        var (raced, _) = await Send(anaChat, ana, guide, "Race me");
+        await Task.WhenAll(Answer(anaChat), Answer(anaChat));
+        check("PR 782 concurrent failures count each real attempt once", (await Turns(anaChat)).Single(t => t.TriggerMessageId == raced.Id) is { Status: BotTurnStatus.Pending, Attempts: 1 });
+        provider.Failing = false;
+        clock.Now = clock.Now.AddMinutes(10);
+        await Answer(anaChat);
+        check("PR 782 it is answered after the back-off", (await Turns(anaChat)).Single(t => t.TriggerMessageId == raced.Id) is { Status: BotTurnStatus.Done, Attempts: 2 });
+
         // A refused answer (no output) is never written.
         provider.Empty = true;
         var (refused, _) = await Send(anaChat, ana, guide, "Anything?");

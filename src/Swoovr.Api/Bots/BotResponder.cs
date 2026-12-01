@@ -76,6 +76,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
     private async Task<int> AnswerOneAsync(BotTurn head, CancellationToken cancellationToken)
     {
         List<Message> sent = [];
+        // PR 782 review: the attempt count this responder saw under the lock; a failure is recorded only if it is still that.
+        var observed = head.Attempts;
         db.ChangeTracker.Clear();
         try
         {
@@ -87,6 +89,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             var turn = await db.BotTurns.SingleOrDefaultAsync(t => t.Id == head.Id, cancellationToken);
             // Another host answered it while this one waited for the lock.
             if (turn is not { Status: BotTurnStatus.Pending }) return 0;
+            observed = turn.Attempts;
             // PR 780 review: another responder may have failed it meanwhile and set its back-off; it waits, and so do later turns.
             if (turn.NextAttemptAt > now) return -1;
             if (await UnavailableAsync(turn, now, cancellationToken) is { } reason)
@@ -133,7 +136,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && error is not OperationCanceledException)
         {
             db.ChangeTracker.Clear();
-            await FailedAsync(head.Id, error.GetType().Name, cancellationToken);
+            await FailedAsync(head.Id, observed, error.GetType().Name, cancellationToken);
             return -1;
         }
         await DeliverAsync(head.MemberAccountId, head.BotAccountId, sent, cancellationToken);
@@ -156,17 +159,23 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             (pending.Status, pending.CompletedAt, pending.Outcome) = (BotTurnStatus.Cancelled, now, reason);
     }
 
-    private async Task FailedAsync(Guid turnId, string code, CancellationToken cancellationToken)
+    /// <summary>
+    /// Records a failed attempt with one conditional update: only while the turn is still pending with the attempt count this
+    /// responder saw. PR 782 review: after this responder released its lock, another may already have answered or failed it;
+    /// then nothing is changed (no lost back-off, no double count, no failure recorded over an answer).
+    /// </summary>
+    private async Task FailedAsync(Guid turnId, int observed, string code, CancellationToken cancellationToken)
     {
         var now = clock.GetUtcNow();
-        var turn = await db.BotTurns.SingleOrDefaultAsync(t => t.Id == turnId && t.Status == BotTurnStatus.Pending, cancellationToken);
-        if (turn is null) return;
-        turn.Attempts++;
-        turn.FailureCode = code.Length > 64 ? code[..64] : code;
-        if (turn.Attempts >= BotTurnPolicy.MaxAttempts) (turn.Status, turn.CompletedAt, turn.Outcome) = (BotTurnStatus.Cancelled, now, BotTurnCancel.Failed);
-        else turn.NextAttemptAt = now + BotTurnPolicy.Backoff(turn.Attempts);
-        await db.SaveChangesAsync(cancellationToken);
-        log.LogWarning("Bot turn {Turn} not answered ({Code}, attempt {Attempts}).", turnId, turn.FailureCode, turn.Attempts);
+        var attempts = observed + 1;
+        code = code.Length > 64 ? code[..64] : code;
+        var turns = db.BotTurns.Where(t => t.Id == turnId && t.Status == BotTurnStatus.Pending && t.Attempts == observed);
+        var changed = attempts >= BotTurnPolicy.MaxAttempts
+            ? await turns.ExecuteUpdateAsync(u => u.SetProperty(t => t.Attempts, attempts).SetProperty(t => t.FailureCode, code).SetProperty(t => t.Status, BotTurnStatus.Cancelled)
+                .SetProperty(t => t.CompletedAt, now).SetProperty(t => t.Outcome, BotTurnCancel.Failed), cancellationToken)
+            : await turns.ExecuteUpdateAsync(u => u.SetProperty(t => t.Attempts, attempts).SetProperty(t => t.FailureCode, code)
+                .SetProperty(t => t.NextAttemptAt, now + BotTurnPolicy.Backoff(attempts)), cancellationToken);
+        if (changed == 1) log.LogWarning("Bot turn {Turn} not answered ({Code}, attempt {Attempts}).", turnId, code, attempts);
     }
 
     /// <summary>After the commit: the member gets the bot's messages like any message (live push, unread, "message" notification).</summary>
