@@ -179,6 +179,18 @@ static class BotHandoffPersistenceChecks
         await Say(chat, ana, "Also what's the weather like?");
         check("D510 more unanswered text while it waits gets the waiting card, never a second handoff", (await Card(chat)).NodeId == BotCopy.PendingNodeId
             && (await Handoffs(chat)) is [{ Question: var q }] && q == question.Body);
+        // PR 785 review: a photo while the question waits never brings back the offer (or a false "nothing has been shared").
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var photo = new Message { Id = Guid.NewGuid(), ConversationId = chat, SenderAccountId = ana.Id, Kind = MessageKind.Photo, Body = "", SentAt = await Latest(db, chat) };
+            db.Messages.Add(photo);
+            await BotTurns.EnqueueAsync(db, photo, ana.Id, guide.Id, photo.SentAt, default);
+            await db.SaveChangesAsync();
+        }
+        await Answer(chat);
+        check("PR 785 a photo while waiting gets the waiting card, not the offer", (await Card(chat)).NodeId == BotCopy.PendingNodeId && (await Handoffs(chat)).Count(h => h.Status == BotHandoffStatus.Pending) == 1);
+        await Say(chat, ana, "No");
+        check("PR 785 'No' while waiting never says nothing was shared", (await Last(chat)).Body != BotCopy.HandoffDeclined && (await Handoffs(chat)).Count(h => h.Status == BotHandoffStatus.Pending) == 1);
         await Say(chat, ana, "icebreakers");
         check("D510 the flow still answers while a question waits", (await Card(chat)).NodeId == "icebreakers");
 
