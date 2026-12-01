@@ -1,0 +1,999 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Swoovr regional pricing catalogue",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "baseCurrency": {
+      "const": "AUD"
+    },
+    "currencies": {
+      "type": "object",
+      "properties": {
+        "AED": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "AED"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "ARS": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "ARS"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "AUD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "AUD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "BDT": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "BDT"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "BRL": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "BRL"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "CAD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "CAD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "CHF": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "CHF"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "CLP": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "CLP"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 1
+                }
+              }
+            }
+          ]
+        },
+        "CNY": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "CNY"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "COP": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "COP"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "CZK": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "CZK"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "DKK": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "DKK"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "EGP": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "EGP"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "EUR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "EUR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "GBP": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "GBP"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "HKD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "HKD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "HUF": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "HUF"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "IDR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "IDR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "ILS": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "ILS"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "INR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "INR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "ISK": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "ISK"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "JPY": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "JPY"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 1
+                }
+              }
+            }
+          ]
+        },
+        "KES": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "KES"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "KRW": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "KRW"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 1
+                }
+              }
+            }
+          ]
+        },
+        "LKR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "LKR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "MXN": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "MXN"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "MYR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "MYR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "NGN": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "NGN"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "NOK": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "NOK"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "NZD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "NZD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "PEN": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "PEN"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "PHP": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "PHP"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "PKR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "PKR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "PLN": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "PLN"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "RON": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "RON"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "SAR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "SAR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "SEK": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "SEK"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "SGD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "SGD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "THB": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "THB"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "TRY": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "TRY"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "TWD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "TWD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "UAH": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "UAH"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "USD": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "USD"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        },
+        "VND": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "VND"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 1
+                }
+              }
+            }
+          ]
+        },
+        "ZAR": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/currencyPricing"
+            },
+            {
+              "properties": {
+                "currency": {
+                  "const": "ZAR"
+                },
+                "stripeMinorUnitFactor": {
+                  "const": 100
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "AED",
+        "ARS",
+        "AUD",
+        "BDT",
+        "BRL",
+        "CAD",
+        "CHF",
+        "CLP",
+        "CNY",
+        "COP",
+        "CZK",
+        "DKK",
+        "EGP",
+        "EUR",
+        "GBP",
+        "HKD",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "ISK",
+        "JPY",
+        "KES",
+        "KRW",
+        "LKR",
+        "MXN",
+        "MYR",
+        "NGN",
+        "NOK",
+        "NZD",
+        "PEN",
+        "PHP",
+        "PKR",
+        "PLN",
+        "RON",
+        "SAR",
+        "SEK",
+        "SGD",
+        "THB",
+        "TRY",
+        "TWD",
+        "UAH",
+        "USD",
+        "VND",
+        "ZAR"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "baseCurrency",
+    "currencies"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "currencyPricing": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "enum": [
+            "AED",
+            "ARS",
+            "AUD",
+            "BDT",
+            "BRL",
+            "CAD",
+            "CHF",
+            "CLP",
+            "CNY",
+            "COP",
+            "CZK",
+            "DKK",
+            "EGP",
+            "EUR",
+            "GBP",
+            "HKD",
+            "HUF",
+            "IDR",
+            "ILS",
+            "INR",
+            "ISK",
+            "JPY",
+            "KES",
+            "KRW",
+            "LKR",
+            "MXN",
+            "MYR",
+            "NGN",
+            "NOK",
+            "NZD",
+            "PEN",
+            "PHP",
+            "PKR",
+            "PLN",
+            "RON",
+            "SAR",
+            "SEK",
+            "SGD",
+            "THB",
+            "TRY",
+            "TWD",
+            "UAH",
+            "USD",
+            "VND",
+            "ZAR"
+          ]
+        },
+        "baseCurrency": {
+          "const": "AUD"
+        },
+        "basePlusMonthly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "basePremiumMonthly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "exchangeRate": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "affordabilityMultiplier": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 1
+        },
+        "roundingIncrement": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "roundingOffset": {
+          "type": "number",
+          "minimum": 0
+        },
+        "annualFreeMonths": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "approvedAudAnnualOverride": {
+          "type": "boolean"
+        },
+        "plusMonthly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "premiumMonthly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "plusYearly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "premiumYearly": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "stripeMinorUnitFactor": {
+          "enum": [
+            1,
+            100
+          ]
+        },
+        "stripeAmounts": {
+          "type": "object",
+          "properties": {
+            "plusMonthly": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "premiumMonthly": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "plusYearly": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "premiumYearly": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "plusMonthly",
+            "premiumMonthly",
+            "plusYearly",
+            "premiumYearly"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "currency",
+        "baseCurrency",
+        "basePlusMonthly",
+        "basePremiumMonthly",
+        "exchangeRate",
+        "affordabilityMultiplier",
+        "roundingIncrement",
+        "roundingOffset",
+        "annualFreeMonths",
+        "approvedAudAnnualOverride",
+        "plusMonthly",
+        "premiumMonthly",
+        "plusYearly",
+        "premiumYearly",
+        "stripeMinorUnitFactor",
+        "stripeAmounts"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
