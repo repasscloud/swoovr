@@ -226,6 +226,17 @@ static class BotHandoffPersistenceChecks
         check("D510 another Support member can't take it", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/claim", "support2", new BotHandoffAction(revision))).Raw.Contains(BotHandoffCodes.NotAssignee));
         check("D510 only the assignee replies", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support2", new BotHandoffReply("Hello", revision))).Raw.Contains(BotHandoffCodes.NotAssignee));
         check("D510 an empty reply is refused", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("  ", revision))).Status == HttpStatusCode.BadRequest);
+        // PR 785 review: a staff reply follows the same standing rules as the bot's replies; a bot restricted from messages can't send one.
+        var restriction = new Sanction { Id = Guid.NewGuid(), AccountId = guide.Id, Kind = SanctionKind.Restriction, NoMessages = true, Reason = "Fictional restriction",
+            StartsAt = DateTimeOffset.UtcNow.AddMinutes(-1), CreatedBy = staffAdmin.Id, CreatedByRole = AccountRole.Admin };
+        await using (var db = new SwoovrDbContext(options)) { db.Sanctions.Add(restriction); await db.SaveChangesAsync(); }
+        var sanctioned = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("Hello", revision));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            check("PR 785 a restricted bot's chat refuses a staff reply, and nothing is written", sanctioned.Raw.Contains(BotHandoffCodes.ChatClosed)
+                && !await db.Messages.AnyAsync(m => m.ConversationId == chat && m.Kind == MessageKind.StaffReply));
+            await db.Sanctions.Where(x => x.Id == restriction.Id).ExecuteDeleteAsync();
+        }
         const string replyText = "Hi! Usernames can't be changed yet, but you can edit your display name in Me → Profile.";
         var replied = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply(replyText, revision, Resolve: true));
         check("D510 the assignee replies and resolves", replied.Status == HttpStatusCode.OK && replied.Body.GetProperty("status").GetString() == "resolved");

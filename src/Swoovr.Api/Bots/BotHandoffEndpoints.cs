@@ -142,7 +142,10 @@ public static class BotHandoffEndpoints
         var handoff = await LockAsync(db, id, me, token);
         if (Refused(BotHandoffPolicy.CanAct(handoff, request.ExpectedRevision, me, isAdmin, needsAssignee: true)) is { } refused) return refused;
         var conversation = await MessagingEndpoints.OpenAsync(db, handoff!.ConversationId, handoff.BotAccountId, token);
-        if (conversation is null || !await db.Accounts.AnyAsync(a => a.Id == handoff.MemberAccountId && a.Status == AccountStatus.Active, token))
+        // PR 785 review: the same standing rules as the bot's own replies (BotResponder): both accounts active, neither suspended,
+        // terminated or restricted from messages.
+        if (conversation is null || !await MessagingEndpoints.ParticipatesAsync(db, handoff.MemberAccountId, now, token)
+            || !await MessagingEndpoints.ParticipatesAsync(db, handoff.BotAccountId, now, token))
             return Problem(StatusCodes.Status409Conflict, BotHandoffCodes.ChatClosed, "The chat is closed, so a reply can't be sent.");
         var latest = await db.Messages.Where(m => m.ConversationId == conversation.Id).MaxAsync(m => (DateTimeOffset?)m.SentAt, token) ?? now;
         // Sent in the bot chat, from the bot's side of it, but always shown as "Swoovr team"; who wrote it is in the audit only.
