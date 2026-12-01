@@ -3137,48 +3137,51 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q206 — Seal the reported messages of every report
 
-- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: OPEN.
+- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: **ANSWERED** (owner, 30 November 2026): 206.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **Why:** serious reports and legal holds seal reported messages into the encrypted evidence store. An ordinary report keeps a plain snapshot in `case_evidence` (restricted by staff role, but not sealed and with no custody chain).
 - **206.1** **A (recommended):** every report seals its reported messages (and attachments, D499) into `evidence_items`, and the case keeps references only. **B:** keep the split.
 
 ### Q207 — Independent review of reports about staff
 
-- Issue: [#743](https://github.com/repasscloud/swoovr/issues/743) (for #86; D134, D304, policy §9). Status: OPEN.
+- Issue: [#743](https://github.com/repasscloud/swoovr/issues/743) (for #86; D134, D304, policy §9). Status: **ANSWERED** (owner, 30 November 2026): 207.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **207.1** **A (recommended for the beta):** a different admin with no conflict, plus sign-off by the Trust and Safety Leader; moves to B before public launch. **B:** an external reviewer with a restricted view of staff-subject cases. **C:** keep D134 and decide before public launch.
 
 ### Q208 — Voice introduction: limits, moderation, plan, retention
 
-- Issue: [#744](https://github.com/repasscloud/swoovr/issues/744) (for #449; D201). Status: OPEN.
+- Issue: [#744](https://github.com/repasscloud/swoovr/issues/744) (for #449; D201). Status: **ANSWERED** (owner, 30 November 2026): 208.1–208.4 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **208.1 Limits.** **A (recommended):** one clip, at most 30 s and 2 MB (m4a, mp3, webm or ogg), re-encoded, in the modes the member picks. **B:** up to 60 s.
 - **208.2 Moderation.** **A (recommended for the beta):** staff approve each clip before it's visible, in the photo review queue; reportable. **B:** self-hosted speech-to-text, then text screening, with uncertain clips to staff (needs a model and licence choice).
 - **208.3 Plan.** **A (recommended):** free. **B:** Plus only.
 - **208.4 Retention.** **A (recommended):** the same as profile photos.
+- **Owner, 1 December 2026 (in session):** re-encode with a pinned ffmpeg inside the API image, not a separate service.
 
 ### Q209 — Meeting-safety email: the local emergency number
 
-- Issue: [#745](https://github.com/repasscloud/swoovr/issues/745) (D487; issue 355 wording). Status: OPEN.
+- Issue: [#745](https://github.com/repasscloud/swoovr/issues/745) (D487; issue 355 wording). Status: **ANSWERED** (owner, 30 November 2026): 209.1 A, with a note (below). Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **209.1** **A (recommended):** name the emergency line for the contact's country (falling back to the member's), as D487 does. **B:** keep the approved "(000 in Australia)". The Community Guidelines text is unchanged either way.
+- **Owner note (30 November 2026):** "We need to change the wording, but as we expand to more countries, this would need to be expanded. Does that mean we need to capture the country the user is from from the home city detail? I think the language should be able to pull from the country the user is enabled from. And the emergency number would be added on a per-country basis and marry up with the Home city value." Reply: no new capture is needed. The member's Home city already gives a country (`GeoCity.CountryCode`), and each country's emergency number already lives in its Safety & Support pack, so adding a country's number to its pack is all expansion needs. A contact's own country can't be known, so the member's Home city country is used.
 
 ### Q210 — "Available for…" status
 
-- Issue: [#746](https://github.com/repasscloud/swoovr/issues/746) (for #59). Status: OPEN.
+- Issue: [#746](https://github.com/repasscloud/swoovr/issues/746) (for #59). Status: **ANSWERED** (owner, 30 November 2026): 210.1–210.3 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **210.1 Duration.** **A (recommended):** 2 hours, until midnight, or this weekend. **B:** any time up to 24 hours.
 - **210.2 Where.** **A (recommended):** only in the modes the member picks, on their card and profile. **B:** every mode they use.
 - **210.3 Explore.** **A (recommended):** an "Available now" filter. **B:** shown on cards only.
+- **Owner, 1 December 2026 (in session):** "until midnight" and "this weekend" use the time zone of an active, checked-in trip's destination, otherwise the Home city's.
 
 ### Q211 — Remove the MAUI apps now
 
-- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: OPEN.
+- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: **ANSWERED** (owner, 30 November 2026): 211.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **211.1** **A (recommended):** remove `src/Swoovr.Mobile`, `tests/mobile`, the solution entry, mobile build scripts and steps, and the docs that describe them, in one PR. Shared `Swoovr.Client` and `Swoovr.Contracts` stay. **B:** leave them until the Flutter work starts.
 
 ### Q212 — Privacy Notice wording for images attached to a report
 
-- Issue: [#758](https://github.com/repasscloud/swoovr/issues/758) (for #86, D499, PR #757; D288, D310). Status: OPEN.
+- Issue: [#758](https://github.com/repasscloud/swoovr/issues/758) (for #86, D499, PR #757; D288, D310). Status: **ANSWERED** (owner, 30 November 2026): 212.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **212.1** **A (recommended):** add one sentence at the next notice revision: report images are screened, seen only by the safety team and kept with the report. #757 then gains a switch, off until that revision is in force. **B:** the current wording covers it; ship as built. **C:** hold #757 for legal review.
 
 ### Q213 — A blocked report image: whose case
 
-- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: OPEN.
+- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: **ANSWERED** (owner, 30 November 2026): 213.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **Why:** a known-content match on an upload opens a Serious Safety Incident and a hold over the uploader. For a report image, the uploader is the reporter, who may be a victim sending evidence.
 - **213.1** **A (recommended):** the case and hold are about the reported member, with the reporter recorded as the source; the image is still sealed and never viewable; the reporter isn't restricted automatically. **B:** keep the standard route; staff decide by hand. #757 keeps B until answered.
 

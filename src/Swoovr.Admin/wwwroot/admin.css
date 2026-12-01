@@ -963,6 +963,9 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .photo-identified-compare img { display: block; max-width: 100%; max-height: 420px; border-radius: 10px; object-fit: contain; background: var(--soft); }
 .photo-identified-profile { display: flex; flex-wrap: wrap; gap: 8px; }
 .photo-identified-profile img { width: 140px; height: 180px; object-fit: cover; }
+/* Issue 763: the bot photo preview in Admin → Bots → Profile. */
+.bot-photo-preview { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 8px 0; }
+.bot-photo-preview img { width: 160px; height: 160px; object-fit: cover; border-radius: 12px; background: var(--soft); }
 .photo-identified-form { display: grid; gap: 10px; max-width: 520px; }
 .photo-identified-decide { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .photo-identified-decide label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }

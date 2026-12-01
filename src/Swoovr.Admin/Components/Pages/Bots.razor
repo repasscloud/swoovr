@@ -1,13 +1,16 @@
 @page "/bots"
 @inject AdminClient Admin
+@inject IHttpClientFactory Clients
 @* Issue 683 (D483): Admin → Bots. Every official bot, and "Create bot profile": an account and member profile with no sign-in
    credentials (no Keycloak user, so it can never sign in), only the bot badge, listed only in the modes and markets chosen
    here. Admin only; the API also needs a recent sign-in with MFA and records each change. D494 (issue 735): each bot's optional
-   welcome message, set when creating it or with Edit welcome (?welcome={id}); only chats started afterwards get a change. *@
+   welcome message, set when creating it or with Edit welcome (?welcome={id}); only chats started afterwards get a change.
+   Issue 763 (D505): each bot's Profile (?profile={id}): headline, short bio, description, languages, capabilities and its one
+   photo (checked like a member's; members see the grey bird until one passes). D504: the badge reads "Official Swoovr Bot". *@
 <PageTitle>Bots — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Bots</h1>
-    <p>Official bots show only the bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification.</p>
+    <p>Official bots show only the Official Swoovr Bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification.</p>
 </header>
 @if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-bot-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/accounts/@created/verification" data-bot-created="@created">Open the bot</a> }</p> }
 @if (loadError is not null)
@@ -36,7 +39,7 @@ else
             </fieldset>
             <label class="ui-field"><span>Welcome message (optional)</span><textarea name="newWelcome" rows="3" maxlength="@BotText.WelcomeMax" data-bot-welcome-new>@(createdId is null ? Field("newWelcome") : "")</textarea></label>
             <p class="ui-help">@BotText.WelcomeHelp</p>
-            <p class="ui-help">Photos and the about can be added later. With no mode or no market chosen, the bot is listed nowhere.</p>
+            <p class="ui-help">Add the profile details and photo with Edit profile once it's created. With no mode or no market chosen, the bot is listed nowhere.</p>
             <label class="beta-check"><input type="checkbox" name="confirm" value="yes" required />Create this bot profile. It has no sign-in and no one can ever sign in to it.</label>
             <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="create-bot">Create bot profile</button></div>
         </form>
@@ -56,7 +59,7 @@ else
                     @foreach (var bot in bots)
                     {
                         <tr data-bot="@bot.Id" data-bot-sign-in="@(bot.SignIn ? "yes" : "no")">
-                            <td><a href="/accounts/@bot.Id/verification">@(bot.DisplayName ?? "No display name")</a></td>
+                            <td><a href="/accounts/@bot.Id/verification">@(bot.DisplayName ?? "No display name")</a> <a class="ui-sub" href="/bots?profile=@bot.Id#bot-profile-heading" data-bot-profile-edit="@bot.Id">Edit profile</a></td>
                             <td>@BotText.SignIn(bot.SignIn)</td>
                             <td>@BotText.List(bot.Modes.Select(BotText.Mode))</td>
                             <td>@BotText.List(bot.Markets.Select(m => BotText.Market(m, markets)))</td>
@@ -68,6 +71,66 @@ else
                 </tbody>
             </table>
         </div>
+    }
+    @if (ProfileFor is not null && profile is null && profileError is not null)
+    {
+        <p class="notice" data-bot-profile="unavailable">@profileError</p>
+    }
+    @if (profile is { } shown)
+    {
+        <section class="ui-card staff-form-card" aria-labelledby="bot-profile-heading" data-bot-profile-form="@shown.Id" data-bot-profile-revision="@shown.Revision">
+            <h2 id="bot-profile-heading">Profile for @(shown.DisplayName ?? "this bot")</h2>
+            <p class="ui-help">@BotText.ProfileHelp</p>
+            @if (profileMessage is not null) { <p class="notice" role="status" data-bot-profile-result="@profileCode">@profileMessage</p> }
+            <form method="post" @formname="bot-profile" @onsubmit="SaveProfileAsync" class="ui-form" data-bot-profile-details>
+                <AntiforgeryToken />
+                <input type="hidden" name="expectedRevision" value="@shown.Revision" data-bot-profile-expected />
+                <label class="ui-field"><span>Headline</span><input name="headline" maxlength="@Swoovr.Client.BotProfileText.HeadlineMax" autocomplete="off" value="@Posted("headline", shown.Headline)" data-bot-profile-field="headline" /></label>
+                <label class="ui-field"><span>Short bio</span><textarea name="shortBio" rows="2" maxlength="@Swoovr.Client.BotProfileText.ShortBioMax" data-bot-profile-field="shortBio">@Posted("shortBio", shown.ShortBio)</textarea></label>
+                <label class="ui-field"><span>Description</span><textarea name="description" rows="6" maxlength="@Swoovr.Client.BotProfileText.DescriptionMax" data-bot-profile-field="description">@Posted("description", shown.Description)</textarea></label>
+                <fieldset class="ui-group"><legend>Languages it answers in</legend>
+                    @foreach (var (id, label) in Swoovr.Client.BotProfileText.Languages)
+                    {
+                        <label class="beta-check"><input type="checkbox" name="languages" value="@id" checked="@PostedList("languages", shown.Languages).Contains(id)" data-bot-language="@id" /><span>@label</span></label>
+                    }
+                </fieldset>
+                <fieldset class="ui-group"><legend>What it can help with</legend>
+                    @foreach (var (id, label) in Swoovr.Client.BotProfileText.Capabilities)
+                    {
+                        <label class="beta-check"><input type="checkbox" name="capabilities" value="@id" checked="@PostedList("capabilities", shown.Capabilities).Contains(id)" data-bot-capability="@id" /><span>@label</span></label>
+                    }
+                </fieldset>
+                <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="bot-profile-save">Save profile</button></div>
+            </form>
+            <h3 id="bot-photo-heading">Photo</h3>
+            @if (shown.SignIn)
+            {
+                <p class="ui-help" data-bot-photo="signs-in">@BotText.PhotoSignsIn</p>
+            }
+            else
+            {
+                <div class="bot-photo-preview" data-bot-photo="@(shown.Photo is null ? "none" : "approved")">
+                    @if (shown.Photo is { Link: { } link } && Token(link) is { } token)
+                    {
+                        <img src="/media/@token" alt="@($"{shown.DisplayName ?? "The bot"}'s photo")" data-bot-photo-preview="@shown.Photo.Id" />
+                    }
+                    else
+                    {
+                        <p class="ui-help" data-bot-photo-none>No photo. Members see the grey bird.</p>
+                    }
+                    @if (shown.Pending is { } waiting) { <p class="ui-help" data-bot-photo-pending="@waiting.State">New photo: @BotText.PhotoState(waiting.State)</p> }
+                </div>
+                <p class="ui-help">@BotText.PhotoHelp</p>
+                <form method="post" @formname="bot-photo" @onsubmit="PhotoAsync" enctype="multipart/form-data" data-enhance="false" class="ui-form" data-bot-photo-form>
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>@(shown.Photo is null ? "Choose a photo" : "Choose a new photo")</span><input type="file" name="file" accept="image/jpeg,image/png,image/webp" data-bot-photo-file /></label>
+                    <div class="staff-form-actions">
+                        <button type="submit" name="op" value="upload" class="ui-button-primary" data-op="bot-photo-upload">@(shown.Photo is null ? "Upload photo" : "Replace photo")</button>
+                        @if (shown.Photo is not null || shown.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="bot-photo-remove">Remove photo</button> }
+                    </div>
+                </form>
+            }
+        </section>
     }
     @if (Editing is { } editing)
     {
@@ -93,6 +156,11 @@ else
     private Guid? createdId;
     private bool reauth, welcomeSaved;
     [SupplyParameterFromQuery(Name = "welcome")] public Guid? WelcomeFor { get; set; }
+    // Issue 763 (D505): the bot whose profile is open, and the result of its last change.
+    [SupplyParameterFromQuery(Name = "profile")] public Guid? ProfileFor { get; set; }
+    private BotProfileDetailsView? profile;
+    private string? profileMessage, profileCode, profileError;
+    private bool profileFailed;
     private BotProfileView? Editing => WelcomeFor is { } id ? bots.FirstOrDefault(b => b.Id == id) : null;
 
     // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
@@ -104,6 +172,56 @@ else
         if (!list.Ok) { loadError = AdminText.Refusal(list.Status, list.Code); return; }
         bots = list.Value ?? [];
         markets = (await Admin.MarketsAsync()).Value ?? [];
+        if (ProfileFor is { } id)
+        {
+            var read = await Admin.BotProfileAsync(id);
+            if (read.Ok) profile = read.Value;
+            else profileError = BotText.ProfileRefusal(read.Status, read.Code);
+        }
+    }
+
+    /// <summary>A refused save shows what was typed; otherwise the saved value.</summary>
+    private string Posted(string name, string? saved) => profileFailed ? Field(name) : saved ?? "";
+    private List<string> PostedList(string name, IReadOnlyList<string> saved) => profileFailed ? Picked(name) : [.. saved];
+
+    /// <summary>The token part of an API photo link ("api/media/{token}"), for Admin's own staff-only image route.</summary>
+    private static string? Token(string link) => link.StartsWith("api/media/", StringComparison.Ordinal) ? link["api/media/".Length..] : null;
+
+    // Issue 763 (D505): Save replaces the details whole, naming the revision this form was drawn from.
+    private async Task SaveProfileAsync()
+    {
+        if (profile is not { } shown) return;
+        _ = long.TryParse(Field("expectedRevision"), out var expected);
+        var result = await Admin.SaveBotProfileAsync(shown.Id, new BotProfileDetailsRequest(Field("headline"), Field("shortBio"), Field("description"),
+            Picked("languages"), Picked("capabilities"), expected));
+        (profileCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (reauth) (message, resultCode) = (BotText.ProfileRefusal(result.Status, result.Code), profileCode);
+        if (result.Ok) { profile = result.Value; profileMessage = "Profile saved. Members see it now."; return; }
+        profileMessage = BotText.ProfileRefusal(result.Status, result.Code);
+        // A conflict shows the latest saved version (already loaded); any other refusal keeps what was typed.
+        profileFailed = result.Code != "revision-conflict";
+    }
+
+    // Issue 763 (D505): upload or replace the one photo (it shows once it passes the checks), or remove it.
+    private async Task PhotoAsync()
+    {
+        if (profile is not { } shown) return;
+        ApiResult<BotProfileDetailsView> result;
+        if (Field("op") == "remove") result = await Admin.RemoveBotPhotoAsync(shown.Id);
+        else
+        {
+            if (Context?.Request.Form.Files.GetFile("file") is not { Length: > 0 } file) { (profileMessage, profileCode) = ("Choose a photo to upload.", "no-file"); return; }
+            if (file.Length > 10 * 1024 * 1024) { (profileMessage, profileCode) = (BotText.PhotoRefusal(413, "photo-too-big"), "photo-too-big"); return; }
+            using var memory = new MemoryStream();
+            await file.CopyToAsync(memory);
+            result = await AdminTransfers.Create(Clients).SetBotPhotoAsync(shown.Id, memory.ToArray(), file.FileName);
+        }
+        (profileCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (reauth) (message, resultCode) = (BotText.PhotoRefusal(result.Status, result.Code), profileCode);
+        if (!result.Ok) { profileMessage = BotText.PhotoRefusal(result.Status, result.Code); return; }
+        profile = result.Value;
+        profileMessage = Field("op") == "remove" ? "Photo removed. Members see the grey bird."
+            : profile!.Photo is not null && profile.Pending is null ? "Photo approved and showing." : "Photo uploaded. It shows once it passes the checks.";
     }
 
     private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";

@@ -53,4 +53,18 @@ Every PR has base `main`. Migrations are regenerated whenever a branch is rebase
 
 This section is updated as the PRs land.
 
-- PR-0: this document, D503–D511, Q214–Q216 and [BOTS.md](../architecture/BOTS.md).
+| PR | Issue | What | Migration |
+|---|---|---|---|
+| #779 | #762 | This document, D503–D511, Q214–Q216, [BOTS.md](../architecture/BOTS.md) | — |
+| #781 | #763 | Bot profile details and image, "Official Swoovr Bot" | `BotProfileDetails` |
+| #780 | #764 | Turns, provider contract, kill switch, responder | `BotTurns` |
+| #782 | #765 | Cards and the select route | `BotCards` |
+| #784 | #766 | Versioned flows, starter content, welcome + menu | `BotFlows` |
+| #786 | #767 | Admin conversation flow editor | — |
+| #787 | #768 | Consented handoff, Bot conversations, staff replies | `BotHandoffs` |
+| #812 | #769 | Insights, draft answers from questions, retention | `BotInsights` |
+| #785 | #771 | `bot-chat-web` suite, UAT checklist | — |
+
+**Merge order:** #779 → #781 → #780 → #782 → #784 → #786 → #787 → #812 → #785. Each later bot PR is built on the one before it. Migrations are regenerated if a rebase reorders them.
+
+**Follow-up:** #783 (design source label).

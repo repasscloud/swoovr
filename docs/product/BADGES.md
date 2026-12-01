@@ -56,7 +56,7 @@ Audit for [#451](https://github.com/repasscloud/swoovr/issues/451) (epic [#444](
 | Label / explanation | "Swoovr staff" — "Works at Swoovr." |
 | Verified: what the code guarantees | It shows only while `Employee` is set and the account isn't a bot. **Process, not code:** whether it is still true depends on the HR → Admin step (Findings 4). |
 
-### Swoovr guide (bot)
+### Official Swoovr Bot
 
 | | |
 | --- | --- |
@@ -64,7 +64,8 @@ Audit for [#451](https://github.com/repasscloud/swoovr/issues/451) (epic [#444](
 | Award | Only an Admin, through `PUT /api/admin/accounts/{id}/bot` (`src/Swoovr.Api/Accounts/AdminEndpoints.cs:324`). It's never self-declared. A bot appears only in modes an Admin authorised for it. |
 | Expiry / removal | Declassifying it, which also removes its mode and market authorisations. |
 | Where shown | All the surfaces above, as the account's only badge. |
-| Label / explanation | "Swoovr guide (bot)" — "An official Swoovr bot, not a person." |
+| Label / explanation | "Official Swoovr Bot" — "An official Swoovr bot, not a person." (D504, CONFIRMED, owner 1 December 2026; it was "Swoovr guide (bot)". Same grey bird, `--badge-bot`.) |
+| On the bot's own profile | The grey bird sits immediately beside the visible text "Official Swoovr Bot" (`Profiles/BotOfficial.razor`, issue 763). The text names the control and the bird is decorative (`aria-hidden`), so a screen reader hears it once; it opens the same **What badges mean** dialog and replaces the badge button, so there is no second badge. |
 | Verified: what the code guarantees | A bot shows exactly one badge, this one, and never Photo, ID, Founding or Staff (`MemberProfile.cs:155`). **Client gap:** an unrecognised badge value would also be drawn as this badge (Findings 3). |
 
 ## Where badges appear and what a viewer is told
@@ -72,6 +73,7 @@ Audit for [#451](https://github.com/repasscloud/swoovr/issues/451) (epic [#444](
 | Surface | Component | What the viewer sees |
 | --- | --- | --- |
 | Explore cards | `UI/CardBadges.razor` | One button with the badges in D406 order. Hover, focus or tap lists each label with its meaning. |
+| Bot profile header (issue 763) | `Profiles/BotOfficial.razor` | The grey bird beside the visible text "Official Swoovr Bot"; selecting it opens **What badges mean**. |
 | Member profile header | `Profiles/ProfileBadges.razor` (D436, replacing D417's top-right placement) | Larger badges beside the name, each with its label on hover. Selecting them opens **What badges mean**: theirs first with "Checked {date}", then "Other badges on Swoovr", so a missing badge is explained too. |
 | Photo viewer | `Profiles/PersonPhotoViewer.razor` | "Photo verified: {date}" on each matched photo. |
 | Chats, conversation header, requests and connections, favourites, Who's visiting, Traveller Search | `UI/BadgeRow.razor` | 16px badges after the name. Each SVG carries its label as the accessible name. There is no meaning text on these lists (see the profile dialog). |
