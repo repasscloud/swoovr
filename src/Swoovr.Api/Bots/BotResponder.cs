@@ -148,7 +148,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
     {
         if (await MessagingEndpoints.OpenAsync(db, turn.ConversationId, turn.BotAccountId, cancellationToken) is null) return BotTurnCancel.Closed;
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == turn.BotAccountId && p.Bot, cancellationToken)) return BotTurnCancel.NotABot;
-        if (!await db.Accounts.AnyAsync(a => a.Id == turn.BotAccountId && a.Status == AccountStatus.Active, cancellationToken)
+        // PR 785 review: the bot's own sanctions count too (a suspension or a NoMessages restriction leaves its status Active).
+        if (!await MessagingEndpoints.ParticipatesAsync(db, turn.BotAccountId, now, cancellationToken)
             || !await MessagingEndpoints.ParticipatesAsync(db, turn.MemberAccountId, now, cancellationToken)) return BotTurnCancel.Unavailable;
         return null;
     }
