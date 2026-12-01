@@ -332,7 +332,7 @@ public static class ProfileEndpoints
                 .ToListAsync(cancellationToken);
             IReadOnlyList<string>? SharedIn(string modeId) => ProfileAttributes.SharedInterests(interests.FirstOrDefault(v => v.AccountId == viewer),
                 interests.FirstOrDefault(v => v.AccountId == person.Profile.AccountId), modeId) is { Count: > 0 } both ? both : null;
-            return Results.Ok(new PersonProfile(person.Profile.PublicId, ModePrivacy.DisplayName(abouts.GetValueOrDefault(mode ?? shownIds[0])?.DisplayName, person.Profile.DisplayName)!, AboutIn(mode ?? shownIds[0]),
+            var view = new PersonProfile(person.Profile.PublicId, ModePrivacy.DisplayName(abouts.GetValueOrDefault(mode ?? shownIds[0])?.DisplayName, person.Profile.DisplayName)!, AboutIn(mode ?? shownIds[0]),
                 shared.Where(m => shownIds.Contains(m.Id)).Select(m =>
                 {
                     var may = MarketAccess.MayRequest(reach.SameMarket && reach.MarketModes.Contains(m.Id), between.Any(r => r.Status == ConnectionRequestStatus.Accepted),
@@ -364,7 +364,9 @@ public static class ProfileEndpoints
                     // D500 (#573): their card order and header accent; the cards themselves follow the same visibility rules.
                     SectionOrder = Layout(person.Profile).Order,
                     Accent = Layout(person.Profile).Accent,
-                });
+                };
+            // Issue 763 (D505): an official bot's profile carries its details block and none of the human-only facts.
+            return Results.Ok(await Accounts.BotProfileEndpoints.PublicAsync(db, person.Profile, cancellationToken) is { } bot ? Accounts.BotProfileEndpoints.AsBot(view, bot) : view);
         });
     }
 

@@ -65,6 +65,58 @@ static class BotProfileChecks
             "/api/admin/accounts/{id:guid}/bot-welcome" })
             Check($"{route} change needs MFA verification", Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("PUT", route));
 
+        // Issue 763 (D505): the profile details. Plain text, trimmed; headline and short bio one line; closed lists.
+        static BotProfileDetailsError Details(string? h = null, string? s = null, string? d = null, string[]? l = null, string[]? c = null) =>
+            BotProfileDetailsPolicy.Check(h, s, d, l, c);
+        Check("details: empty is fine", Details() == BotProfileDetailsError.None && Details("  ", " \n ", "\t") == BotProfileDetailsError.None);
+        Check("details: limits are 80, 160 and 1,000", BotProfileDetailsPolicy.HeadlineMax == 80 && BotProfileDetailsPolicy.ShortBioMax == 160 && BotProfileDetailsPolicy.DescriptionMax == 1000
+            && Swoovr.Client.BotProfileText.HeadlineMax == 80 && Swoovr.Client.BotProfileText.ShortBioMax == 160 && Swoovr.Client.BotProfileText.DescriptionMax == 1000);
+        Check("details: at the limits after trimming", Details(" " + new string('h', 80) + " ", new string('s', 160), new string('d', 1000)) == BotProfileDetailsError.None);
+        Check("details: headline too long", Details(new string('h', 81)) == BotProfileDetailsError.HeadlineTooLong);
+        Check("details: short bio too long", Details(s: new string('s', 161)) == BotProfileDetailsError.ShortBioTooLong);
+        Check("details: description too long", Details(d: new string('d', 1001)) == BotProfileDetailsError.DescriptionTooLong);
+        Check("details: headline is one line", Details("Hello\nthere") == BotProfileDetailsError.ControlCharacters && Details("Hi\u0007") == BotProfileDetailsError.ControlCharacters);
+        Check("details: short bio is one line", Details(s: "Line one\r\nline two") == BotProfileDetailsError.ControlCharacters);
+        Check("details: description keeps new lines and tabs", Details(d: "First.\n\n\tSecond.") == BotProfileDetailsError.None);
+        Check("details: description refuses other control characters", Details(d: "Bell\u0007") == BotProfileDetailsError.ControlCharacters && Details(d: "Nul\u0000") == BotProfileDetailsError.ControlCharacters);
+        Check("details: known languages and capabilities", Details(l: ["en", "fr"], c: ["profile-tips", "human-review"]) == BotProfileDetailsError.None);
+        Check("details: unknown language", Details(l: ["en", "xx"]) == BotProfileDetailsError.UnknownLanguage && Details(l: ["EN"]) == BotProfileDetailsError.UnknownLanguage);
+        Check("details: unknown capability", Details(c: ["write-poems"]) == BotProfileDetailsError.UnknownCapability);
+        Check("details: a huge list is refused", Details(l: Enumerable.Repeat("en", 33).ToArray()) == BotProfileDetailsError.TooMany);
+        Check("details: duplicates collapse into the list's order", BotProfileDetailsPolicy.Ordered(["fr", "en", "fr"], BotProfileDetailsPolicy.Languages).SequenceEqual(["en", "fr"]));
+        Check("details: the client labels exactly the API's lists, in order",
+            Swoovr.Client.BotProfileText.Languages.Select(l => l.Id).SequenceEqual(BotProfileDetailsPolicy.Languages)
+            && Swoovr.Client.BotProfileText.Capabilities.Select(c => c.Id).SequenceEqual(BotProfileDetailsPolicy.Capabilities));
+        Check("details: unknown codes are left out, never shown raw", Swoovr.Client.BotProfileText.LanguageLabels(["en", "xx"]).SequenceEqual(["English"])
+            && Swoovr.Client.BotProfileText.CapabilityLabels(["safety-info", "nope"]).SequenceEqual(["Safety information"]));
+
+        // D504 (CONFIRMED): one label everywhere, the same grey bird.
+        Check("badge label is Official Swoovr Bot", Swoovr.Client.BadgeArtwork.Label("bot") == "Official Swoovr Bot" && Swoovr.Client.BotProfileText.Official == "Official Swoovr Bot");
+        Check("bot badge keeps the bird and its colour", Swoovr.Client.BadgeArtwork.Shape("bot") == Swoovr.Client.BadgeArtwork.Shape("staff") && Swoovr.Client.BadgeArtwork.ColourToken("bot") == "bot");
+
+        // Issue 763: a bot's profile as members see it carries none of the human-only facts, whatever was stored.
+        var photo = new Swoovr.Contracts.PhotoView(Guid.NewGuid(), "api/media/fictional", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, "Caption");
+        var stored = new Swoovr.Contracts.PersonProfile(Guid.NewGuid(), "Fictional Bot", "About text",
+            [new Swoovr.Contracts.SharedModeView("friends", "Friends", ["Coffee"], "none", null, About: "Mode about", Photos: [photo], MainPhoto: photo, Orientation: "Fictional",
+                Details: [new Swoovr.Contracts.ProfileDetailView("height", "basics", "Height", ["180 cm"])], SharedInterests: ["Hiking"])],
+            [new("bot", null), new("idVerified", DateTimeOffset.UtcNow), new("photoVerified", DateTimeOffset.UtcNow)],
+            Age: 30, Gender: "Woman", Pronouns: "she/her", Photo: photo, Distance: new Swoovr.Contracts.DistanceView("near", "Under 5 km"), PictureText: "Words",
+            Online: true, Travel: new Swoovr.Contracts.ProfileTravelView("Adelaide", "Australia", new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 3), true));
+        var block = new Swoovr.Contracts.PersonBotView("Your guide to Swoovr", "Short bio", "Description", ["en"], ["profile-tips"]);
+        var shown = Swoovr.Api.Accounts.BotProfileEndpoints.AsBot(stored, block);
+        Check("bot view: the details block is there", shown.Bot == block);
+        Check("bot view: no age, gender, pronouns, distance, online status or trip", shown is { Age: null, Gender: null, Pronouns: null, Distance: null, Online: false, Travel: null, PictureText: null, About: null });
+        Check("bot view: only the bot badge (no verification)", shown.Badges.Select(b => b.Badge).SequenceEqual(["bot"]));
+        Check("bot view: no orientation, details, shared interests, chips or mode about", shown.Modes.All(m => m is { Orientation: null, Details: null, SharedInterests: null, About: null, Intentions.Count: 0 }));
+        Check("bot view: photos stay, with no verification dates", shown.Photo is { PhotoVerifiedAt: null } && shown.Modes[0].MainPhoto is { PhotoVerifiedAt: null }
+            && shown.Modes[0].Photos!.All(p => p.PhotoVerifiedAt is null) && shown.Photo.Id == photo.Id);
+        Check("bot view: a person's profile is untouched (no details block)", stored.Bot is null && stored.Age == 30);
+
+        // Issue 763: the profile and photo changes are /api/admin writes, so MFA verification applies; the read needs none.
+        foreach (var (method, route) in new[] { ("PUT", "/api/admin/bots/{id:guid}/profile"), ("PUT", "/api/admin/bots/{id:guid}/photo"), ("DELETE", "/api/admin/bots/{id:guid}/photo") })
+            Check($"{method} {route} needs MFA verification", Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires(method, route));
+        Check("profile read needs none", !Swoovr.Api.Accounts.MfaPrivilegedMiddleware.Requires("GET", "/api/admin/bots/{id:guid}/profile"));
+
         // Deleting, signing out or reading sign-ins for a bot profile never calls Keycloak (there is no user to find).
         var calls = 0;
         using var http = new HttpClient(new CountingHandler(() => calls++)) { BaseAddress = new Uri("https://auth.example.test/") };

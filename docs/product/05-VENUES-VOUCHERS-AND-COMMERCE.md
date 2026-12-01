@@ -41,6 +41,8 @@ DEFAULT free baseline: meaningful profile, ordinary local discovery, core intent
 
 Support Stripe web purchases and Apple/Google digital billing where required. App-store treatment depends on region and product; Netflix's reader exception is not a universal dating-app exception. Physical venue services have different treatment from digital unlocks. Regional external-link rules must be configuration-driven and reviewed. Do not assume “web-only upgrades” is valid globally.
 
+Web (Stripe) pricing for Plus and Premium in 45 currencies, with its schema, is kept in [pricing](pricing/README.md) (owner, 1 December 2026); not yet implemented.
+
 ## 6. Entitlements and subscriptions
 
 Central account entitlement ledger receives verified Apple/Google/Stripe events; source provider remains billing authority. Map provider product IDs to internal offers. Handle restore, renewal, expiration, grace, refunds and revocation; do not trust client success screens. Prevent accidental duplicate subscriptions and link existing provider purchases carefully to an authenticated account. Show billing source and correct management destination. A central account can use entitled access on other clients subject to platform rules. Never assume Stripe can cancel an Apple subscription.
