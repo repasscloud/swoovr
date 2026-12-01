@@ -1,0 +1,152 @@
+@page "/bots/flows"
+@inject AdminClient Admin
+@* Issue 767 (D509): Admin → Bots → Conversation flows. Every flow with its dependency view (which bots answer with it, and in
+   which modes), "New flow" (the smallest valid flow or a copy of a published one) and which flow each bot uses per mode.
+   Admin only; the API also needs a recent sign-in with MFA for changes and records each one with ids only. *@
+<PageTitle>Conversation flows — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <p class="ui-sub"><a href="/bots">Bots</a></p>
+    <h1>Conversation flows</h1>
+    <p>What official bots say. Each flow belongs to one connection mode. Bots answer with their mode's starter flow unless you choose another below. Changes reach chats only when you publish.</p>
+</header>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-flow-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots/flows")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/bots/flows/@created/draft" data-flow-created="@created">Edit the draft</a> }</p> }
+@if (loadError is not null)
+{
+    <p class="notice" data-bot-flows="unavailable">@loadError</p>
+}
+else
+{
+    <div class="ui-table table-scroll" role="region" aria-label="Conversation flows" tabindex="0">
+        <table data-bot-flows="@flows.Count">
+            <thead><tr><th scope="col">Flow</th><th scope="col">Mode</th><th scope="col">Published</th><th scope="col">Draft</th><th scope="col">Used by</th></tr></thead>
+            <tbody>
+                @foreach (var flow in flows)
+                {
+                    <tr data-flow="@flow.Id" data-flow-key="@flow.Key">
+                        <td><a href="/bots/flows/@flow.Id">@flow.Name</a> <span class="ui-sub">@flow.Key</span></td>
+                        <td>@BotText.Mode(flow.ModeId)</td>
+                        <td data-flow-published="@(flow.PublishedNumber?.ToString() ?? "none")">@(flow.PublishedNumber is { } n ? $"Version {n}" : "Not published")</td>
+                        <td data-flow-draft="@(flow.Draft ? "yes" : "no")">@if (flow.Draft) { <a href="/bots/flows/@flow.Id/draft">Edit draft</a> } else { <span>None</span> }</td>
+                        <td data-flow-used="@flow.UsedBy.Count">@BotFlowText.UsedBy(flow.UsedBy)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+
+    <section class="ui-card staff-form-card" aria-labelledby="flow-new-heading">
+        <h2 id="flow-new-heading">New flow</h2>
+        <form method="post" @formname="create-flow" @onsubmit="CreateAsync" class="ui-form" data-flow-create>
+            <AntiforgeryToken />
+            <label class="ui-field"><span>Name</span><input name="name" required maxlength="80" autocomplete="off" value="@(createdId is null ? Field("name") : "")" /></label>
+            <label class="ui-field"><span>Connection mode</span>
+                <select name="mode">
+                    @foreach (var (id, label) in BotText.Modes) { <option value="@id" selected="@(Field("mode") == id)">@label</option> }
+                </select>
+            </label>
+            <label class="ui-field"><span>Start from</span>
+                <select name="copyFrom">
+                    <option value="">A small starter (a menu, one answer and a fallback)</option>
+                    @foreach (var flow in flows.Where(f => f.PublishedNumber is not null))
+                    {
+                        <option value="@flow.Id" selected="@(Field("copyFrom") == flow.Id.ToString())">A copy of @flow.Name (@BotText.Mode(flow.ModeId), version @flow.PublishedNumber)</option>
+                    }
+                </select>
+            </label>
+            <p class="ui-help">The new flow starts as a draft. No bot uses it until you publish it and choose it for a bot below.</p>
+            <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="create-flow">Create flow</button></div>
+        </form>
+    </section>
+
+    <h2 class="ad-h2" id="flow-assign-heading">Which flow each bot uses</h2>
+    @if (slots.Count == 0)
+    {
+        <p class="ui-help" data-flow-slots="0">No official bot is authorised in a mode yet.</p>
+    }
+    else
+    {
+        <form method="post" @formname="assign-flow" @onsubmit="AssignAsync" id="flow-assign" data-flow-assign><AntiforgeryToken /></form>
+        <div class="ui-table table-scroll" role="region" aria-labelledby="flow-assign-heading" tabindex="0">
+            <table data-flow-slots="@slots.Count">
+                <thead><tr><th scope="col">Bot</th><th scope="col">Mode</th><th scope="col">Flow</th><th scope="col"><span class="visually-hidden">Save</span></th></tr></thead>
+                <tbody>
+                    @foreach (var slot in slots)
+                    {
+                        var key = $"{slot.BotId}:{slot.ModeId}";
+                        <tr data-flow-slot="@key" data-flow-slot-flow="@(slot.FlowId?.ToString() ?? "starter")">
+                            <td><a href="/accounts/@slot.BotId/verification">@(slot.DisplayName ?? "Unnamed bot")</a></td>
+                            <td>@BotText.Mode(slot.ModeId)</td>
+                            <td>
+                                <label class="visually-hidden" for="slot-@key">Flow for @(slot.DisplayName ?? "this bot") in @BotText.Mode(slot.ModeId)</label>
+                                <div class="ui-field flow-slot"><select id="slot-@key" name="slot:@key" form="flow-assign" data-flow-slot-select="@key">
+                                    <option value="">The mode's starter</option>
+                                    @foreach (var flow in flows.Where(f => f.ModeId == slot.ModeId && f.PublishedNumber is not null && !f.Key.StartsWith("starter-")))
+                                    {
+                                        <option value="@flow.Id" selected="@(slot.FlowId == flow.Id)">@flow.Name</option>
+                                    }
+                                </select></div>
+                            </td>
+                            <td><button type="submit" form="flow-assign" name="slot" value="@key" class="ui-button-ghost" data-op="assign-flow">Save</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p class="ui-help">Only published flows for the bot's mode can be chosen. A chat already under way keeps its version until the member goes back to the main menu.</p>
+    }
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private List<BotFlowSummaryView> flows = [];
+    private List<BotFlowSlotView> slots = [];
+    private string? message, loadError, resultCode;
+    private Guid? createdId;
+    private bool reauth;
+
+    [SupplyParameterFromQuery(Name = "discarded")] public int? Discarded { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (Discarded == 1 && Context?.Request.HasFormContentType != true) (message, resultCode) = ("Draft discarded. The flow had never been published, so it was removed.", "discarded");
+    }
+
+    private async Task LoadAsync()
+    {
+        var list = await Admin.BotFlowsAsync();
+        if (!list.Ok) { loadError = BotFlowText.Refusal(list.Status, list.Code); return; }
+        flows = [.. list.Value!.Flows];
+        slots = [.. list.Value.Slots];
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    private void Result<T>(ApiResult<T> result)
+    {
+        (resultCode, reauth) = (result.Ok ? "ok" : result.Code ?? result.Status.ToString(), AdminText.NeedsSignIn(result.Status, result.Code));
+        if (!result.Ok) message = BotFlowText.Refusal(result.Status, result.Code);
+    }
+
+    private async Task CreateAsync()
+    {
+        var copy = Guid.TryParse(Field("copyFrom"), out var from) ? from : (Guid?)null;
+        var result = await Admin.CreateBotFlowAsync(new BotFlowCreateRequest(Field("mode"), Field("name"), copy));
+        Result(result);
+        if (!result.Ok) return;
+        createdId = result.Value!.FlowId;
+        message = "Flow created as a draft.";
+        await LoadAsync();
+    }
+
+    private async Task AssignAsync()
+    {
+        var key = Field("slot");
+        if (key.Split(':') is not [var bot, var mode] || !Guid.TryParse(bot, out var botId)) return;
+        var flow = Guid.TryParse(Field("slot:" + key), out var chosen) ? chosen : (Guid?)null;
+        var result = await Admin.AssignBotFlowAsync(botId, mode, flow);
+        Result(result);
+        if (!result.Ok) return;
+        message = flow is null ? "The bot now uses the mode's starter flow." : "Flow chosen. New turns use it.";
+        await LoadAsync();
+    }
+}

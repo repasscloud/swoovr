@@ -35,7 +35,8 @@ builder.Services.AddHttpClient(Swoovr.Admin.AdminTransfers.Client, http =>
     http.Timeout = TimeSpan.FromMinutes(11);
 }).AddHttpMessageHandler<StaffTokenHandler>();
 // A staff reply may carry the owner's 150 MB of files (D330); the request limit is raised for that page's posts only (below).
-builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = Swoovr.Contracts.SupportAttachmentPolicy.MaxUploadRequestBytes);
+// D509 (issue 767): the conversation flow editor posts a field per step and option (up to 200 steps of 8 options).
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => { o.MultipartBodyLengthLimit = Swoovr.Contracts.SupportAttachmentPolicy.MaxUploadRequestBytes; o.ValueCountLimit = 16384; });
 
 var cookieSecurity = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 var auth = builder.Services.AddAuthentication(options =>

@@ -158,6 +158,7 @@ Swoovr.Api.Profiles.FavouriteEndpoints.Map(app);
 Swoovr.Api.Verification.PhotoVerificationEndpoints.Map(app);
 AdminEndpoints.Map(app);
 BotEndpoints.Map(app);
+Swoovr.Api.Bots.BotFlowEndpoints.Map(app);
 if(persistence)Swoovr.Api.Analytics.BetaScorecardEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfileEndpoints.Map(app);
 Swoovr.Api.Profiles.MarketEndpoints.Map(app);

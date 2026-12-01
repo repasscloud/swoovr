@@ -537,6 +537,32 @@ public sealed partial class AdminClient(HttpClient transport)
         using var response=await http.GetAsync($"api/admin/moderation-transparency/{year}/export",token);
         return ((int)response.StatusCode,response.IsSuccessStatusCode?await response.Content.ReadAsByteArrayAsync(token):null);
     }
+
+    // D509 (issue 767): Admin → Bots → Conversation flows. Admin only; changes need a recent sign-in with MFA.
+    public Task<ApiResult<BotFlowListView>> BotFlowsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowListView>(HttpMethod.Get, "api/admin/bot-flows", null, cancellationToken);
+    public Task<ApiResult<BotFlowDetailView>> BotFlowAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowDetailView>(HttpMethod.Get, $"api/admin/bot-flows/{id}", null, cancellationToken);
+    public Task<ApiResult<BotFlowVersionView>> BotFlowVersionAsync(Guid id, Guid versionId, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowVersionView>(HttpMethod.Get, $"api/admin/bot-flows/{id}/versions/{versionId}", null, cancellationToken);
+    public Task<ApiResult<BotFlowVersionView>> CreateBotFlowAsync(BotFlowCreateRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowVersionView>(HttpMethod.Post, "api/admin/bot-flows", request, cancellationToken);
+    public Task<ApiResult<BotFlowVersionView>> StartBotFlowDraftAsync(Guid id, Guid? fromVersionId, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowVersionView>(HttpMethod.Post, $"api/admin/bot-flows/{id}/draft", new BotFlowDraftRequest(fromVersionId), cancellationToken);
+    public Task<ApiResult<BotFlowVersionView>> SaveBotFlowDraftAsync(Guid id, Guid draftId, string graph, long expectedRevision, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowVersionView>(HttpMethod.Put, $"api/admin/bot-flows/{id}/draft", new BotFlowSaveRequest(graph, draftId, expectedRevision), cancellationToken);
+    public Task<ApiResult<BotFlowErrorsView>> ValidateBotFlowDraftAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowErrorsView>(HttpMethod.Post, $"api/admin/bot-flows/{id}/draft/validate", null, cancellationToken);
+    /// <summary>A preview turn on the draft, or on a published or retired version when <paramref name="versionId"/> is given. Writes nothing.</summary>
+    public Task<ApiResult<BotFlowPreviewView>> PreviewBotFlowAsync(Guid id, Guid? versionId, BotFlowPreviewRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowPreviewView>(HttpMethod.Post, versionId is { } v ? $"api/admin/bot-flows/{id}/versions/{v}/preview" : $"api/admin/bot-flows/{id}/draft/preview", request, cancellationToken);
+    public Task<ApiResult<BotFlowVersionView>> PublishBotFlowDraftAsync(Guid id, Guid draftId, long expectedRevision, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowVersionView>(HttpMethod.Post, $"api/admin/bot-flows/{id}/draft/publish", new BotFlowPublishRequest(draftId, expectedRevision), cancellationToken);
+    public Task<ApiResult<bool>> DiscardBotFlowDraftAsync(Guid id, Guid draftId, long? expectedRevision = null, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Delete, $"api/admin/bot-flows/{id}/draft?draftId={draftId}" + (expectedRevision is { } r ? $"&expectedRevision={r}" : ""), null, cancellationToken);
+    public Task<ApiResult<BotFlowSlotView>> AssignBotFlowAsync(Guid botId, string mode, Guid? flowId, CancellationToken cancellationToken = default) =>
+        SendAsync<BotFlowSlotView>(HttpMethod.Put, $"api/admin/accounts/{botId}/bot-flow-assignments", new BotFlowAssignmentRequest(mode, flowId), cancellationToken);
+
     private async Task<int> StatusAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
