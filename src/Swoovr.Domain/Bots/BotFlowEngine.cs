@@ -75,7 +75,10 @@ public static class BotFlowEngine
         switch (option.Action)
         {
             case BotCardAction.Goto: return Render(flow, option.Target!, outputs, env, BotOutcomes.Answered);
-            case BotCardAction.Back: return Render(flow, node.Back ?? flow.Graph.Entry, outputs, env, BotOutcomes.Answered);
+            case BotCardAction.Back:
+                // PR 786 review: back to the main menu is the main menu, so it moves to the newest version like the menu option does.
+                var back = node.Back ?? flow.Graph.Entry;
+                return back == flow.Graph.Entry ? Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered) : Render(flow, back, outputs, env, BotOutcomes.Answered);
             case BotCardAction.Menu:
             case BotCardAction.Restart: return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
             case BotCardAction.End:

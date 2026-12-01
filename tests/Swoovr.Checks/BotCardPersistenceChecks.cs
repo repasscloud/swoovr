@@ -219,6 +219,20 @@ static class BotCardPersistenceChecks
         await Answer(chat);
         provider.TextOnly = false;
         check("PR 786 a text-only answer closes the open card", (await Cards(chat)).All(c => c.SupersededAt is not null || c.ChosenAt is not null));
+        // PR 784 review: a live update never brings back a card the member hid.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var all = await db.BotCards.Where(c => c.ConversationId == chat).Select(c => c.MessageId).ToListAsync();
+            db.MessageHides.Add(new MessageHide { MessageId = all[0], AccountId = ana.Id, HiddenAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+            var visible = await BotResponder.VisibleAsync(db, ana.Id, chat, all, default);
+            check("PR 784 a hidden card is never pushed again", !visible.ContainsKey(all[0]) && visible.Count == all.Count - 1);
+            db.ConversationHides.Add(new ConversationHide { ConversationId = chat, AccountId = ana.Id, HiddenAt = DateTimeOffset.UtcNow.AddMinutes(1) });
+            await db.SaveChangesAsync();
+            check("PR 784 cards from before the chat was hidden are never pushed again", (await BotResponder.VisibleAsync(db, ana.Id, chat, all, default)).Count == 0);
+            await db.ConversationHides.Where(h => h.ConversationId == chat).ExecuteDeleteAsync();
+            await db.MessageHides.Where(h => h.AccountId == ana.Id).ExecuteDeleteAsync();
+        }
 
         // A card from another chat is never answered through this one.
         var other = await Chat(ben, guide);
