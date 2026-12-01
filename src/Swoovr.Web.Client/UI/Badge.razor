@@ -2,7 +2,7 @@
    (--badge-* tokens generated from docs/design/brand-colours.json). Each badge describes one check; on fictional
    preview people the label says the check is simulated, never live. The shapes come from BadgeArtwork in
    Swoovr.Client, which the app draws too (D141). *@
-<svg class="badge badge-@Kind" width="@Size" height="@Size" viewBox="@BadgeArtwork.ViewBox(Shape)" role="img" aria-label="@AccessibleLabel" data-badge="@Kind">@if (Tooltip) { <title>@AccessibleLabel</title> }@if (IsBird)
+<svg class="badge badge-@Kind" width="@Size" height="@Size" viewBox="@BadgeArtwork.ViewBox(Shape)" role="@(Decorative ? null : "img")" aria-label="@(Decorative ? null : AccessibleLabel)" aria-hidden="@(Decorative ? "true" : null)" focusable="false" data-badge="@Kind">@if (Tooltip && !Decorative) { <title>@AccessibleLabel</title> }@if (IsBird)
 {
     @foreach (var stroke in Shape.Strokes) { <path class="badge-@stroke.Part" fill-rule="evenodd" transform="@BadgeArtwork.SvgTransform(stroke)" d="@stroke.Data" /> }
 }
@@ -16,6 +16,9 @@ else
     [Parameter] public bool Simulated { get; set; }
     /// <summary>Issue 664: false leaves out the SVG title, so a badge inside a button that opens the badges dialog shows no hover text.</summary>
     [Parameter] public bool Tooltip { get; set; } = true;
+    /// <summary>Issue 763 (D504): true when visible text beside the badge already says what it is (a bot's profile shows
+    /// "Official Swoovr Bot"), so the artwork is hidden from screen readers and the text isn't announced twice.</summary>
+    [Parameter] public bool Decorative { get; set; }
 
     private BadgeShape Shape => BadgeArtwork.Shape(Kind);
     private bool IsBird => Kind is "founding" or "staff" or "bot";

@@ -30,6 +30,7 @@
                 <li class="chat-row@(c.Unread > 0 ? " has-unread" : "")" data-chat="@c.Id" data-chat-unread="@c.Unread">
                     <a class="chat-row-link" href="@($"/chats/{c.Id}")" aria-label="@RowLabel(c)">
                         @if (c.Person.Photo is { } photo) { <img class="cx-thumb" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" data-row-photo /> }
+                        else if (BotAvatar.IsBot(c.Person.Badges)) { <BotAvatar Size="26" Class="cx-thumb" /> }
                         else { <span class="cx-thumb" aria-hidden="true">@Initial(c.Person.DisplayName)</span> }
                         <span class="cx-who" aria-hidden="true">
                             <span class="cx-name">@(c.Person.DisplayName ?? "Someone")@if (c.Person.Age is { } age) { <span class="cx-age" data-row-age>, @age</span> }</span>

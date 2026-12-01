@@ -23,7 +23,11 @@
     }
     else
     {
-        <div class="person-hero@(Gallery is { Count: > 0 } || person.PictureText is not null ? "" : " is-solo")" data-person-layout data-shared-modes="@string.Join(" ", person.Modes.Select(m => m.Id))">
+        @* Issue 763 (D505): an official bot's profile has its own layout (data-person-kind="bot"): its photo or the grey-bird
+           tile, the bird beside the visible "Official Swoovr Bot", and only what an Admin wrote (headline, short bio,
+           description, languages, what it can help with). None of the human-only facts: no age, distance, gender,
+           orientation, pronouns, verification, online status, trips, details or "looking for". A person's profile is unchanged. *@
+        <div class="person-hero@((HasPicture ? "" : " is-solo") + (IsBot ? " is-bot" : ""))" data-person-layout data-person-kind="@(IsBot ? "bot" : "person")" data-shared-modes="@string.Join(" ", person.Modes.Select(m => m.Id))">
         <div class="person-gallery-col">
         @* D203: the main photo, then each shown mode's own photos (approved only, short-lived links; never another mode's).
            Issue 445: each distinct photo once; the main photo is also in its mode's list. Issue 467: each photo is a button
@@ -77,6 +81,10 @@
                 <PersonPhotoViewer Photos="gallery" Index="open" IndexChanged="i => viewerAt = i" Name="@person.DisplayName" OnClose="ClosePhoto" OnReport="ReportPhoto" />
             }
         }
+        else if (IsBot)
+        {
+            <div class="person-gallery" data-person-bot-tile><BotAvatar Size="120" Class="person-bot-tile" /></div>
+        }
         else if (person.PictureText is { } words)
         {
             @* Issue 389 (D382): the member's own words as a text picture while no approved photo shows. *@
@@ -89,15 +97,17 @@
         <section class="person-header" aria-labelledby="person-name" data-person-head data-profile-accent="@person.Accent">
         <div class="person-name person-head">
             <h1 id="person-name">@person.DisplayName@if (person.Age is { } age) { <span class="person-age" data-person-age>, @age</span> }</h1>
-            <ProfileBadges Badges="person.Badges" Name="@person.DisplayName" Opening="() => safetyOpen = false" />
-            @if (person.Online) { <span class="mc-online person-online" role="img" aria-label="Online now" title="Online now" data-person-online></span> }
+            @if (IsBot) { <BotOfficial Badges="person.Badges" Name="@person.DisplayName" Opening="() => safetyOpen = false" /> }
+            else { <ProfileBadges Badges="person.Badges" Name="@person.DisplayName" Opening="() => safetyOpen = false" /> }
+            @if (person.Online && !IsBot) { <span class="mc-online person-online" role="img" aria-label="Online now" title="Online now" data-person-online></span> }
         </div>
+        @if (person.Bot?.Headline is { } headline) { <p class="person-bot-headline" data-bot-headline>@headline</p> }
         @* Issue 447/678: the pronouns the person chose to show (D175), on one line. Nothing is invented or derived from ID data. *@
-        @if (HeaderFacts is { Count: > 0 } facts)
+        @if (!IsBot && HeaderFacts is { Count: > 0 } facts)
         {
             <p class="person-facts" data-person-facts>@string.Join(" · ", facts)</p>
         }
-        @if (MemberText.Distance(person.Distance) is { } distance) { <p class="person-facts person-distance" data-person-distance><Icon Name="pin" Size="13" />@distance</p> }
+        @if (!IsBot && MemberText.Distance(person.Distance) is { } distance) { <p class="person-facts person-distance" data-person-distance><Icon Name="pin" Size="13" />@distance</p> }
         @* Issue 446/568/638: one primary action and a compact menu; each action opens a dialog with the existing flow. The
            button says where the two stand (Message, Request sent, Respond to request), so there's no separate status line. *@
         <div class="person-action-bar" data-person-actions>
@@ -139,7 +149,32 @@
         <p role="status" aria-live="polite" class="field-help person-message-status" data-message-status="@messageStatus">@messageError<RestrictedNoticeLink Status="@messageStatus" /></p>
         @* D175: the about shown once when it's the same in every shown mode; otherwise the viewed mode's own words here and
            each other mode's in its card below. *@
-        @if (HeroAbout is { } about)
+        @if (person.Bot is { } bot)
+        {
+            @* Issue 763 (D505): plain text as written in Admin; the description keeps its line breaks. *@
+            @if (bot.ShortBio is { } bio) { <p class="person-about person-bot-bio" data-bot-bio>@bio</p> }
+            @if (bot.Description is { } description)
+            {
+                <div class="person-hero-block">
+                    <h2 id="bot-about-heading" class="person-hero-title">About this bot</h2>
+                    <p class="person-about person-bot-description" data-bot-description>@description</p>
+                </div>
+            }
+            @if (BotProfileText.LanguageLabels(bot.Languages) is { Count: > 0 } languages)
+            {
+                <dl class="person-keyfacts" aria-label="Bot details" data-bot-languages="@string.Join(" ", bot.Languages)">
+                    <div><dt>Languages</dt><dd>@string.Join(", ", languages)</dd></div>
+                </dl>
+            }
+            @if (BotProfileText.CapabilityLabels(bot.Capabilities) is { Count: > 0 } capabilities)
+            {
+                <div class="person-hero-block" data-bot-capabilities="@string.Join(" ", bot.Capabilities)">
+                    <h2 id="bot-help-heading" class="person-hero-title">Can help with</h2>
+                    <ul class="chip-row" aria-labelledby="bot-help-heading">@foreach (var capability in capabilities) { <li><span class="chip">@capability</span></li> }</ul>
+                </div>
+            }
+        }
+        else if (HeroAbout is { } about)
         {
             <div class="person-hero-block">
                 <h2 id="about-heading" class="person-hero-title">About me</h2>
@@ -148,14 +183,14 @@
             </div>
         }
         @* Issue 568/638: the key facts, only what the person chose to show. Orientation is Dating's (D175), shown only when returned. *@
-        @if (Basics is { Count: > 0 } basics)
+        @if (!IsBot && Basics is { Count: > 0 } basics)
         {
             <dl class="person-keyfacts" aria-label="Key facts" data-person-basics>
                 @foreach (var (label, value, key) in basics) { <div data-basic="@key"><dt>@label</dt><dd>@value</dd></div> }
             </dl>
         }
         @* Issue 638: what they're here for in the viewed mode, near the top: the mode's chips and the Dating "Looking for" detail, once each. *@
-        @if (Viewed is { } viewed && LookingFor is { Count: > 0 } looking)
+        @if (!IsBot && Viewed is { } viewed && LookingFor is { Count: > 0 } looking)
         {
             <div class="person-hero-block" data-person-looking-for="@viewed.Id">
                 <h2 id="looking-heading" class="person-hero-title">Looking for</h2>
@@ -170,6 +205,7 @@
 {
     @* Issue 638 (D462): the details as small cards across the full width, in the order of ProfileDetailText.Sections, then
        the other shown modes. Issue 448 (D457): only the details the person published in the modes shown here, once each. *@
+    @* Issue 763: a bot's profile has no detail or mode cards. *@
     var cards = Cards;
     var modes = ModeEntries;
     @if (cards.Count > 0 || modes.Count > 0)
@@ -187,7 +223,7 @@
             }
         </div>
     }
-    @if (person.LastUpdated is { } updated) { <p class="field-help person-updated" data-person-updated>Profile updated @updated.ToString("d MMM yyyy")</p> }
+    @if (!IsBot && person.LastUpdated is { } updated) { <p class="field-help person-updated" data-person-updated>Profile updated @updated.ToString("d MMM yyyy")</p> }
     <MemberDialog Kind="connect" Title="@($"Connect with {person.DisplayName}")" Open="@(dialog == Dialogs.Connect)" Closed="Close" ReturnFocus="@(AnyConnected ? safetyButton : connectButton)" FocusRequest="connectFocus">
         @if (connectStatus == "sent")
         {
@@ -287,6 +323,10 @@
     private ElementReference connectButton, safetyButton;
 
     private void Open(Dialogs which) => (dialog, safetyOpen) = (which, false);
+    /// <summary>Issue 763 (D505): the API returned an official bot's details block (null for every person).</summary>
+    private bool IsBot => person?.Bot is not null;
+    /// <summary>The hero has a picture column: photos, the text picture, or (issue 763) a bot's grey-bird tile.</summary>
+    private bool HasPicture => Gallery is { Count: > 0 } || person?.PictureText is not null || IsBot;
     /// <summary>Connected in at least one shown mode: Message is the one primary action, and the connection (including a
     /// request in another mode) is managed from the ⋯ menu, so focus returns there (PR 582 review, issue 638).</summary>
     private bool AnyConnected => person is not null && person.Modes.Any(m => m.Connection == "connected");
@@ -359,7 +399,7 @@
     {
         get
         {
-            if (person is null) return [];
+            if (person is null || IsBot) return [];
             var merged = IntentionsDetail is not null;
             var details = AllDetails.Where(d => d.Id != ProfileDetailText.HeightId && !(merged && d.Id == ProfileDetailText.IntentionsId)).ToList();
             return ProfileDetailText.Sections.Select(s => (Section: s, Items: details.Where(d => ProfileDetailText.SectionFor(d.Category) == s.Id).ToList()))
@@ -377,7 +417,7 @@
     /// Issue 447/568/638: a shown mode gets a line in the modes card only with something the hero doesn't already say: the
     /// name it goes by, another mode's chips or words, or (with more than one mode) where the two stand in it.
     /// </summary>
-    private List<SharedModeView> ModeEntries => person is null ? [] : person.Modes.Where(m =>
+    private List<SharedModeView> ModeEntries => person is null || IsBot ? [] : person.Modes.Where(m =>
         m.DisplayName is { } n && n != person.DisplayName
         || m.Id != Viewed?.Id && (m.Intentions.Count > 0 || !SameAbout && m.About is not null)
         || person.Modes.Count > 1 && StandingLabel(m) is not null).ToList();

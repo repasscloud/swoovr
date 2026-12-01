@@ -245,6 +245,7 @@
     private RenderFragment Person(ConnectionRequestView request) =>
         @<span class="cx-person">
             @if (request.Person.Photo is { } photo) { <img class="cx-thumb" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" data-row-photo /> }
+            else if (BotAvatar.IsBot(request.Person.Badges)) { <BotAvatar Size="26" Class="cx-thumb" /> }
             else { <span class="cx-thumb" aria-hidden="true">@Initial(request.Person.DisplayName)</span> }
             <span class="cx-who">
                 <a class="cx-name" href="@($"/people/{request.Person.Id}?mode={request.Mode}")">@(request.Person.DisplayName ?? "Someone")@if (request.Person.Age is { } age) { <span class="cx-age" data-row-age>, @age</span> }</a>
