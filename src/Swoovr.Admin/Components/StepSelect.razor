@@ -1,6 +1,7 @@
 @* Issue 767 (D509): picks a step of the flow being edited. A value that names no step (a draft can be unfinished) stays
-   selectable, so saving never loses it; Validate reports it. *@
-<select name="@Name" required="@Required" data-flow-pick="@Name">
+   selectable, so saving never loses it; Validate reports it. Never "required": an unfinished draft (no steps yet) must still
+   save, so Add step can create the first one. *@
+<select name="@Name" data-flow-pick="@Name">
     @if (!Required || string.IsNullOrEmpty(Value)) { <option value="" selected="@string.IsNullOrEmpty(Value)">@(Required ? "Choose a step" : "None")</option> }
     @foreach (var id in Ids) { <option value="@id" selected="@(Value == id)">@id</option> }
     @if (!string.IsNullOrEmpty(Value) && !Ids.Contains(Value)) { <option value="@Value" selected>@Value (missing)</option> }

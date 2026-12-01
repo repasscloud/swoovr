@@ -36,7 +36,8 @@ else if (draft is not null && graph is not null)
         @foreach (var id in ids) { <option value="@id"></option> }
         @foreach (var link in BotFlowText.Links) { <option value="@link"></option> }
     </datalist>
-    <form method="post" @formname="flow-edit" @onsubmit="EditAsync" class="ui-form flow-editor" data-flow-editor="@draft.Revision">
+    @* novalidate: a draft may be unfinished (no steps yet, an empty entry, an id still being typed); Validate and Publish judge it. *@
+    <form method="post" @formname="flow-edit" @onsubmit="EditAsync" class="ui-form flow-editor" novalidate data-flow-editor="@draft.Revision">
         <AntiforgeryToken />
         @* Enter in a field saves (the first submit button is the form's default). *@
         <button type="submit" name="op" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true">Save draft</button>
@@ -57,7 +58,7 @@ else if (draft is not null && graph is not null)
                     <fieldset>
                         <legend>Step @(i + 1): @(string.IsNullOrEmpty(n.Id) ? "(no id)" : n.Id)</legend>
                         <div class="flow-step-grid">
-                            <label class="ui-field"><span>Id</span><input name="@(p)id" value="@n.Id" maxlength="32" autocomplete="off" pattern="[a-z0-9][a-z0-9\-]*" data-flow-field="id" /></label>
+                            <label class="ui-field"><span>Id</span><input name="@(p)id" value="@n.Id" maxlength="32" autocomplete="off" data-flow-field="id" /></label>
                             <label class="ui-field"><span>Kind</span>
                                 <select name="@(p)kind" data-flow-field="kind">
                                     @foreach (var (kind, label) in BotFlowText.Kinds) { <option value="@kind" selected="@(n.Kind == kind)">@label</option> }

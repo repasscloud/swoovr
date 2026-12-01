@@ -117,6 +117,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await page.locator('[data-flow-result]').getAttribute('data-flow-result'), 'invalid-flow'); pass();
     assert.equal(await page.locator('[data-flow-error-list]').count(), 1); pass();
     assert.equal(await sql(`SELECT string_agg(status, ',' ORDER BY number) FROM bot_flow_versions WHERE flow_id='${flowId}'`), 'Published,Draft'); pass();
+    // An unfinished import (no steps, empty entry and fallback) still saves, and Add step creates the first step.
+    await page.locator('[data-flow-import-json]').fill('{"schema":1,"entry":"","fallback":"","nodes":[]}');
+    await submit(page, page.locator('[data-op="import"]'));
+    assert.equal(await page.locator('[data-flow-steps]').getAttribute('data-flow-steps'), '0'); pass();
+    await submit(page, page.locator('[data-op="add-step"]'));
+    assert.equal(await page.locator('[data-flow-result]').getAttribute('data-flow-result'), 'ok'); pass();
+    assert.equal(await page.locator('[data-flow-steps]').getAttribute('data-flow-steps'), '1'); pass();
     await confirm(page, page.locator('[data-op="discard"]'));
     assert.equal(await page.locator('[data-flow-result]').getAttribute('data-flow-result'), 'discarded'); pass();
     assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE flow_id='${flowId}'`), '1'); pass();
