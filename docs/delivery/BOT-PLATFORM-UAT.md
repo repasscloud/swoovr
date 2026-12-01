@@ -69,14 +69,14 @@ Member side (any mode; `bot-chat-web` automates it in Dating):
 - [ ] **No thanks**: "No problem, nothing has been shared." and the menu. No handoff exists for the chat.
 - [ ] Ask again, then **Yes, pass it on**: you get the confirmation and a waiting card (**Main menu** / **Cancel my request**). Exactly one handoff exists, holding that one question.
 - [ ] While it waits, topics and the menu still work. More unknown text gets the waiting card again, never a second offer, and isn't added to the handoff.
-- [ ] **Cancel my request** (or typing "cancel") cancels it: "Your request is cancelled…" and the menu.
+- [ ] **Cancel my request** (or typing "cancel", or its number "2") cancels it: "Your request is cancelled…" and the menu.
 - [ ] Choosing **Ask the Swoovr team** with no question typed yet makes the bot ask you to type one first.
 
 Staff side, Admin → Bot conversations (Support and Admin):
 - [ ] Sign in with OTP. **Bot conversations** is in the navigation. The Open tab lists the item with the member, bot, mode, status and time, but **never the question**.
-- [ ] Opening an item shows the question as plain text. The read is recorded in the sensitive-access log (`bot-handoff`) and sits behind the MFA content gate.
+- [ ] Opening an item shows the question as plain text. It needs a recent sign-in. The read is recorded in the sensitive-access log (`bot-handoff`) and sits behind the MFA content gate.
 - [ ] **Claim**, then **Send reply** with **Resolve after sending**. The item becomes Resolved and takes no more replies.
-- [ ] The member's chat shows the reply labelled **"Swoovr team"** (also the screen-reader name). It is never shown as the bot, and the staff member's name is never shown. The member gets the usual message notification and unread count.
+- [ ] The member's chat shows the reply labelled **"Swoovr team"** (also the screen-reader name). It is never shown as the bot, and the staff member's name is never shown. The member's notification reads "New message from Swoovr team", with no bot or staff actor, and the chat counts as unread. A staff reply also resets the member's unanswered run.
 - [ ] A second Support member can't claim or reply to an item someone else claimed. An Admin can take it over.
 - [ ] Two staff acting on an old copy get "Someone else changed this" (409 `bot-handoff-changed`). Actions need a recent sign-in.
 - [ ] A block, a closed chat or a deleted account cancels an open item ("The chat closed"). Staff never reply into a closed chat.

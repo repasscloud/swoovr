@@ -281,6 +281,12 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
         // Cancel my request.
         await choose({ id: 'cancel-request', label: 'Cancel my request' }, menu.text); await botSaid(HANDOFF_CANCELLED); pass();
         assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '1'); pass();
+        // Typing "2" on the waiting card (its Cancel my request) cancels too.
+        await type(question + ' today', fallback.text);
+        await choose(ask, escalation.text);
+        await choose(share, HANDOFF_PENDING);
+        await type('2', menu.text); await botSaid(HANDOFF_CANCELLED); pass();
+        assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '2', 'typing 2 cancelled the second one'); pass();
         // Ask once more and leave it pending.
         await type(question + ' please', fallback.text);
         await choose(ask, escalation.text);
