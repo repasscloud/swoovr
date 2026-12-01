@@ -113,6 +113,19 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // A message the member deleted for both, or Swoovr removed, is answered as if it said nothing readable.
             var text = trigger.DeletedAt is null && trigger.ModerationRemovedAt is null && turn.InputKind == BotInputKind.Text ? trigger.Body : null;
             var input = new BotTurnInput(text is null && turn.InputKind == BotInputKind.Text ? BotInputKind.Media : turn.InputKind, text, turn.OptionId);
+            // D510: a question with the team, and the waiting card's own options (menu, cancel), which the flow doesn't know.
+            var handoff = state.HandoffId is { } waiting ? await db.BotHandoffs.SingleOrDefaultAsync(h => h.Id == waiting, cancellationToken) : null;
+            if (handoff is not null && !BotHandoffPolicy.Open(handoff.Status)) (handoff, state.HandoffId) = (null, null);
+            var waitingCard = turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenCard
+                && await db.BotCards.AnyAsync(c => c.MessageId == chosenCard && c.NodeId == BotCopy.PendingNodeId, cancellationToken);
+            var waitingOption = waitingCard ? turn.OptionId : null;
+            // PR 787 review: typing a number or label while the waiting card is open picks from that card, not the escalation step.
+            if (handoff is not null && text is not null && await db.BotCards.AnyAsync(c => c.ConversationId == turn.ConversationId && c.NodeId == BotCopy.PendingNodeId
+                    && c.SupersededAt == null && c.ChosenAt == null, cancellationToken) && BotCardPolicy.Typed(text, BotCopy.PendingCard().Options) is { } typedOption)
+                (waitingCard, waitingOption) = (true, typedOption.Id);
+            var cancel = waitingCard && waitingOption == "cancel-request"
+                || handoff is not null && text is not null && BotCardPolicy.Normalise(text) is "cancel" or "cancel request" or "cancel my request";
+            if (waitingCard || cancel) input = new BotTurnInput(BotInputKind.Text, "menu");
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
@@ -120,15 +133,17 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // its options and the chosen option exactly as offered, never another open card or wherever the chat has moved since.
             var (pinnedVersion, pinnedNode) = (state.FlowVersionId, state.NodeId);
             if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
-                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } chosenCard)
+                && !waitingCard && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } madeOn)
             {
-                open = chosenCard;
-                input = input with { Chosen = BotCardPolicy.Read(chosenCard.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
-                if (chosenCard.NodeId is { } cardNode) (pinnedVersion, pinnedNode) = (chosenCard.FlowVersionId ?? state.FlowVersionId, cardNode);
+                open = madeOn;
+                input = input with { Chosen = BotCardPolicy.Read(madeOn.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+                // D510: the waiting card isn't a flow step, so it never becomes the pinned step.
+                if (madeOn.NodeId is { } cardNode && cardNode != BotCopy.PendingNodeId) (pinnedVersion, pinnedNode) = (madeOn.FlowVersionId ?? state.FlowVersionId, cardNode);
             }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
-                open is null ? null : BotCardPolicy.Read(open.Options));
+                open is null ? null : BotCardPolicy.Read(open.Options), handoff is not null);
             var result = await providers.Current.RespondAsync(context, cancellationToken);
+            result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
             var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);
@@ -252,7 +267,7 @@ public static class BotOutputs
                         earlier.Entity.SupersededAt ??= now;
                     db.BotCards.Add(new BotCard
                     {
-                        MessageId = message.Id, ConversationId = conversation, FlowVersionId = result.FlowVersionId, NodeId = result.NodeId,
+                        MessageId = message.Id, ConversationId = conversation, FlowVersionId = result.FlowVersionId, NodeId = card.NodeId ?? result.NodeId,
                         Prompt = card.Prompt, Options = BotCardPolicy.Write(card.Options), CreatedAt = message.SentAt,
                     });
                     break;

@@ -162,7 +162,11 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         var settings = await SettingsAsync(db, recipient, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).Select(m => m.ModeId).ToListAsync(cancellationToken);
         var modeMuted = mode is not null && muted.Contains(mode);
-        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && actor is { } sender && muted.Count > 0)
+        // PR 787 review: a Swoovr team reply has no actor (it reads as the team), but its chat's other participant (the bot) decides
+        // eligibility like any sender: mutes, blocks and the other account's standing, on first delivery and on every retry.
+        var participant = actor ?? await TeamReplyParticipantAsync(db, recipient, kind, subject, cancellationToken);
+        var muteSender = participant;
+        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && muteSender is { } sender && muted.Count > 0)
         {
             // A conversation is shared across modes (D143): muted only when every mode connecting the pair is muted.
             var (low, high) = ConnectionRequest.Pair(recipient, sender);
@@ -173,7 +177,7 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         }
         var decision = NotificationPolicy.Decide(new NotificationFacts(kind,
             await ActiveAsync(db, recipient, cancellationToken), await BarredAsync(db, recipient, now, cancellationToken),
-            actor is not null, actor is not { } a || await AllowedAsync(db, recipient, a, now, cancellationToken),
+            participant is not null, participant is not { } a || await AllowedAsync(db, recipient, a, now, cancellationToken),
             NotificationPolicy.KindOn(settings, kind), modeMuted, NotificationPolicy.InQuietHours(settings, now), settings.Push, settings.Email));
         if (!decision.Centre)
         {
@@ -188,7 +192,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
 
         // Unread messages from one conversation collapse into one item; only the first is pushed.
         if (prepared is null && kind == NotificationKind.Message && subject is not null
-            && await db.Notifications.SingleOrDefaultAsync(n => n.AccountId == recipient && n.Kind == kind && n.SubjectId == subject && n.ReadAt == null, cancellationToken) is { } open)
+            // PR 787 review: only messages from the same sender collapse, so a Swoovr team reply (no actor) never merges into the bot's.
+            && await db.Notifications.SingleOrDefaultAsync(n => n.AccountId == recipient && n.Kind == kind && n.SubjectId == subject && n.ReadAt == null && n.ActorAccountId == actor, cancellationToken) is { } open)
         {
             (open.Count, open.UpdatedAt) = (open.Count + 1, now);
             await db.SaveChangesAsync(cancellationToken);
@@ -224,7 +229,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             }
             else
             {
-                var name = actor is { } who ? await db.MemberProfiles.Where(p => p.AccountId == who).Select(p => p.DisplayName).SingleOrDefaultAsync(cancellationToken) : null;
+                var name = actor is { } who ? await db.MemberProfiles.Where(p => p.AccountId == who).Select(p => p.DisplayName).SingleOrDefaultAsync(cancellationToken)
+                    // D510: a message with no sender is a Swoovr team reply in a bot chat, never the bot.
+                    : kind == NotificationKind.Message ? BotHandoffPolicy.TeamName : null;
                 var nameMode = mode ?? (kind == NotificationKind.Message && subject is { } conversationId
                     ? await db.Conversations.Where(c => c.Id == conversationId).Select(c => c.OriginModeId).SingleOrDefaultAsync(cancellationToken) : null);
                 if (actor is { } named && nameMode is not null)
@@ -277,6 +284,16 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     public static Task<bool> BarredAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken) =>
         db.Sanctions.AnyAsync(s => s.AccountId == account && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
             && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination), cancellationToken);
+
+    /// <summary>
+    /// D510: a message notification with no actor is a Swoovr team reply in a bot chat; the chat's other participant (the bot)
+    /// stands in for the sender when deciding whether the member may still get it. Null for anything else.
+    /// </summary>
+    public static async Task<Guid?> TeamReplyParticipantAsync(SwoovrDbContext db, Guid recipient, NotificationKind kind, Guid? subject, CancellationToken cancellationToken) =>
+        kind == NotificationKind.Message && subject is { } chat
+            ? await db.Conversations.Where(c => c.Id == chat && (c.PairLow == recipient || c.PairHigh == recipient))
+                .Select(c => (Guid?)(c.PairLow == recipient ? c.PairHigh : c.PairLow)).SingleOrDefaultAsync(cancellationToken)
+            : null;
 
     /// <summary>The person who caused it is active, not barred, has a profile, and neither of them blocked the other.</summary>
     public static async Task<bool> AllowedAsync(SwoovrDbContext db, Guid recipient, Guid actor, DateTimeOffset now, CancellationToken cancellationToken) =>

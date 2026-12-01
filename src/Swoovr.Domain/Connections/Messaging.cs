@@ -33,7 +33,8 @@ public static class ClosedReasons
 /// Location carries one shared place in its text (<see cref="ChatLocationPolicy"/>). D470: Album is a shared album's card.
 /// D479 (#569): AlbumRequest is "Ask to see albums", a card with no text of its own (<see cref="AlbumRequest"/>).</summary>
 /// D507 (#765): BotCard is an official bot's card of choices (<see cref="BotCard"/>); BotChoice is the member's pick, shown as their message.
-public enum MessageKind { Text, Photo, Farewell, System, Meetup, Location, Album, AlbumRequest, BotCard, BotChoice }
+/// D510 (#768): StaffReply is a Swoovr team member answering a handed-off question in a bot chat; shown as "Swoovr team", never as the bot.
+public enum MessageKind { Text, Photo, Farewell, System, Meetup, Location, Album, AlbumRequest, BotCard, BotChoice, StaffReply }
 
 /// <summary>
 /// A message. Deleting for both (within five minutes, rule 8) shows it to both members as deleted at once; its text
@@ -167,7 +168,7 @@ public static class MessagingPolicy
     /// </summary>
     /// PR 782 review (D507): a bot's card and a member's choice on one are messages too, so a card answers and a choice counts.
     public static bool CountsAsUnanswered(MessageKind kind) => kind is MessageKind.Text or MessageKind.Photo or MessageKind.Location or MessageKind.Album
-        or MessageKind.BotCard or MessageKind.BotChoice;
+        or MessageKind.BotCard or MessageKind.BotChoice or MessageKind.StaffReply;
 
     /// <summary>
     /// #300: the sender has reached the recipient's limit and waits for a reply. Read against the recipient's setting at

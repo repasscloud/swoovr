@@ -121,6 +121,8 @@ services:
       Email__Branding__MemberUrl: http://localhost:5081/
       Email__Branding__AdminUrl: http://localhost:5082/
       TextHarm__Enabled: "true"
+      # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321); production waits for Q214.
+      Bots__Handoff__Enabled: "true"
       # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
       Profiles__RestrictedDetails__Enabled: "true"
       # D473 part 2 (#663 §2): intimate details have their own flag, on locally as in UAT.

@@ -121,6 +121,15 @@ static class ContentRemovalPersistenceChecks
         check("a reported location is removed by staff (guard accepts Location)",await db.Messages.AnyAsync(m=>m.Id==pin&&m.Body==""&&m.ModerationRemovedAt!=null)
             &&Swoovr.Api.Connections.MessagingEndpoints.View(await db.Messages.AsNoTracking().SingleAsync(m=>m.Id==pin),reporter,now).Location is null);
 
+        // PR 785 review (D510): a reported Swoovr team reply (StaffReply) is removable like any text; the guard accepts it.
+        const string teamBody="Fictional team reply with a disclosed detail";var teamReply=Guid.NewGuid();
+        db.Messages.Add(new(){Id=teamReply,ConversationId=conversation,SenderAccountId=subject,Kind=MessageKind.StaffReply,Body=teamBody,SentAt=now.AddSeconds(2)});
+        db.CaseEvidence.Add(new(){Id=Guid.NewGuid(),CaseId=review,ReportId=report,Kind="conversation",MediaIds=[],CapturedAt=now,Snapshot=$"{{\"messages\":[{{\"id\":\"{teamReply}\"}}]}}"});
+        await db.SaveChangesAsync();
+        check("a reported team reply is offered for removal",(await service.SourcesAsync(actor,review,default)).Any(x=>x.MessageId==teamReply));
+        await service.RemoveAsync(actor,review,new ContentRemovalRequest(Guid.NewGuid(),report,"message",null,teamReply,ContentRemovalPolicy.Hash(teamBody),"Fictional team reply review"),now,CancellationToken.None);
+        check("a reported team reply is removed by staff (guard accepts StaffReply)",await db.Messages.AnyAsync(m=>m.Id==teamReply&&m.Body==""&&m.ModerationRemovedAt!=null));
+
         await db.Messages.Where(m=>m.Id==message).ExecuteDeleteAsync();
         check("removed source deletion cannot erase independent case evidence",(await service.EvidenceAsync(actor,review,messageCommand.CommandId,default)).Text=="Fictional reported message");
 
@@ -144,8 +153,8 @@ static class ContentRemovalPersistenceChecks
         hold.Status=LegalHoldStatus.Released;hold.ReleasedAt=DateTimeOffset.UtcNow.AddMonths(-13);hold.ReleasedBy=actor;hold.ReleaseReason="Fictional lawful release";hold.NoReviewRetentionConfirmedAt=hold.ReleasedAt;hold.NoReviewRetentionConfirmedBy=actor;await db.SaveChangesAsync();
         await retention.PurgeAsync(DateTimeOffset.UtcNow,default,onlyCase:review);
         check("actual retention erases expired encrypted content and its fingerprint atomically",await db.Set<ContentRemoval>().AsNoTracking().AllAsync(r=>r.CaseId!=review||r.SealedSnapshot==null&&r.SnapshotHash.Length==0&&r.EvidenceDisposedAt!=null));
-        // Five removals: about, the restricted detail (D473), mode about, the message and (PR 632 review) the location.
-        check("content disposal keeps minimal decision records on their later clock",await db.Set<ContentRemoval>().CountAsync(r=>r.CaseId==review)==5&&await db.ModerationCases.AnyAsync(c=>c.Id==review));
+        // Six removals: about, the restricted detail (D473), mode about, the message, (PR 632 review) the location and (PR 785 review) the team reply.
+        check("content disposal keeps minimal decision records on their later clock",await db.Set<ContentRemoval>().CountAsync(r=>r.CaseId==review)==6&&await db.ModerationCases.AnyAsync(c=>c.Id==review));
 
     }
     private sealed class Development:IHostEnvironment

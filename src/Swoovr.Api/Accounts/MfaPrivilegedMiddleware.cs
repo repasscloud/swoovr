@@ -23,7 +23,9 @@ public sealed class MfaPrivilegedMiddleware(RequestDelegate next)
         if(new[]{"/api/admin/identity/","/api/admin/holds/","/api/admin/law-enforcement/","/api/admin/disclosures/"}.Any(template.StartsWith))return true;
         if(template.EndsWith("/identity",StringComparison.Ordinal)||template.StartsWith("/api/admin/media/",StringComparison.Ordinal)&&(template.EndsWith("/view",StringComparison.Ordinal)||template.EndsWith("/case-view",StringComparison.Ordinal))
             ||template.Contains("/content",StringComparison.Ordinal)||template.Contains("/text-review",StringComparison.Ordinal)||template.Contains("/text-candidates",StringComparison.Ordinal)
-            ||template.Contains("/date-of-birth",StringComparison.Ordinal)||template.Contains("/dob-history",StringComparison.Ordinal))return true;
+            ||template.Contains("/date-of-birth",StringComparison.Ordinal)||template.Contains("/dob-history",StringComparison.Ordinal)
+            // D510: reading one handed-off bot question (member-written text) is privileged like other content reads.
+            ||template.StartsWith("/api/admin/bot-handoffs/",StringComparison.Ordinal))return true;
         // Every other administrative mutation is privileged too (including appeals and future endpoints).
         return write;
     }

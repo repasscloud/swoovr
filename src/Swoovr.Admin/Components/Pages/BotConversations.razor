@@ -1,0 +1,148 @@
+@page "/bot-conversations"
+@inject AdminClient Admin
+@* D510 (Issue 768): Admin → Bot conversations, for Support and Admin. The queue lists handed-off questions without their
+   text; opening one (?id=) reads its question, which the API logs as sensitive access. Claim, release, reply (shown in the
+   chat as "Swoovr team"), resolve and cancel each carry the revision this page loaded, so two staff never overwrite each
+   other. Everything is rendered as plain text. *@
+<PageTitle>Bot conversations — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Bot conversations</h1>
+    <p>@BotHandoffText.Explainer</p>
+</header>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+<nav class="ui-tabs" aria-label="Bot conversations">
+    @foreach (var (key, label) in Tabs)
+    {
+        <a href="/bot-conversations?status=@key" class="@(Tab == key ? "active" : null)" aria-current="@(Tab == key ? "page" : null)" data-handoff-tab="@key">@label</a>
+    }
+</nav>
+@if (loadError is not null)
+{
+    <p class="notice" data-handoffs="unavailable">@loadError</p>
+}
+else if (rows.Count == 0)
+{
+    <p class="ui-help" data-handoffs="0">Nothing here.</p>
+}
+else
+{
+    <div class="ui-table table-scroll" role="region" aria-label="Handed-off questions" tabindex="0">
+        <table data-handoffs="@rows.Count">
+            <thead><tr><th scope="col">Member</th><th scope="col">Bot</th><th scope="col">Mode</th><th scope="col">Status</th><th scope="col">Asked</th><th scope="col">Claimed by</th></tr></thead>
+            <tbody>
+                @foreach (var row in rows)
+                {
+                    <tr data-handoff="@row.Id" data-handoff-status="@row.Status">
+                        <td><a href="/bot-conversations?status=@Tab&id=@row.Id#handoff-heading">@(row.MemberName ?? "Member")</a></td>
+                        <td>@(row.BotName ?? "Bot")</td>
+                        <td>@(row.ModeId is { } mode ? BotText.Mode(mode) : "—")</td>
+                        <td>@BotHandoffText.Status(row.Status)@if (row.CancelReason is { } why) { <span class="ui-sub"> @BotHandoffText.Cancel(why)</span> }</td>
+                        <td><span class="ui-sub">@AccountLabels.When(row.CreatedAt)</span></td>
+                        <td>@(row.Mine ? "You" : row.AssigneeName ?? "—")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+@if (detail is { } d)
+{
+    var h = d.Handoff;
+    <section class="ui-card staff-form-card" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision">
+        <h2 id="handoff-heading">Question from @(h.MemberName ?? "a member") to @(h.BotName ?? "a bot")</h2>
+        <dl class="ad-dl">
+            @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
+            <div><dt>Status</dt><dd data-handoff-detail-status="@h.Status">@BotHandoffText.Status(h.Status)</dd><dd></dd></div>
+            <div><dt>Mode</dt><dd>@(h.ModeId is { } mode ? BotText.Mode(mode) : "—")</dd><dd></dd></div>
+            <div><dt>Asked</dt><dd>@AccountLabels.When(h.CreatedAt)</dd><dd></dd></div>
+            <div><dt>Claimed by</dt><dd>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</dd><dd></dd></div>
+            @if (h.RepliedAt is { } repliedAt) { <div><dt>Last reply</dt><dd>@AccountLabels.When(repliedAt)</dd><dd></dd></div> }
+        </dl>
+        @if (d.QuestionErased)
+        {
+            <p class="ui-help" data-handoff-question="erased">The question was erased under the retention schedule.</p>
+        }
+        else
+        {
+            <blockquote class="handoff-question" data-handoff-question>@d.Question</blockquote>
+        }
+        <p class="ui-help">@BotHandoffText.Safety <a href="/accounts/@h.MemberId">Open the member's account</a></p>
+        @if (h.Status is "pending" or "assigned")
+        {
+            <form method="post" @formname="handoff-action" @onsubmit="ActAsync" class="ui-form staff-form-actions">
+                <AntiforgeryToken />
+                <input type="hidden" name="revision" value="@h.Revision" />
+                @if (!h.Mine) { <button type="submit" name="op" value="claim" class="ui-button-primary" data-op="handoff-claim">@(h.AssigneeId is null ? "Claim" : "Take over")</button> }
+                else { <button type="submit" name="op" value="release" class="ui-button-ghost" data-op="handoff-release">Release</button> }
+                <button type="submit" name="op" value="resolve" class="ui-button-ghost" data-op="handoff-resolve">Resolve</button>
+                <button type="submit" name="op" value="cancel" class="ui-button-ghost" data-op="handoff-cancel">Cancel</button>
+            </form>
+            @if (h.Mine && h.ChatOpen)
+            {
+                <form method="post" @formname="handoff-reply" @onsubmit="ReplyAsync" class="ui-form" data-handoff-reply-form>
+                    <AntiforgeryToken />
+                    <input type="hidden" name="revision" value="@h.Revision" />
+                    <label class="ui-field"><span>Reply as Swoovr team</span><textarea name="reply" rows="4" maxlength="2000" required data-handoff-reply>@(replied ? "" : Field("reply"))</textarea></label>
+                    <p class="ui-help">The member sees this in the chat as “Swoovr team”, never as the bot, and gets the usual message notification. Your name isn't shown.</p>
+                    <label class="beta-check"><input type="checkbox" name="resolve" value="yes" />Resolve after sending</label>
+                    <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="handoff-reply">Send reply</button></div>
+                </form>
+            }
+            else if (!h.ChatOpen) { <p class="ui-help" data-handoff-chat="closed">The chat is closed, so no reply can be sent.</p> }
+        }
+    </section>
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "id")] public Guid? Id { get; set; }
+    private static readonly (string Key, string Label)[] Tabs = [("open", "Open"), ("resolved", "Resolved"), ("cancelled", "Cancelled")];
+    private string Tab => Status is "resolved" or "cancelled" ? Status : "open";
+    private string ReturnUrl => "/bot-conversations?status=" + Tab + (Id is { } id ? "&id=" + id : "");
+    private List<BotHandoffSummary> rows = [];
+    private BotHandoffDetail? detail;
+    private string? message, loadError, resultCode;
+    private bool reauth, replied;
+
+    // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var list = await Admin.BotHandoffsAsync(Tab);
+        if (!list.Ok) { loadError = AdminText.Refusal(list.Status, list.Code); return; }
+        rows = list.Value ?? [];
+        if (Id is { } id)
+        {
+            var one = await Admin.BotHandoffAsync(id);
+            if (one.Ok) detail = one.Value;
+            else (message, resultCode, reauth) = (BotHandoffText.Refusal(one.Status, one.Code), one.Code ?? one.Status.ToString(), AdminText.NeedsSignIn(one.Status, one.Code));
+        }
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+    private long Revision => long.TryParse(Field("revision"), out var r) ? r : -1;
+
+    private async Task ActAsync()
+    {
+        if (Id is not { } id || Field("op") is not ("claim" or "release" or "resolve" or "cancel") || Field("op") is not { } op) return;
+        var result = await Admin.BotHandoffActionAsync(id, op, Revision);
+        Done(result.Ok, result.Status, result.Code, op switch { "claim" => "Claimed. You can reply now.", "release" => "Released.", "resolve" => "Resolved.", _ => "Cancelled." });
+        await LoadAsync();
+    }
+
+    private async Task ReplyAsync()
+    {
+        if (Id is not { } id) return;
+        var result = await Admin.BotHandoffReplyAsync(id, Field("reply"), Revision, Field("resolve") == "yes");
+        replied = result.Ok;
+        Done(result.Ok, result.Status, result.Code, Field("resolve") == "yes" ? "Reply sent and resolved." : "Reply sent.");
+        await LoadAsync();
+    }
+
+    private void Done(bool ok, int status, string? code, string success)
+    {
+        (resultCode, reauth) = (ok ? "ok" : code ?? status.ToString(), AdminText.NeedsSignIn(status, code));
+        message = ok ? success : BotHandoffText.Refusal(status, code);
+    }
+}

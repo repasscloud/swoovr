@@ -69,3 +69,30 @@ public static class BotText
         _ => AdminText.Refusal(status, code),
     };
 }
+
+/// <summary>D510 (#768): wording for Admin → Bot conversations.</summary>
+public static class BotHandoffText
+{
+    public const string Explainer = "Questions members chose to pass on when an official bot couldn't answer. You see only the question, the member's display name and which bot, never the rest of the chat. Replies appear in the chat as “Swoovr team”. No reply time is promised.";
+    public const string Safety = "If a question is about someone's safety, reply with how to use Report or Safety in the app, or open the member's account to start a case. Nothing here is forwarded automatically.";
+
+    public static string Status(string status) => status switch
+    {
+        "pending" => "Waiting", "assigned" => "Claimed", "resolved" => "Resolved", "cancelled" => "Cancelled", _ => status,
+    };
+
+    public static string Cancel(string? reason) => reason switch
+    {
+        "member" => "The member cancelled it", "staff" => "Cancelled by staff", "closed" => "The chat closed", "deleted" => "The account was deleted", _ => "",
+    };
+
+    public static string Refusal(int status, string? code) => code switch
+    {
+        "bot-handoff-changed" => "Someone else changed this. It has been reloaded; try again.",
+        "bot-handoff-closed" => "This conversation is already resolved or cancelled.",
+        "bot-handoff-not-assignee" => "Someone else is looking at this. Claim it first (Admins can take it over).",
+        "bot-handoff-chat-closed" => "The chat is closed, so a reply can't be sent. Resolve or cancel it.",
+        "invalid-message" => "Write 1 to 2,000 characters.",
+        _ => AdminText.Refusal(status, code),
+    };
+}

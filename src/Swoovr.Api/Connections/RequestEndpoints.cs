@@ -122,7 +122,8 @@ public static class RequestEndpoints
             // the bot was just suspended) the request stays pending and the next API start answers it.
             if (target!.Profile.Bot)
             {
-                if (await BotAnswers.AcceptAsync(db, created.Id, now, cancellationToken) is { } accepted)
+                var handoff = Swoovr.Api.Bots.StructuredFlowProvider.HandoffEnabled(accounts.Services.GetRequiredService<IConfiguration>()) && Swoovr.Api.Bots.StructuredFlowProvider.HandoffConnected;
+                if (await BotAnswers.AcceptAsync(db, created.Id, now, cancellationToken, handoff) is { } accepted)
                 {
                     await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
                     await BotAnswers.DeliverAsync(accounts.Services, accepted, now, cancellationToken);

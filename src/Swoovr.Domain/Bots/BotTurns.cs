@@ -47,6 +47,10 @@ public sealed class BotConversationState
     public string? ModeId { get; set; }
     public Guid? FlowVersionId { get; set; }
     public string? NodeId { get; set; }
+    /// <summary>D510: the member's last message the bot couldn't answer; the question a handoff would share.</summary>
+    public Guid? PendingQuestionMessageId { get; set; }
+    /// <summary>D510: the chat's open handoff, if any.</summary>
+    public Guid? HandoffId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public long Revision { get; set; }
@@ -117,15 +121,18 @@ public sealed record BotTurnInput(BotInputKind Kind, string? Text, string? Optio
 /// account token, a credential or the chat's history. <see cref="TurnId"/> is the correlation and idempotency key.
 /// </summary>
 /// <param name="OpenCard">D507: the options of the chat's newest open card, if any, so typed text can pick one.</param>
+/// <param name="HandoffPending">D510: the member's question is with the Swoovr team.</param>
 public sealed record BotTurnContext(Guid TurnId, Guid BotAccountId, Guid ConversationId, string? ModeId, Guid? FlowVersionId, string? NodeId, BotTurnInput Input,
-    IReadOnlyList<BotCardOption>? OpenCard = null);
+    IReadOnlyList<BotCardOption>? OpenCard = null, bool HandoffPending = false);
 
 /// <summary>One thing the bot sends: text, or a card of choices (<see cref="BotCardOutput"/>, D507).</summary>
 public abstract record BotOutput;
 public sealed record BotTextOutput(string Text) : BotOutput;
 
 /// <summary>A provider's answer: what to send, where the conversation now stands, and the outcome (<see cref="BotOutcomes"/>).</summary>
-public sealed record BotTurnResult(IReadOnlyList<BotOutput> Outputs, string Outcome, Guid? FlowVersionId = null, string? NodeId = null);
+/// <param name="HandoffCancelled">D510: the member cancelled their waiting question; the responder closes it.</param>
+public sealed record BotTurnResult(IReadOnlyList<BotOutput> Outputs, string Outcome, Guid? FlowVersionId = null, string? NodeId = null, bool HandoffCancelled = false,
+    bool Unanswered = false);
 
 /// <summary>
 /// D506: the one contract every way of answering sits behind. Phase one has only "structured" (authored, deterministic text;

@@ -1,0 +1,269 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Connections;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+using static Swoovr.Api.Accounts.AccountEndpoints;
+using static Swoovr.Api.Accounts.AdminEndpoints;
+
+namespace Swoovr.Api.Bots;
+
+/// <summary>
+/// D510 (#768): Admin → Bot conversations, for Support and Admin (Trust &amp; Safety counts as Support; CONFIRMED, owner
+/// 1 December 2026).
+///
+/// Access:
+/// - Staff see a handed-off question only, never the chat.
+/// - The list carries no question text. Reading one handoff is logged as sensitive access (<see cref="StaffAccessPolicy.Classify"/>).
+/// - Staff with a conflict of interest never see a handoff about that member or bot.
+/// - Changes need a recent sign-in and the revision the caller saw (409 on a race).
+/// - Audits hold ids and machine values only.
+///
+/// Actions:
+/// - Claim: an unassigned item, or any item for an Admin.
+/// - Release: the assignee or an Admin.
+/// - Reply: the assignee or an Admin, and only while the chat is open. It writes a "staffReply" message in the bot chat,
+///   shown as "Swoovr team" (never as the bot), delivered and notified like any message, and can resolve the item at once.
+/// - Resolve or cancel: closes the item.
+///
+/// A handoff whose chat closed (block, disconnect, deletion) is cancelled when the queue is read. No reply time is promised.
+/// </summary>
+public static class BotHandoffEndpoints
+{
+    public const int ListLimit = 200;
+
+    public static void Map(WebApplication app)
+    {
+        var admin = app.MapGroup("/api/admin").RequireAuthorization();
+        admin.MapGet("/bot-handoffs", ListAsync);
+        admin.MapGet("/bot-handoffs/{id:guid}", ReadAsync);
+        admin.MapPost("/bot-handoffs/{id:guid}/claim", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, false, (h, staff, admin, now) =>
+            {
+                if (h.AssigneeId is not null && h.AssigneeId != staff && !admin) return Problem(StatusCodes.Status409Conflict, BotHandoffCodes.NotAssignee, "Someone else is already looking at this.");
+                (h.Status, h.AssigneeId, h.ClaimedAt) = (BotHandoffStatus.Assigned, staff, now);
+                return null;
+            }, "bot.handoff-claimed"));
+        admin.MapPost("/bot-handoffs/{id:guid}/release", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, true, (h, _, _, _) =>
+            {
+                (h.Status, h.AssigneeId, h.ClaimedAt) = (BotHandoffStatus.Pending, null, null);
+                return null;
+            }, "bot.handoff-released"));
+        admin.MapPost("/bot-handoffs/{id:guid}/resolve", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, true, (h, _, _, now) =>
+            {
+                (h.Status, h.ClosedAt) = (BotHandoffStatus.Resolved, now);
+                return null;
+            }, "bot.handoff-resolved"));
+        admin.MapPost("/bot-handoffs/{id:guid}/cancel", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, false, (h, _, _, now) =>
+            {
+                (h.Status, h.ClosedAt, h.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelStaff);
+                return null;
+            }, "bot.handoff-cancelled"));
+        admin.MapPost("/bot-handoffs/{id:guid}/reply", ReplyAsync);
+    }
+
+    private static async Task<IResult> ListAsync(string? status, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, token);
+        if (denied is not null) return denied;
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        await CancelClosedAsync(db, clock.GetUtcNow(), token);
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, me);
+        var rows = db.BotHandoffs.AsNoTracking().Where(h => !excluded.Contains(h.MemberAccountId) && !excluded.Contains(h.BotAccountId));
+        rows = status switch
+        {
+            "resolved" => rows.Where(h => h.Status == BotHandoffStatus.Resolved),
+            "cancelled" => rows.Where(h => h.Status == BotHandoffStatus.Cancelled),
+            "all" => rows,
+            _ => rows.Where(h => h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned),
+        };
+        var page = await (status is "resolved" or "cancelled" or "all" ? rows.OrderByDescending(h => h.CreatedAt) : rows.OrderBy(h => h.CreatedAt)).Take(ListLimit).ToListAsync(token);
+        return Results.Ok(await SummariesAsync(db, page, me, token));
+    }
+
+    private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        // PR 787 review (P1): reading a question needs the same recent sign-in as changing it (D510).
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
+        if (denied is not null) return denied;
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        await CancelClosedAsync(db, clock.GetUtcNow(), token);
+        var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
+        if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
+        var summary = (await SummariesAsync(db, [handoff], me, token))[0];
+        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null));
+    }
+
+    private static async Task<IResult> ChangeAsync(Guid id, long expected, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token,
+        bool needsAssignee, Func<BotHandoff, Guid, bool, DateTimeOffset, IResult?> change, string action)
+    {
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
+        if (denied is not null) return denied;
+        var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+        var isAdmin = current.Allows(AccountRole.Admin);
+        await CancelClosedAsync(db, now, token);
+        var conversationId = await db.BotHandoffs.AsNoTracking().Where(h => h.Id == id).Select(h => (Guid?)h.ConversationId).SingleOrDefaultAsync(token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        // PR 785 review: the conversation row first, as ReplyAsync and the bot responder take it, so a staff change and a member's
+        // cancellation (answered under that lock) are serialized and neither overwrites the other.
+        if (conversationId is { } chat) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {chat} FOR UPDATE", token);
+        var handoff = await LockAsync(db, id, me, token);
+        if (Refused(BotHandoffPolicy.CanAct(handoff, expected, me, isAdmin, needsAssignee)) is { } refused) return refused;
+        if (change(handoff!, me, isAdmin, now) is { } problem) return problem;
+        var closedCard = !BotHandoffPolicy.Open(handoff!.Status) ? await ClearStateAsync(db, handoff, now, token) : null;
+        handoff.Revision++;
+        Audit.Record(db, now, me, "account", action, "bot-handoff", handoff.Id.ToString(), handoff.CancelReason);
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        await PushClosedCardAsync(accounts.Services, db, handoff.MemberAccountId, closedCard, now, token);
+        return Results.Ok((await SummariesAsync(db, [handoff], me, token))[0]);
+    }
+
+    private static async Task<IResult> ReplyAsync(Guid id, BotHandoffReply request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
+        if (denied is not null) return denied;
+        if (MessagingPolicy.CleanText(request.Text) is not { } text) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMessage, "Write 1 to 2,000 characters.");
+        var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+        var isAdmin = current.Allows(AccountRole.Admin);
+        await CancelClosedAsync(db, now, token);
+        var peek = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
+        if (peek is null) return NotFound();
+        // The same order as a member's send: the member's lifecycle, the preservation barrier, then the conversation row.
+        await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, peek.MemberAccountId, token);
+        await using var barrier = await Retention.PreservationLease.SharedAsync(db, token);
+        await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {peek.ConversationId} FOR UPDATE", token);
+        var handoff = await LockAsync(db, id, me, token);
+        if (Refused(BotHandoffPolicy.CanAct(handoff, request.ExpectedRevision, me, isAdmin, needsAssignee: true)) is { } refused) return refused;
+        var conversation = await MessagingEndpoints.OpenAsync(db, handoff!.ConversationId, handoff.BotAccountId, token);
+        // PR 785 review: the same standing rules as the bot's own replies (BotResponder): both accounts active, neither suspended,
+        // terminated or restricted from messages.
+        if (conversation is null || !await MessagingEndpoints.ParticipatesAsync(db, handoff.MemberAccountId, now, token)
+            || !await MessagingEndpoints.ParticipatesAsync(db, handoff.BotAccountId, now, token))
+            return Problem(StatusCodes.Status409Conflict, BotHandoffCodes.ChatClosed, "The chat is closed, so a reply can't be sent.");
+        var latest = await db.Messages.Where(m => m.ConversationId == conversation.Id).MaxAsync(m => (DateTimeOffset?)m.SentAt, token) ?? now;
+        // Sent in the bot chat, from the bot's side of it, but always shown as "Swoovr team"; who wrote it is in the audit only.
+        var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation.Id, SenderAccountId = handoff.BotAccountId, Kind = MessageKind.StaffReply, Body = text,
+            SentAt = BotTurnPolicy.SentAt(now, latest, 0) };
+        db.Messages.Add(message);
+        conversation.LastMessageAt = message.SentAt;
+        handoff.RepliedAt = now;
+        Guid? closedCard = null;
+        if (request.Resolve)
+        {
+            (handoff.Status, handoff.ClosedAt) = (BotHandoffStatus.Resolved, now);
+            closedCard = await ClearStateAsync(db, handoff, now, token);
+        }
+        handoff.Revision++;
+        Audit.Record(db, now, me, "account", "bot.handoff-replied", "bot-handoff", handoff.Id.ToString(), request.Resolve ? "resolved" : null);
+        if (request.Resolve) Audit.Record(db, now, me, "account", "bot.handoff-resolved", "bot-handoff", handoff.Id.ToString());
+        await db.SaveChangesAsync(token);
+        await transaction.CommitAsync(token);
+        await barrier.DisposeAsync();
+        await lifecycle.DisposeAsync();
+        await BetaMessageAudience.SendAsync(accounts.Services, handoff.MemberAccountId, MessagingEndpoints.View(message, handoff.MemberAccountId, now), token);
+        await PushClosedCardAsync(accounts.Services, db, handoff.MemberAccountId, closedCard, now, token);
+        // PR 787 review: no actor, so the notification and push say "Swoovr team", never the bot's name.
+        await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(handoff.MemberAccountId, NotificationKind.Message, null, null,
+            conversation.Id, now, token, text);
+        return Results.Ok((await SummariesAsync(db, [handoff], me, token))[0]);
+    }
+
+    /// <summary>Support or Admin, with a recent sign-in (to read a question or change anything).</summary>
+    private static async Task<(CurrentAccount? Current, IResult? Denied)> GateAsync(ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, token);
+        if (denied is not null) return (null, denied);
+        if (!current!.RecentlyAuthenticated(clock.GetUtcNow())) return (null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.StaleSession, "Sign in again to do this."));
+        return (current, null);
+    }
+
+    /// <summary>The handoff row, locked, unless a conflict of interest keeps this staff member away.</summary>
+    private static async Task<BotHandoff?> LockAsync(SwoovrDbContext db, Guid id, Guid staff, CancellationToken token)
+    {
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM bot_handoffs WHERE id = {id} FOR UPDATE", token);
+        var handoff = await db.BotHandoffs.SingleOrDefaultAsync(h => h.Id == id, token);
+        if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, staff, [handoff.MemberAccountId, handoff.BotAccountId], token)) return null;
+        return handoff;
+    }
+
+    private static IResult? Refused(BotHandoffRefusal refusal) => refusal switch
+    {
+        BotHandoffRefusal.None => null,
+        BotHandoffRefusal.NotFound => NotFound(),
+        BotHandoffRefusal.Closed => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.Closed, "This conversation is already resolved or cancelled."),
+        BotHandoffRefusal.NotAssignee => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.NotAssignee, "Claim it first; someone else is looking at it."),
+        _ => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.Changed, "Someone else changed this. Reload and try again."),
+    };
+
+    private static IResult NotFound() => Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That conversation isn't available.");
+
+    /// <summary>
+    /// The chat no longer points at a closed handoff, so the bot stops showing the waiting card. PR 785 review: the waiting card
+    /// still open in the chat is closed too (superseded), so "Cancel my request" is no longer offered or accepted for a question
+    /// staff already resolved or cancelled. Returns that card's message id, for <see cref="PushClosedCardAsync"/> after the commit.
+    /// </summary>
+    private static async Task<Guid?> ClearStateAsync(SwoovrDbContext db, BotHandoff handoff, DateTimeOffset now, CancellationToken token)
+    {
+        var state = await db.BotConversationStates.SingleOrDefaultAsync(s => s.ConversationId == handoff.ConversationId && s.HandoffId == handoff.Id, token);
+        if (state is not null) state.HandoffId = null;
+        var waiting = await db.BotCards.Where(c => c.ConversationId == handoff.ConversationId && c.NodeId == BotCopy.PendingNodeId && c.SupersededAt == null && c.ChosenAt == null)
+            .ToListAsync(token);
+        foreach (var card in waiting) card.SupersededAt = now;
+        return waiting.OrderByDescending(c => c.CreatedAt).FirstOrDefault()?.MessageId;
+    }
+
+    /// <summary>After the commit: the member's open sessions show the closed waiting card in place (same message id).</summary>
+    private static async Task PushClosedCardAsync(IServiceProvider services, SwoovrDbContext db, Guid member, Guid? cardMessage, DateTimeOffset now, CancellationToken token)
+    {
+        if (cardMessage is not { } id) return;
+        // PR 787 review: never push back a card the member hid, or one from before they hid the chat (BotResponder.VisibleAsync).
+        var conversation = await db.Messages.AsNoTracking().Where(m => m.Id == id).Select(m => (Guid?)m.ConversationId).SingleOrDefaultAsync(token);
+        if (conversation is null) return;
+        var message = (await BotResponder.VisibleAsync(db, member, conversation.Value, [id], token)).GetValueOrDefault(id);
+        var card = await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == id, token);
+        if (message is not null && card is not null) await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(message, member, now, card: card), token);
+    }
+
+    /// <summary>
+    /// D510: an open handoff whose chat closed (a block, a disconnect, a deleted account) can't be answered; it is cancelled
+    /// ("closed"). Run whenever the queue is read or changed, so staff never work on one.
+    /// </summary>
+    public static async Task<int> CancelClosedAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken token)
+    {
+        var stale = await db.BotHandoffs.Where(h => (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned)
+                && (db.Conversations.Any(c => c.Id == h.ConversationId && c.ClosedAt != null)
+                    || db.Blocks.Any(b => b.BlockerAccountId == h.MemberAccountId && b.BlockedAccountId == h.BotAccountId || b.BlockerAccountId == h.BotAccountId && b.BlockedAccountId == h.MemberAccountId)
+                    || !db.Accounts.Any(a => a.Id == h.MemberAccountId && a.Status == AccountStatus.Active)))
+            .ToListAsync(token);
+        foreach (var handoff in stale)
+        {
+            (handoff.Status, handoff.ClosedAt, handoff.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelClosed);
+            handoff.Revision++;
+            await ClearStateAsync(db, handoff, now, token); // the chat is closed or blocked: nothing to push
+            Audit.Record(db, now, null, "system", "bot.handoff-cancelled", "bot-handoff", handoff.Id.ToString(), BotHandoffPolicy.CancelClosed);
+        }
+        if (stale.Count > 0) await db.SaveChangesAsync(token);
+        return stale.Count;
+    }
+
+    private static async Task<List<BotHandoffSummary>> SummariesAsync(SwoovrDbContext db, IReadOnlyList<BotHandoff> page, Guid me, CancellationToken token)
+    {
+        var people = page.SelectMany(h => new[] { h.BotAccountId, h.MemberAccountId }).Distinct().ToList();
+        var names = await db.MemberProfiles.AsNoTracking().Where(p => people.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName, token);
+        var staffIds = page.Where(h => h.AssigneeId is not null).Select(h => h.AssigneeId!.Value).Distinct().ToList();
+        var staff = await db.Accounts.AsNoTracking().Where(a => staffIds.Contains(a.Id))
+            .ToDictionaryAsync(a => a.Id, a => a.RegisteredFirstName is { Length: > 0 } first ? first + (a.RegisteredLastName is { Length: > 0 } last ? " " + last[..1] + "." : "") : "Staff", token);
+        var conversations = page.Select(h => h.ConversationId).Distinct().ToList();
+        var open = await db.Conversations.AsNoTracking().Where(c => conversations.Contains(c.Id) && c.ClosedAt == null).Select(c => c.Id).ToListAsync(token);
+        return page.Select(h => new BotHandoffSummary(h.Id, Wire(h.Status), h.ModeId, h.BotAccountId, names.GetValueOrDefault(h.BotAccountId), h.MemberAccountId,
+            names.GetValueOrDefault(h.MemberAccountId), h.Reason, h.CreatedAt, h.ClaimedAt, h.RepliedAt, h.ClosedAt, h.CancelReason, h.AssigneeId,
+            h.AssigneeId is { } a ? staff.GetValueOrDefault(a) : null, h.AssigneeId == me, open.Contains(h.ConversationId), h.Revision)).ToList();
+    }
+}

@@ -60,6 +60,7 @@ public static class ProviderSetup
             services.AddScoped<Analytics.BetaJourneyRecorder>();
             services.AddScoped<Analytics.BetaScorecardQuery>();
             services.AddScoped<Analytics.BetaJourneyRetention>();
+            services.AddScoped<Bots.BotHandoffRetention>();
             services.AddScoped<BetaInvitationDelivery>();
             services.AddScoped<AppearanceStore>();
             services.AddScoped<BetaEnrolmentRetention>();

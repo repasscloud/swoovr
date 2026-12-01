@@ -174,6 +174,16 @@ public sealed partial class AdminClient(HttpClient transport)
     // D494 (issue 735): set or clear (blank) a bot's welcome message.
     public Task<ApiResult<BotWelcomeView>> SetBotWelcomeAsync(Guid id, string? welcome, CancellationToken cancellationToken = default) =>
         SendAsync<BotWelcomeView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-welcome", new BotWelcomeRequest(welcome), cancellationToken);
+    // D510 (#768): Admin → Bot conversations (Support and Admin). The list never carries a question; one handoff is read at a time.
+    public Task<ApiResult<List<BotHandoffSummary>>> BotHandoffsAsync(string? status = null, CancellationToken cancellationToken = default) =>
+        SendAsync<List<BotHandoffSummary>>(HttpMethod.Get, "api/admin/bot-handoffs" + (status is null ? "" : "?status=" + Uri.EscapeDataString(status)), null, cancellationToken);
+    public Task<ApiResult<BotHandoffDetail>> BotHandoffAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffDetail>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}", null, cancellationToken);
+    /// <summary>claim, release, resolve or cancel, at the revision the caller saw.</summary>
+    public Task<ApiResult<BotHandoffSummary>> BotHandoffActionAsync(Guid id, string action, long expectedRevision, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/{action}", new BotHandoffAction(expectedRevision), cancellationToken);
+    public Task<ApiResult<BotHandoffSummary>> BotHandoffReplyAsync(Guid id, string text, long expectedRevision, bool resolve, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/reply", new BotHandoffReply(text, expectedRevision, resolve), cancellationToken);
     // Issue 763 (D505): a bot's profile details and its one photo (Admin → Bots → Profile).
     public Task<ApiResult<BotProfileDetailsView>> BotProfileAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotProfileDetailsView>(HttpMethod.Get, $"api/admin/bots/{id}/profile", null, cancellationToken);

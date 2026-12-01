@@ -92,6 +92,11 @@ public static class DataExportBuilder
             : new { direction = "received", with = Name(s.OwnerAccountId, s.ModeId), album = s.AlbumName, mode = s.ModeId, sharedAt = s.CreatedAt, stoppedAt = s.StoppedAt,
                 photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)null }).ToList();
 
+        // D510 (#768): questions you passed from a bot chat to the Swoovr team, and what became of them (never who answered).
+        var botQuestions = await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt)
+            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt })
+            .ToListAsync(cancellationToken);
+
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);
         var notices = await db.MemberNotices.Where(n => n.AccountId == id).OrderBy(n => n.CreatedAt).Select(n => new { n.Kind, n.CreatedAt, n.ReadAt }).ToListAsync(cancellationToken);
@@ -142,7 +147,7 @@ public static class DataExportBuilder
             // D473: consent to identity and background details (part 2: and to intimate details), and its withdrawal (no values).
             restrictedDetailConsents = await db.RestrictedDetailConsents.Where(c => c.AccountId == id).OrderBy(c => c.GrantedAt)
                 .Select(c => new { c.Category, c.GrantedAt, c.NoticeVersion, c.WithdrawnAt, c.WithdrawnReason }).ToListAsync(cancellationToken),
-            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
+            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.
             nearMe=(await db.MemberLocations.Where(l=>l.AccountId==id).Select(l=>(DateTimeOffset?)l.ObservedAt).SingleOrDefaultAsync(cancellationToken)) is {} storedAt?new{positionStoredAt=storedAt,usedUntil=storedAt+NearMePolicy.FreshFor,note="A rounded, encrypted position; it is never included here."}:null,

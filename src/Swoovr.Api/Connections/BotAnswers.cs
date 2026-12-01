@@ -26,7 +26,7 @@ public static class BotAnswers
     /// request from pending wins, so the welcome is posted once. Returns null when nothing changed (not pending, not to a bot,
     /// or someone is unavailable: the request then stays pending as it would for a person).
     /// </summary>
-    public static async Task<Accepted?> AcceptAsync(SwoovrDbContext db, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<Accepted?> AcceptAsync(SwoovrDbContext db, Guid requestId, DateTimeOffset now, CancellationToken cancellationToken, bool handoffAvailable = false)
     {
         var request = await db.ConnectionRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, cancellationToken);
         if (request is not { Status: ConnectionRequestStatus.Pending }) return null;
@@ -65,7 +65,8 @@ public static class BotAnswers
                 // welcome still sends nothing (D494), so no menu either; that chat gets the menu on the member's first message.
                 if (await Swoovr.Api.Bots.BotFlowStore.CurrentAsync(db, bot.AccountId, request.ModeId, cancellationToken) is { } flow)
                 {
-                    var step = BotFlowEngine.Menu(flow, request.ModeId);
+                    // PR 786 review: the welcome's menu offers a person only where the structured provider would (D510).
+                    var step = BotFlowEngine.Menu(flow, request.ModeId, handoffAvailable);
                     var result = new BotTurnResult(step.Outputs, step.Outcome, step.VersionId, step.NodeId);
                     menu = Swoovr.Api.Bots.BotOutputs.Write(db, conversation.Id, bot.AccountId, result, now, now, []).LastOrDefault();
                     db.BotConversationStates.Add(new BotConversationState { ConversationId = conversation.Id, BotAccountId = bot.AccountId, ModeId = request.ModeId,
@@ -125,7 +126,9 @@ public static class BotAnswers
         var count = 0;
         foreach (var id in pending)
         {
-            if (await AcceptAsync(db, id, now, cancellationToken) is not { } accepted) continue;
+            var handoff = services?.GetService<IConfiguration>() is { } configuration && Swoovr.Api.Bots.StructuredFlowProvider.HandoffEnabled(configuration)
+                && Swoovr.Api.Bots.StructuredFlowProvider.HandoffConnected;
+            if (await AcceptAsync(db, id, now, cancellationToken, handoff) is not { } accepted) continue;
             count++;
             if (services is not null) await DeliverAsync(services, accepted, now, cancellationToken);
         }

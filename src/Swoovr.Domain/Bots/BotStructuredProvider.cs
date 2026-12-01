@@ -24,6 +24,14 @@ public static class BotCopy
     public const string MenuLead = "Here's what I can help with.";
     public const string Goodbye = "Thanks for chatting. Send me a message any time and I'll show you the menu again.";
     public const string HandoffUnavailable = "Passing questions to the Swoovr team isn't available here yet. You can contact Support any time from Me → Support.";
+    public const string HandoffCreated = "Thanks. I've passed your question to the Swoovr team. Someone will reply in this chat when they can.";
+    public const string HandoffPendingPrompt = "Your question is with the Swoovr team. You can keep using the menu while you wait, or cancel the request.";
+    public const string HandoffNeedsQuestion = "Type your question first, then choose Ask the Swoovr team, and I'll pass that question on.";
+    public const string HandoffCancelled = "Your request is cancelled. Nothing more will be shared with the team.";
+    /// <summary>D510: the card shown while a question is with the team (menu, or cancel the request).</summary>
+    public const string PendingNodeId = "handoff-pending";
+    public static BotCardOutput PendingCard() => new(HandoffPendingPrompt,
+        [new("menu", "Main menu", BotCardAction.Menu), new("cancel-request", "Cancel my request", BotCardAction.HandoffCancel)]);
     public const string HandoffDeclined = "No problem, nothing has been shared. Here's the menu again.";
 
     /// <summary>The mode's holding reply when no conversation flow is published yet.</summary>

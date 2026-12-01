@@ -14,8 +14,8 @@ public enum BotCardAction { Goto, Link, Back, Menu, HandoffOffer, HandoffAccept,
 /// (a step id for Goto, a link key for Link, nothing otherwise).</summary>
 public sealed record BotCardOption(string Id, string Label, BotCardAction Action, string? Target = null);
 
-/// <summary>A card the bot sends: a prompt and its options.</summary>
-public sealed record BotCardOutput(string Prompt, IReadOnlyList<BotCardOption> Options) : BotOutput;
+/// <summary>A card the bot sends: a prompt and its options. NodeId names a card that isn't a flow step (D510's waiting card).</summary>
+public sealed record BotCardOutput(string Prompt, IReadOnlyList<BotCardOption> Options, string? NodeId = null) : BotOutput;
 
 /// <summary>
 /// D507: an official bot's card in a chat, one per BotCard message (cascade). Only the newest card in a conversation can be

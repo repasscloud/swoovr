@@ -6,7 +6,7 @@ public sealed record BotFlowRef(Guid VersionId, BotFlowGraph Graph);
 /// <summary>What one turn did: the bot's outputs, where the chat now stands, the outcome (<see cref="BotOutcomes"/>) and the topic
 /// reached (a step's Topic, for insights, D511).</summary>
 public sealed record BotFlowStep(IReadOnlyList<BotOutput> Outputs, Guid VersionId, string? NodeId, string Outcome, string? Topic, bool HandoffRequested = false,
-    bool HandoffCancelled = false);
+    bool HandoffCancelled = false, bool Unanswered = false);
 
 /// <summary>
 /// D508 (#766): runs one turn of a structured conversation. Pure and deterministic: the same flow, step and input always give the
@@ -53,7 +53,9 @@ public static class BotFlowEngine
             if (node is null) outputs.Add(new BotTextOutput(BotCopy.MenuLead));
             return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
         }
-        return Render(within, within.Graph.Fallback, outputs, env, BotOutcomes.Fallback);
+        // PR 787 review: the text matched nothing, whatever the fallback step is (an escalation fallback offers consent straight away),
+        // so the handoff steps can remember it as the question to pass on.
+        return Render(within, within.Graph.Fallback, outputs, env, BotOutcomes.Fallback) with { Unanswered = true };
     }
 
     /// <summary>
@@ -98,7 +100,8 @@ public static class BotFlowEngine
                 outputs.Add(new BotTextOutput(BotCopy.HandoffDeclined));
                 return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
             case BotCardAction.HandoffCancel:
-                return new BotFlowStep(outputs, latest.VersionId, latest.Graph.Entry, BotOutcomes.Answered, null, HandoffCancelled: true);
+                outputs.Add(new BotTextOutput(BotCopy.HandoffCancelled));
+                return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered) with { HandoffCancelled = true };
             default: return Render(latest, latest.Graph.Entry, outputs, env, BotOutcomes.Answered);
         }
     }
@@ -166,7 +169,11 @@ public static class BotFlowEngine
         var said = " " + BotCardPolicy.Normalise(text) + " ";
         // "back" or "go back" always means the step's back option.
         if (said is " back " or " go back " && options.FirstOrDefault(o => o.Action == BotCardAction.Back) is { } back) return back;
-        var matches = options.Where(o => o.Action != BotCardAction.Link && (o.Aliases ?? []).Any(a => said.Contains(" " + BotCardPolicy.Normalise(a) + " ", StringComparison.Ordinal))).ToList();
+        // PR 787 review (P1): consent to share a question needs an explicit answer (the button, its number or label, or an alias
+        // on its own), never a word inside a longer message such as "what happens if I say yes?".
+        var matches = options.Where(o => o.Action != BotCardAction.Link && (o.Aliases ?? []).Any(a => o.Action == BotCardAction.HandoffAccept
+            ? said.Trim() == BotCardPolicy.Normalise(a)
+            : said.Contains(" " + BotCardPolicy.Normalise(a) + " ", StringComparison.Ordinal))).ToList();
         return matches.Count == 1 ? matches[0] : null;
     }
 

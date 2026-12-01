@@ -203,6 +203,8 @@ public static class StaffAccessPolicy
             "accounts" when parts.Length > 4 && parts[4] == "restricted-details" => ("restricted-details", Id(3), false),
             "accounts" when parts.Length > 4 && parts[4] is "profile-preview" or "profile-photos" or "action-history" or "assurance" or "dob-correction" => ("account-inspection", Id(3), false),
             "media" => ("media", Id(3), false),
+            // D510 (#768): a handed-off bot question (member-written text, shared with consent).
+            "bot-handoffs" => ("bot-handoff", Id(3), false),
             _ => null,
         };
         if (kind is not var (resource, id, export)) return null;

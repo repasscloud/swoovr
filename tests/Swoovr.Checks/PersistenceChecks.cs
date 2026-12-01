@@ -141,6 +141,7 @@ static class PersistenceChecks
             await BotTurnPersistenceChecks.Run(options, Check);
             await BotCardPersistenceChecks.Run(options, Check);
             await BotFlowPersistenceChecks.Run(options, Check);
+            await BotHandoffPersistenceChecks.Run(options, Check);
             await BotFlowEditorPersistenceChecks.Run(options, Check);
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);

@@ -1,0 +1,30 @@
+using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Evidence;
+using Swoovr.Api.Retention;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Persistence;
+
+namespace Swoovr.Api.Bots;
+
+/// <summary>
+/// D510/D511 (Q214 A until answered): a handed-off question's text is erased 90 days after the handoff is resolved or
+/// cancelled. The row stays with ids and times only, for counts. A member or bot under a legal hold, or named by evidence, keeps
+/// the text until the hold ends. Fails closed (returns false) when hold status can't be read.
+/// </summary>
+public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation evidence)
+{
+    public async Task<bool> EraseAsync(DateTimeOffset now, CancellationToken token)
+    {
+        var cutoff = now - BotHandoffPolicy.QuestionRetention;
+        await using var lease = await PreservationLease.ExclusiveAsync(db, token);
+        var due = db.BotHandoffs.Where(h => h.Question != null && (h.Status == BotHandoffStatus.Resolved || h.Status == BotHandoffStatus.Cancelled) && h.ClosedAt < cutoff);
+        if (!await due.AnyAsync(token)) return true;
+        var held = await evidence.TryHeldAccountsAsync(token);
+        if (held is null) return false;
+        if (await db.LegalHolds.AnyAsync(h => h.RelatedAccountIds == null || h.RetentionCaseIds == null, token)) return false;
+        foreach (var related in await db.LegalHolds.Where(h => h.Status != LegalHoldStatus.Released).Select(h => h.RelatedAccountIds!).ToListAsync(token)) held.UnionWith(related);
+        await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId))
+            .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
+        return true;
+    }
+}

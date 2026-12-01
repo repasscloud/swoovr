@@ -173,6 +173,7 @@ Swoovr.Api.Connections.MessagingEndpoints.MapLocations(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumShares(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumRequests(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapBotCards(app);
+Swoovr.Api.Bots.BotHandoffEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfileAttributeEndpoints.Map(app);
 Swoovr.Api.Profiles.RestrictedDetailEndpoints.Map(app);
 Swoovr.Api.Profiles.IntimateDetailEndpoints.Map(app);

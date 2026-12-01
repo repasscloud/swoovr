@@ -80,6 +80,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotFlow> BotFlows => Set<BotFlow>();
     public DbSet<BotFlowVersion> BotFlowVersions => Set<BotFlowVersion>();
     public DbSet<BotFlowAssignment> BotFlowAssignments => Set<BotFlowAssignment>();
+    public DbSet<BotHandoff> BotHandoffs => Set<BotHandoff>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
@@ -1030,6 +1031,23 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             turn.Property(t => t.Outcome).HasMaxLength(32);
             turn.Property(t => t.FailureCode).HasMaxLength(64);
             turn.Property(t => t.OptionId).HasMaxLength(BotCardPolicy.IdMax);
+        });
+        // D510 (#768): a question handed to the Swoovr team with the member's consent; one open per chat.
+        model.Entity<BotHandoff>(handoff =>
+        {
+            handoff.HasOne<Conversation>().WithMany().HasForeignKey(h => h.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            handoff.HasOne<Account>().WithMany().HasForeignKey(h => h.BotAccountId).OnDelete(DeleteBehavior.Cascade);
+            handoff.HasOne<Account>().WithMany().HasForeignKey(h => h.MemberAccountId).OnDelete(DeleteBehavior.Cascade);
+            handoff.HasOne<Account>().WithMany().HasForeignKey(h => h.AssigneeId).OnDelete(DeleteBehavior.SetNull);
+            handoff.HasIndex(h => h.ConversationId, "ix_bot_handoffs_one_open").IsUnique().HasFilter("status IN ('Pending', 'Assigned')");
+            handoff.HasIndex(h => new { h.Status, h.CreatedAt });
+            handoff.HasIndex(h => h.MemberAccountId);
+            handoff.Property(h => h.Status).HasConversion<string>().HasMaxLength(16);
+            handoff.Property(h => h.ModeId).HasMaxLength(32);
+            handoff.Property(h => h.NodeId).HasMaxLength(64);
+            handoff.Property(h => h.Reason).HasMaxLength(16);
+            handoff.Property(h => h.CancelReason).HasMaxLength(16);
+            handoff.Property(h => h.Question).HasMaxLength(MessagingPolicy.TextMax);
         });
         // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
         model.Entity<BotFlow>(flow =>
