@@ -54,10 +54,11 @@ public static class BadgeArtwork
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown badge"),
     };
 
-    /// <summary>The words for a kind, the same on the web and in the app.</summary>
+    /// <summary>The words for a kind, the same on the web and in the app. D504 (CONFIRMED, owner 1 December 2026): the bot badge
+    /// reads "Official Swoovr Bot" everywhere (it was "Swoovr guide (bot)"); same grey bird.</summary>
     public static string Label(string kind) => kind switch
     {
-        "photo" => "Photo verified", "id" => "ID verified", "founding" => "Founding member", "staff" => "Swoovr staff", "bot" => "Swoovr guide (bot)",
+        "photo" => "Photo verified", "id" => "ID verified", "founding" => "Founding member", "staff" => "Swoovr staff", "bot" => "Official Swoovr Bot",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown badge"),
     };
 

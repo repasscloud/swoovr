@@ -1,0 +1,11 @@
+@* Issue 763 (D505): an official bot's picture while it has no approved photo: the existing grey bird (the bot badge's artwork
+   and colour, D504) on a soft tile, theme tokens only. Decorative: the name or the "Official Swoovr Bot" text beside it says
+   who it is. Class adds the host's shape (a round chat thumbnail, a square card or profile tile). *@
+<span class="bot-avatar @Class" aria-hidden="true" data-bot-avatar><Badge Kind="bot" Size="Size" Decorative="true" /></span>
+@code {
+    [Parameter] public int Size { get; set; } = 24;
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>True when the API gave this person the bot badge (clients never work a badge out themselves, D55).</summary>
+    public static bool IsBot(IEnumerable<BadgeView>? badges) => badges?.Any(b => b.Badge == "bot") == true;
+}

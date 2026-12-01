@@ -17,6 +17,7 @@ else
             <li class="cx-row favourite-row" data-favourite-person="@f.Person.Id">
                 <span class="cx-person">
                     @if (f.Person.Photo is { } photo) { <img class="cx-thumb" src="@PhotoText.Web(photo.Link)" alt="" loading="lazy" data-row-photo /> }
+                    else if (BotAvatar.IsBot(f.Person.Badges)) { <BotAvatar Size="26" Class="cx-thumb" /> }
                     else { <span class="cx-thumb" aria-hidden="true">@Initial(f.Person.DisplayName)</span> }
                     <span class="cx-who">
                         <a class="cx-name favourite-name" href="@Href(f.Person.Id, modes.FirstOrDefault())">@(f.Person.DisplayName ?? "Someone")@if (f.Person.Age is { } age) { <span class="cx-age" data-row-age>, @age</span> }</a>
