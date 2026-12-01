@@ -60,7 +60,8 @@ public static class BotHandoffSteps
             return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Outcome = BotOutcomes.Answered, NodeId = state.NodeId, FlowVersionId = state.FlowVersionId, Event = null };
         if (handoff is not null && result.Outcome == BotOutcomes.Fallback && turn.InputKind == BotInputKind.Text)
             return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };
-        if (result.Outcome == BotOutcomes.Fallback && turn.InputKind == BotInputKind.Text && trigger.Kind == MessageKind.Text && trigger.DeletedAt is null)
+        // PR 787 review: also when the fallback step is an escalation (the outcome is then the offer, but the question went unanswered).
+        if ((result.Outcome == BotOutcomes.Fallback || result.Unanswered) && turn.InputKind == BotInputKind.Text && trigger.Kind == MessageKind.Text && trigger.DeletedAt is null)
             state.PendingQuestionMessageId = trigger.Id;
         return result;
     }
