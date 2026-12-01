@@ -146,7 +146,7 @@
                 else if (m.Kind == "botCard" && m.BotCard is { } card)
                 {
                     @* D507: an official bot's card; its plain-text version (m.Text) is for clients that don't know cards. *@
-                    <BotChoiceCard Card="card" MessageId="m.Id" Mode="conversation.ModeId" Busy="busy" Choose="option => ChooseAsync(m, option)" />
+                    <BotChoiceCard Card="card" MessageId="m.Id" Mode="@conversation.ModeId" Busy="busy" Choose="option => ChooseAsync(m, option)" />
                 }
                 else { <p>@m.Text</p> }
                 @if (m.Kind != "system")
