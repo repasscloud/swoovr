@@ -34,9 +34,11 @@ public static class BotMetrics
     public static int? Shown(int count) => count is > 0 and < SuppressBelow ? null : count;
 
     /// <summary>The metrics one finished turn adds: its outcome, the topic it reached, and a handoff event if one happened.</summary>
-    public static IReadOnlyList<(string Metric, string Topic)> ForTurn(string outcome, string? topic, string? handoffEvent)
+    public static IReadOnlyList<(string Metric, string Topic)> ForTurn(string outcome, string? topic, string? handoffEvent, bool unanswered = false)
     {
         List<(string, string)> metrics = [];
+        // PR 812 review: text that matched nothing is a fallback even when the fallback step offers a person straight away.
+        if (unanswered && outcome != BotOutcomes.Fallback) metrics.Add((Fallback, topic ?? ""));
         var main = outcome switch
         {
             BotOutcomes.Fallback => Fallback,
@@ -45,7 +47,7 @@ public static class BotMetrics
             _ => Answered,
         };
         if (main is not null) metrics.Add((main, topic ?? ""));
-        if (topic is { Length: > 0 } && outcome != BotOutcomes.Fallback) metrics.Add((Topic, topic));
+        if (topic is { Length: > 0 } && outcome != BotOutcomes.Fallback && !unanswered) metrics.Add((Topic, topic));
         if (handoffEvent is not null && All.Contains(handoffEvent)) metrics.Add((handoffEvent, topic ?? ""));
         return metrics;
     }

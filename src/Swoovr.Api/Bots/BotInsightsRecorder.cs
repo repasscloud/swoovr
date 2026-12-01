@@ -24,7 +24,7 @@ public static class BotInsightsRecorder
 
     public static async Task TurnAsync(SwoovrDbContext db, DateTimeOffset now, Guid bot, string? mode, BotTurnResult result, CancellationToken token)
     {
-        foreach (var (metric, topic) in BotMetrics.ForTurn(result.Outcome, result.Topic, result.Event))
+        foreach (var (metric, topic) in BotMetrics.ForTurn(result.Outcome, result.Topic, result.Event, result.Unanswered))
             await CountAsync(db, now, bot, mode, result.FlowVersionId, metric, topic, token);
     }
 }
