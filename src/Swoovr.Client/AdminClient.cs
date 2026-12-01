@@ -189,6 +189,23 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<BotDraftImprovementView>(HttpMethod.Post, $"api/admin/bot-handoffs/{handoffId}/draft-improvement", null, cancellationToken);
     public Task<ApiResult<BotHandoffSummary>> BotHandoffReplyAsync(Guid id, string text, long expectedRevision, bool resolve, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/reply", new BotHandoffReply(text, expectedRevision, resolve), cancellationToken);
+    // Issue 763 (D505): a bot's profile details and its one photo (Admin → Bots → Profile).
+    public Task<ApiResult<BotProfileDetailsView>> BotProfileAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotProfileDetailsView>(HttpMethod.Get, $"api/admin/bots/{id}/profile", null, cancellationToken);
+    public Task<ApiResult<BotProfileDetailsView>> SaveBotProfileAsync(Guid id, BotProfileDetailsRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<BotProfileDetailsView>(HttpMethod.Put, $"api/admin/bots/{id}/profile", request, cancellationToken);
+    public Task<ApiResult<BotProfileDetailsView>> RemoveBotPhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotProfileDetailsView>(HttpMethod.Delete, $"api/admin/bots/{id}/photo", null, cancellationToken);
+    /// <summary>Issue 763: sets or replaces the bot's photo (multipart, the member photo limits). Use an AdminClient that allows long transfers.</summary>
+    public async Task<ApiResult<BotProfileDetailsView>> SetBotPhotoAsync(Guid id, byte[] data, string filename, CancellationToken cancellationToken = default)
+    {
+        var content = new ByteArrayContent(data);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var form = new MultipartFormDataContent { { content, "file", string.IsNullOrWhiteSpace(filename) ? "photo" : filename } };
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"api/admin/bots/{id}/photo") { Content = form };
+        using var response = await http.SendAsync(request, cancellationToken);
+        return await ReadAsync<BotProfileDetailsView>(response, cancellationToken);
+    }
     /// <summary>The market registry (D125, D146), for choosing a bot's markets. Admin only.</summary>
     public Task<ApiResult<List<MarketAdminView>>> MarketsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<MarketAdminView>>(HttpMethod.Get, "api/admin/markets", null, cancellationToken);
