@@ -231,6 +231,304 @@ The panel's **Malware signatures** line says when the virus scanner last checked
   **You should see** `daily.cld database is up-to-date` (or `updated`). Reload the Overview after a minute: the line says *Up to date*.
 - **Unknown.** Normal for a few minutes after the scanner restarts (its first check runs once it has loaded). If it stays, run the same check.
 
+### The malware freshness gate (D497): monitor, check, switch on, switch off, test
+
+This part is written for the Infrastructure, DevOps and CloudOps teams. It assumes you know nothing about how Swoovr works inside. Technical background: "Attachment scanning" and "Freshness gate" in [zammad/OPERATIONS.md](zammad/OPERATIONS.md#attachment-scanning-d336). Decisions: D379 (2-hour checks, 24-hour alert, 96-hour fail-closed), D467 (freshness record and alert), D497 (the gate).
+
+Contents of this part:
+- [A. What it is, in plain words](#a-what-it-is-in-plain-words)
+- [B. Words and states you'll see](#b-words-and-states-youll-see)
+- [C. External monitoring of /health/attachments](#c-external-monitoring-of-healthattachments)
+- [D. Every way to check it by hand](#d-every-way-to-check-it-by-hand)
+- [E. Is the gate switched on?](#e-is-the-gate-switched-on)
+- [F. Switching it on](#f-switching-it-on)
+- [G. Switching it off](#g-switching-it-off)
+- [H. Testing a hold (safe test on UAT)](#h-testing-a-hold-safe-test-on-uat)
+- [I. When it holds for real (incident procedure)](#i-when-it-holds-for-real-incident-procedure)
+- [J. Timings](#j-timings)
+- [K. Troubleshooting](#k-troubleshooting)
+
+#### A. What it is, in plain words
+
+- Every photo and every support-ticket attachment is virus-scanned by **ClamAV** (the `clamav` service on the server) before anyone else can see it.
+- ClamAV can only catch viruses it knows about. Its list of known viruses (the **signatures**) is updated from the internet. A small script inside the `clamav` container (`/opt/swoovr/swoovr-clamav.sh`) asks for new signatures **every 2 hours**.
+- After every successful check the script writes a small file, the **marker**: `/var/lib/swoovr-freshness/.swoovr-last-check`. It holds the time of the check (`checked_at`), the signature version (`daily`) and `result=ok`. After a failed check it writes `.swoovr-last-error` instead (`failed_at`, `exit_code`). The API reads these files (read-only) to tell how old the signatures are.
+- **24 hours** without a successful check: the signatures are **stale**. This is a warning: scanning still works but may miss new viruses. Somebody should investigate.
+- **96 hours (4 days)** without a successful check: the signatures are **expired**. If the **freshness gate** is switched on, Swoovr then **stops trusting** the scanner. This is called **holding**:
+  - nothing is sent to the scanner and nothing is treated as clean;
+  - new **photo uploads are refused** ("Photos can't be checked right now, so they weren't uploaded. Try again in a few minutes.");
+  - new **support-ticket attachments** are kept, private, in quarantine and wait. They are **never** released unscanned. The message itself still goes through;
+  - downloads that would need a fresh scan answer 503;
+  - files that were already scanned keep their result.
+- The gate ends the hold **by itself** once a new successful check has happened **and** the scanner answers a health check. The waiting files are then scanned one by one, as normal. Nothing is passed in bulk.
+- The gate is a setting: `Scanning__FreshnessGate__Enabled` in `env/api.env` on the server. It was built switched **off** (`false`). When it's off, freshness is only reported and never blocks anything.
+
+#### B. Words and states you'll see
+
+**Signature state** (`signatures.state` in the JSON; **Malware signatures** in Admin):
+
+| State | Meaning | Admin shows | What to do |
+| --- | --- | --- | --- |
+| `fresh` | Last successful check less than 24 hours ago | "Up to date, last checked … ago (daily NNNNN)" | Nothing |
+| `stale` | 24 hours or more | "Not checked for over 24 hours, …" | Investigate today (section I, steps 1–4). Scanning still works |
+| `expired` | 96 hours or more | "Not checked for over 4 days, …" | Urgent. With the gate on, uploads are held (section I) |
+| `unknown` | No marker yet, unreadable, or a time in the future | "Unknown, no successful check recorded" (or "Not reported on this server" if the API isn't configured to read a marker) | Normal for a few minutes after `clamav` restarts. If it stays more than 15 minutes, investigate (section I) |
+
+**Gate** (`signatures.gate` in the JSON; **Freshness gate** in Admin):
+
+| Gate | Admin shows | Meaning |
+| --- | --- | --- |
+| `off` | Off | The setting is `false` (or no scanner is configured). Freshness is reported only; nothing is ever held |
+| `armed` | Armed | The setting is `true` and the signatures are fresh or stale. Scanning works normally |
+| `holding` | Holding uploads | The setting is `true` and the signatures are expired (or unknown, and the API has been running for 96 hours or more). Photo uploads refused, support files wait |
+
+**Overall status** (`status` in the JSON):
+
+| `status` | HTTP code | Meaning |
+| --- | --- | --- |
+| `healthy` | 200 | The scanner answers and the gate isn't holding |
+| `holding` | 503 | The scanner answers, but the gate is holding (expired signatures) |
+| `unhealthy` | 503 | The scanner doesn't answer (ClamAV is down, out of memory, or still loading). This takes priority over `holding` |
+
+**Important:** `stale` and `expired` with the gate **off** still return **200**. A monitor that only looks at the HTTP code will miss them. Use the JSON checks in section C.
+
+#### C. External monitoring of /health/attachments
+
+**URL:** <https://api-uat.swoovr.app/health/attachments> (UAT). Production will have its own address when production exists; use the same rules.
+
+| Setting | Value |
+| --- | --- |
+| Method | `GET` |
+| Authentication | None. It's public and returns no personal data, only counts and times |
+| Headers | None needed. The answer is sent with `Cache-Control: no-store`, so every request is a live reading |
+| Content type | `application/json` |
+| Interval | Every **5 minutes** (1 minute is fine too; every request also asks ClamAV for a health check, which is cheap) |
+| Timeout | **15 seconds**. The API itself gives ClamAV at most 5 seconds |
+| Alert after | **2 failures in a row**, so a single restart doesn't page anyone |
+| Locations | At least two monitoring locations, if your service supports it |
+
+A healthy answer looks like this (a real reading from UAT, 1 December 2026):
+
+```json
+{"status":"healthy","scanner":"clamav","waiting":0,"signatures":{"state":"fresh","lastCheckAt":"2026-11-30T23:42:07+00:00","dailyVersion":"28197","lastErrorAt":null,"lastErrorCode":null,"configured":true,"gate":"armed"}}
+```
+
+Every field:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `healthy`, `holding` or `unhealthy` (section B) |
+| `scanner` | The scanner in use. Always `clamav` on UAT |
+| `waiting` | Support-ticket files still in quarantine (waiting, being scanned, or retrying). `null` if the database couldn't be asked in time |
+| `signatures.state` | `fresh`, `stale`, `expired` or `unknown` (section B) |
+| `signatures.lastCheckAt` | Time (UTC) of the last **successful** signature check. `null` if none is recorded |
+| `signatures.dailyVersion` | The ClamAV `daily` signature version after that check. It goes up when new signatures arrive |
+| `signatures.lastErrorAt` | Time (UTC) of the last **failed** check, or `null`. An old failure followed by a newer successful check is harmless |
+| `signatures.lastErrorCode` | `freshclam`'s exit code for that failure |
+| `signatures.configured` | `true` when the API is set up to read the marker. `false` means freshness can't be reported at all: treat as a fault |
+| `signatures.gate` | `off`, `armed` or `holding` (section B) |
+
+**Alert rules to set up** (most monitoring services can check the HTTP code and look for a word or JSON value in the body):
+
+| Priority | Condition | Means | Response |
+| --- | --- | --- | --- |
+| **Critical** | HTTP code isn't 200 **and** body contains `"status":"unhealthy"`, or no answer/timeout | The virus scanner is down. Photos and support files can't be scanned | Section I, step 2 onwards ("scanner not answering") |
+| **Critical** | Body contains `"status":"holding"` (HTTP 503) | Signatures are 4 days old and the gate is holding. Photo uploads are refused | Section I |
+| **Critical** | Body contains `"state":"expired"` | Signatures 4+ days old. If the gate is off, scanning continues with old signatures | Section I |
+| Warning | Body contains `"state":"stale"` | No successful check for 24 hours | Section I, today |
+| Warning | Body contains `"state":"unknown"` for more than 15 minutes | No readable marker | Section I |
+| Warning | Body contains `"configured":false` | API can't see the marker at all | Section K |
+| Warning (optional) | Body contains `"gate":"off"` | The gate has been switched off. Only expected when somebody did it on purpose (section G) | Ask who changed it and why |
+| Info (optional) | `waiting` stays above 0 for more than 30 minutes | Support files aren't being cleared | Section I |
+
+If your service only supports one check, use: **HTTP code must be 200 AND body must contain `"state":"fresh"`**. That catches every problem above (stale, expired, unknown, holding, scanner down), at the cost of not telling them apart.
+
+To test your monitor's alert without breaking anything, follow section H: it makes the endpoint return 503 `holding` for a few minutes.
+
+To read the endpoint yourself from any computer:
+
+```bash
+curl -s -w '\nHTTP %{http_code}\n' https://api-uat.swoovr.app/health/attachments
+```
+
+**You should see** the JSON above and `HTTP 200`.
+
+#### D. Every way to check it by hand
+
+1. **Admin → Overview** (the home page; Support and Admin staff see it) → **Image processing** panel: the **Malware signatures** and **Freshness gate** lines. When the state isn't fresh, or the gate is holding, a help line under them explains what is happening and when the updater last failed.
+2. **Admin → Support requests → Integration health**: "Freshness gate: off / armed / holding uploads". When holding it adds "New files wait until the signatures are updated and the scanner answers."
+3. **The health URL** (section C).
+4. **On the server** (section 8 tells you how to connect):
+   ```bash
+   cd /opt/swoovr/swoovr-uat
+   # the marker files, exactly as the API reads them
+   ./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-check
+   ./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-error   # "No such file" = no failure recorded: good
+   # the setting
+   grep FreshnessGate env/api.env
+   # the API's freshness messages (last 200 lines of the log)
+   ./bin/swoovr logs api | grep -i -E 'freshness|malware s'
+   # the scanner's own log: signature checks and failures
+   ./bin/swoovr logs clamav | grep -i -E 'freshclam|swoovr-clamav|daily'
+   ```
+   **You should see** in the marker `checked_at=` with a time less than 2 hours ago (UTC), `daily=` a number, and `result=ok`.
+
+**The API log messages and what they mean** (each is written once, when the state changes, not repeatedly):
+
+| Message starts with | Level | Meaning |
+| --- | --- | --- |
+| `Malware signature freshness is stale` / `expired` / `unknown` | Warning | The state changed to that. The line includes the last check time, its age in hours, the last updater error and whether the gate is on |
+| `Malware signatures are fresh again` | Information | Back to fresh |
+| `Malware scanning is held by the freshness gate (D497)` | Warning | The gate has started holding |
+| `Malware scanning resumed (D497)` | Information | The hold has ended; waiting files are being scanned |
+
+The API also re-reads the marker every 15 minutes in the background, so these messages appear even if nobody opens a page.
+
+#### E. Is the gate switched on?
+
+Any one of these tells you:
+- Admin → Overview → **Freshness gate** says **Armed** or **Holding uploads** (on) or **Off**.
+- The health URL shows `"gate":"armed"` / `"holding"` (on) or `"gate":"off"`.
+- On the server: `grep FreshnessGate env/api.env` shows `Scanning__FreshnessGate__Enabled=true` (on) or `=false` (off).
+
+If the file and Admin disagree, the API was not recreated after the file was changed. Run `./bin/swoovr compose up -d --force-recreate api`.
+
+#### F. Switching it on
+
+Needs release **v1.3.19 or later** on UAT (section 3). Run on the server as root.
+
+1. Connect and go to the stack folder:
+   ```bash
+   ssh -i ~/.ssh/swoovr-uat-deploy -o IdentitiesOnly=yes root@<server IPv4>
+   cd /opt/swoovr/swoovr-uat
+   ```
+2. Look at the current value:
+   ```bash
+   grep FreshnessGate env/api.env
+   ```
+   **You should see** `Scanning__FreshnessGate__Enabled=false`. The v1.3.19 deployment added this line. If there is no line at all, the release isn't deployed: stop and deploy it first. If it already says `true`, the gate is already on: go to step 5.
+3. **Before switching on, make sure the signatures are fresh** (section D). If they are expired, the gate would start holding the moment it's switched on: fix the signatures first (section I).
+4. Change the value and restart the API with it:
+   ```bash
+   sed -i 's/^Scanning__FreshnessGate__Enabled=false$/Scanning__FreshnessGate__Enabled=true/' env/api.env
+   grep FreshnessGate env/api.env                   # must now say =true
+   ./bin/swoovr compose up -d --force-recreate api
+   ./bin/swoovr status                              # wait until api is healthy (about a minute)
+   ```
+5. Check (section E): Admin and the health URL both say **armed**, and the health URL says `"status":"healthy"`.
+6. Leave the server: `exit`.
+
+The setting **stays** through later deployments: each deployment only **adds** settings that are missing from `env/api.env` and never changes a value that is already there. A **refresh** (wipe and rebuild, [UAT refresh SOP](UAT-REFRESH-SOP.md)) also keeps `env/api.env`; check with step 2 afterwards anyway.
+
+#### G. Switching it off
+
+Switching it off means uploads are never held for old signatures again: files are scanned with whatever signatures ClamAV has, however old. **On UAT** that is the operator's call. **In production** it needs the owner's approval and a note in the incident record, because it overrides the D379 fail-closed rule.
+
+1. Connect and go to the stack folder (section F, step 1).
+2. Change the value and restart the API with it:
+   ```bash
+   sed -i 's/^Scanning__FreshnessGate__Enabled=true$/Scanning__FreshnessGate__Enabled=false/' env/api.env
+   grep FreshnessGate env/api.env                   # must now say =false
+   ./bin/swoovr compose up -d --force-recreate api
+   ./bin/swoovr status                              # wait until api is healthy
+   ```
+3. Check (section E): Admin → **Freshness gate** says **Off**, and the health URL says `"gate":"off"`. If the scanner answers, `status` is `healthy` (200), **even if** the signatures are still stale or expired. Your monitor's `state` checks (section C) still alert in that case, which is intended.
+4. **What happens to anything that was held:** photo uploads work again straight away. Support files that were waiting are scanned on the support worker's next pass (each waiting file is retried 5 minutes after it was last held, so all within about 5 minutes).
+5. Leave the server: `exit`.
+
+Don't delete the line instead of setting it to `false`: the next deployment would only add it back as `false`, but it's clearer to keep it visible.
+
+To switch it back on, follow section F.
+
+#### H. Testing a hold (safe test on UAT)
+
+Use this to prove the gate works, and to test your monitoring alert (section C). **Expect photo uploads on UAT to be refused for the few minutes the test runs.** Never do this on production.
+
+1. **Make sure the gate is on and armed** (sections E and F).
+2. **Fake a 4-day-old check.** This overwrites the marker with an old date. Use any date at least 4 days before today:
+   ```bash
+   cd /opt/swoovr/swoovr-uat
+   ./bin/swoovr compose exec clamav sh -c 'printf "checked_at=2026-11-20T00:00:00Z\ndaily=0\nresult=ok\n" > /var/lib/swoovr-freshness/.swoovr-last-check'
+   ./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-check   # shows the old date
+   ```
+3. **Wait about a minute.** The API keeps its reading for 60 seconds.
+4. **Check every one of these:**
+   - Admin → Overview: **Malware signatures** "Not checked for over 4 days", **Freshness gate** "Holding uploads", and the help line says uploads are held.
+   - Admin → Support requests → Integration health: "Freshness gate: holding uploads".
+   - <https://api-uat.swoovr.app/health/attachments> returns **HTTP 503** with `"status":"holding"`, `"state":"expired"`, `"gate":"holding"`.
+   - Your external monitor raises its **holding** alert (after its 2-failures rule, so up to ~10 minutes at a 5-minute interval).
+   - Uploading a profile photo on <https://uat.swoovr.app> is refused with "Photos can't be checked right now…".
+   - A file attached to a support ticket stays **waiting** (the `waiting` count goes up) and is **never** marked clean.
+   - `./bin/swoovr logs api | grep -i 'held by the freshness gate'` shows the warning.
+
+   **If any of these doesn't happen:** write down which one, end the test (step 5), and raise a GitHub issue. Don't switch the gate on in production until it's fixed.
+5. **End the hold.** Run a real signature check, which writes a fresh marker:
+   ```bash
+   ./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once
+   ./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-check   # checked_at = now (UTC), result=ok
+   ```
+   **You should see** freshclam's output ending with `daily.cld database is up-to-date` (or `updated`). If it ends with `swoovr-clamav: freshclam failed with exit code N`, the server can't reach the ClamAV mirror: see section I.
+6. **Wait for the gate to resume.** The gate only checks the scanner again when a scan is attempted. The support-file worker attempts one every 15 seconds, so the hold normally ends **by itself within about 2 minutes** (60 seconds for the reading to refresh, plus up to 30 seconds between scanner health checks). Uploading a photo makes it happen straight away. Until then Admin still shows **Holding uploads**: that is expected.
+7. **Check it's back:** Admin says **Armed** and **Up to date**; the health URL returns **200** `"status":"healthy"`, `"gate":"armed"`; the API log shows `Malware scanning resumed (D497)`; your monitor clears; a photo upload works; the waiting support file is scanned within about 5 minutes and `waiting` goes back to 0.
+8. Leave the server: `exit`.
+
+If step 5 is forgotten, `clamav` writes a real marker at its next 2-hourly check anyway, so UAT can't stay stuck for more than about 2 hours.
+
+#### I. When it holds for real (incident procedure)
+
+Use this when the monitor alerts, or Admin shows stale, expired, unknown or holding. Work through the steps in order.
+
+1. **Note the time and what the health URL says.** Copy the whole JSON into the incident record.
+2. **Connect to the server** (section F, step 1) and check that the services are running:
+   ```bash
+   ./bin/swoovr status
+   ```
+   If `clamav` isn't running or healthy: `./bin/swoovr compose up -d clamav`, then wait. ClamAV needs **up to 10 minutes** to load its signatures after a start, and about 4 GB of memory. Note: the container can say "healthy" after the scanner inside it has died (for example out of memory); the health URL's `"status":"unhealthy"` is the reliable signal. In that case restart it: `./bin/swoovr compose restart clamav`.
+3. **Read why the signature check fails:**
+   ```bash
+   ./bin/swoovr logs clamav | grep -i -E 'freshclam|swoovr-clamav|error|fail'
+   ./bin/swoovr compose exec clamav cat /var/lib/swoovr-freshness/.swoovr-last-error
+   ```
+   The usual cause is that the server can't reach the ClamAV mirror over HTTPS (outbound firewall, DNS, mirror outage, or the mirror rate-limiting the server). Fix the network first.
+4. **Run a check now** instead of waiting up to 2 hours:
+   ```bash
+   ./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once
+   ```
+   **You should see** `daily.cld database is up-to-date` (or `updated`). If it fails again, go back to step 3.
+5. **Wait for the hold to end by itself** (section H, steps 6–7): normally within about 2 minutes of a successful check. Confirm Admin says **Armed**, the health URL says `healthy`, and `waiting` falls to 0.
+6. **Waiting photos:** members whose uploads were refused need to try again; nothing was stored. Photos that were already waiting for checks are handled by "When photos are waiting or not processing", below.
+7. **Only if it can't be fixed and the business needs uploads back** (production: owner approval only): switch the gate off (section G), record why, and switch it back on (section F) as soon as the signatures are fresh.
+8. Close the incident with: the start and end times, the cause, the commands run, and the health URL's JSON after recovery.
+
+**If it's holding but the signatures say `unknown`** (not `expired`): the marker is missing or unreadable, and the API has been running for 96 hours or more. Check the marker exists (section D). After a fresh deployment or an API restart this can't happen for 96 hours, because the count restarts with each API start (a DEFAULT in D497). A `check-once` writes a marker and ends it.
+
+#### J. Timings
+
+| What | How often / how long |
+| --- | --- |
+| ClamAV signature check (`clamav` service) | Every 2 hours (`FRESHCLAM_CHECKS=12`). The first one runs once ClamAV has loaded after a start |
+| Stale | 24 hours since the last successful check |
+| Expired (gate holds, if on) | 96 hours since the last successful check |
+| API re-reads the marker | Cached for 60 seconds; also re-read every 15 minutes in the background |
+| Scanner health check while holding | At most every 30 seconds, and only when a scan is attempted |
+| Support-file worker | Every 15 seconds (sooner when a file arrives) |
+| A held support file is retried | 5 minutes after it was held |
+| Health URL's own scanner check | Up to 5 seconds |
+| Unknown marker holds after | 96 hours of API uptime (count restarts with each API start) |
+
+#### K. Troubleshooting
+
+| You see | Likely cause | Fix |
+| --- | --- | --- |
+| `env/api.env` says `true` but Admin says **Off** | The API wasn't recreated after the change | `./bin/swoovr compose up -d --force-recreate api` |
+| No `FreshnessGate` line in `env/api.env` | Release older than v1.3.19 | Deploy v1.3.19 or later (section 3) |
+| Still **Holding** more than 3 minutes after a successful `check-once` | The scanner doesn't answer its health check, or the marker didn't change | Check `cat` of the marker (section D) shows today's time; check the health URL's `status` (if `unhealthy`, restart `clamav`, section I step 2); upload a photo to force a check |
+| `"configured":false` | The API isn't set up to read the marker (`Attachments__Scanning__FreshnessMarkerPath` missing) or the `clamav-freshness` volume isn't mounted | Compare with `deploy/vultr-uat/compose.yaml`; deploy again |
+| `unknown` that doesn't clear | The marker was never written (ClamAV never finished loading, or every check failed) | Section I, steps 2–4 |
+| `check-once` says `freshclam failed with exit code N` | No route to the ClamAV mirror, or the mirror refused | Section I, step 3. Repeated checks in a short time can get the server rate-limited by the mirror: don't loop it |
+| Monitor shows 503 but Admin looks fine | Admin was opened less than a minute after the change (60-second cache), or ClamAV briefly restarted | Reload after a minute; check `./bin/swoovr status` |
+| `lastErrorAt` is set but `state` is `fresh` | An earlier check failed and a later one succeeded | Nothing to do; it's history |
+
 ### When photos are waiting or not processing
 
 1. Note the reason shown on the panel.
@@ -323,3 +621,8 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 | Check image processing | Admin → Overview → *Image processing*, or `./bin/swoovr job api-command media pending-report` (section 9) |
 | Re-check waiting photos now | `./bin/swoovr job api-command media rescreen --pending` on the server (section 9, "Clearing photos that are stuck") |
 | Set or change the Arachnid secrets | Section 9, "Setting the Project Arachnid secrets" |
+| Monitor the virus scanner from outside | `GET https://api-uat.swoovr.app/health/attachments`: alert unless HTTP 200 **and** `"state":"fresh"` (section 9, "The malware freshness gate", C) |
+| Check whether the freshness gate is on | Admin → Overview → *Freshness gate*, or `grep FreshnessGate env/api.env` on the server (section 9, E) |
+| Switch the freshness gate on / off | Section 9, "The malware freshness gate", F / G |
+| Test the freshness gate | Section 9, "The malware freshness gate", H |
+| Signatures stale/expired, or uploads held | Section 9, "The malware freshness gate", I |
