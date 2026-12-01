@@ -116,12 +116,16 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
                 .OrderByDescending(c => c.CreatedAt).FirstOrDefaultAsync(cancellationToken);
-            // PR 784 review: a choice is read against the card it was made on (its version and step), not wherever the chat has
-            // moved since, so a typed message queued before it can't change what the member picked.
+            // PR 782/784 review: a choice is read against the card it was made on (already closed by the choice): its version and step,
+            // its options and the chosen option exactly as offered, never another open card or wherever the chat has moved since.
             var (pinnedVersion, pinnedNode) = (state.FlowVersionId, state.NodeId);
             if (turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenOn
-                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { NodeId: { } cardNode } card)
-                (pinnedVersion, pinnedNode) = (card.FlowVersionId ?? state.FlowVersionId, cardNode);
+                && await db.BotCards.AsNoTracking().SingleOrDefaultAsync(c => c.MessageId == chosenOn, cancellationToken) is { } chosenCard)
+            {
+                open = chosenCard;
+                input = input with { Chosen = BotCardPolicy.Read(chosenCard.Options).FirstOrDefault(o => o.Id == turn.OptionId) };
+                if (chosenCard.NodeId is { } cardNode) (pinnedVersion, pinnedNode) = (chosenCard.FlowVersionId ?? state.FlowVersionId, cardNode);
+            }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options));
             var result = await providers.Current.RespondAsync(context, cancellationToken);
