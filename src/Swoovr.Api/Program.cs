@@ -58,6 +58,13 @@ builder.Services.AddSingleton<Swoovr.Api.Connections.MessagesConnections>();
 if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.MessagesSessionSweep>();
 // D494 (issue 735): once per start, requests to bots still pending are accepted and welcomed (idempotent across hosts).
 if (persistence) builder.Services.AddHostedService<Swoovr.Api.Connections.BotAnswerStartup>();
+// D506 (#764): bots answer through one provider contract; only "structured" (authored, deterministic) may be configured.
+Swoovr.Api.Bots.BotProviderRouter.Validate(builder.Configuration);
+builder.Services.AddSingleton<Swoovr.Domain.IBotResponseProvider, Swoovr.Domain.BotStructuredProvider>();
+builder.Services.AddSingleton<Swoovr.Api.Bots.BotProviderRouter>();
+builder.Services.AddSingleton<Swoovr.Api.Bots.BotTurnSignal>();
+if (persistence) builder.Services.AddScoped<Swoovr.Api.Bots.BotResponder>();
+if (persistence && builder.Configuration.GetValue("Bots:Responder:Worker", true)) builder.Services.AddHostedService<Swoovr.Api.Bots.BotResponderWorker>();
 // D348, #278: Near me readings are deleted within five minutes of their two-hour use.
 if (persistence && builder.Configuration.GetValue("Location:PurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Travel.NearMePurgeWorker>();
 // D349, #281: the scheduled Home City check (hourly in hosted runs; `location home-city-check` on demand).

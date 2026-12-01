@@ -1261,6 +1261,51 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BotConversationState", b =>
+                {
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<Guid>("BotAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bot_account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FlowVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flow_version_id");
+
+                    b.Property<string>("ModeId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<string>("NodeId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("node_id");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("revision");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("ConversationId")
+                        .HasName("pk_bot_conversation_states");
+
+                    b.HasIndex("BotAccountId")
+                        .HasDatabaseName("ix_bot_conversation_states_bot_account_id");
+
+                    b.ToTable("bot_conversation_states");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -1361,6 +1406,90 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasName("pk_bot_profile_details");
 
                     b.ToTable("bot_profile_details", (string)null);
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotTurn", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<Guid>("BotAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bot_account_id");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("completed_at");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("FailureCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("failure_code");
+
+                    b.Property<string>("InputKind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("input_kind");
+
+                    b.Property<Guid>("MemberAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_account_id");
+
+                    b.Property<DateTimeOffset>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TriggerMessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("trigger_message_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bot_turns");
+
+                    b.HasIndex("BotAccountId")
+                        .HasDatabaseName("ix_bot_turns_bot_account_id");
+
+                    b.HasIndex("MemberAccountId")
+                        .HasDatabaseName("ix_bot_turns_member_account_id");
+
+                    b.HasIndex("TriggerMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_turns_trigger_message_id");
+
+                    b.HasIndex("ConversationId", "CreatedAt")
+                        .HasDatabaseName("ix_bot_turns_conversation_id_created_at");
+
+                    b.HasIndex(new[] { "NextAttemptAt" }, "ix_bot_turns_due")
+                        .HasDatabaseName("ix_bot_turns_due")
+                        .HasFilter("status = 'Pending'");
+
+                    b.ToTable("bot_turns");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.Broadcast", b =>
@@ -10426,6 +10555,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_blocks_accounts_blocker_account_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BotConversationState", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("BotAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_conversation_states_accounts_bot_account_id");
+
+                    b.HasOne("Swoovr.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_conversation_states_conversations_conversation_id");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BotMarket", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)
@@ -10461,6 +10607,37 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bot_profile_details_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotTurn", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("BotAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_turns_accounts_bot_account_id");
+
+                    b.HasOne("Swoovr.Domain.Conversation", null)
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_turns_conversations_conversation_id");
+
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("MemberAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_turns_accounts_member_account_id");
+
+                    b.HasOne("Swoovr.Domain.Message", null)
+                        .WithMany()
+                        .HasForeignKey("TriggerMessageId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_turns_messages_trigger_message_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.CaseEvidence", b =>

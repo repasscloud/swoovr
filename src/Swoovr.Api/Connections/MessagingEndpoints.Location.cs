@@ -61,6 +61,8 @@ public static partial class MessagingEndpoints
         // The label is member text: screened like any message (the whole text, so the screener can match it to the message).
         if (ChatLocationPolicy.CleanLabel(request.Label) is not null)
             accounts.Services.GetRequiredService<Moderation.TextHarmQueue>().Enqueue(me, TextHarmSource.Message, message.Id, null, message.Body, now);
+        // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
         db.Messages.Add(message);
         conversation.LastMessageAt = now;
         Audit.Record(db, now, me, "account", "message.location", "message", message.Id.ToString());
@@ -69,6 +71,7 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         await BetaMessageAudience.SendAsync(accounts.Services, me, View(message, me, now), cancellationToken);
         await BetaMessageAudience.SendAsync(accounts.Services, other, View(message, other, now), cancellationToken);
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Message, me, null, id, now, cancellationToken, LocationPreview);

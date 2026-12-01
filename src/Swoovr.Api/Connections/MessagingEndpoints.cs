@@ -201,6 +201,8 @@ public static partial class MessagingEndpoints
             }
             var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Text, Body = MessagingPolicy.CleanText(request.Text)!, SentAt = now };
             accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>().Enqueue(me,TextHarmSource.Message,message.Id,null,message.Body,now);
+            // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+            var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
             db.Messages.Add(message);
             conversation.LastMessageAt = now;
             await db.SaveChangesAsync(cancellationToken);
@@ -209,6 +211,7 @@ public static partial class MessagingEndpoints
             await lifecycle.DisposeAsync();
             await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
             await BetaMessageAudience.SendAsync(accounts.Services,me,View(message,me,now),cancellationToken);
+            if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
             await BetaMessageAudience.SendAsync(accounts.Services,other,View(message,other,now),cancellationToken);
             await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Message, me, null, id, now, cancellationToken, message.Body);
             return Results.Created($"/api/messages/{message.Id}", View(message, me, now));
@@ -505,6 +508,8 @@ public static partial class MessagingEndpoints
         var frees = MessagingPolicy.AwaitingReply(theirLimit, theirRun);
         // The message exists from now, for the sender only; LastMessageAt moves when the recipient can see it.
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Photo, Body = "", SentAt = now, MediaId = item!.Id };
+        // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
         db.Messages.Add(message);
         // PR 667 review: an album copy is published at once, so the explicit gate is checked again here, in the same save.
         if (fromAlbum is not null) await ExplicitChat.RefuseUnlessAllowedAsync(db, message, other, item, now, cancellationToken);
@@ -513,6 +518,7 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         if (fromAlbum is not null)
         {
             // D466: already approved, so it is delivered now (the explicit gate is checked once more on the way, as for any chat photo).
@@ -686,7 +692,7 @@ public static partial class MessagingEndpoints
     }
 
     /// <summary>Rule 15, D325: the other member's account is active, not suspended or terminated, and not restricted from messages.</summary>
-    private static async Task<bool> ParticipatesAsync(SwoovrDbContext db, Guid other, DateTimeOffset now, CancellationToken cancellationToken) =>
+    internal static async Task<bool> ParticipatesAsync(SwoovrDbContext db, Guid other, DateTimeOffset now, CancellationToken cancellationToken) =>
         await db.Accounts.AnyAsync(a => a.Id == other && a.Status == AccountStatus.Active, cancellationToken)
         && !await db.Sanctions.AnyAsync(s => s.AccountId == other && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
             && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination

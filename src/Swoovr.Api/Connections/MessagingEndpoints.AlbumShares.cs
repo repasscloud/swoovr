@@ -151,6 +151,8 @@ public static partial class MessagingEndpoints
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Album, Body = "", SentAt = now };
         var share = new AlbumShare { Id = Guid.NewGuid(), AlbumId = album, OwnerAccountId = me, RecipientAccountId = other, ConversationId = id, MessageId = message.Id,
             ModeId = mode, AlbumName = owned.Name, CreatedAt = now };
+        // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
         db.Messages.Add(message);
         db.AlbumShares.Add(share);
         db.AlbumShareItems.AddRange(snapshot.Select((m, i) => new AlbumShareItem { Id = Guid.NewGuid(), ShareId = share.Id, MediaId = m.Id, Position = i }));
@@ -163,6 +165,7 @@ public static partial class MessagingEndpoints
         await barrier.DisposeAsync();
         await lifecycle.DisposeAsync();
         await MemberMutationAuthority.ReleaseForEffectsAsync(accounts.Services);
+        if (botTurn) accounts.Services.GetRequiredService<Swoovr.Api.Bots.BotTurnSignal>().Nudge(id);
         await PushAlbumMessageAsync(accounts.Services, db, message, [me, other], now, cancellationToken);
         await accounts.Services.GetRequiredService<Notifications.Notifier>().NotifyAsync(other, NotificationKind.Message, me, null, id, now, cancellationToken, AlbumPreview);
         // D479: only the owner's request cards change (the buttons go); the asker's never do.
