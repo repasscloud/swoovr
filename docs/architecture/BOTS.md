@@ -1,0 +1,107 @@
+# Official bots: conversation architecture (phase one)
+
+Status: the approved plan for epic [#762](https://github.com/repasscloud/swoovr/issues/762), 1 December 2026. Each section names the decision and issue it implements; where the code has landed, the code is authoritative. Decisions: D494 (accept and welcome), D503–D511. Questions: Q214–Q216.
+
+## Boundaries
+
+- **No new project.** Bot code lives in the existing layers:
+  - Domain: `Swoovr.Domain/Bots` holds the pure policy, the flow graph, validation and the provider contract.
+  - Infrastructure: EF mappings and migrations.
+  - API: endpoints, the responder worker and seeding.
+  - Client contracts, the member web (`Swoovr.Web.Client`) and Admin (`Swoovr.Admin`).
+- **Deterministic only (D503).** Every bot message is either text an Admin authored and published, or a fixed system string. There is no generative model, no external call and no new secret.
+- **A bot is still an account without sign-in (D483, D124).** The responder writes as the bot account from inside the API. A bot holds no token, and no provider gets one.
+- **Bots never start contact (D108).** The only messages a bot sends without a member message just before them are the welcome and the menu card when it accepts the member's own request (D494, D508).
+
+## Turn lifecycle (D506, #764)
+
+```
+member send ──tx──► messages row + bot_turns row (unique trigger_message_id)
+                     │ commit
+                     ▼
+         nudge (in-memory channel)  +  BotResponderWorker poll (fallback)
+                     │ claim: UPDATE … SET lease_until = now+N WHERE status = pending AND due
+                     ▼
+         lock conversation (SELECT … FOR UPDATE), oldest pending turn first
+                     │ checks: chat open, no block, both accounts active  ─► else cancel
+                     ▼
+         provider.RespondAsync(context) ──► BotTurnResult
+                     │
+                     ▼ one transaction
+         bot messages + cards + state update + insight counts + turn = done
+                     │ commit
+                     ▼
+         live push + notification (existing BetaMessageAudience / Notifier)
+```
+
+- **No duplicates.** A crash after the claim leaves the turn pending once the lease expires. The outputs and the "done" mark commit together, so a re-run cannot duplicate them.
+- **Ordering.** The conversation lock plus "oldest pending turn first" keeps replies in the order the member wrote.
+- **Rate.** The member's existing 30-a-minute limit bounds the work. Each turn has a cap on its outputs and at most 5 automatic steps.
+
+## Provider contract (D506; extension is #770)
+
+```
+IBotResponseProvider
+  string Key                                  // "structured" today
+  Task<BotTurnResult> RespondAsync(BotTurnContext, CancellationToken)
+
+BotTurnContext   TurnId (correlation and idempotency), BotAccountId, ModeId, ConversationId,
+                 FlowVersionId, NodeId, Input = Text(string) | Choice(cardMessageId, optionId) | Media(kind),
+                 HandoffState
+BotTurnResult    Outputs = [Text | Card], NextNodeId, FlowVersionId,
+                 Outcome = answered | fallback | handoff-offered | handoff-requested | deferred
+```
+
+- **Router.** `BotProviderRouter` picks a provider from `Bots:Provider`. Only `structured` is registered. Any other value stops the API at startup; that is the kill switch.
+- **Handoff is asynchronous.** A handoff is an outcome. A person's reply arrives later as a `StaffReply`; the provider never returns a fake synchronous answer.
+- **What the provider sees.** The context carries the ids and the current input only. A future provider (#770: external AI, local model, a human operator, or a mix) would plug in behind the same contract and would need the approvals in Q216. It would also get:
+  - its own timeouts, budget and moderation;
+  - least-privilege tools, never member tokens.
+
+## Cards (D507, #765)
+
+- **Storage.** `MessageKind.BotCard` and `MessageKind.BotChoice` are appended to the enum. `bot_cards` (one row per card message, cascade) holds the schema version, flow version, step, prompt, options `[{id, label, action}]` and `superseded_at`.
+- **Fallback.** `Message.Body` holds a readable fallback: the prompt plus numbered options. Old clients and notifications show that text, and typed numbers or labels are matched.
+- **Choosing an option.** `POST /api/conversations/{id}/bot-cards/{messageId}/select {optionId}`. It is refused unless all of these hold:
+  - the caller is a participant;
+  - the card is in this conversation;
+  - it is the current card (not superseded);
+  - the option exists;
+  - no choice was recorded for it yet.
+
+  A refusal changes nothing.
+- **Actions.** Actions come from a closed enum. Internal links are route keys mapped by the client, such as Explore in a mode, Edit profile, the Safety centre or Report; they are never URLs. The client never chooses a provider.
+
+## Flows and versions (D508, #766)
+
+- **Tables.**
+  - `bot_flows`: key, mode, name.
+  - `bot_flow_versions`: number, status draft/published/retired, graph `jsonb`, who and when, `Revision`.
+  - `bot_flow_assignments`: bot and mode → flow. If there is none, the mode's starter flow is used.
+- **Rules.**
+  - A published version never changes; an edit is always a new draft.
+  - Validation (`BotFlowGraph.Validate`) requires unique step ids, resolvable references, one entry, every step reachable, back and menu present, loops only through member input, and at most 5 automatic steps a turn.
+- **Version policy.**
+  - A conversation's state (`bot_conversation_states`) pins a version.
+  - It moves to the newest published version when the member returns to the main menu or restarts.
+  - If a pinned step no longer exists, the bot goes back to the menu.
+  - A chat that has no state yet, because it existed before this work, starts at the menu on the member's next message. Its greeting is not replayed.
+- **Seed.** `src/Swoovr.Api/Bots/Seed/*.json` creates `starter-<mode>` v1 only when that key is missing. Admin edits are never overwritten.
+
+## Handoff (D510, #768)
+
+- **Consent.** The bot asks first. On "yes", one `bot_handoffs` row is created per open chat (unique partial index). It holds:
+  - the consented question;
+  - bot, mode, flow version and step;
+  - reason, status, assignee, timestamps and `Revision`.
+
+  Staff never see chat history.
+- **Who.** Support and Admin, with a recent sign-in, the conflict-of-interest exclusion, the sensitive-access log, the MFA content-read gate and id-only audit.
+- **Staff replies.** These are `StaffReply` messages, shown as "Swoovr team".
+- **Production.** `Bots:Handoff:Enabled` stays off in production until Q214 is answered.
+
+## Insights and retention (D511, #769)
+
+- **Counts.** `bot_insight_days` holds counts only and is written in the turn transaction, so each turn is counted once. Small numbers are suppressed.
+- **Retention.** Handoff text is purged 90 days after the item closes (Q214 A). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
+- **Deletion and holds.** Account deletion, data export and evidence preservation cover the new tables.
