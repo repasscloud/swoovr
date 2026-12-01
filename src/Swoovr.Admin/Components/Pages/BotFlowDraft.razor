@@ -1,0 +1,264 @@
+@page "/bots/flows/{Id:guid}/draft"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* Issue 767 (D509): the draft editor. A form and list editor (no canvas): steps with their id, kind, text, where they move on to,
+   topic keywords and options (id, label, action, target, aliases); add, remove and reorder steps and options; the entry and
+   fallback steps. Every button saves the draft with the revision this page was drawn from (409 revision-conflict when someone
+   else saved first). A draft may be saved while invalid; Validate lists what stops it publishing. Preview runs the saved
+   draft without writing anything; Publish (confirmed) needs a valid draft. JSON export and import. All copy is plain text. *@
+<PageTitle>Edit draft — @(flow?.Name ?? "Conversation flow") — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <p class="ui-sub"><a href="/bots">Bots</a> › <a href="/bots/flows">Conversation flows</a>@if (flow is not null) { <span> › <a href="/bots/flows/@flow.Id">@flow.Name</a></span> }</p>
+    <h1>Edit draft@(draft is null ? "" : $" (version {draft.Number})")</h1>
+    @if (flow is not null) { <p>@flow.Name · @BotText.Mode(flow.ModeId) · <span data-flow-used="@flow.UsedBy.Count">Used by: @BotFlowText.UsedBy(flow.UsedBy)</span></p> }
+</header>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-flow-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain($"/bots/flows/{Id}/draft")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+@if (loadError is not null)
+{
+    <p class="notice" data-flow-draft="unavailable">@loadError</p>
+}
+else if (draft is not null && graph is not null)
+{
+    var ids = (graph.Nodes ?? []).Select(n => n.Id ?? "").Where(i => i.Length > 0).Distinct().ToList();
+    <section class="ui-card staff-form-card" aria-labelledby="flow-check-heading" data-flow-errors="@errors.Count">
+        <h2 id="flow-check-heading">@(errors.Count == 0 ? "Ready to publish" : $"{errors.Count} {(errors.Count == 1 ? "problem stops" : "problems stop")} this draft publishing")</h2>
+        @if (errors.Count > 0 && showErrors)
+        {
+            <ul class="flow-errors" data-flow-error-list>
+                @foreach (var e in errors) { <li>@e</li> }
+            </ul>
+        }
+        else if (errors.Count > 0) { <p class="ui-help">Use Validate to list them. You can save an unfinished draft at any time.</p> }
+        else { <p class="ui-help">The saved draft passes every check. Preview it, then publish.</p> }
+    </section>
+
+    <datalist id="flow-targets">
+        @foreach (var id in ids) { <option value="@id"></option> }
+        @foreach (var link in BotFlowText.Links) { <option value="@link"></option> }
+    </datalist>
+    @* novalidate: a draft may be unfinished (no steps yet, an empty entry, an id still being typed); Validate and Publish judge it. *@
+    <form method="post" @formname="flow-edit" @onsubmit="EditAsync" class="ui-form flow-editor" novalidate data-flow-editor="@draft.Revision">
+        <AntiforgeryToken />
+        @* Enter in a field saves (the first submit button is the form's default). *@
+        <button type="submit" name="op" value="save" class="visually-hidden" tabindex="-1" aria-hidden="true">Save draft</button>
+        <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" data-flow-expected />
+        <input type="hidden" name="schema" value="@graph.Schema" />
+        <input type="hidden" name="count" value="@(graph.Nodes?.Count ?? 0)" />
+        <div class="flow-editor-head">
+            <label class="ui-field"><span>Entry (the main menu)</span><StepSelect Name="entry" Value="@graph.Entry" Ids="ids" Required="true" /></label>
+            <label class="ui-field"><span>Fallback (when the flow can't answer)</span><StepSelect Name="fallback" Value="@graph.Fallback" Ids="ids" Required="true" /></label>
+        </div>
+        <ol class="flow-steps" data-flow-steps="@(graph.Nodes?.Count ?? 0)">
+            @for (var i = 0; i < (graph.Nodes?.Count ?? 0); i++)
+            {
+                var n = graph.Nodes![i];
+                var p = $"n{i}.";
+                var options = n.Options ?? [];
+                <li class="flow-step" data-flow-step="@n.Id">
+                    <fieldset>
+                        <legend>Step @(i + 1): @(string.IsNullOrEmpty(n.Id) ? "(no id)" : n.Id)</legend>
+                        <div class="flow-step-grid">
+                            <label class="ui-field"><span>Id</span><input name="@(p)id" value="@n.Id" maxlength="32" autocomplete="off" data-flow-field="id" /></label>
+                            <label class="ui-field"><span>Kind</span>
+                                <select name="@(p)kind" data-flow-field="kind">
+                                    @foreach (var (kind, label) in BotFlowText.Kinds) { <option value="@kind" selected="@(n.Kind == kind)">@label</option> }
+                                    @if (n.Kind is { } k && BotFlowText.Kinds.All(x => x.Id != k)) { <option value="@k" selected>@k</option> }
+                                </select>
+                            </label>
+                            <label class="ui-field"><span>Topic (for insights)</span><input name="@(p)topic" value="@n.Topic" maxlength="40" autocomplete="off" /></label>
+                        </div>
+                        <label class="ui-field"><span>Text (what the bot says)</span><textarea name="@(p)text" rows="3" maxlength="1500" data-flow-field="text">@n.Text</textarea></label>
+                        <div class="flow-step-grid">
+                            <label class="ui-field"><span>Next (a message moves on to)</span><StepSelect Name="@(p + "next")" Value="@n.Next" Ids="ids" /></label>
+                            <label class="ui-field"><span>Back (the back option returns to)</span><StepSelect Name="@(p + "back")" Value="@n.Back" Ids="ids" /></label>
+                            <label class="ui-field"><span>Else (a condition's default)</span><StepSelect Name="@(p + "else")" Value="@n.Else" Ids="ids" /></label>
+                        </div>
+                        <label class="ui-field"><span>Keywords (comma separated; typed words that reach this step)</span><input name="@(p)keywords" value="@BotFlowText.Words(n.Keywords)" autocomplete="off" /></label>
+                        @if (n.Kind == "condition" || n.Branches is { Count: > 0 })
+                        {
+                            <label class="ui-field"><span>Branches (one per line: mode:dating = step, handoff:pending = step)</span><textarea name="@(p)branches" rows="2">@BotFlowText.Branches(n.Branches)</textarea></label>
+                        }
+                        <input type="hidden" name="@(p)count" value="@options.Count" />
+                        @if (options.Count > 0)
+                        {
+                            <div class="flow-options" role="group" aria-label="Options for step @(i + 1)">
+                                @for (var j = 0; j < options.Count; j++)
+                                {
+                                    var o = options[j];
+                                    var q = $"{p}o{j}.";
+                                    <div class="flow-option" data-flow-option="@o.Id">
+                                        <label class="ui-field"><span>Option id</span><input name="@(q)id" value="@o.Id" maxlength="32" autocomplete="off" /></label>
+                                        <label class="ui-field"><span>Label</span><input name="@(q)label" value="@o.Label" maxlength="60" autocomplete="off" data-flow-field="label" /></label>
+                                        <label class="ui-field"><span>Action</span>
+                                            <select name="@(q)action">
+                                                @foreach (var (action, label) in BotFlowText.Actions) { <option value="@action" selected="@(o.Action == action)">@label</option> }
+                                            </select>
+                                        </label>
+                                        <label class="ui-field"><span>Target (step or screen)</span><input name="@(q)target" value="@o.Target" list="flow-targets" maxlength="32" autocomplete="off" /></label>
+                                        <label class="ui-field"><span>Aliases (comma separated)</span><input name="@(q)aliases" value="@BotFlowText.Words(o.Aliases)" autocomplete="off" /></label>
+                                        <div class="flow-row-actions">
+                                            <button type="submit" name="op" value="option-up-@i-@j" class="ui-button-ghost" disabled="@(j == 0)" aria-label="Move option @(j + 1) of step @(i + 1) up">Up</button>
+                                            <button type="submit" name="op" value="option-down-@i-@j" class="ui-button-ghost" disabled="@(j == options.Count - 1)" aria-label="Move option @(j + 1) of step @(i + 1) down">Down</button>
+                                            <button type="submit" name="op" value="remove-option-@i-@j" class="ui-button-ghost" aria-label="Remove option @(j + 1) of step @(i + 1)">Remove</button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                        <div class="flow-row-actions">
+                            <button type="submit" name="op" value="add-option-@i" class="ui-button-ghost" data-op="add-option">Add option</button>
+                            <button type="submit" name="op" value="up-@i" class="ui-button-ghost" disabled="@(i == 0)" aria-label="Move step @(i + 1) up">Move up</button>
+                            <button type="submit" name="op" value="down-@i" class="ui-button-ghost" disabled="@(i == graph.Nodes.Count - 1)" aria-label="Move step @(i + 1) down">Move down</button>
+                            <button type="submit" name="op" value="remove-step-@i" class="ui-button-ghost" aria-label="Remove step @(i + 1)">Remove step</button>
+                        </div>
+                    </fieldset>
+                </li>
+            }
+        </ol>
+        <div class="staff-form-actions flow-editor-actions">
+            <button type="submit" name="op" value="add-step" class="ui-button-ghost" data-op="add-step">Add step</button>
+            <button type="submit" name="op" value="validate" class="ui-button-ghost" data-op="validate">Save and validate</button>
+            <button type="submit" name="op" value="save" class="ui-button-primary" data-op="save">Save draft</button>
+        </div>
+    </form>
+
+    <BotFlowPreview FlowId="Id" ModeId="@flow!.ModeId" Steps="ids" OnRefused="Refused" />
+
+    <section class="ui-card staff-form-card" aria-labelledby="flow-publish-heading">
+        <h2 id="flow-publish-heading">Publish</h2>
+        <p class="ui-help">Publishing makes the saved draft version @draft.Number the flow's live version and retires the current one. New chats, and chats that go back to the main menu, use it; a chat in the middle of a topic finishes it on the version it started with.</p>
+        <div class="flow-publish-actions">
+            <form method="post" @formname="flow-publish" @onsubmit="PublishAsync" data-confirm="Publish version @draft.Number? Bots using this flow start answering with it." data-flow-publish>
+                <AntiforgeryToken />
+                <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
+                <button type="submit" class="ui-button-primary" data-op="publish">Publish version @draft.Number</button>
+            </form>
+            <form method="post" @formname="flow-discard" @onsubmit="DiscardAsync" data-confirm="Discard this draft? Its changes are lost. Published versions stay as they are." data-flow-discard>
+                <AntiforgeryToken />
+                <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
+                <button type="submit" class="ui-button-ghost" data-op="discard">Discard draft</button>
+            </form>
+        </div>
+    </section>
+
+    <section class="ui-card staff-form-card" aria-labelledby="flow-json-heading">
+        <h2 id="flow-json-heading">JSON</h2>
+        <label class="ui-field"><span>The saved draft</span><textarea readonly rows="10" class="flow-json" data-flow-export>@draft.Graph</textarea></label>
+        <p><a href="@BotFlow.DataUri(draft.Graph)" download="@($"{flow.Key}-v{draft.Number}-draft.json")" data-flow-download>Download JSON</a></p>
+        <form method="post" @formname="flow-import" @onsubmit="ImportAsync" class="ui-form" data-flow-import>
+            <AntiforgeryToken />
+            <input type="hidden" name="draftId" value="@draft.Id" /><input type="hidden" name="expectedRevision" value="@draft.Revision" />
+            <label class="ui-field"><span>Import JSON into the draft</span><textarea name="json" rows="6" class="flow-json" data-flow-import-json>@importText</textarea></label>
+            <p class="ui-help">Replaces the whole draft. It must be a flow's JSON; it can still have problems to fix before publishing.</p>
+            <div class="staff-form-actions"><button type="submit" class="ui-button-ghost" data-op="import">Import into draft</button></div>
+        </form>
+    </section>
+}
+else if (flow is not null)
+{
+    <p class="notice" data-flow-draft="none">This flow has no draft. <a href="/bots/flows/@flow.Id">Start one from a version</a>.</p>
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "started")] public int? Started { get; set; }
+    private BotFlowDetailView? flow;
+    private BotFlowVersionView? draft;
+    private BotFlowGraphDocument? graph;
+    private IReadOnlyList<string> errors = [];
+    private string? message, loadError, resultCode, importText;
+    private bool reauth, showErrors;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (Started == 1 && Context?.Request.HasFormContentType != true) (message, resultCode) = ("Draft started. Make your changes, preview, then publish.", "started");
+    }
+
+    private async Task LoadAsync()
+    {
+        var read = await Admin.BotFlowAsync(Id);
+        if (!read.Ok) { loadError = BotFlowText.Refusal(read.Status, read.Code); return; }
+        flow = read.Value;
+        draft = null; graph = null;
+        if (flow!.Versions.FirstOrDefault(v => v.Status == "draft") is not { } d) return;
+        var version = await Admin.BotFlowVersionAsync(Id, d.Id);
+        if (!version.Ok) { loadError = BotFlowText.Refusal(version.Status, version.Code); return; }
+        Show(version.Value!);
+    }
+
+    private void Show(BotFlowVersionView version)
+    {
+        draft = version;
+        graph = BotFlowText.Parse(version.Graph) ?? new BotFlowGraphDocument(1, "", "", []);
+        errors = version.Errors;
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+    private long Expected() => long.TryParse(Field("expectedRevision"), out var r) ? r : -1;
+    /// <summary>The draft this page was drawn from (a replaced draft is a conflict, never overwritten).</summary>
+    private Guid DraftId() => Guid.TryParse(Field("draftId"), out var d) ? d : Guid.Empty;
+
+    private void Refusal(int status, string? code)
+    {
+        (resultCode, reauth) = (code ?? status.ToString(), AdminText.NeedsSignIn(status, code));
+        message = BotFlowText.Refusal(status, code);
+    }
+
+    private void Refused((int Status, string? Code) refusal) => Refusal(refusal.Status, refusal.Code);
+
+    // Every editor button saves: the form as it stands, with the button's change (add, remove, move) applied.
+    private async Task EditAsync()
+    {
+        if (draft is null || Context is null) return;
+        var op = Field("op");
+        var posted = BotFlowText.Apply(BotFlowText.Read(Context.Request.Form), op);
+        var result = await Admin.SaveBotFlowDraftAsync(Id, DraftId(), BotFlowText.Write(posted), Expected());
+        if (!result.Ok)
+        {
+            Refusal(result.Status, result.Code);
+            // A conflict shows the latest saved draft (already loaded); any other refusal keeps what was typed.
+            if (result.Code != BotFlowCodes.RevisionConflict) graph = posted;
+            return;
+        }
+        Show(result.Value!);
+        resultCode = "ok";
+        if (op == "validate")
+        {
+            var check = await Admin.ValidateBotFlowDraftAsync(Id);
+            if (check.Ok) errors = check.Value!.Errors;
+            showErrors = true;
+            message = errors.Count == 0 ? "Saved. The draft is ready to publish." : "Saved. Fix the problems listed before publishing.";
+        }
+        else message = op == "save" ? "Draft saved." : "Draft saved with your change.";
+    }
+
+    private async Task PublishAsync()
+    {
+        if (draft is null) return;
+        var number = draft.Number;
+        var result = await Admin.PublishBotFlowDraftAsync(Id, DraftId(), Expected());
+        if (result.Ok) { Navigation.NavigateTo($"/bots/flows/{Id}?published={number}"); return; }
+        Refusal(result.Status, result.Code);
+        if (result.Code == BotFlowCodes.InvalidFlow && await Admin.ValidateBotFlowDraftAsync(Id) is { Ok: true } check) (errors, showErrors) = (check.Value!.Errors, true);
+    }
+
+    private async Task DiscardAsync()
+    {
+        var onlyDraft = flow?.Versions.Count == 1;
+        var result = await Admin.DiscardBotFlowDraftAsync(Id, DraftId(), Expected());
+        if (result.Ok) { Navigation.NavigateTo(onlyDraft ? "/bots/flows?discarded=1" : $"/bots/flows/{Id}?discarded=1"); return; }
+        Refusal(result.Status, result.Code);
+    }
+
+    private async Task ImportAsync()
+    {
+        if (draft is null) return;
+        var json = Field("json");
+        var result = await Admin.SaveBotFlowDraftAsync(Id, DraftId(), json, Expected());
+        if (!result.Ok) { Refusal(result.Status, result.Code); importText = json; return; }
+        Show(result.Value!);
+        (message, resultCode) = (errors.Count == 0 ? "Imported. The draft is ready to publish." : "Imported. Fix the problems listed before publishing.", "ok");
+        showErrors = true;
+    }
+}

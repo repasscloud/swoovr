@@ -1,0 +1,114 @@
+@inject AdminClient Admin
+@* Issue 767 (D509): preview a flow as a member would see it. Each turn is a dry run on the server (the same engine the bots
+   use) that writes no message, notification, turn or audit; the conversation so far is carried in hidden fields only. Copy is
+   plain text; a card's options are buttons, and links show the screen they would open. *@
+<section class="ui-card staff-form-card flow-preview" aria-labelledby="flow-preview-heading" data-flow-preview="@(VersionId?.ToString() ?? "draft")">
+    <h2 id="flow-preview-heading">Preview</h2>
+    <p class="ui-help">@(VersionId is null ? "Runs the saved draft. Save your changes first." : "Runs this version.") Nothing is sent to anyone and nothing is recorded.</p>
+    @if (error is not null) { <p class="notice" role="status" data-flow-preview-result="@errorCode">@error</p> }
+    <form method="post" @formname="flow-preview" @onsubmit="TurnAsync" class="ui-form" data-flow-preview-form>
+        <AntiforgeryToken />
+        <input type="hidden" name="pNode" value="@node" data-flow-preview-node />
+        <input type="hidden" name="pLog" value="@BotFlowText.WriteTranscript(lines)" />
+        @* Enter in the message box sends it (the first submit button is the form's default). *@
+        @if (lines.Count > 0) { <button type="submit" name="pOp" value="text" class="visually-hidden" tabindex="-1" aria-hidden="true">Send</button> }
+        <div class="flow-preview-start">
+            <label class="ui-field"><span>Preview as</span>
+                <select name="pMode" data-flow-preview-mode>
+                    @foreach (var (id, label) in BotText.Modes) { <option value="@id" selected="@(mode == id)">@label</option> }
+                </select>
+            </label>
+            <label class="ui-field"><span>Start at</span>
+                <select name="pStart" data-flow-preview-start>
+                    <option value="">The main menu (entry)</option>
+                    @foreach (var step in Steps) { <option value="@step" selected="@(start == step)">@step</option> }
+                </select>
+            </label>
+            <button type="submit" name="pOp" value="start" class="ui-button-ghost" data-op="preview-start">Start</button>
+        </div>
+        @if (lines.Count > 0)
+        {
+            <ol class="flow-preview-chat" aria-label="Preview conversation" data-flow-preview-lines="@lines.Count">
+                @for (var i = 0; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    var last = i == lines.Count - 1;
+                    <li class="flow-preview-line flow-preview-@line.Who" data-flow-preview-line="@line.Who" data-flow-preview-kind="@line.Kind">
+                        <span class="ui-sub">@(line.Who == "member" ? "Member" : "Bot")</span>
+                        <p class="flow-preview-text">@line.Text</p>
+                        @if (line.Options is { Count: > 0 } options)
+                        {
+                            <div class="flow-preview-options">
+                                @foreach (var option in options)
+                                {
+                                    if (option.Action == "link") { <span class="flow-preview-link" data-flow-preview-link="@option.Target">@option.Label (opens @option.Target)</span> }
+                                    else if (last) { <button type="submit" name="pOption" value="@option.Id" class="ui-button-ghost" data-flow-preview-option="@option.Id">@option.Label</button> }
+                                    else { <span class="flow-preview-link">@option.Label</span> }
+                                }
+                            </div>
+                        }
+                    </li>
+                }
+            </ol>
+            @if (outcome is not null) { <p class="ui-help" data-flow-preview-outcome="@outcome">@BotFlowText.Outcome(outcome)@(topic is null ? "" : $" · topic {topic}")@(node is null ? " · the conversation ended" : $" · now at {node}")</p> }
+            <div class="flow-preview-type">
+                <label class="ui-field"><span>Type as the member</span><input name="pText" maxlength="2000" autocomplete="off" data-flow-preview-text /></label>
+                <button type="submit" name="pOp" value="text" class="ui-button-primary" data-op="preview-send">Send</button>
+                <button type="submit" name="pOp" value="media" class="ui-button-ghost" data-op="preview-photo">Send a photo</button>
+            </div>
+        }
+    </form>
+</section>
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [Parameter, EditorRequired] public Guid FlowId { get; set; }
+    /// <summary>A published or retired version to preview; null previews the draft.</summary>
+    [Parameter] public Guid? VersionId { get; set; }
+    [Parameter, EditorRequired] public string ModeId { get; set; } = "";
+    [Parameter] public IReadOnlyList<string> Steps { get; set; } = [];
+    /// <summary>Set when a turn needs a fresh sign-in, so the page shows its Sign in again notice.</summary>
+    [Parameter] public EventCallback<(int Status, string? Code)> OnRefused { get; set; }
+
+    private List<BotFlowText.PreviewLine> lines = [];
+    private string? node, start, error, errorCode, outcome, topic;
+    private string mode = "";
+
+    protected override void OnParametersSet()
+    {
+        mode = Field("pMode") is { Length: > 0 } posted ? posted : ModeId;
+        start = Field("pStart");
+    }
+
+    private string Field(string name) => Context?.Request.HasFormContentType == true && Context.Request.Form.ContainsKey("pMode") ? Context.Request.Form[name].ToString() : "";
+
+    private async Task TurnAsync()
+    {
+        var op = Field("pOption") is { Length: > 0 } ? "choice" : Field("pOp");
+        lines = op == "start" ? [] : BotFlowText.ReadTranscript(Field("pLog"));
+        node = op == "start" ? null : Field("pNode") is { Length: > 0 } at ? at : null;
+        var option = Field("pOption");
+        var text = Field("pText");
+        var request = op switch
+        {
+            "start" => new BotFlowPreviewRequest("start", string.IsNullOrEmpty(start) ? null : start, null, null, mode),
+            "choice" => new BotFlowPreviewRequest("choice", node, null, option, mode),
+            "media" => new BotFlowPreviewRequest("media", node, null, null, mode),
+            _ => new BotFlowPreviewRequest("text", node, text, null, mode),
+        };
+        var result = await Admin.PreviewBotFlowAsync(FlowId, VersionId, request);
+        if (!result.Ok)
+        {
+            (error, errorCode) = (BotFlowText.Refusal(result.Status, result.Code), result.Code ?? result.Status.ToString());
+            if (AdminText.NeedsSignIn(result.Status, result.Code)) await OnRefused.InvokeAsync((result.Status, result.Code));
+            return;
+        }
+        // What the member did, then what the bot said.
+        var chosen = op == "choice" ? lines.LastOrDefault()?.Options?.FirstOrDefault(o => o.Id == option)?.Label ?? option : null;
+        if (op == "choice") lines.Add(new("member", "choice", chosen!));
+        else if (op == "media") lines.Add(new("member", "media", "(a photo)"));
+        else if (op != "start") lines.Add(new("member", "text", text.Trim()));
+        foreach (var output in result.Value!.Outputs) lines.Add(new("bot", output.Kind, output.Text, output.Kind == "card" ? output.Options : null));
+        (node, outcome, topic) = (result.Value.NodeId, result.Value.Outcome, result.Value.Topic);
+        if (lines.Count > BotFlowText.TranscriptMax) lines = lines.TakeLast(BotFlowText.TranscriptMax).ToList();
+    }
+}
