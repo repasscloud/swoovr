@@ -181,6 +181,19 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
         if (changed == 1) log.LogWarning("Bot turn {Turn} not answered ({Code}, attempt {Attempts}).", turnId, code, attempts);
     }
 
+    /// <summary>
+    /// PR 784 review: the replaced cards the member may still see. Never one they hid, or one from before they hid the chat (the
+    /// history's own rules), so a live update can't bring back what they removed from view.
+    /// </summary>
+    public static async Task<Dictionary<Guid, Message>> VisibleAsync(SwoovrDbContext db, Guid member, Guid conversation, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        var hiddenAt = await db.ConversationHides.Where(h => h.AccountId == member && h.ConversationId == conversation).Select(h => (DateTimeOffset?)h.HiddenAt)
+            .SingleOrDefaultAsync(cancellationToken);
+        return await db.Messages.AsNoTracking().Where(m => ids.Contains(m.Id) && !db.MessageHides.Any(h => h.MessageId == m.Id && h.AccountId == member)
+                && (hiddenAt == null || m.SentAt > hiddenAt))
+            .ToDictionaryAsync(m => m.Id, cancellationToken);
+    }
+
     /// <summary>After the commit: the member gets the bot's messages like any message (live push, unread, "message" notification).</summary>
     private async Task DeliverAsync(Guid member, Guid bot, IReadOnlyList<Message> sent, IReadOnlyList<Guid> closed, CancellationToken cancellationToken)
     {
@@ -191,7 +204,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
         if (closed.Count > 0)
         {
             var replaced = await db.BotCards.AsNoTracking().Where(c => closed.Contains(c.MessageId)).ToListAsync(cancellationToken);
-            var messages = await db.Messages.AsNoTracking().Where(m => closed.Contains(m.Id)).ToDictionaryAsync(m => m.Id, cancellationToken);
+            var messages = await VisibleAsync(db, member, sent[0].ConversationId, closed, cancellationToken);
             foreach (var card in replaced)
                 if (messages.GetValueOrDefault(card.MessageId) is { } cardMessage)
                     await BetaMessageAudience.SendAsync(services, member, MessagingEndpoints.View(cardMessage, member, now, card: card), cancellationToken);
