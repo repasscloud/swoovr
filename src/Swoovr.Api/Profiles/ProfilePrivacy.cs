@@ -55,6 +55,11 @@ public static class ProfilePrivacy
         var snapshots = new List<(string Mode, object Content)>
             // Issue 389 (D382): the text picture is public too; without one the snapshot keeps its earlier shape (and hash).
             { (ProfileVersions.Core, profile.PictureText is null ? (object)new { profile.DisplayName, profile.About } : new { profile.DisplayName, profile.About, profile.PictureText }) };
+        // Issue 763 (PR 781 review): an official bot's public details are part of its core snapshot, so a reported headline, bio
+        // or description stays recoverable after an Admin edits it. Only when a bot has details, so earlier snapshots keep their hash.
+        if (profile.Bot && await db.BotProfileDetails.AnyAsync(d => d.AccountId == account, cancellationToken)
+            && await Accounts.BotProfileEndpoints.PublicAsync(db, profile, cancellationToken) is { } bot)
+            snapshots[0] = (ProfileVersions.Core, new { profile.DisplayName, profile.About, profile.PictureText, Bot = bot });
         // Issue 448 (D457): the details published in each mode, as shown. Only when there are some, so earlier snapshots keep their hash.
         var details = await db.ProfileAttributeValues.Where(v => v.AccountId == account).OrderBy(v => v.AttributeId).ToListAsync(cancellationToken);
         object ModeSnapshot(MemberMode m)

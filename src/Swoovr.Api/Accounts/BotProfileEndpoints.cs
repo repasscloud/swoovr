@@ -94,6 +94,8 @@ public static class BotProfileEndpoints
         Audit.Record(db, now, actor, "account", "bot.profile-updated", "account", id.ToString(), $"revision:{request.ExpectedRevision + 1}");
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
+        // PR 781 review: a profile version of what members now see, so a reported headline, bio or description stays recoverable.
+        await Profiles.ProfilePrivacy.CaptureAsync(db, id, now, token);
         db.ChangeTracker.Clear();
         return Results.Ok(await ViewAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), bot.Account, bot.Profile, now, token));
     }

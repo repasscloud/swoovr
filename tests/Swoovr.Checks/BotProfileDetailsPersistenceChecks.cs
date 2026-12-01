@@ -162,6 +162,10 @@ static class BotProfileDetailsPersistenceChecks
                 && !await db.AuditEntries.AnyAsync(a => a.Detail != null && (a.Detail.Contains("fictional guide") || a.Detail.Contains("paragraph"))));
             check("bot profile: the member-facing block is the saved details", await BotProfileEndpoints.PublicAsync(db, await db.MemberProfiles.SingleAsync(p => p.AccountId == bot.Id), default)
                 is { Headline: headline, ShortBio: null, Description: description } block && block.Languages.SequenceEqual(["en"]));
+            // PR 781 review: each save captures a core profile version, so a reported bio stays recoverable after it is cleared.
+            var versions = await db.ProfileVersions.Where(v => v.AccountId == bot.Id && v.ModeId == ProfileVersions.Core).OrderBy(v => v.CapturedAt).Select(v => v.ContentJson).ToListAsync();
+            check("bot profile: saves are kept in profile-version history", versions.Count >= 2 && versions.Any(v => v.Contains(bio)) && versions[^1].Contains("\"bot\"")
+                && !versions[^1].Contains(bio));
             check("bot profile: a person has no bot block", await BotProfileEndpoints.PublicAsync(db, await db.MemberProfiles.SingleAsync(p => p.AccountId == person.Id), default) is null);
         }
 
