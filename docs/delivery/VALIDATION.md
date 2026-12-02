@@ -2171,3 +2171,8 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
     - the switch turned off mid-request stops sharing and restores the question-only card;
     - turned on again, sharing resumes for the consenting request.
   - Full `./scripts/check.sh` with persistence exit 0 (1691 cases). Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200 (conversation on, the offer carries the line, so follow-ups are shared).
+- **PR 868 review, round 4 (Codex P2):**
+  - **Change:** the send-time binding is the only way a text reaches the team. The responder no longer decides "team" at turn time. An unbound text whose request is still open and sharing gets a fixed line saying it wasn't passed on (`BotCopy.HandoffTextNotShared`) and the request's card again.
+  - **Evidence:** new check: a text sent with the switch off whose turn runs after it is on again is not in the thread or the staff read, the bot says it wasn't passed on, and the outcome is not `to-team`. The rounds 1-3 checks still pass.
+  - **check.sh:** the first full run exited 1 on `tests/deploy/test_cli_container.py` ("history records both releases"), which this change doesn't touch. The re-run was exit 0 with 1692 persistence cases.
+  - **Owned runner (Release):** `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.

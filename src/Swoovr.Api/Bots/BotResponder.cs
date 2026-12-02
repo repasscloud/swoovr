@@ -165,14 +165,14 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
                 boundRow = null;
             }
             var bound = boundRow is not null;
-            if (bound) route = BotHandoffRoute.Team;
+            // PR 868 review, round 4: the send decides. A text goes to the team only if it was bound when it was sent, never
+            // afresh here: one sent unbound (switch off then, or a Close request was waiting) is told it wasn't passed on.
+            var notShared = route == BotHandoffRoute.Team && !bound;
+            route = bound ? BotHandoffRoute.Team : notShared ? BotHandoffRoute.Media : route;
             var cancel = route == BotHandoffRoute.Close;
             if (route == BotHandoffRoute.Team)
             {
-                // D527: the member's message joins the request's thread for staff; the bot says nothing (no card per message). A
-                // message already deleted or removed has nothing readable to pass on.
-                if (text is not null && !bound)
-                    db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = handoff!.Id, MessageId = trigger.Id, FromTeam = false, Text = text, SentAt = trigger.SentAt });
+                // D527: the member's message is already in the request's thread (bound when sent); the bot says nothing (no card per message).
                 (turn.Status, turn.CompletedAt, turn.Outcome, turn.FailureCode) = (BotTurnStatus.Done, now, BotOutcomes.ToTeam, null);
                 turn.Attempts++;
                 await db.SaveChangesAsync(cancellationToken);
@@ -199,7 +199,7 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D527: a photo, place or album while the request is a conversation isn't passed on; the bot says so and shows the
             // request's card again (its answer closes the card that was open).
             var result = route == BotHandoffRoute.Media
-                ? new BotTurnResult([new BotTextOutput(BotCopy.HandoffMediaNotShared), BotCopy.PendingCard(true) with { NodeId = BotCopy.PendingNodeId }], BotOutcomes.Answered,
+                ? new BotTurnResult([new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared : BotCopy.HandoffMediaNotShared), BotCopy.PendingCard(true) with { NodeId = BotCopy.PendingNodeId }], BotOutcomes.Answered,
                     state.FlowVersionId, state.NodeId)
                 : await providers.Current.RespondAsync(context, cancellationToken);
             if (route != BotHandoffRoute.Media)

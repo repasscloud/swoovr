@@ -40,7 +40,7 @@ static class BotHandoffChecks
         Check("D527 the waiting card says Close request", BotCopy.PendingCard().Options.Select(o => o.Label).SequenceEqual(["Main menu", BotCopy.CloseRequestLabel])
             && BotCopy.PendingCard(true) is { Options: [{ Id: BotCopy.CloseRequestOption, Action: BotCardAction.HandoffCancel }] } c && c.Prompt == BotCopy.HandoffConversationPrompt
             && BotCardPolicy.Valid(BotCopy.PendingCard(true)));
-        Check("D527 the fixed lines are clean messages", new[] { BotCopy.HandoffConversationConsent, BotCopy.HandoffMediaNotShared, BotCopy.HandoffConversationPrompt }
+        Check("D527 the fixed lines are clean messages", new[] { BotCopy.HandoffConversationConsent, BotCopy.HandoffMediaNotShared, BotCopy.HandoffTextNotShared, BotCopy.HandoffConversationPrompt }
             .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")));
         Check("D527 the stamp (no text) isn't a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/stamp", 200) is null);
         Check("D527 a release is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/release", 200) is ("bot-handoff", _, "change"));

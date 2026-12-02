@@ -673,6 +673,20 @@ static class BotHandoffPersistenceChecks
         var whileOn = await Queue(danChat, dan, "A follow-up once the switch is on again");
         await Answer(danChat);
         check("PR 868 with the switch on again, the consenting request shares again", (await Thread(shared.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)whileOn.Id]));
+
+        // PR 868 review, round 4: the send decides. A text sent while the switch was off, whose turn runs once it is on again,
+        // never reaches the team; the member is told it wasn't passed on.
+        conversationOn = false;
+        const string sentOffText = "Sent while the switch was off, answered once it is on";
+        var sentOff = await Queue(danChat, dan, sentOffText);
+        conversationOn = true;
+        await Answer(danChat);
+        var readSentOff = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{shared.Id}", "support");
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 868 a text sent unbound is never routed to the team at turn time", !await BotThreadHas(sentOff.Id)
+                && (await Thread(shared.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)whileOn.Id]) && !readSentOff.Body.GetRawText().Contains(sentOffText)
+                && await BotSaid(danChat, BotCopy.HandoffTextNotShared) && (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId } againCard && againCard.Prompt == BotCopy.HandoffConversationPrompt
+                && await db.BotTurns.AnyAsync(t => t.TriggerMessageId == sentOff.Id && t.Outcome != BotOutcomes.ToTeam));
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
