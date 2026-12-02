@@ -291,10 +291,24 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<SiteBannerView>(HttpMethod.Put, $"api/admin/site-banners/{id}", request, cancellationToken);
     // D491 (issue 712): Swoovr places for meet-ups (Admin › Places).
     // D529 (issue 824): kind filter, the Needs attention view and pages (offset, limit).
+    // D531 (issue 826): the ownership filter (claimed, unclaimed, pending).
     public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, string? kind = null, string? view = null, int offset = 0, int? limit = null,
-        CancellationToken cancellationToken = default) =>
+        CancellationToken cancellationToken = default, string? ownership = null) =>
         SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? "")
-            + "&kind=" + Uri.EscapeDataString(kind ?? "") + "&view=" + Uri.EscapeDataString(view ?? "") + "&offset=" + offset + (limit is { } l ? "&limit=" + l : ""), null, cancellationToken);
+            + "&kind=" + Uri.EscapeDataString(kind ?? "") + "&view=" + Uri.EscapeDataString(view ?? "") + "&offset=" + offset + (limit is { } l ? "&limit=" + l : "")
+            + (string.IsNullOrEmpty(ownership) ? "" : "&ownership=" + Uri.EscapeDataString(ownership)), null, cancellationToken);
+    /// <summary>D531: a place's owner and claims (Support reads; Admin also sees who decided and the reference).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> SwoovrPlaceOwnershipAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Get, $"api/admin/swoovr-places/{id}/ownership", null, cancellationToken);
+    /// <summary>D531: Admin assigns or transfers ownership (MFA elevation).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> SetSwoovrPlaceOwnerAsync(Guid id, SwoovrPlaceOwnerRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Put, $"api/admin/swoovr-places/{id}/owner", request, cancellationToken);
+    /// <summary>D531: Admin ends ownership (MFA elevation).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> RevokeSwoovrPlaceOwnerAsync(Guid id, Guid expectedOwnerId, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/owner/revoke", new SwoovrPlaceOwnerRevokeRequest(expectedOwnerId), cancellationToken);
+    /// <summary>D531: organisations that can own places, for the ownership form.</summary>
+    public Task<ApiResult<List<VenueOrganisationView>>> VenueOrganisationsAsync(string? query = null, CancellationToken cancellationToken = default) =>
+        SendAsync<List<VenueOrganisationView>>(HttpMethod.Get, "api/admin/venue-organisations?q=" + Uri.EscapeDataString(query ?? ""), null, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> SwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Get, $"api/admin/swoovr-places/{id}", null, cancellationToken);
     public Task<ApiResult<GooglePlaceAvailability>> GooglePlaceAvailabilityAsync(CancellationToken cancellationToken = default) =>

@@ -7,7 +7,9 @@
    D529 (issue 824): underline tabs as on Bot conversations: All places (default; search, status and kind filters, pages),
    Add a place (Admin; a Google Maps link can fill the form for review, never published on its own) and Needs attention
    (from saved data only). Each place opens on its own page (/places/{id}) to edit or retire it. Issue 815: the filter row
-   keeps its room before the list. *@
+   keeps its room before the list.
+   D531 (issue 826): an Ownership column (the owning organisation from an approved claim, or Unclaimed, and any claim waiting)
+   and an Ownership filter (claimed, unclaimed, claim waiting). Changing the owner is on the place's own page (Admin only). *@
 <PageTitle>Places — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Places</h1>
@@ -120,6 +122,9 @@ else
             <option value="" selected="@string.IsNullOrEmpty(Kind)">Any kind</option>
             @foreach (var (value, label) in PlaceDetailsText.Kinds) { <option value="@value" selected="@(Kind == value)">@label</option> }
         </select></label>
+        <label class="ui-field"><span>Ownership</span><select name="ownership" data-places-ownership>
+            @foreach (var (value, label) in PlaceAdminText.Ownerships) { <option value="@value" selected="@((Ownership ?? "") == value)">@label</option> }
+        </select></label>
         <div class="beta-filter-actions"><button type="submit" class="ui-button-ghost" data-places-search-go>Search</button>@if (Filtered) { <a class="ui-button-ghost" href="@(CurrentTab == "attention" ? "/places?tab=attention" : "/places")" data-places-clear>Clear</a> }</div>
     </form>
     @if (CurrentTab == "attention")
@@ -133,7 +138,7 @@ else
     else
     {
         <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Places">
-        <table data-places="@places.Count"><thead><tr><th scope="col">Place</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+        <table data-places="@places.Count"><thead><tr><th scope="col">Place</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Ownership</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
         @foreach (var p in places)
         {
             <tr data-place="@p.Id" data-place-state="@p.Status">
@@ -141,6 +146,8 @@ else
                 <td>@PlaceDetailsText.KindLabel(p.Kind)</td>
                 <td>
                     <span class="ui-pill" data-tone="@PlaceAdminText.StatusTone(p.Status)">@PlaceAdminText.StatusLabel(p.Status)</span>
+                    @* D531: phones hide the Ownership column; the owner shows here instead. *@
+                    <span class="ui-sub place-owner-inline" data-place-owner-inline>@(p.Owner?.Organisation ?? "Unclaimed")</span>
                     @if (p.Attention is { Count: > 0 } needs)
                     {
                         @if (CurrentTab == "attention")
@@ -150,6 +157,11 @@ else
                         }
                         else { <span class="ui-sub" data-place-attention="@string.Join(" ", needs)">Needs attention</span> }
                     }
+                </td>
+                <td data-place-owner="@(p.Owner?.OrganisationId.ToString() ?? "none")">
+                    @if (p.Owner is { } owner) { <span>@owner.Organisation</span><span class="ui-sub">Since @owner.Since.ToUniversalTime().ToString("d MMM yyyy")</span> }
+                    else { <span class="ui-sub place-unclaimed">Unclaimed</span> }
+                    @if (p.PendingClaims > 0) { <span class="ui-sub" data-place-pending="@p.PendingClaims">@(p.PendingClaims == 1 ? "1 claim waiting" : $"{p.PendingClaims} claims waiting")</span> }
                 </td>
                 <td>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") <span class="ui-sub">@(p.UpdatedBy ?? "Staff")</span></td>
                 <td class="ui-right">
@@ -178,6 +190,7 @@ else
     [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
     [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
     [SupplyParameterFromQuery(Name = "kind")] public string? Kind { get; set; }
+    [SupplyParameterFromQuery(Name = "ownership")] public string? Ownership { get; set; }
     [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
     [CascadingParameter] private HttpContext? Context { get; set; }
     private List<SwoovrPlaceAdminView> places = [];
@@ -192,7 +205,7 @@ else
 
     private string CurrentTab => Tab switch { "add" when admin => "add", "attention" => "attention", _ => "all" };
     private int Page => PageNumber is > 1 and < 10_000 ? PageNumber.Value : 1;
-    private bool Filtered => !string.IsNullOrWhiteSpace(Query) || !string.IsNullOrEmpty(Status) || !string.IsNullOrEmpty(Kind);
+    private bool Filtered => !string.IsNullOrWhiteSpace(Query) || !string.IsNullOrEmpty(Status) || !string.IsNullOrEmpty(Kind) || !string.IsNullOrEmpty(Ownership);
     private string Here => Navigation.ToBaseRelativePath(Navigation.Uri) is var path ? "/" + path : "/places";
     private string? Draft(string key) => draft?.GetValueOrDefault(key);
 
@@ -205,11 +218,12 @@ else
 
     private async Task LoadAsync()
     {
-        var result = await Admin.SwoovrPlacesAsync(Query, Status, Kind, CurrentTab == "attention" ? "attention" : null, (Page - 1) * PlaceAdminText.PageSize, PlaceAdminText.PageSize + 1);
+        var result = await Admin.SwoovrPlacesAsync(Query, Status, Kind, CurrentTab == "attention" ? "attention" : null, (Page - 1) * PlaceAdminText.PageSize, PlaceAdminText.PageSize + 1,
+            ownership: Ownership);
         places = result.Value ?? [];
         more = places.Count > PlaceAdminText.PageSize;
         if (more) places = places.Take(PlaceAdminText.PageSize).ToList();
-        if (!result.Ok && message is null) Refused(result.Status, result.Code, result.Status == 400 ? "Search with up to 60 letters, and choose a listed status and kind." : null);
+        if (!result.Ok && message is null) Refused(result.Status, result.Code, result.Status == 400 ? "Search with up to 60 letters, and choose a listed status, kind and owner." : null);
     }
 
     private void Refused(int status, string? code, string? text = null)
@@ -226,6 +240,7 @@ else
         if (!string.IsNullOrWhiteSpace(Query)) parts.Add("q=" + Uri.EscapeDataString(Query));
         if (!string.IsNullOrEmpty(Status)) parts.Add("status=" + Uri.EscapeDataString(Status));
         if (!string.IsNullOrEmpty(Kind)) parts.Add("kind=" + Uri.EscapeDataString(Kind));
+        if (!string.IsNullOrEmpty(Ownership)) parts.Add("ownership=" + Uri.EscapeDataString(Ownership));
         if (page > 1) parts.Add("page=" + page);
         return parts.Count == 0 ? "/places" : "/places?" + string.Join("&", parts);
     }

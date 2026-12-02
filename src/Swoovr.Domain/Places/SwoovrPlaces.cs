@@ -15,7 +15,7 @@ public enum SwoovrPlaceStatus { Listed, Claimed, Retired }
 /// <summary>
 /// D491 (issue 712, Q204 A): a place staff add so members can pick it for a meet-up, with a real address for the card and
 /// the calendar file. Not a GeoNames city (that's GeoCity, /api/places). Built to grow: a business claims it through the
-/// venue portal later (ClaimedByVenueId), and Swoovr Offers will hang off it in their own record.
+/// venue portal later (ClaimedByVenueId, D531's approved claim), and Swoovr Offers will hang off it in their own record.
 /// </summary>
 public sealed class SwoovrPlace
 {
@@ -56,7 +56,10 @@ public sealed class SwoovrPlace
     /// <summary>Relative price level; null is unknown (never free).</summary>
     public SwoovrPlacePriceLevel? PriceLevel { get; set; }
     public SwoovrPlaceStatus Status { get; set; }
-    /// <summary>Hook for the venue portal (#42, #196): the business that claimed it. Nothing sets it yet.</summary>
+    /// <summary>
+    /// D531 (issue 826): the owning <see cref="VenueOrganisation"/>, a copy of the place's one approved <see cref="PlaceClaim"/>.
+    /// Only the ownership service sets or clears it (with the claim, in one transaction); null is unclaimed.
+    /// </summary>
     public Guid? ClaimedByVenueId { get; set; }
     public Guid AddedBy { get; set; }
     public DateTimeOffset AddedAt { get; set; }

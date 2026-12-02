@@ -82,6 +82,7 @@ static class UncoveredRoutePersistenceChecks
             ["admin"] = User(admin, now.AddMinutes(-5)),
             ["root"] = User(root, now.AddMinutes(-5)),
             ["root-unelevated"] = User(root, now.AddMinutes(-90)),
+            ["admin-unelevated"] = User(admin, now.AddMinutes(-90)),
             ["root-password-only"] = User(root, now.AddMinutes(-5), otp: false),
         };
         var identity = new FakeIdentity();
@@ -328,6 +329,103 @@ static class UncoveredRoutePersistenceChecks
         {
             await using var clean = new SwoovrDbContext(options);
             await clean.SwoovrPlaces.Where(p => p.Id == twin.Id).ExecuteDeleteAsync();
+        }
+
+        await OwnershipAsync(options, check, Send, admin.Id, now);
+    }
+
+    /// <summary>
+    /// D531 (issue 826): place ownership routes. Support reads (no verification details); only Admin with MFA elevation
+    /// assigns, transfers or revokes; Business, Legal, members and anonymous callers are refused; the list's Ownership filter
+    /// and column; members' card and search never carry the owner. Fictional place and organisations, removed at the end.
+    /// </summary>
+    static async Task OwnershipAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check,
+        Func<HttpMethod, string, string?, object?, Task<(HttpStatusCode Status, JsonElement Body, string Raw, bool NoStore)>> send, Guid adminId, DateTimeOffset now)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var place = new SwoovrPlace { Id = Guid.NewGuid(), Name = "Fictional Owned Cafe " + tag, NameKey = PlaceNames.Key("Fictional Owned Cafe " + tag), Kind = SwoovrPlaceKind.Cafe,
+            AddressLine1 = "3 Fictional Rd", Suburb = "Adelaide", SuburbKey = PlaceNames.Key("Adelaide"), CountryCode = "AU", Status = SwoovrPlaceStatus.Listed,
+            AddedBy = adminId, AddedAt = now, UpdatedBy = adminId, UpdatedAt = now };
+        await using (var seed = new SwoovrDbContext(options)) { seed.SwoovrPlaces.Add(place); await seed.SaveChangesAsync(); }
+        var (orgName, otherName) = ("Fictional Owner Group " + tag, "Fictional Second Group " + tag);
+        try
+        {
+            const string places = "/api/admin/swoovr-places";
+            var ownership = $"{places}/{place.Id}/ownership";
+            var owner = $"{places}/{place.Id}/owner";
+            object Assign(Guid? organisation, string? name, Guid? expected, string? reference = "Partner agreement PA-0042") => new SwoovrPlaceOwnerRequest(organisation, name, reference, expected);
+            var unclaimed = await send(HttpMethod.Get, ownership, "support", null);
+            check("ownership routes: Support reads an unclaimed place's ownership, read only", unclaimed.Status == HttpStatusCode.OK && unclaimed.Body.GetProperty("owner").ValueKind == JsonValueKind.Null
+                && !unclaimed.Body.GetProperty("canChange").GetBoolean() && unclaimed.Body.GetProperty("claims").GetArrayLength() == 0);
+            check("ownership routes: members, Business and Legal staff and anonymous callers can't read it", (await send(HttpMethod.Get, ownership, "memberA", null)).Status == HttpStatusCode.Forbidden
+                && (await send(HttpMethod.Get, ownership, "business", null)).Status == HttpStatusCode.Forbidden && (await send(HttpMethod.Get, ownership, "legal", null)).Status == HttpStatusCode.Forbidden
+                && (await send(HttpMethod.Get, ownership, null, null)).Status == HttpStatusCode.Unauthorized);
+            check("ownership routes: Support can't assign an owner (no escalation)", (await send(HttpMethod.Put, owner, "support", Assign(null, orgName, null))).Status == HttpStatusCode.Forbidden);
+            check("ownership routes: Business staff and members can't assign an owner", (await send(HttpMethod.Put, owner, "business", Assign(null, orgName, null))).Status == HttpStatusCode.Forbidden
+                && (await send(HttpMethod.Put, owner, "memberA", Assign(null, orgName, null))).Status == HttpStatusCode.Forbidden
+                && (await send(HttpMethod.Put, owner, null, Assign(null, orgName, null))).Status == HttpStatusCode.Unauthorized);
+            var stale = await send(HttpMethod.Put, owner, "admin-unelevated", Assign(null, orgName, null));
+            check("ownership routes: Admin without MFA elevation is refused", stale.Status == HttpStatusCode.Forbidden && stale.Raw.Contains("mfa-elevation-required"));
+            check("ownership routes: no verification reference is refused", (await send(HttpMethod.Put, owner, "admin", Assign(null, orgName, null, reference: null))).Status == HttpStatusCode.BadRequest);
+            await using (var fresh = new SwoovrDbContext(options))
+                check("ownership routes: refused calls changed nothing", !await fresh.PlaceClaims.AnyAsync(c => c.PlaceId == place.Id) && !await fresh.VenueOrganisations.AnyAsync(o => o.Name == orgName));
+            var assigned = await send(HttpMethod.Put, owner, "admin", Assign(null, orgName, null));
+            check("ownership routes: Admin assigns a new organisation", assigned.Status == HttpStatusCode.OK && assigned.Body.GetProperty("owner").GetProperty("organisation").GetString() == orgName
+                && assigned.Body.GetProperty("claims")[0].GetProperty("status").GetString() == "approved" && assigned.Body.GetProperty("partnerAccounts").GetInt32() == 0
+                && assigned.Body.GetProperty("ownerPlaces").GetInt32() == 1);
+            var orgId = assigned.Body.GetProperty("owner").GetProperty("organisationId").GetGuid();
+            check("ownership routes: assigning again over the owner the caller didn't see is 409", (await send(HttpMethod.Put, owner, "admin", Assign(null, otherName, null))) is { Status: HttpStatusCode.Conflict } c
+                && c.Raw.Contains("owner-changed"));
+            var supportView = await send(HttpMethod.Get, ownership, "support", null);
+            check("ownership routes: Support sees the owner and timestamps, not who verified it or the reference", supportView.Body.GetProperty("owner").GetProperty("organisationId").GetGuid() == orgId
+                && supportView.Body.GetProperty("claims")[0] is var sc && sc.GetProperty("reference").ValueKind == JsonValueKind.Null && sc.GetProperty("decidedBy").ValueKind == JsonValueKind.Null
+                && sc.GetProperty("decidedAt").ValueKind == JsonValueKind.String && supportView.Body.GetProperty("partnerAccounts").ValueKind == JsonValueKind.Null);
+            check("ownership routes: Admin sees the reference", (await send(HttpMethod.Get, ownership, "admin", null)).Body.GetProperty("claims")[0].GetProperty("reference").GetString() == "Partner agreement PA-0042");
+            // The list: Ownership column and filter.
+            var q = "?q=" + Uri.EscapeDataString("fictional owned cafe " + tag);
+            var row = (await send(HttpMethod.Get, places + q, "support", null)).Body[0];
+            check("ownership routes: the list shows the owner and the claimed status", row.GetProperty("owner").GetProperty("organisation").GetString() == orgName && row.GetProperty("status").GetString() == "claimed"
+                && row.GetProperty("pendingClaims").GetInt32() == 0);
+            check("ownership routes: the Ownership filter", (await send(HttpMethod.Get, places + q + "&ownership=claimed", "support", null)).Body.GetArrayLength() == 1
+                && (await send(HttpMethod.Get, places + q + "&ownership=unclaimed", "support", null)).Body.GetArrayLength() == 0
+                && (await send(HttpMethod.Get, places + q + "&ownership=pending", "support", null)).Body.GetArrayLength() == 0
+                && (await send(HttpMethod.Get, places + "?ownership=owned", "support", null)).Status == HttpStatusCode.BadRequest);
+            check("ownership routes: the organisations list (Support reads; Business can't)", (await send(HttpMethod.Get, "/api/admin/venue-organisations?q=" + Uri.EscapeDataString(orgName), "support", null)) is { Status: HttpStatusCode.OK } orgs
+                && orgs.Body.GetArrayLength() == 1 && orgs.Body[0].GetProperty("places").GetInt32() == 1 && (await send(HttpMethod.Get, "/api/admin/venue-organisations", "business", null)).Status == HttpStatusCode.Forbidden);
+            // Members: no ownership route (the card and the type-ahead carry only "claimed": PlaceOwnershipPersistenceChecks and
+            // the swoovr-places browser suite check them).
+            check("ownership routes: members have no ownership route", (await send(HttpMethod.Get, $"/api/swoovr-places/{place.Id}/ownership", "memberA", null)).Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+            // Transfer, then revoke.
+            var moved = await send(HttpMethod.Put, owner, "admin", Assign(null, otherName, orgId, "Sale contract SC-7"));
+            check("ownership routes: Admin transfers to another organisation", moved.Status == HttpStatusCode.OK && moved.Body.GetProperty("owner").GetProperty("organisation").GetString() == otherName
+                && moved.Body.GetProperty("claims").EnumerateArray().Any(x => x.GetProperty("status").GetString() == "revoked" && x.GetProperty("endReason").GetString() == "transferred"));
+            var otherId = moved.Body.GetProperty("owner").GetProperty("organisationId").GetGuid();
+            check("ownership routes: a twin organisation name is 409", (await send(HttpMethod.Put, owner, "admin", Assign(null, orgName.ToUpperInvariant(), otherId))) is { Status: HttpStatusCode.Conflict } twin
+                && twin.Raw.Contains("organisation-exists"));
+            var revoke = $"{owner}/revoke";
+            check("ownership routes: Support can't revoke", (await send(HttpMethod.Post, revoke, "support", new SwoovrPlaceOwnerRevokeRequest(otherId))).Status == HttpStatusCode.Forbidden);
+            check("ownership routes: revoking without MFA elevation is refused", (await send(HttpMethod.Post, revoke, "admin-unelevated", new SwoovrPlaceOwnerRevokeRequest(otherId))).Status == HttpStatusCode.Forbidden);
+            check("ownership routes: revoking a stale owner is 409", (await send(HttpMethod.Post, revoke, "admin", new SwoovrPlaceOwnerRevokeRequest(orgId))).Status == HttpStatusCode.Conflict);
+            var revoked = await send(HttpMethod.Post, revoke, "admin", new SwoovrPlaceOwnerRevokeRequest(otherId));
+            check("ownership routes: Admin revokes; the place is unclaimed and listed", revoked.Status == HttpStatusCode.OK && revoked.Body.GetProperty("owner").ValueKind == JsonValueKind.Null
+                && (await send(HttpMethod.Get, $"{places}/{place.Id}", "support", null)).Body.GetProperty("status").GetString() == "listed");
+            check("ownership routes: deciding an unknown claim is 404, and Support can't decide claims",
+                (await send(HttpMethod.Post, $"/api/admin/place-claims/{Guid.NewGuid()}/approve", "admin", new SwoovrPlaceClaimDecision("PA-1"))).Status == HttpStatusCode.NotFound
+                && (await send(HttpMethod.Post, $"/api/admin/place-claims/{Guid.NewGuid()}/reject", "support", new SwoovrPlaceClaimDecision(null))).Status == HttpStatusCode.Forbidden);
+            await using (var fresh = new SwoovrDbContext(options))
+            {
+                var entries = await fresh.AuditEntries.AsNoTracking().Where(e => e.TargetId == place.Id.ToString() && e.Action.StartsWith("swoovr-place.owner")).ToListAsync();
+                check("ownership routes: assign, transfer and revoke are audited against the Admin with ids only",
+                    entries.Select(e => e.Action).Order().SequenceEqual(["swoovr-place.owner-assigned", "swoovr-place.owner-revoked", "swoovr-place.owner-transferred"])
+                    && entries.All(e => e.ActorAccountId == adminId && e.Detail is { } d && !d.Contains("Fictional") && !d.Contains("PA-") && !d.Contains("SC-")));
+            }
+        }
+        finally
+        {
+            await using var clean = new SwoovrDbContext(options);
+            await clean.PlaceClaims.Where(c => c.PlaceId == place.Id).ExecuteDeleteAsync();
+            await clean.SwoovrPlaces.Where(p => p.Id == place.Id).ExecuteDeleteAsync();
+            await clean.VenueOrganisations.Where(o => o.Name == orgName || o.Name == otherName).ExecuteDeleteAsync();
         }
     }
 

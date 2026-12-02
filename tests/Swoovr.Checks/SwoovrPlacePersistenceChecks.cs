@@ -46,11 +46,14 @@ static class SwoovrPlacePersistenceChecks
         grounds.OpeningHours = PlaceDetailsChecks.TwoKw();
         var parkside = Place("Parkside Bar", "Norwood", kind: SwoovrPlaceKind.Bar);
         var claimed = Place("Fictional Grounds Kitchen", "Glenelg", SwoovrPlaceStatus.Claimed, SwoovrPlaceKind.Restaurant);
-        claimed.ClaimedByVenueId = Guid.NewGuid();
+        // D531 (issue 826): the hook names a real organisation (foreign key); ownership itself is in PlaceOwnershipPersistenceChecks.
+        var owner = new VenueOrganisation { Id = Guid.NewGuid(), Name = "Fictional Kitchen Group", NameKey = PlaceNames.Key("Fictional Kitchen Group"), CreatedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
+        claimed.ClaimedByVenueId = owner.Id;
         var retired = Place("Grounds Retired Café", "Adelaide", SwoovrPlaceStatus.Retired);
         var percent = Place("100% Fictional Café", "Prospect");
         await using (var db = new SwoovrDbContext(options))
         {
+            db.VenueOrganisations.Add(owner);
             db.SwoovrPlaces.AddRange(grounds, parkside, claimed, retired, percent);
             for (var i = 0; i < SwoovrPlacePolicy.SearchLimit + 3; i++) db.SwoovrPlaces.Add(Place($"Fictional Spot {i:00}", "Unley"));
             await db.SaveChangesAsync();

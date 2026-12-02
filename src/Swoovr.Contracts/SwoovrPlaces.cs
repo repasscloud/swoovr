@@ -23,7 +23,42 @@ public sealed record SwoovrPlaceAdminView(Guid Id, string Name, string Kind, str
     string? Postcode, string Country, double? Latitude, double? Longitude, string? Phone, string? Website, string Status, string Address,
     string? AddedBy, DateTimeOffset AddedAt, string? UpdatedBy, DateTimeOffset UpdatedAt, bool CanEdit,
     SwoovrPlaceHours? Hours = null, string? TimeZone = null, string PriceLevel = "unknown", string? DependentLocality = null, string? RegionName = null,
-    SwoovrPlacePhone? PhoneParts = null, IReadOnlyList<string>? Attention = null, IReadOnlyList<Guid>? DuplicateOf = null);
+    SwoovrPlacePhone? PhoneParts = null, IReadOnlyList<string>? Attention = null, IReadOnlyList<Guid>? DuplicateOf = null,
+    SwoovrPlaceOwner? Owner = null, int PendingClaims = 0);
+
+/// <summary>D531 (issue 826): the organisation that owns a place through an approved claim, and since when. Staff only (never members).</summary>
+public sealed record SwoovrPlaceOwner(Guid OrganisationId, string Organisation, DateTimeOffset Since);
+
+/// <summary>
+/// D531: a place's ownership on its Admin page. Claims: newest first, every status (pending, approved, rejected, revoked).
+/// CanChange: the caller may assign, transfer or revoke (Admin). PartnerAccounts (venue partner accounts linked to the
+/// owner) and OwnerPlaces (how many places the owner holds) are for Admin only, null for Support.
+/// </summary>
+public sealed record SwoovrPlaceOwnership(Guid PlaceId, SwoovrPlaceOwner? Owner, IReadOnlyList<SwoovrPlaceClaimView> Claims, bool CanChange,
+    int? PartnerAccounts = null, int? OwnerPlaces = null);
+
+/// <summary>
+/// D531: one claim. Status: pending, approved, rejected or revoked; EndReason: revoked or transferred. Who decided or ended
+/// it and the verification reference are for Admin only (null for Support).
+/// </summary>
+public sealed record SwoovrPlaceClaimView(Guid Id, Guid OrganisationId, string Organisation, string Status, DateTimeOffset RequestedAt, DateTimeOffset? DecidedAt,
+    string? DecidedBy, string? Reference, DateTimeOffset? EndedAt, string? EndedBy, string? EndReason);
+
+/// <summary>
+/// D531: Admin assigns or transfers ownership. Give OrganisationId (an existing organisation) or NewOrganisation (its name,
+/// created now), the verification Reference (required), and ExpectedOwnerId: the owner the page showed (null when
+/// unclaimed), so a change made meanwhile is refused with 409 instead of overwritten.
+/// </summary>
+public sealed record SwoovrPlaceOwnerRequest(Guid? OrganisationId, string? NewOrganisation, string? Reference, Guid? ExpectedOwnerId);
+
+/// <summary>D531: Admin ends ownership. ExpectedOwnerId is the owner the page showed.</summary>
+public sealed record SwoovrPlaceOwnerRevokeRequest(Guid? ExpectedOwnerId);
+
+/// <summary>D531: Admin approves a pending claim (Reference required) or rejects it.</summary>
+public sealed record SwoovrPlaceClaimDecision(string? Reference);
+
+/// <summary>D531: an organisation that can own places, for the ownership form. Places: how many it owns now.</summary>
+public sealed record VenueOrganisationView(Guid Id, string Name, int Places);
 
 /// <summary>D491: a Swoovr place offered in the meet-up place type-ahead. Claimed: a business runs it (violet mark), else teal.</summary>
 public sealed record SwoovrPlaceMatch(Guid Id, string Name, string Kind, string Address, bool Claimed);
