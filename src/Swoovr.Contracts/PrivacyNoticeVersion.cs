@@ -5,14 +5,14 @@ namespace Swoovr.Contracts;
 /// <summary>The privacy notice in force (text: Swoovr.Client.PrivacyNotice), where hosts can check it too.</summary>
 public static class PrivacyNoticeVersion
 {
-    public const string Current = "0.24, 30 November 2026";
+    public const string Current = "0.25, 2 December 2026";
 
     /// <summary>D474 (#663): the SHA-256 of the notice text in force (Swoovr.Client.PrivacyNotice sections, see
     /// PrivacyNoticeText.Hash). Members acknowledge exactly this text; Swoovr.Checks holds the two together.</summary>
-    public const string ContentSha256 = "fed35344c7aa0c0235c28912b2c3bdb23c38bc67c700b893dc422cb5d452e856";
+    public const string ContentSha256 = "7c51158d1c8db1f01b1718abba39dd2369dc14e4ce2d82da25a72d6c953b4217";
 
     /// <summary>D474: the policy_acceptances version a member's acknowledgement of this notice is recorded under
-    /// ("privacy-0.24"). It is kept apart from the terms and guidelines versions, which never start with "privacy-".</summary>
+    /// ("privacy-0.25"). It is kept apart from the terms and guidelines versions, which never start with "privacy-".</summary>
     public static string AcknowledgementKey => "privacy-" + Current.Split(',', 2)[0].Trim();
 
     /// <summary>Issue 488 (D413): staff may view members' ID documents only once notice 0.21 or later is in force.</summary>
@@ -26,6 +26,9 @@ public static class PrivacyNoticeVersion
 
     /// <summary>D485 (Q203, #705): staff may view the name from a member's ID check in a name-only review once notice 0.24 or later is in force.</summary>
     public static bool CoversNameReview(string version, DateOnly today) => InForce(version, today, new Version(0, 24));
+
+    /// <summary>D512 (Q214 A, #775): a bot handoff (staff see a question a member chose to share) only once notice 0.25 or later is in force.</summary>
+    public static bool CoversBotHandoff(string version, DateOnly today) => InForce(version, today, new Version(0, 25));
 
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
