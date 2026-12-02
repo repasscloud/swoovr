@@ -103,6 +103,14 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<CaseDetailView>> ActAsync(Guid caseId, ModerationActionRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<CaseDetailView>(HttpMethod.Post, $"api/admin/cases/{caseId}/actions", request, cancellationToken);
 
+    /// <summary>Q207 (D522): "claim" or "release" a case.</summary>
+    public Task<ApiResult<CaseDetailView>> CaseAssignAsync(Guid caseId, string step, CancellationToken cancellationToken = default) =>
+        SendAsync<CaseDetailView>(HttpMethod.Post, $"api/admin/cases/{caseId}/{Uri.EscapeDataString(step)}", null, cancellationToken);
+
+    /// <summary>Q207 (D522): "approve" or "reject" a decision proposed on a case about staff.</summary>
+    public Task<ApiResult<CaseDetailView>> SignOffAsync(Guid caseId, Guid signOffId, string decision, CancellationToken cancellationToken = default) =>
+        SendAsync<CaseDetailView>(HttpMethod.Post, $"api/admin/cases/{caseId}/sign-offs/{signOffId}/{Uri.EscapeDataString(decision)}", null, cancellationToken);
+
     public Task<ApiResult<AccountAdminSummary>> SanctionAccountAsync(Guid accountId, ModerationActionRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<AccountAdminSummary>(HttpMethod.Post, $"api/admin/accounts/{accountId}/sanctions", request, cancellationToken);
 

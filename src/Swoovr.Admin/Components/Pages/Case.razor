@@ -21,7 +21,46 @@ else
         <div><dt>Priority</dt><dd>@c.Priority</dd></div>
         <div><dt>Queue</dt><dd>@c.Queue@(detail.StaffAffiliatedSubject ? " (staff-affiliated)" : "")</dd></div>
         <div><dt>Member</dt><dd><a href="/accounts/@c.SubjectAccountId">Open account</a></dd></div>
+        <div><dt>Reviewer</dt><dd data-case-assignee="@(c.AssignedTo?.ToString() ?? "none")">@if (c.AssignedTo is { } who) {<span>Assigned: </span><code>@who.ToString()[..8]</code>} else {<span>Unassigned</span>}</dd></div>
     </dl>
+    @if (c.Status != "closed")
+    {
+        @* Q207 (D522): one reviewer owns the case by claiming it; they or an admin release it. *@
+        <form method="post" @formname="assign" @onsubmit="AssignAsync" class="row" data-enhance="true">
+            <AntiforgeryToken />
+            @if (c.AssignedTo is null) { <button name="AssignForm.Step" value="claim" type="submit" class="secondary" data-assign="claim">Claim this case</button> }
+            else { <button name="AssignForm.Step" value="release" type="submit" class="secondary" data-assign="release">Release this case</button> }
+        </form>
+    }
+    @if (detail.SignOffRequired)
+    {
+        @* Q207 (D522): a case about a staff member. Decisions are proposed and run once an admin and the Trust and Safety Leader
+           (neither the proposer) sign them off. Before public launch this moves to an external reviewer. *@
+        <section class="card" data-sign-off="@(detail.SignOff?.State ?? "none")">
+            <h2>Sign-off</h2>
+            <p class="help">This case is about a staff member. A decision here is proposed first and takes effect once another admin and the Trust and Safety Leader have approved it. Whoever proposes it can't approve it.</p>
+            @if (detail.SignOff is { } o)
+            {
+                <dl class="facts">
+                    <div><dt>Proposed</dt><dd data-sign-off-action="@o.Action">@ActionLabel(o.Action)@(o.Days is { } d ? $" for {d} days" : "") · @o.ProposedAt.ToString("d MMM HH:mm")</dd></div>
+                    @if (o.Reason is { Length: > 0 } why) { <div><dt>Reason</dt><dd>@why</dd></div> }
+                    <div><dt>Admin approval</dt><dd data-sign-off-admin="@(o.AdminApprovedBy is null ? "waiting" : "done")">@(o.AdminApprovedBy is null ? "Waiting" : "Approved")</dd></div>
+                    <div><dt>Trust and Safety Leader</dt><dd data-sign-off-leader="@(o.LeaderApprovedBy is null ? "waiting" : "done")">@(o.LeaderApprovedBy is null ? "Waiting" : "Approved")</dd></div>
+                    <div><dt>State</dt><dd>@(o.State switch { "proposed" => "Awaiting sign-off", "approved" => "Signed off and applied", _ => "Rejected" })</dd></div>
+                </dl>
+                @if (o.State == "proposed" && detail.CanApprove)
+                {
+                    <form method="post" @formname="signoff" @onsubmit="SignOffAsync" class="row" data-enhance="true">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="SignOffForm.Id" value="@o.Id" />
+                        <button name="SignOffForm.Decision" value="approve" type="submit" data-sign-off-approve>Approve</button>
+                        <button name="SignOffForm.Decision" value="reject" type="submit" class="secondary" data-sign-off-reject>Reject</button>
+                    </form>
+                }
+            }
+            else { <p data-sign-off-empty>No decision proposed yet.</p> }
+        </section>
+    }
     <form method="post" @formname="step" @onsubmit="StepAsync" class="row" data-enhance="true">
         <AntiforgeryToken />
         @if (c.AwaitingAcknowledgement) { <button name="StepForm.Step" value="acknowledge" type="submit" data-step="acknowledge">Acknowledge urgent report</button> }
@@ -117,7 +156,7 @@ else
                 <label><input type="checkbox" name="ActForm.NoNewRequests" value="true" /> No new requests</label>
                 <label><input type="checkbox" name="ActForm.NoMessages" value="true" /> No messages</label>
             </fieldset>
-            <button type="submit" data-act>Apply</button>
+            <button type="submit" data-act>@(detail.SignOffRequired ? "Propose for sign-off" : "Apply")</button>
         </form>
     }
     @* D189: an admin may preserve evidence at once; the security and legal officer confirms or releases the hold. *@
@@ -139,6 +178,25 @@ else
     [SupplyParameterFromForm(FormName = "step")] public StepModel? StepForm { get; set; }
     [SupplyParameterFromForm(FormName = "act")] public ActModel? ActForm { get; set; }
     [SupplyParameterFromForm(FormName = "preserve")] public PreserveModel? PreserveForm { get; set; }
+    [SupplyParameterFromForm(FormName = "assign")] public StepModel? AssignForm { get; set; }
+    [SupplyParameterFromForm(FormName = "signoff")] public SignOffModel? SignOffForm { get; set; }
+    public sealed class SignOffModel { public Guid? Id { get; set; } public string? Decision { get; set; } }
+    private static string ActionLabel(string a) => a switch { "dismiss" => "Dismiss", "warn" => "Warn", "restrict" => "Restrict", "suspend" => "Suspend", "terminate" => "Terminate", _ => a };
+
+    private async Task AssignAsync()
+    {
+        var result = await Admin.CaseAssignAsync(Id, AssignForm?.Step ?? "");
+        Show(result.Status, result.Code, AssignForm?.Step == "claim" ? "You have this case." : "Case released.");
+        await LoadAsync();
+    }
+
+    private async Task SignOffAsync()
+    {
+        var result = await Admin.SignOffAsync(Id, SignOffForm?.Id ?? Guid.Empty, SignOffForm?.Decision ?? "");
+        var done = result.Value?.SignOff?.State == "approved";
+        Show(result.Status, result.Code, SignOffForm?.Decision == "reject" ? "Proposal rejected." : done ? "Signed off. The decision is applied and the member has a notice." : "Approved. It needs the other approval.");
+        await LoadAsync();
+    }
     public sealed class PreserveModel { public string? Reason { get; set; } }
     [SupplyParameterFromForm(FormName = "photo")] public PhotoModel? PhotoForm { get; set; }
     public sealed class PhotoModel { public Guid? MediaId { get; set; } public string? Purpose { get; set; } }
@@ -209,7 +267,7 @@ else
     {
         var f = ActForm ?? new();
         var result = await Admin.ActAsync(Id, new ModerationActionRequest(f.Action ?? "", f.Reason, f.Days, f.HideFromDiscovery, f.NoNewRequests, f.NoMessages,ModerationReportingText.Choice(f.PolicyBasis,f.ReportingSource)));
-        Show(result.Status, result.Code, "Action applied. The member has a notice.");
+        Show(result.Status, result.Code, result.Status == 202 ? "Proposed. It takes effect once an admin and the Trust and Safety Leader sign it off." : "Action applied. The member has a notice.");
         await LoadAsync();
     }
 

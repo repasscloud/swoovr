@@ -560,7 +560,9 @@ public static class ModerationEndpoints
                 return Results.Ok(await SummariesAsync(db, found, cancellationToken));
             }
             if (current.StaffRole == AccountRole.Admin && Enum.TryParse<CaseQueue>(queue, true, out var chosen)) query = query.Where(c => c.Queue == chosen);
-            query = status == "all" ? query : Enum.TryParse<CaseStatus>(status, true, out var s) ? query.Where(c => c.Status == s)
+            // Q207 (D522): "awaiting-sign-off" lists cases with a decision waiting for sign-off.
+            query = status == "all" ? query : status == "awaiting-sign-off" ? query.Where(c => db.CaseSignOffs.Any(o => o.CaseId == c.Id && o.State == CaseSignOffState.Proposed))
+                : Enum.TryParse<CaseStatus>(status, true, out var s) ? query.Where(c => c.Status == s)
                 : query.Where(c => c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview);
             var cases = await query.OrderByDescending(c => c.Priority).ThenBy(c => c.CreatedAt).Take(200).ToListAsync(cancellationToken);
             return Results.Ok(await SummariesAsync(db, cases, cancellationToken));
@@ -568,7 +570,7 @@ public static class ModerationEndpoints
         admin.MapGet("/cases/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, item, denied) = await CaseAsync(user, accounts, id, cancellationToken, read: true);
-            return denied ?? Results.Ok(await DetailAsync(accounts.Db!, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item!, clock.GetUtcNow(), cancellationToken));
+            return denied ?? Results.Ok(await DetailAsync(accounts.Db!, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!, item!, clock.GetUtcNow(), cancellationToken));
         });
         admin.MapPost("/cases/{id:guid}/{step:regex(^(review|acknowledge|close)$)}", async (Guid id, string step, ClaimsPrincipal user, AccountResolver accounts,
             TimeProvider clock, CancellationToken cancellationToken) =>
@@ -589,6 +591,11 @@ public static class ModerationEndpoints
             {
                 case "review" when item.Status == CaseStatus.Open: item.Status = CaseStatus.UnderReview; break;
                 case "acknowledge" when item.EscalatedAt is not null && item.AcknowledgedAt is null: (item.AcknowledgedAt, item.AcknowledgedBy) = (now, current.Account.Id); break;
+                // Q207 (D522): a case about staff closes only after a signed-off decision, with nothing left waiting.
+                case "close" when item.Status != CaseStatus.Closed && CaseSignOffPolicy.Required(await AboutStaffAsync(db, item.SubjectAccountId, cancellationToken))
+                    && (!await db.CaseSignOffs.AnyAsync(o => o.CaseId == id && o.State == CaseSignOffState.Approved, cancellationToken)
+                        || await db.CaseSignOffs.AnyAsync(o => o.CaseId == id && o.State == CaseSignOffState.Proposed, cancellationToken)):
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "A case about a staff member closes after a decision signed off by an admin and the Trust and Safety Leader.");
                 case "close" when item.Status != CaseStatus.Closed:
                     if(await db.Set<TextHarmReview>().AnyAsync(r=>r.CaseId==id&&r.ReviewedAt==null,cancellationToken))
                         return Problem(StatusCodes.Status409Conflict,ProblemCodes.InvalidRequest,"Review pending text candidates before closing this case.");
@@ -610,7 +617,7 @@ public static class ModerationEndpoints
                 await outcomeTransaction.CommitAsync(cancellationToken);
                 await outcomeTransaction.DisposeAsync();
             }
-            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item, now, cancellationToken));
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!, item, now, cancellationToken));
         });
         admin.MapPost("/cases/{id:guid}/actions", async (Guid id, ModerationActionRequest request, ClaimsPrincipal user, AccountResolver accounts, IEmailSender email,
             TimeProvider clock, HttpContext context, CancellationToken cancellationToken) =>
@@ -620,8 +627,81 @@ public static class ModerationEndpoints
             var (db, now) = (accounts.Db!, clock.GetUtcNow());
             if (item!.Status == CaseStatus.Closed) return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "This case is closed.");
             var result = await ActAsync(db, email, EmailBranding.Read(key => accounts.Services.GetRequiredService<IConfiguration>()[key]), current!, item.SubjectAccountId, item, request, now, cancellationToken, Retention.ModerationLifecycleFilter.Current(context), accounts.Services.GetRequiredService<RegistryPopulation>(),accounts.Services.GetRequiredService<ModerationTransparencyRecorder>());
+            // Q207 (D522): a proposal (202) answers with the case as it now stands, like an applied action.
+            if (result is IStatusCodeHttpResult { StatusCode: StatusCodes.Status202Accepted })
+                return Results.Json(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!, item, now, cancellationToken), statusCode: StatusCodes.Status202Accepted);
             if (result is not null) return result;
-            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item, now, cancellationToken));
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!, item, now, cancellationToken));
+        });
+        // Q207 (D522): one reviewer owns a case by claiming it; they or an admin release it.
+        admin.MapPost("/cases/{id:guid}/{step:regex(^(claim|release)$)}", async (Guid id, string step, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, item, denied) = await CaseAsync(user, accounts, id, cancellationToken, read: true);
+            if (denied is not null) return denied;
+            var (db, now, me) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
+            await using var lease = await Retention.PreservationLease.CaseAsync(db, id, cancellationToken);
+            await db.Entry(item!).ReloadAsync(cancellationToken);
+            if (item!.Status == CaseStatus.Closed) return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "This case is closed.");
+            if (step == "claim")
+            {
+                if (item.AssignedTo is { } owner && owner != me) return Problem(StatusCodes.Status409Conflict, ProblemCodes.CaseAssigned, "Another reviewer has this case.");
+                if (await OwnAccountAsync(db, me, item.SubjectAccountId, cancellationToken)) return StaffAccessEndpoints.Conflict();
+                (item.AssignedTo, item.AssignedAt) = (me, now);
+            }
+            else
+            {
+                if (item.AssignedTo is null) return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "Nobody has this case.");
+                if (item.AssignedTo != me && !current.Allows(AccountRole.Admin)) return Problem(StatusCodes.Status409Conflict, ProblemCodes.CaseAssigned, "Only the reviewer or an admin can release this case.");
+                (item.AssignedTo, item.AssignedAt) = (null, null);
+            }
+            item.UpdatedAt = now;
+            Audit.Record(db, now, me, "account", "case." + step, "moderation-case", id.ToString(), current.StaffRole.ToString());
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current, item, now, cancellationToken));
+        });
+        // Q207 (D522): an admin and the Trust and Safety Leader approve (or either rejects) a decision proposed on a case about staff.
+        // The approval that completes it runs the decision, under the approver's own session checks, in one transaction.
+        admin.MapPost("/cases/{id:guid}/sign-offs/{signOffId:guid}/{decision:regex(^(approve|reject)$)}", async (Guid id, Guid signOffId, string decision, ClaimsPrincipal user,
+            AccountResolver accounts, IEmailSender email, TimeProvider clock, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            var (current, item, denied) = await CaseAsync(user, accounts, id, cancellationToken, read: true);
+            if (denied is not null) return denied;
+            var (db, now, me) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
+            if (await OwnAccountAsync(db, me, item!.SubjectAccountId, cancellationToken)) return StaffAccessEndpoints.Conflict();
+            await using var lease = await Retention.PreservationLease.CaseAsync(db, id, cancellationToken);
+            await db.Entry(item).ReloadAsync(cancellationToken);
+            var signOff = await db.CaseSignOffs.SingleOrDefaultAsync(o => o.Id == signOffId && o.CaseId == id, cancellationToken);
+            if (signOff is null) return Results.NotFound();
+            await db.Entry(signOff).ReloadAsync(cancellationToken);
+            var isAdmin = current.Allows(AccountRole.Admin);
+            var isLeader = isAdmin && current.Account.TrustSafetyLeader;
+            if (decision == "reject")
+            {
+                var refusal = CaseSignOffPolicy.Reject(signOff, me, isAdmin, isLeader);
+                if (refusal != SignOffRefusal.None) return SignOffRefused(refusal);
+                (signOff.State, signOff.RejectedBy, signOff.DecidedAt, item.UpdatedAt) = (CaseSignOffState.Rejected, me, now, now);
+                Audit.Record(db, now, me, "account", "case.sign-off-rejected", "moderation-case", id.ToString(), signOff.Id.ToString());
+                await db.SaveChangesAsync(cancellationToken);
+                return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current, item, now, cancellationToken));
+            }
+            var noOtherAdmin = isLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.SubjectAccountId, cancellationToken);
+            var (why, asAdmin, asLeader) = CaseSignOffPolicy.Approve(signOff, me, isAdmin, isLeader, noOtherAdmin);
+            if (why != SignOffRefusal.None) return SignOffRefused(why);
+            if (asAdmin) (signOff.AdminApprovedBy, signOff.AdminApprovedAt) = (me, now);
+            if (asLeader) (signOff.LeaderApprovedBy, signOff.LeaderApprovedAt) = (me, now);
+            Audit.Record(db, now, me, "account", "case.sign-off-approved", "moderation-case", id.ToString(), $"{signOff.Id}:{(asAdmin && asLeader ? "admin+leader" : asLeader ? "leader" : "admin")}");
+            if (!CaseSignOffPolicy.Complete(signOff))
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current, item, now, cancellationToken));
+            }
+            (signOff.State, signOff.DecidedAt) = (CaseSignOffState.Approved, now);
+            var request = JsonSerializer.Deserialize<ModerationActionRequest>(signOff.Request, SignOffJson)!;
+            // Saved with the decision in its own transaction; a refusal (for example a stale sign-in) leaves the approval unsaved.
+            var result = await ActAsync(db, email, EmailBranding.Read(key => accounts.Services.GetRequiredService<IConfiguration>()[key]), current, item.SubjectAccountId, item, request, now, cancellationToken,
+                Retention.ModerationLifecycleFilter.Current(context), accounts.Services.GetRequiredService<RegistryPopulation>(), accounts.Services.GetRequiredService<ModerationTransparencyRecorder>(), signOff);
+            if (result is not null) { db.ChangeTracker.Clear(); return result; }
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current, item, now, cancellationToken));
         });
         // Actions on an account without a report (for example after a support contact) follow the same rules.
         admin.MapPost("/accounts/{id:guid}/sanctions", async (Guid id, ModerationActionRequest request, ClaimsPrincipal user, AccountResolver accounts, IEmailSender email,
@@ -854,7 +934,7 @@ public static class ModerationEndpoints
 
     /// <summary>Applies one action (D133) and notifies the member; returns a refusal, or null when done.</summary>
     private static async Task<IResult?> ActAsync(SwoovrDbContext db, IEmailSender email, EmailBranding branding, CurrentAccount current, Guid subjectId, ModerationCase? item,
-        ModerationActionRequest request, DateTimeOffset now, CancellationToken cancellationToken, Retention.PreservationLease? barrier = null, RegistryPopulation? population = null, ModerationTransparencyRecorder? reporting=null)
+        ModerationActionRequest request, DateTimeOffset now, CancellationToken cancellationToken, Retention.PreservationLease? barrier = null, RegistryPopulation? population = null, ModerationTransparencyRecorder? reporting=null, CaseSignOff? approved = null)
     {
         var action = request.Action switch
         {
@@ -880,6 +960,12 @@ public static class ModerationEndpoints
         if (action == ModerationAction.Terminate && await StaffAccessEndpoints.GrantAsync(db, current.Account.Id, StaffAccessPolicy.Termination, now, cancellationToken) is null)
             return StaffAccessEndpoints.NeedsGrant(StaffAccessPolicy.Termination);
         if (await StaffAccessEndpoints.ExcludedAsync(db, current.Account.Id, [subjectId], cancellationToken)) return StaffAccessEndpoints.Conflict();
+        // Q207 (D522): on a case about a staff member nobody decides alone: the decision is proposed, and it runs only once an
+        // admin and the Trust and Safety Leader have signed it off (then `approved` is that sign-off).
+        if (approved is null && CaseSignOffPolicy.Required(await AboutStaffAsync(db, subjectId, cancellationToken)))
+            return item is null
+                ? Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "Decisions about a staff member go through a case and need sign-off.")
+                : await ProposeAsync(db, current, item, request, now, cancellationToken);
         await using var outcomeCase=item is not null?await Retention.PreservationLease.CaseAsync(db,item.Id,cancellationToken):null;
         // RegistryPopulation may save source state: own the transaction BEFORE staging the sanction/registry changes.
         await using var outcomeTransaction=await db.Database.BeginTransactionAsync(cancellationToken);
@@ -921,7 +1007,7 @@ public static class ModerationEndpoints
         }
         if (item is not null) (item.Status, item.UpdatedAt) = (CaseStatus.Reviewed, now);
         Audit.Record(db, now, current.Account.Id, "account", "moderation." + request.Action, item is null ? "account" : "moderation-case",
-            (item?.Id ?? subjectId).ToString(), $"{current.StaffRole}:{sanction?.Id}");
+            (item?.Id ?? subjectId).ToString(), approved is null ? $"{current.StaffRole}:{sanction?.Id}" : $"{current.StaffRole}:{sanction?.Id}:sign-off:{approved.Id}");
         await db.SaveChangesAsync(cancellationToken);
         if(item is not null)await ReportOutcomeCapture.InTransactionAsync(db,item.Id,now,cancellationToken);
         await outcomeTransaction.CommitAsync(cancellationToken);
@@ -936,6 +1022,63 @@ public static class ModerationEndpoints
         return null;
     }
 
+    /// <summary>Q207 (D522): records the decision as proposed (one open proposal per case); the proposer claims an unassigned case.</summary>
+    private static async Task<IResult> ProposeAsync(SwoovrDbContext db, CurrentAccount current, ModerationCase item, ModerationActionRequest request, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var me = current.Account!.Id;
+        await using var lease = await Retention.PreservationLease.CaseAsync(db, item.Id, cancellationToken);
+        await db.Entry(item).ReloadAsync(cancellationToken);
+        if (item.AssignedTo is { } owner && owner != me)
+            return Problem(StatusCodes.Status409Conflict, ProblemCodes.CaseAssigned, "Another reviewer has this case. Ask them to release it first.");
+        if (await db.CaseSignOffs.AnyAsync(o => o.CaseId == item.Id && o.State == CaseSignOffState.Proposed, cancellationToken))
+            return Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "A decision on this case is already waiting for sign-off.");
+        var proposal = new CaseSignOff
+        {
+            Id = Guid.NewGuid(), CaseId = item.Id, SubjectAccountId = item.SubjectAccountId, Action = request.Action, Request = JsonSerializer.Serialize(request, SignOffJson),
+            ProposedBy = me, ProposedAt = now, State = CaseSignOffState.Proposed,
+        };
+        db.CaseSignOffs.Add(proposal);
+        if (item.AssignedTo is null) (item.AssignedTo, item.AssignedAt) = (me, now);
+        item.UpdatedAt = now;
+        Audit.Record(db, now, me, "account", "case.sign-off-proposed", "moderation-case", item.Id.ToString(), $"{request.Action}:{proposal.Id}");
+        try { await db.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateException) { return Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "A decision on this case is already waiting for sign-off."); }
+        return Results.Json(SignOffView(proposal), statusCode: StatusCodes.Status202Accepted);
+    }
+
+    /// <summary>Q207 (D522): the subject is staff: marked as an employee (D134) or a staff member's linked member account.</summary>
+    private static async Task<bool> AboutStaffAsync(SwoovrDbContext db, Guid subject, CancellationToken cancellationToken) =>
+        await db.MemberProfiles.AnyAsync(p => p.AccountId == subject && p.Employee, cancellationToken)
+        || await db.StaffMemberLinks.AnyAsync(l => l.MemberAccountId == subject, cancellationToken);
+
+    private static readonly JsonSerializerOptions SignOffJson = new(JsonSerializerDefaults.Web);
+
+    private static CaseSignOffView SignOffView(CaseSignOff o)
+    {
+        var request = JsonSerializer.Deserialize<ModerationActionRequest>(o.Request, SignOffJson);
+        return new(o.Id, o.Action, request?.Reason, request?.Days, o.ProposedBy, o.ProposedAt, o.AdminApprovedBy, o.LeaderApprovedBy,
+            o.State switch { CaseSignOffState.Proposed => "proposed", CaseSignOffState.Approved => "approved", _ => "rejected" }, o.RejectedBy, o.DecidedAt);
+    }
+
+    /// <summary>Q207 (D522): whether any admin other than these two could approve on this case (active, staff, no conflict).</summary>
+    private static async Task<bool> NoOtherAdminAsync(SwoovrDbContext db, Guid proposer, Guid leader, Guid subject, CancellationToken cancellationToken)
+    {
+        var admins = await (from g in db.RoleGrants join a in db.Accounts on g.AccountId equals a.Id
+                            where g.Role == AccountRole.Admin && a.Realm == AccountRealm.Staff && a.Status == AccountStatus.Active && a.Id != proposer && a.Id != leader && a.Id != subject
+                            select a.Id).Distinct().ToListAsync(cancellationToken);
+        foreach (var admin in admins)
+            if (!await StaffAccessEndpoints.ExcludedAsync(db, admin, [subject], cancellationToken)) return false;
+        return true;
+    }
+
+    private static IResult SignOffRefused(SignOffRefusal refusal) => Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRefused, refusal switch
+    {
+        SignOffRefusal.NotPending => "This decision isn't waiting for sign-off any more.",
+        SignOffRefusal.OwnProposal => "You proposed this decision, so someone else signs it off.",
+        SignOffRefusal.AlreadyApproved => "You've already approved this decision. The other approval has to come from someone else.",
+        _ => "Only an admin or the Trust and Safety Leader can sign off a decision about a staff member.",
+    });
+
     private static SanctionView View(Sanction s, DateTimeOffset now) => new(s.Id, s.AccountId, s.CaseId, Wire(s.Kind), s.Reason, s.StartsAt, s.EndsAt,
         s.HideFromDiscovery, s.NoNewRequests, s.NoMessages, s.CreatedBy, Wire(s.CreatedByRole), s.LiftedAt, Enforcement.Live(s, now), s.ReasonCode, s.InternalNote, s.NoPhotoUploads);
 
@@ -945,30 +1088,39 @@ public static class ModerationEndpoints
         var subjects = cases.Select(c => c.SubjectAccountId).Distinct().ToList();
         var counts = await db.Reports.Where(r => ids.Contains(r.CaseId)).GroupBy(r => r.CaseId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
         var names = await db.MemberProfiles.Where(p => subjects.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName, cancellationToken);
+        var waiting = (await db.CaseSignOffs.Where(o => ids.Contains(o.CaseId) && o.State == CaseSignOffState.Proposed).Select(o => o.CaseId).ToListAsync(cancellationToken)).ToHashSet();
         return cases.Select(c => new CaseSummaryView(c.Id, c.SubjectAccountId, names.GetValueOrDefault(c.SubjectAccountId), Wire(c.Status), Wire(c.Queue), Wire(c.Priority),
-            counts.GetValueOrDefault(c.Id), c.CreatedAt, c.UpdatedAt, c.EscalatedAt is not null && c.AcknowledgedAt is null, c.SystemFlag, c.MatchSignals)).ToList();
+            counts.GetValueOrDefault(c.Id), c.CreatedAt, c.UpdatedAt, c.EscalatedAt is not null && c.AcknowledgedAt is null, c.SystemFlag, c.MatchSignals,
+            waiting.Contains(c.Id), c.AssignedTo)).ToList();
     }
 
     /// <summary>The case page. Q206 (D521): sealed evidence is opened here, behind the case access rules the callers apply, and
     /// each opening is audited (who, which case, how many items; ids only).</summary>
-    private static async Task<CaseDetailView> DetailAsync(SwoovrDbContext db, Evidence.EvidenceKeys keys, Guid reader, ModerationCase item, DateTimeOffset now, CancellationToken cancellationToken)
+    private static async Task<CaseDetailView> DetailAsync(SwoovrDbContext db, Evidence.EvidenceKeys keys, CurrentAccount current, ModerationCase item, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var reports = await db.Reports.Where(r => r.CaseId == item.Id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken);
         var evidence = (await Evidence.ReportEvidence.OpenAsync(db, keys, db.CaseEvidence.Where(e => e.CaseId == item.Id), cancellationToken)).OrderBy(e => e.CapturedAt).ToList();
         if (evidence.Count(e => e.EvidenceItemId is not null) is > 0 and var opened)
         {
-            Audit.Record(db, now, reader, "account", "case.evidence-opened", "moderation-case", item.Id.ToString(), $"items:{opened}");
+            Audit.Record(db, now, current.Account!.Id, "account", "case.evidence-opened", "moderation-case", item.Id.ToString(), $"items:{opened}");
             await db.SaveChangesAsync(cancellationToken);
         }
         var sanctions = await db.Sanctions.Where(s => s.AccountId == item.SubjectAccountId && s.CaseId == item.Id).OrderByDescending(s => s.StartsAt).ToListAsync(cancellationToken);
         var subject = await db.MemberProfiles.FindAsync([item.SubjectAccountId], cancellationToken);
         // D499 (#86): each report's images with their state now (an image is opened only through the case view, with a purpose).
         var attachments = await ReportAttachmentEndpoints.ForCaseAsync(db, reports.Select(r => r.Id).ToList(), cancellationToken);
+        // Q207 (D522): the latest decision proposed on a case about staff, and whether this reader may approve or reject it now.
+        var signOff = await db.CaseSignOffs.AsNoTracking().Where(o => o.CaseId == item.Id).OrderByDescending(o => o.ProposedAt).FirstOrDefaultAsync(cancellationToken);
+        var me = current.Account!.Id;
+        var isAdmin = current.Allows(AccountRole.Admin);
+        var canApprove = signOff is not null && CaseSignOffPolicy.Approve(signOff, me, isAdmin, isAdmin && current.Account.TrustSafetyLeader,
+            isAdmin && current.Account.TrustSafetyLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.SubjectAccountId, cancellationToken)).Refusal == SignOffRefusal.None;
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
             reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference,
                 attachments.TryGetValue(r.Id, out var images) ? images : [])).ToList(),
             evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot ?? "", e.CapturedAt)).ToList(),
-            sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt);
+            sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt,
+            CaseSignOffPolicy.Required(await AboutStaffAsync(db, item.SubjectAccountId, cancellationToken)), signOff is null ? null : SignOffView(signOff), canApprove);
     }
 
     public static async Task<AccountAdminSummary> SummaryAsync(SwoovrDbContext db, Guid id, DateTimeOffset now, CancellationToken cancellationToken)

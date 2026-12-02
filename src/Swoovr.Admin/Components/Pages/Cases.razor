@@ -21,7 +21,7 @@ else
         <div class="ui-stat"><strong>@(open.Count == 0 ? "—" : Age(open.Min(c => c.CreatedAt)))</strong><span>Oldest open</span></div>
     </div>
     <nav class="ui-tabs" aria-label="Status">
-        @foreach (var (value, label) in new[] { ("open", "Open"), ("reviewed", "Reviewed"), ("closed", "Closed"), ("all", "All") })
+        @foreach (var (value, label) in new[] { ("open", "Open"), ("awaiting-sign-off", "Awaiting sign-off"), ("reviewed", "Reviewed"), ("closed", "Closed"), ("all", "All") })
         {
             <a href="@(value == "open" ? "/cases" : "/cases?status=" + value)" aria-current="@(View == value ? "page" : null)">@label @if (value == "open") {<span class="ui-tab-count">@open.Count</span>}</a>
         }
@@ -55,7 +55,7 @@ else
                         <td><a href="/cases/@c.Id" data-row-target><strong>@(c.SubjectName ?? "No display name")</strong></a><span class="ui-sub"><span class="beta-ref dob-inline-ref"><code>@c.SubjectAccountId.ToString()[..8]</code><CopyButton Value="@c.SubjectAccountId.ToString()" /></span></span></td>
                         <td data-system-flag="@c.SystemFlag">@if (c.SystemFlag == "returning-terminated") {<span class="ui-pill" data-tone="escalate">System flag</span><span class="ui-sub">Same email as a terminated member who deleted their account</span>} else {@c.Reports}</td>
                         <td>@(c.Queue == "admin" ? "Admin" : "Support")</td>
-                        <td><span class="ui-pill" data-tone="@(c.Status is "reviewed" or "closed" ? "approve" : "quiet")">@StatusLabel(c.Status)</span></td>
+                        <td><span class="ui-pill" data-tone="@(c.Status is "reviewed" or "closed" ? "approve" : "quiet")">@StatusLabel(c.Status)</span>@if (c.AwaitingSignOff) {<span class="ui-pill" data-tone="escalate" data-awaiting-sign-off>Awaiting sign-off</span>}</td>
                         <td>@Age(c.CreatedAt) ago<span class="ui-sub">@c.CreatedAt.ToUniversalTime().ToString("d MMM HH:mm") UTC</span></td>
                         <td class="ui-right"><a class="ui-button-ghost" href="/cases/@c.Id">Open</a></td>
                     </tr>
@@ -74,7 +74,7 @@ else
     private bool byReference;
     // The API validates the reference itself, so a mistyped one finds nothing rather than the whole queue.
     private static bool LooksLikeReference(string? text) => SupportReferenceFormat.Attempt(text);
-    private string View => Status is "reviewed" or "closed" or "all" ? Status : "open";
+    private string View => Status is "reviewed" or "closed" or "all" or "awaiting-sign-off" ? Status : "open";
     private List<CaseSummaryView> Rows => cases
         .Where(c => string.IsNullOrEmpty(Priority) || c.Priority == Priority)
         .Where(c => byReference || string.IsNullOrWhiteSpace(Query) || (c.SubjectName ?? "").Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase)

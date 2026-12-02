@@ -2060,3 +2060,16 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - The meeting-harness suites changed here (`messaging-messaging`, `messaging-attachments`, `moderation-moderation`) were not run: the isolated runner needs the legacy native hosts. Their SQL snapshot reads now go through `caseEvidence`, and `moderation-moderation` also asserts no plain snapshot, two sealed items and the audit entry.
   - `evidence-holds` and `media-reporting` were not run, for the same reason.
   - The backfill hasn't been run on UAT data.
+
+## D522 Decisions on cases about staff need sign-off (Q207) — 2 December 2026
+
+- **Change:** on a case whose subject is staff (employee or a staff member's linked member account), every action is proposed (`case_sign_offs`) and runs only after another admin with no conflict and the Trust and Safety Leader approve, neither the proposer. Leader flag (`accounts.trust_safety_leader`) granted in Admin → Staff or by CLI `ts-leader`. Case reviewer with claim/release. Admin case page sign-off panel and queue tab *Awaiting sign-off*. Migration `StaffCaseSignOff`.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1615 persistence cases. New `CaseSignOffChecks` (22: who may approve which part, proposer refused, never one person twice, the lone-leader DEFAULT, reject, decided proposals closed) and `CaseSignOffPersistenceChecks` (one open proposal per case, request kept, reviewer stored, state stored by name, rejected doesn't block, cascade with the case, leader flag default off).
+  - Owned runner (Release): new `admin-staff-signoff` PASS 41: leader grant (root; refused for Support-only and for oneself; audited); proposing applies nothing and claims the case; second proposal, another reviewer, own approval/rejection, Support and a conflicted admin refused; no closing or account-level shortcut before sign-off; leader rejects, new proposal; admin approval alone applies nothing; leader approves on the case page and the warning is applied, audited with the sign-off id; *Awaiting sign-off* list; close afterwards; member case unaffected, claim/release. Screenshots at 1440 and 390 px checked.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - `staff-access` and the meeting-harness moderation suites were not run (they need the legacy native hosts); none of them acts on a staff subject's case.
+  - Queue routing is unchanged: a staff member's linked member account's case can sit in the Support queue (Support may propose, never approve).
+  - Who else holds Trust and Safety Leader is open (Q218, #857).
+

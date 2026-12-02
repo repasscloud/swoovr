@@ -59,6 +59,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'admin-bot-handoff', path: 'tests/admin/bot-handoff.browser.cjs', owned: true }),
   // D509 (#767): Admin conversation flow editor, preview and publishing.
   Object.freeze({ name: 'admin-bot-flows', path: 'tests/admin/bot-flows.browser.cjs', owned: true }),
+  // Q207 (D522, #743): decisions on cases about staff need an admin and the Trust and Safety Leader to sign off.
+  Object.freeze({ name: 'admin-staff-signoff', path: 'tests/admin/staff-signoff.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
   Object.freeze({ name: 'site-banner', path: 'tests/notifications/site-banner.browser.cjs', owned: true }),
   Object.freeze({ name: 'swoovr-places', path: 'tests/places/swoovr-places.browser.cjs', owned: true }),

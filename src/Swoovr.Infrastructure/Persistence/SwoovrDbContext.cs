@@ -94,6 +94,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<Report> Reports => Set<Report>();
     public DbSet<ModerationCase> ModerationCases => Set<ModerationCase>();
     public DbSet<CaseEvidence> CaseEvidence => Set<CaseEvidence>();
+    public DbSet<CaseSignOff> CaseSignOffs => Set<CaseSignOff>();
     public DbSet<ReportAttachment> ReportAttachments => Set<ReportAttachment>();
     public DbSet<Sanction> Sanctions => Set<Sanction>();
     public DbSet<Appeal> Appeals => Set<Appeal>();
@@ -1262,6 +1263,16 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             attachment.HasOne<MediaItem>().WithMany().HasForeignKey(a => a.MediaId).OnDelete(DeleteBehavior.Cascade);
             attachment.HasIndex(a => new { a.ReportId, a.Position }).IsUnique();
             attachment.ToTable(t => t.HasCheckConstraint("ck_report_attachments_position", "position >= 0 AND position < 3"));
+        });
+        model.Entity<CaseSignOff>(signOff =>
+        {
+            signOff.HasOne<ModerationCase>().WithMany().HasForeignKey(s => s.CaseId).OnDelete(DeleteBehavior.Cascade);
+            signOff.Property(s => s.Action).HasMaxLength(16);
+            signOff.Property(s => s.Request).HasMaxLength(8192);
+            // Q207 (D522): one open proposal per case.
+            signOff.Property(s => s.State).HasConversion<string>().HasMaxLength(16);
+            signOff.HasIndex(s => s.CaseId, "ix_case_sign_offs_one_proposed").IsUnique().HasFilter("state = 'Proposed'");
+            signOff.HasIndex(s => s.State);
         });
         model.Entity<CaseEvidence>(evidence =>
         {
