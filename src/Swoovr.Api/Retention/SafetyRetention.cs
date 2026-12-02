@@ -34,6 +34,8 @@ public sealed class SafetyRetention(SwoovrDbContext db, EvidencePreservation evi
         if (await (from a in db.Appeals join s in db.Sanctions on a.SanctionId equals s.Id
                    where s.CaseId == item.Id && a.Status == AppealStatus.Pending select a.Id).AnyAsync(token)) return new(null, null);
         if(await db.Set<TextHarmReview>().AnyAsync(r=>r.CaseId==item.Id&&r.ReviewedAt==null,token))return new(null,null);
+        // Q207 (D522): like a pending appeal, a decision waiting for sign-off keeps the case content (PR 858 review).
+        if (await db.CaseSignOffs.AnyAsync(o => o.CaseId == item.Id && o.State == CaseSignOffState.Proposed, token)) return new(null, null);
         var serious = item.SystemFlag == "media-known-content"
             || await db.AuditEntries.AnyAsync(a => a.Action == "report.serious" && a.TargetId == item.Id.ToString(), token)
             || await db.MediaItems.AnyAsync(i => i.CaseId == item.Id && i.Status == MediaStatus.Blocked, token)
@@ -318,6 +320,9 @@ public sealed class SafetyRetention(SwoovrDbContext db, EvidencePreservation evi
                 var sanctions = db.Sanctions.Where(s => s.CaseId == id).Select(s => s.Id);
                 await db.Appeals.Where(a => sanctions.Contains(a.SanctionId)).ExecuteUpdateAsync(u => u.SetProperty(a => a.Text, (string?)null), token);
                 await db.Sanctions.Where(s => s.CaseId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.Reason, "Historical enforcement decision; detailed record retention ended."), token);
+                // Q207 (D522, PR 858 review): a sign-off keeps who proposed and approved what, never the reason or note once the content ends.
+                foreach (var signOff in await db.CaseSignOffs.Where(o => o.CaseId == id).ToListAsync(token))
+                    signOff.Request = Moderation.ModerationEndpoints.RedactedSignOffRequest(signOff.Request);
                 item.EvidencePurgedAt = now;
                 Audit.Record(db, now, null, "retention", "case.content-expired", "moderation-case", id.ToString());
                 await db.SaveChangesAsync(token);

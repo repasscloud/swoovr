@@ -2107,4 +2107,8 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - `staff-access` and the meeting-harness moderation suites were not run (they need the legacy native hosts); none of them acts on a staff subject's case.
   - Queue routing is unchanged: a staff member's linked member account's case can sit in the Support queue (Support may propose, never approve).
   - Who else holds Trust and Safety Leader is open (Q218, #857).
+- **PR 858 review (Codex, three P2 findings):**
+  - **Change:** the sign-off view and the Admin case page show every decision-bearing field (restriction scopes, termination reporting choice, reason code, internal note); the leader's no-other-admin check uses the case-wide conflict scope (`SafetyRetention.CaseAccountsAsync`); a pending sign-off keeps the case content, and content expiry redacts each sign-off's reason and internal note in the disposal transaction.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1645 persistence cases. Six new `CaseSignOffPersistenceChecks`: another admin with no conflict blocks the leader acting alone; one conflicted with the case's reporter doesn't; the redacted request keeps action, days, scopes, reporting choice and reason code and loses the reason and note; a pending proposal keeps the case content through a retention run; once decided, the run expires the content and redacts the proposal. Owned runner (Release): `admin-staff-signoff` PASS 41.
+  - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
 

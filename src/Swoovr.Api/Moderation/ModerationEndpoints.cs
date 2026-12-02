@@ -694,7 +694,7 @@ public static class ModerationEndpoints
                 await db.SaveChangesAsync(cancellationToken);
                 return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current, item, now, cancellationToken));
             }
-            var noOtherAdmin = isLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.SubjectAccountId, cancellationToken);
+            var noOtherAdmin = isLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.Id, item.SubjectAccountId, cancellationToken);
             var (why, asAdmin, asLeader) = CaseSignOffPolicy.Approve(signOff, me, isAdmin, isLeader, noOtherAdmin);
             if (why != SignOffRefusal.None) return SignOffRefused(why);
             if (asAdmin) (signOff.AdminApprovedBy, signOff.AdminApprovedAt) = (me, now);
@@ -1063,21 +1063,43 @@ public static class ModerationEndpoints
 
     private static readonly JsonSerializerOptions SignOffJson = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// Q207 (D522, PR 858 review): a proposal once the case content has expired. The action, days, restriction scopes and reporting
+    /// choice stay (they are the approval's metadata); the reason reads like the sanction's, and the internal note is gone.
+    /// </summary>
+    public static string RedactedSignOffRequest(string json)
+    {
+        var request = JsonSerializer.Deserialize<ModerationActionRequest>(json, SignOffJson);
+        if (request is null) return json;
+        return JsonSerializer.Serialize(request with
+        {
+            Reason = request.Reason is null ? null : "Historical enforcement decision; detailed record retention ended.", Note = null,
+        }, SignOffJson);
+    }
+
     private static CaseSignOffView SignOffView(CaseSignOff o)
     {
         var request = JsonSerializer.Deserialize<ModerationActionRequest>(o.Request, SignOffJson);
+        // Every decision-bearing field the approval will run, so approvers never sign off settings they can't see (PR 858 review).
+        var restrict = o.Action == "restrict";
         return new(o.Id, o.Action, request?.Reason, request?.Days, o.ProposedBy, o.ProposedAt, o.AdminApprovedBy, o.LeaderApprovedBy,
-            o.State switch { CaseSignOffState.Proposed => "proposed", CaseSignOffState.Approved => "approved", _ => "rejected" }, o.RejectedBy, o.DecidedAt);
+            o.State switch { CaseSignOffState.Proposed => "proposed", CaseSignOffState.Approved => "approved", _ => "rejected" }, o.RejectedBy, o.DecidedAt,
+            restrict && request?.HideFromDiscovery == true, restrict && request?.NoNewRequests == true, restrict && request?.NoMessages == true,
+            restrict && request?.NoPhotoUploads == true, o.Action == "terminate" ? request?.Reporting : null, request?.ReasonCode, request?.Note);
     }
 
-    /// <summary>Q207 (D522): whether any admin other than these two could approve on this case (active, staff, no conflict).</summary>
-    private static async Task<bool> NoOtherAdminAsync(SwoovrDbContext db, Guid proposer, Guid leader, Guid subject, CancellationToken cancellationToken)
+    /// <summary>
+    /// Q207 (D522): whether any admin other than these two could approve on this case (active, staff, no conflict). The conflict
+    /// scope is the whole case (subject, reporters, related accounts), the same one the approval itself checks (PR 858 review).
+    /// </summary>
+    public static async Task<bool> NoOtherAdminAsync(SwoovrDbContext db, Guid proposer, Guid leader, Guid caseId, Guid subject, CancellationToken cancellationToken)
     {
+        var people = await Retention.SafetyRetention.CaseAccountsAsync(db, caseId, cancellationToken);
         var admins = await (from g in db.RoleGrants join a in db.Accounts on g.AccountId equals a.Id
                             where g.Role == AccountRole.Admin && a.Realm == AccountRealm.Staff && a.Status == AccountStatus.Active && a.Id != proposer && a.Id != leader && a.Id != subject
                             select a.Id).Distinct().ToListAsync(cancellationToken);
         foreach (var admin in admins)
-            if (!await StaffAccessEndpoints.ExcludedAsync(db, admin, [subject], cancellationToken)) return false;
+            if (!await StaffAccessEndpoints.ExcludedAsync(db, admin, people, cancellationToken)) return false;
         return true;
     }
 
@@ -1124,7 +1146,7 @@ public static class ModerationEndpoints
         var me = current.Account!.Id;
         var isAdmin = current.Allows(AccountRole.Admin);
         var canApprove = signOff is not null && CaseSignOffPolicy.Approve(signOff, me, isAdmin, isAdmin && current.Account.TrustSafetyLeader,
-            isAdmin && current.Account.TrustSafetyLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.SubjectAccountId, cancellationToken)).Refusal == SignOffRefusal.None;
+            isAdmin && current.Account.TrustSafetyLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.Id, item.SubjectAccountId, cancellationToken)).Refusal == SignOffRefusal.None;
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
             reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference,
                 attachments.TryGetValue(r.Id, out var images) ? images : [])).ToList(),

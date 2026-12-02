@@ -1,12 +1,25 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Evidence;
+using Swoovr.Api.Moderation;
+using Swoovr.Api.Retention;
+using Swoovr.Contracts;
 using Swoovr.Domain;
+using Swoovr.Infrastructure.Email;
 using Swoovr.Infrastructure.Persistence;
 
 /// <summary>
 /// Q207 (D522, #743) on real PostgreSQL: one open proposal per case (a decided one doesn't block the next), the proposed
 /// request is kept as proposed, the case's reviewer is stored, a sign-off goes with its case, and the Trust and Safety
-/// Leader flag defaults to off.
+/// Leader flag defaults to off. PR 858 review: a pending proposal keeps the case content, and when the content expires a
+/// proposal keeps its decision metadata but not its reason or internal note.
 /// </summary>
 static class CaseSignOffPersistenceChecks
 {
@@ -71,7 +84,78 @@ static class CaseSignOffPersistenceChecks
         db.ChangeTracker.Clear();
         check("D522 a rejected proposal doesn't block the next one", await db.CaseSignOffs.CountAsync(o => o.CaseId == item.Id) == 2);
 
+        // PR 858 review: the leader's no-other-admin exception uses the whole case's conflict scope, as the approval does.
+        Guid other = Guid.NewGuid(), reporter = Guid.NewGuid();
+        db.Accounts.Add(new Account { Id = other, Issuer = "https://issuer.example.test/realms/staff", Subject = "sign-off-staff-" + other, Realm = AccountRealm.Staff, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+        db.Accounts.Add(new Account { Id = reporter, Issuer = "https://issuer.example.test/realms/members", Subject = "sign-off-reporter-" + reporter, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+        db.RoleGrants.Add(new RoleGrant { Id = Guid.NewGuid(), AccountId = other, Role = AccountRole.Admin, GrantedAt = now });
+        db.Reports.Add(new Report { Id = Guid.NewGuid(), ReporterAccountId = reporter, SubjectAccountId = subject, SubjectType = ReportSubject.Profile, SubjectRef = subject.ToString(),
+            CategoryId = await db.ReportCategories.Select(c => c.Id).FirstAsync(), Priority = ReportPriority.Normal, CaseId = item.Id, CreatedAt = now });
+        await db.SaveChangesAsync();
+        check("PR 858 review: another active admin with no conflict means the leader can't approve alone",
+            !await ModerationEndpoints.NoOtherAdminAsync(db, proposer, leader, item.Id, subject, CancellationToken.None));
+        db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = other, SubjectAccountId = reporter, Reason = "Fictional conflict", CreatedBy = leader, CreatedAt = now });
+        await db.SaveChangesAsync();
+        check("PR 858 review: an admin conflicted with the case's reporter doesn't count as another admin",
+            await ModerationEndpoints.NoOtherAdminAsync(db, proposer, leader, item.Id, subject, CancellationToken.None));
+        db.ChangeTracker.Clear();
+
+        await RetentionAsync(db, subject, proposer, now, check);
+
         await db.ModerationCases.Where(c => c.Id == item.Id).ExecuteDeleteAsync();
-        check("D522 a sign-off goes with its case (retention disposes them together)", !await db.CaseSignOffs.AnyAsync());
+        check("D522 a sign-off goes with its case (retention disposes them together)", !await db.CaseSignOffs.AnyAsync(o => o.CaseId == item.Id));
     }
+
+    /// <summary>PR 858 review: what a proposal keeps once the case content has expired, and that a pending one keeps the content.</summary>
+    private static async Task RetentionAsync(SwoovrDbContext db, Guid subject, Guid proposer, DateTimeOffset now, Action<string, bool> check)
+    {
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var full = new ModerationActionRequest("restrict", "Fictional proposed reason", 7, HideFromDiscovery: true, NoNewRequests: false, NoMessages: true,
+            Reporting: new ModerationReportingChoice("harassment", "staff-review"), ReasonCode: "fictional-code", Note: "Fictional internal note", NoPhotoUploads: true);
+        var redacted = JsonSerializer.Deserialize<ModerationActionRequest>(ModerationEndpoints.RedactedSignOffRequest(JsonSerializer.Serialize(full, json)), json)!;
+        check("PR 858 review: an expired proposal keeps its action, days, scopes, reporting choice and reason code",
+            redacted is { Action: "restrict", Days: 7, HideFromDiscovery: true, NoNewRequests: false, NoMessages: true, NoPhotoUploads: true, ReasonCode: "fictional-code" }
+            && redacted.Reporting == full.Reporting);
+        check("PR 858 review: an expired proposal loses its reason and internal note",
+            redacted.Note is null && redacted.Reason == "Historical enforcement decision; detailed record retention ended.");
+
+        var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(config).AddSingleton<IHostEnvironment>(new Development())
+            .AddSingleton(TimeProvider.System).AddLogging().BuildServiceProvider();
+        var founders = new Founders(services, config, new Sink(), NullLogger<Founders>.Instance);
+        var retention = new SafetyRetention(db, new EvidencePreservation(services, new EvidenceKeys(config, founders), new ContactHistoryKeys(config, founders)));
+        // Closed 18 months ago: its content (kept 12 months after closing) is due.
+        var closed = now.AddMonths(-18);
+        var old = new ModerationCase { Id = Guid.NewGuid(), SubjectAccountId = subject, Status = CaseStatus.Closed, Queue = CaseQueue.Admin, Priority = ReportPriority.Normal,
+            CreatedAt = closed, UpdatedAt = closed, ClosedAt = closed };
+        var proposal = new CaseSignOff { Id = Guid.NewGuid(), CaseId = old.Id, SubjectAccountId = subject, Action = "restrict", Request = JsonSerializer.Serialize(full, json),
+            ProposedBy = proposer, ProposedAt = closed, State = CaseSignOffState.Proposed };
+        db.ModerationCases.Add(old);
+        db.CaseSignOffs.Add(proposal);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        await retention.PurgeAsync(now, CancellationToken.None, onlyCase: old.Id);
+        check("PR 858 review: a proposal waiting for sign-off keeps the case content",
+            await db.ModerationCases.AnyAsync(c => c.Id == old.Id && c.EvidencePurgedAt == null)
+            && (await db.CaseSignOffs.AsNoTracking().SingleAsync(o => o.Id == proposal.Id)).Request.Contains("Fictional internal note"));
+
+        await db.CaseSignOffs.Where(o => o.Id == proposal.Id).ExecuteUpdateAsync(u => u.SetProperty(o => o.State, CaseSignOffState.Approved).SetProperty(o => o.DecidedAt, closed));
+        db.ChangeTracker.Clear();
+        await retention.PurgeAsync(now, CancellationToken.None, onlyCase: old.Id);
+        var kept = await db.CaseSignOffs.AsNoTracking().SingleAsync(o => o.Id == proposal.Id);
+        check("PR 858 review: case-content expiry redacts the proposal's reason and internal note in the same run",
+            await db.ModerationCases.AnyAsync(c => c.Id == old.Id && c.EvidencePurgedAt != null)
+            && !kept.Request.Contains("Fictional internal note") && !kept.Request.Contains("Fictional proposed reason")
+            && kept.Request.Contains("restrict") && kept.State == CaseSignOffState.Approved && kept.ProposedBy == proposer);
+    }
+
+    private sealed class Development : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Development;
+        public string ApplicationName { get; set; } = "Swoovr.Checks";
+        public string ContentRootPath { get; set; } = "/";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    private sealed class Sink : IEmailSender { public Task<bool> SendAsync(EmailMessage message, CancellationToken token) => Task.FromResult(false); }
 }

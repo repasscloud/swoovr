@@ -44,6 +44,17 @@ else
                 <dl class="facts">
                     <div><dt>Proposed</dt><dd data-sign-off-action="@o.Action">@ActionLabel(o.Action)@(o.Days is { } d ? $" for {d} days" : "") · @o.ProposedAt.ToString("d MMM HH:mm")</dd></div>
                     @if (o.Reason is { Length: > 0 } why) { <div><dt>Reason</dt><dd>@why</dd></div> }
+                    @* PR 858 review: everything the approval runs is shown, so two proposals that differ never look the same. *@
+                    @if (o.Action == "restrict")
+                    {
+                        <div><dt>Recorded with the restriction</dt><dd data-sign-off-scopes="@RestrictionScopes(o)">@RestrictionScopes(o)</dd></div>
+                    }
+                    @if (o.Reporting is { } rep)
+                    {
+                        <div><dt>Reporting</dt><dd data-sign-off-reporting="@($"{rep.PolicyBasis ?? "unknown"}|{rep.SourceKind}")">@ModerationReportingText.Basis(rep.PolicyBasis ?? "unknown") · @ReportingSourceLabel(rep)</dd></div>
+                    }
+                    @if (o.ReasonCode is { Length: > 0 } reasonCode) { <div><dt>Reason code</dt><dd data-sign-off-reason-code>@reasonCode</dd></div> }
+                    @if (o.Note is { Length: > 0 } note) { <div><dt>Internal note</dt><dd data-sign-off-note>@note</dd></div> }
                     <div><dt>Admin approval</dt><dd data-sign-off-admin="@(o.AdminApprovedBy is null ? "waiting" : "done")">@(o.AdminApprovedBy is null ? "Waiting" : "Approved")</dd></div>
                     <div><dt>Trust and Safety Leader</dt><dd data-sign-off-leader="@(o.LeaderApprovedBy is null ? "waiting" : "done")">@(o.LeaderApprovedBy is null ? "Waiting" : "Approved")</dd></div>
                     <div><dt>State</dt><dd>@(o.State switch { "proposed" => "Awaiting sign-off", "approved" => "Signed off and applied", _ => "Rejected" })</dd></div>
@@ -181,6 +192,24 @@ else
     [SupplyParameterFromForm(FormName = "assign")] public StepModel? AssignForm { get; set; }
     [SupplyParameterFromForm(FormName = "signoff")] public SignOffModel? SignOffForm { get; set; }
     public sealed class SignOffModel { public Guid? Id { get; set; } public string? Decision { get; set; } }
+    private static string RestrictionScopes(CaseSignOffView o)
+    {
+        var scopes = new List<string>();
+        if (o.HideFromDiscovery) scopes.Add("Out of discovery");
+        if (o.NoNewRequests) scopes.Add("No new requests");
+        if (o.NoMessages) scopes.Add("No messages");
+        if (o.NoPhotoUploads) scopes.Add("No photo uploads");
+        return scopes.Count == 0 ? "Nothing extra" : string.Join(", ", scopes);
+    }
+
+    private static string ReportingSourceLabel(ModerationReportingChoice r) => r.SourceKind switch
+    {
+        "staff-review" => "Direct staff observation",
+        "member-report" => $"Member report {r.SourceId}",
+        "local-text-rules" => $"Local text candidate {r.SourceId}",
+        _ => "Unknown / not assessed",
+    };
+
     private static string ActionLabel(string a) => a switch { "dismiss" => "Dismiss", "warn" => "Warn", "restrict" => "Restrict", "suspend" => "Suspend", "terminate" => "Terminate", _ => a };
 
     private async Task AssignAsync()

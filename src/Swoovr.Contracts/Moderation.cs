@@ -99,9 +99,13 @@ public sealed record CaseDetailView(CaseSummaryView Case, bool StaffAffiliatedSu
 /// <summary>
 /// Q207 (D522): a decision proposed on a case about staff. It takes effect once an admin (adminApprovedBy) and the Trust
 /// and Safety Leader (leaderApprovedBy) have approved it, neither of them the proposer. State: proposed, approved, rejected.
+/// Everything the approval runs is shown: what a restriction records, the termination reporting choice, the reason code and
+/// the internal note (PR 858 review).
 /// </summary>
 public sealed record CaseSignOffView(Guid Id, string Action, string? Reason, int? Days, Guid ProposedBy, DateTimeOffset ProposedAt,
-    Guid? AdminApprovedBy, Guid? LeaderApprovedBy, string State, Guid? RejectedBy, DateTimeOffset? DecidedAt);
+    Guid? AdminApprovedBy, Guid? LeaderApprovedBy, string State, Guid? RejectedBy, DateTimeOffset? DecidedAt,
+    bool HideFromDiscovery = false, bool NoNewRequests = false, bool NoMessages = false, bool NoPhotoUploads = false,
+    ModerationReportingChoice? Reporting = null, string? ReasonCode = null, string? Note = null);
 
 /// <summary>
 /// A staff action (D133): "dismiss", "warn", "restrict", "suspend" or "terminate", with a reason (required except to
