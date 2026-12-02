@@ -128,6 +128,10 @@ Operator commands use the same configuration: `dotnet run --project src/Swoovr.A
 
 If Keycloak pages appear in the stock Keycloak theme, Docker Desktop's bind mount of `containers/keycloak/themes` has gone stale (the folder is empty inside the container). Recreate only that container: `docker compose --env-file .local/docker.env up -d --force-recreate --wait keycloak`, then `./scripts/docker-local.sh realms`.
 
+## Google Maps place previews — 3 December 2026
+
+Off by default (D523). To try them locally, add `SWOOVR_GOOGLE_MAPS_ENABLED=true` and `SWOOVR_GOOGLE_MAPS_API_KEY=<restricted key>` to `.local/docker.env` (never to git), then recreate the api container. `compose.yaml` passes them on as `GoogleMaps__Enabled` and `GoogleMaps__ApiKey`. A host started with `dotnet run` needs `GoogleMaps__Enabled=true GoogleMaps__ApiKey="$(val SWOOVR_GOOGLE_MAPS_API_KEY)"` on the API line. Key restrictions and rotation are in [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md).
+
 ## Didit ID verification (test mode) — 25 October 2026
 
 The API needs `Didit__ApiKey`, `Didit__WorkflowId` and `Didit__WebhookSecret`, taken from `SWOOVR_DIDIT_API_KEY`, `SWOOVR_DIDIT_WORKFLOW_ID` and `SWOOVR_DIDIT_WEBHOOK_SECRET` in `.local/docker.env`. `compose.yaml` passes them to the api container (recreate it after pulling: `docker compose --env-file .local/docker.env up -d --no-deps api`). A host started with `dotnet run` needs them in its environment too; `.local/run-hosts.sh` should add `Didit__ApiKey="$(val SWOOVR_DIDIT_API_KEY)" Didit__WorkflowId="$(val SWOOVR_DIDIT_WORKFLOW_ID)" Didit__WebhookSecret="$(val SWOOVR_DIDIT_WEBHOOK_SECRET)"` to the API line. Without them ID verification answers 503 and webhooks are refused.

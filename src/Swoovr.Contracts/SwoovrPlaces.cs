@@ -43,3 +43,28 @@ public sealed record SwoovrPlaceToday(string Date, SwoovrPlaceDayHours Hours, Sw
 /// </summary>
 public sealed record SwoovrPlaceDetails(Guid Id, string Name, string Kind, bool Claimed, string Address, string Country, string? Phone,
     SwoovrPlacePhone? PhoneParts, string? Website, SwoovrPlaceHours? Hours, string? TimeZone, string PriceLevel, SwoovrPlaceToday? Today);
+/// <summary>D523 (issue 821): a Google Maps link to preview. Posted so the link stays out of URLs and access logs.</summary>
+public sealed record GooglePlacePreviewRequest(string? Url);
+
+/// <summary>
+/// D523: a transient Google Maps preview for staff (Support or Admin). Status: found, disabled, missing-key, invalid-url,
+/// ambiguous, not-found, quota, rate-limited or upstream-error; Place only when found. MissingFields: the requested
+/// fields Google didn't return (Place Details names, e.g. websiteUri). Warnings: closed-permanently, closed-temporarily,
+/// no-opening-hours, website-not-https. Nothing in it is saved: staff copy what they check into the place form.
+/// </summary>
+public sealed record GooglePlacePreview(string Status, string Message, GooglePlaceDetails? Place, IReadOnlyList<string> MissingFields,
+    IReadOnlyList<string> Warnings, DateTimeOffset RetrievedAt);
+
+/// <summary>D523: the place as Google returned it, typed (never the raw response). Attribution must be shown with it.</summary>
+public sealed record GooglePlaceDetails(string PlaceId, string? Name, string? PrimaryType, IReadOnlyList<string> Types, string? FormattedAddress,
+    IReadOnlyList<GooglePlaceAddressPart> AddressParts, GooglePlacePostalAddress? PostalAddress, double? Latitude, double? Longitude,
+    string? InternationalPhone, string? NationalPhone, string? Website, IReadOnlyList<GooglePlaceOpeningPeriod> OpeningPeriods,
+    IReadOnlyList<string> WeekdayHours, string? BusinessStatus, string? PriceLevel, string? GoogleMapsUri, int? UtcOffsetMinutes, string Attribution);
+
+public sealed record GooglePlaceAddressPart(string? LongText, string? ShortText, IReadOnlyList<string> Types);
+
+public sealed record GooglePlacePostalAddress(string? RegionCode, string? PostalCode, string? AdministrativeArea, string? Locality, string? Sublocality,
+    IReadOnlyList<string> AddressLines);
+
+/// <summary>Day 0 is Sunday. No close: open around the clock.</summary>
+public sealed record GooglePlaceOpeningPeriod(int OpenDay, int OpenHour, int OpenMinute, int? CloseDay, int? CloseHour, int? CloseMinute);

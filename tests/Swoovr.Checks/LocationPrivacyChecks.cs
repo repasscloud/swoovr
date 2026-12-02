@@ -47,7 +47,9 @@ static class LocationPrivacyChecks
             "ChatLocationView.Latitude", "ChatLocationView.Longitude", "ShareLocation.Latitude", "ShareLocation.Longitude",
             // D491 (#712): a Swoovr place's map point, a business's public address that staff enter in Admin › Places; staff-only
             // contracts. Members' type-ahead result (SwoovrPlaceMatch) carries no coordinates.
-            "SwoovrPlaceRequest.Latitude", "SwoovrPlaceRequest.Longitude", "SwoovrPlaceAdminView.Latitude", "SwoovrPlaceAdminView.Longitude" };
+            "SwoovrPlaceRequest.Latitude", "SwoovrPlaceRequest.Longitude", "SwoovrPlaceAdminView.Latitude", "SwoovrPlaceAdminView.Longitude",
+            // D523: the staff-only Google Maps preview of a business (never a member's location).
+            "GooglePlaceDetails.Latitude", "GooglePlaceDetails.Longitude" };
         var leaks = typeof(Swoovr.Contracts.ProfileCard).Assembly.GetTypes().Where(t => t.IsPublic)
             .SelectMany(t => t.GetProperties().Select(p => (Name: $"{t.Name}.{p.Name}", p.PropertyType)))
             .Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Name.Split('.')[1], "Latitude|Longitude|Coordinate|Km$|Metres|Radius|Distance", System.Text.RegularExpressions.RegexOptions.IgnoreCase)

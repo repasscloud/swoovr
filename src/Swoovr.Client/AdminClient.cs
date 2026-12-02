@@ -296,6 +296,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, "api/admin/swoovr-places", request, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> UpdateSwoovrPlaceAsync(Guid id, SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Put, $"api/admin/swoovr-places/{id}", request, cancellationToken);
+    /// <summary>D523 (issue 821): a transient Google Maps preview (Support or Admin). Saves nothing.</summary>
+    public Task<ApiResult<GooglePlacePreview>> PreviewGooglePlaceAsync(string url, CancellationToken cancellationToken = default) =>
+        SendAsync<GooglePlacePreview>(HttpMethod.Post, "api/admin/swoovr-places/google-preview", new GooglePlacePreviewRequest(url), cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> RetireSwoovrPlaceAsync(Guid id, bool retire, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/{(retire ? "retire" : "restore")}", null, cancellationToken);
     public Task<ApiResult<SiteBannerView>> SwitchSiteBannerAsync(Guid id, bool on, CancellationToken cancellationToken = default) =>

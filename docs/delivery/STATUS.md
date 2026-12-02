@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Google Maps place provider — 3 December 2026
+
+D523 (#821, epic #820): Support and Admin can preview a place from a Google Maps link (`POST /api/admin/swoovr-places/google-preview`). The preview is typed and transient: nothing is stored, and there is no member route. It is off by default (`GoogleMaps__Enabled=false`, `GoogleMaps__ApiKey` empty), with a strict link allow-list, timeouts, bounded retry and rate limits. Production use waits for owner/legal approval (#820). The admin page is #824. See [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md).
+
 ## MAUI apps removed — 2 December 2026
 
 Q211 A (#747, D520): `src/Swoovr.Mobile`, `tests/mobile`, the MAUI solution entry, the mobile build scripts and checks, `SwoovrNativeBuild`, the MAUI-only `NativeSignIn` (DEFAULT) and the mobile tooling and native UAT guides are gone. `Swoovr.sln` builds without any .NET workload. The mobile apps will be built in Flutter, after the web. Kept for them: `/api/me/devices`, `MemberClient.RegisterDeviceAsync`/`RemoveDeviceAsync`, `PushDeviceRegistration`, the `swoovr-mobile` Keycloak client and its browser suite. Rows and dated sections below that describe the MAUI app are history.
