@@ -34,12 +34,6 @@ public static class ReportFollowUpText
         ? "If you're in immediate danger, contact your local emergency services now."
         : $"If you're in immediate danger, call {number} now.";
 
-    /// <summary>The emergency number to show from a pack: only a ready, current pack's checked emergency contact.</summary>
-    public static string? EmergencyNumber(Swoovr.Contracts.SafetyPack? pack) =>
-        pack is { Readiness: "ready", Stale: false }
-            ? pack.Resources.Where(r => r.Category == "emergency" && r.PhoneDisplay is not null && r.LastVerifiedOn is not null).OrderBy(r => r.Order).FirstOrDefault()?.PhoneDisplay
-            : null;
-
     public const string ContactsBefore = "Emergency and support contacts for your country are in ";
     public const string SeriousBefore = "For assault, violence, threats, stalking, coercion or child exploitation, ";
     public const string SeriousLink = "report a serious safety incident";

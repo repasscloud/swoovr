@@ -37,11 +37,11 @@ static class ReportDialogChecks
         SafetyResourceView Emergency(string display, DateOnly? verified) => new(Guid.NewGuid(), "emergency", "Emergency", "Police, fire, ambulance", "112", display, null, null, "en", 1, verified);
         SafetyPack Pack(string readiness, bool stale, params SafetyResourceView[] resources) => new("DE", "Germany", "manual", readiness, stale, 1, null, null, DateTimeOffset.UtcNow, resources, []);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        Expect(ReportFollowUpText.EmergencyNumber(Pack("ready", false, Emergency("112", today))) == "112", "a ready, current pack gives its checked emergency number");
-        Expect(ReportFollowUpText.EmergencyNumber(Pack("demo", false, Emergency("112", today))) is null, "a demonstration pack never does");
-        Expect(ReportFollowUpText.EmergencyNumber(Pack("ready", true, Emergency("112", today))) is null, "nor a stale one");
-        Expect(ReportFollowUpText.EmergencyNumber(Pack("ready", false, Emergency("112", null))) is null, "nor an unchecked contact");
-        Expect(ReportFollowUpText.EmergencyNumber(null) is null, "no pack, no number");
+        Expect(SafetyEmergency.Number(Pack("ready", false, Emergency("112", today))) == "112", "a ready, current pack gives its checked emergency number");
+        Expect(SafetyEmergency.Number(Pack("demo", false, Emergency("112", today))) is null, "a demonstration pack never does");
+        Expect(SafetyEmergency.Number(Pack("ready", true, Emergency("112", today))) is null, "nor a stale one");
+        Expect(SafetyEmergency.Number(Pack("ready", false, Emergency("112", null))) is null, "nor an unchecked contact");
+        Expect(SafetyEmergency.Number(null) is null, "no pack, no number");
         Expect(ReportFollowUpText.SeriousPath("message", "abc") == "/me/safety/report?type=message&id=abc" && ReportFollowUpText.SeriousPath("photo", "abc") == "/me/safety#serious",
             "the serious-incident link keeps the subject where that page takes one");
         Expect(new MyReportView(Guid.Empty, "profile", "spam", "submitted", DateTimeOffset.UtcNow, Reference: "SW-ABC234").Reference == "SW-ABC234", "the API's report view carries the reference");

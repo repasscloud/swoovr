@@ -204,17 +204,19 @@ TEMPLATES = [
          + small('Withdraw or unsubscribe at any time: <a href="https://swoovr.app/safety/contact/…" style="color:' + T['muted'] + ';">https://swoovr.app/safety/contact/…</a>'),
          footer='You got this email because a Swoovr member entered this address as a trusted contact.'),
     dict(slug='11-meeting-safety-update', name='Meeting safety update', sender='Swoovr API (MeetingSafetyDelivery)',
-         status='Current wording, new layout. Proposed addition: "(000 in Australia)"',
+         status='Current wording, new layout. D519 (Q209): names the emergency number from the member\'s Home city country\'s ready Safety &amp; Support pack',
          trigger='A member who named you as a trusted contact shares a plan, misses a check-in, asks for help or ends monitoring.',
          subject='Swoovr meeting safety', preheader='Sam: a check-in is missed/unconfirmed.',
          lifetime='Read-only status link: short-lived, needs a verification code.',
          variants='"A check-in is missed/unconfirmed…" (shown) · "The member requested help…" · "The member has shared a voluntary meeting safety plan." · '
-                  '"The member marked home safe; monitoring has ended." · "Monitoring has ended without an assertion of safety."',
+                  '"The member marked home safe; monitoring has ended." · "Monitoring has ended without an assertion of safety." · '
+                  'Emergency line: "If needed, call local emergency services (000)." for a member whose Home city is in Australia (shown), '
+                  'or "If needed, contact local emergency services." when the country has no ready, current pack.',
          title='Sam: a check-in is missed',
          body=p('<strong>Sam:</strong> A check-in is missed/unconfirmed. This is not proof of an emergency.')
          + small('Member-provided, not independently verified. Verify with a short-lived code before viewing meeting times or a shared place.')
          + button('View meeting status', 'https://swoovr.app/safety/meeting/…')
-         + note('Swoovr does not monitor emergencies or dispatch responders. Alerts are not guaranteed to arrive. If needed, use local emergency services (000 in Australia). Never treat a missing alert as proof of safety.', strong=True)
+         + note('Swoovr does not monitor emergencies or dispatch responders. Alerts are not guaranteed to arrive. If needed, call local emergency services (000). Never treat a missing alert as proof of safety.', strong=True)
          + small('Withdraw or unsubscribe: <a href="https://swoovr.app/safety/contact/…" style="color:' + T['muted'] + ';">https://swoovr.app/safety/contact/…</a>'),
          footer='You got this email because you agreed to be a Swoovr trusted contact.'),
     dict(slug='12-staff-urgent-report', name='Staff: urgent report / serious safety incident', sender='Swoovr API (Moderation, MediaPreservation)',

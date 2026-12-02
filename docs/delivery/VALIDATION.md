@@ -2086,6 +2086,24 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - The media-decision transparency fact for a blocked report image still names its uploader (the reporter), as for every blocked upload. It isn't shown to members and restricts nothing (noted in D518).
   - Once S1's `Reports:Attachments:Enabled` switch lands, `report-dialog` needs to run again with the switch on.
 
+## D519 The local emergency number in the meeting-safety message (Q209, #745) — 2 December 2026
+
+- **Change:**
+  - The meeting-safety update (email text, email HTML, SMS) names the emergency number from the member's Home city country's ready, current Safety & Support pack: "If needed, call local emergency services (000)." Without one it says "If needed, contact local emergency services." and names no number. "(000 in Australia)" is gone from the message.
+  - D487's rule moved from `ReportFollowUpText.EmergencyNumber` (Client) to `SafetyEmergency.Number` (Contracts), shared by the report dialog and the API.
+  - Email gallery template 11 regenerated with `docs/ui-gallery/email-templates/build.py`.
+- **Evidence:**
+  - `dotnet build Swoovr.Local.sln -c Release`: 0 warnings, 0 errors.
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` (persistence on): exit 0; "1590 persistence cases against PostgreSQL" PASS; branded email HTML 41 checks PASS.
+  - `EmailHtmlChecks`: an Australian member's update names "(000)" and never "in Australia"; with no ready pack the generic sentence and no "000"; text and HTML use the same line.
+  - `MeetingSafetyPersistenceChecks`: a member with no Home city gets the generic line in both shared emails; an AU Home city gives 000, an NZ (not-ready) Home city and an XX placeholder give none; both trusted contacts of an Australian member are told 000 in text and HTML.
+  - `ReportDialogChecks`: the moved rule (ready, demo, stale, unchecked, no pack).
+  - Owned browser suite `report-dialog` (Release): PASS, 65 checks.
+- **Gaps:**
+  - The SMS body is covered through the shared text body (same string), not through a provider-level SMS send.
+  - `meeting-flow` (isolated harness) was not run; it doesn't assert the emergency line.
+  - Policy and guideline text naming "000 in Australia" (`PublicPolicies.cs`, in force under D310) is deliberately unchanged.
+
 ## D520 MAUI apps removed (Q211, #747) — 2 December 2026
 
 - **Change:** `src/Swoovr.Mobile` (68 files), `tests/mobile` (3), `MOBILE-TOOLING-SETUP.md`, `NATIVE-UAT.md`, `NativeSignIn.cs` and `NativeSignInChecks.cs` deleted; the `Swoovr.sln` entry, `SwoovrNativeBuild`, the MAUI outputs and checks in `check_design.py`, `check_version.py` and `check_naming.py`, the MAUI comparisons in `AppParityChecks`, the two mobile browser suites and the meeting runner's emulator branch (and fixed port 5400) removed. Docs describe the current state; history keeps its text.
