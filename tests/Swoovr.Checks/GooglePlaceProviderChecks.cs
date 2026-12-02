@@ -128,6 +128,21 @@ static class GooglePlaceProviderChecks
         Check("per-item INTERNAL (code 13) is retried", await Run((n, r) => n == 1 ? Json(200, "{\"entities\":[{}],\"failedRequests\":{\"0\":{\"code\":13}}}")
             : r.RequestUri!.Host == "mapstools.googleapis.com" ? Json(200, Resolved()) : Json(200, Details())) == (PlaceLookupStatus.Found, 3));
         Check("transport failure is retried then upstream-error", await Run((_, _) => throw new HttpRequestException("fictional failure " + Key)) == (PlaceLookupStatus.UpstreamError, 3));
+        // PR 866 review: a body that fails mid-read (HttpIOException, an IOException) is retried, then a typed upstream-error.
+        Check("body cut short mid-read is retried then upstream-error", await Run((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StreamContent(new BrokenStream(new HttpIOException(HttpRequestError.ResponseEnded, "fictional premature end " + Key))) }) == (PlaceLookupStatus.UpstreamError, 3));
+        Check("plain IOException mid-read is retried and can recover", await Run((n, r) => n == 1
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new BrokenStream(new IOException("fictional reset"))) }
+            : r.RequestUri!.Host == "mapstools.googleapis.com" ? Json(200, Resolved()) : Json(200, Details())) == (PlaceLookupStatus.Found, 3));
+        {
+            using var cancel = new CancellationTokenSource();
+            var client = new GoogleMapsPlaceClient(new HttpClient(new Fake((_, _) => { cancel.Cancel(); return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StreamContent(new BrokenStream(new IOException("fictional read after cancel"))) }); })),
+                new GoogleMapsOptions(true, Key, TimeSpan.FromSeconds(2)), logs.For<GoogleMapsPlaceClient>()) { Delay = (_, _) => Task.CompletedTask };
+            var escaped = false;
+            try { await client.LookupAsync(new Uri(Link), cancel.Token); } catch (Exception error) when (error is OperationCanceledException or IOException) { escaped = true; }
+            Check("a read failure after the caller cancelled is not retried", escaped);
+        }
         {
             var delays = new List<TimeSpan>();
             var client = new GoogleMapsPlaceClient(new HttpClient(new Fake((_, _) => Task.FromResult(Json(503, "{}")))), new GoogleMapsPlaceClientTestOptions().Options, logs.For<GoogleMapsPlaceClient>())
@@ -237,6 +252,20 @@ static class GooglePlaceProviderChecks
     sealed class Fake(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);
+    }
+
+    /// <summary>A response body that fails on the first read.</summary>
+    sealed class BrokenStream(Exception failure) : Stream
+    {
+        public override bool CanRead => true; public override bool CanSeek => false; public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException(); public override long Position { get => 0; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw failure;
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromException<int>(failure);
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => Task.FromException<int>(failure);
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     sealed class StubProvider(PlaceLookup answer) : IPlaceDetailsProvider

@@ -127,6 +127,13 @@ public sealed class GoogleMapsPlaceClient(HttpClient http, GoogleMapsOptions opt
                 log.LogWarning("Google Maps {Stage} attempt {Attempt} failed in transport ({Kind}).", stage, attempt, error.HttpRequestError);
                 last = new Step(PlaceLookupStatus.UpstreamError, Retry: true);
             }
+            catch (IOException error) when (!cancellationToken.IsCancellationRequested)
+            {
+                // PR 866 review: a body cut short (HttpIOException, premature end) or a reset while reading is transient too.
+                log.LogWarning("Google Maps {Stage} attempt {Attempt} failed reading the answer ({Kind}).", stage, attempt,
+                    error is HttpIOException http ? http.HttpRequestError.ToString() : "io");
+                last = new Step(PlaceLookupStatus.UpstreamError, Retry: true);
+            }
         }
         return last with { Status = PlaceLookupStatus.UpstreamError, Retry = false };
     }
