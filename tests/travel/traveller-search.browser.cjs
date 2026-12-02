@@ -284,6 +284,33 @@ const melbourne = (extra = {}) => here({ latitude: -37.8136, longitude: 144.9631
     assert.equal(await page.locator('[data-search-refused]').getAttribute('data-search-refused'), 'not-available'); pass();
     await context.close();
 
+    // Issue 774: a local's "Visiting" mode switcher is a compact pill group sized to its labels with the chosen mode shown,
+    // not a full-width bar. Rendered light and dark, wide and narrow (screenshots when SWOOVR_SCREENSHOTS is set).
+    const shots = process.env.SWOOVR_SCREENSHOTS;
+    const local = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const localPage = await local.newPage();
+    await localPage.goto(web + '/account/sign-in?intro=done');
+    await localPage.fill('#username', members.lou.email); await localPage.fill('#password', members.lou.password);
+    await Promise.all([localPage.waitForURL(web + '/explore'), localPage.click('#kc-login')]);
+    await localPage.goto(web + '/travel');
+    await localPage.waitForSelector('[data-visitors=ready] .travel-modes');
+    for (const scheme of ['light', 'dark']) {
+      await localPage.emulateMedia({ colorScheme: scheme });
+      for (const width of [1280, 390]) {
+        await localPage.setViewportSize({ width, height: 900 }); await localPage.waitForTimeout(200);
+        const size = await localPage.evaluate(() => {
+          const nav = document.querySelector('[data-visitors] .travel-modes'), card = nav.closest('section'), cardStyle = getComputedStyle(card);
+          const pressed = nav.querySelector('[aria-pressed=true]');
+          return { nav: nav.getBoundingClientRect().width, card: card.clientWidth - parseFloat(cardStyle.paddingLeft) - parseFloat(cardStyle.paddingRight), segments: nav.querySelectorAll('.segment').length,
+            pressed: pressed ? getComputedStyle(pressed).backgroundColor !== getComputedStyle(nav.querySelector('[aria-pressed=false]') ?? nav).backgroundColor : false,
+            overflow: document.documentElement.scrollWidth > innerWidth };
+        });
+        assert.ok(size.segments === 2 && size.nav < size.card * 0.9 && size.pressed && !size.overflow, `compact Travel mode switcher (${scheme} ${width}): ${JSON.stringify(size)}`); pass();
+        if (shots) await localPage.screenshot({ path: `${shots}/travel-modes-${scheme}-${width}.png`, fullPage: true });
+      }
+    }
+    await local.close();
+
     console.log(`PASS: Traveller Search and arrival (${passed} checks).`);
   } finally {
     await sql(`DELETE FROM markets WHERE id = '${TEST_MARKET}'`);
