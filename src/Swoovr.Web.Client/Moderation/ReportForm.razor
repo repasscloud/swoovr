@@ -1,5 +1,6 @@
 @* Report a profile, photo, bot, conversation or message (D131): a reason from the configured list, an optional note (up to
-   2,000 characters) and an optional block in the same step. The member sees only that it was submitted and, later, its
+   2,000 characters) and optional images, and an optional block. Issue 819 (owner): three steps (reason, details, block and
+   send) in the one dialog; it amends D487's single step (see DECISIONS). The member sees only that it was submitted and, later, its
    review status and broad general outcome; never action details. Reporting and blocking are independent.
    D487 (issue 719, DEFAULT): this form only ever shows inside ReportDialog, the one report dialog used everywhere, so it
    opens ready to fill in (no extra "Report" step). What was reported (the conversation, message, photo or profile) is
@@ -21,23 +22,48 @@
     }
     else
     {
-        <form class="stack" @onsubmit="SendAsync" data-report-form>
-            <div class="field"><label for="report-category">Reason</label>
-                <select id="report-category" @bind="category" required>
-                    <option value="">Choose a reason</option>
-                    @foreach (var c in categories) { <option value="@c.Id">@c.Label</option> }
-                </select></div>
-            <div class="field"><label for="report-text">Anything else we should know (optional)</label>
-                <textarea id="report-text" maxlength="2000" rows="4" @bind="text"></textarea></div>
-            <ReportImages @ref="images" InputId="report-images" Changed="StateHasChanged" />
-            <label class="check"><input type="checkbox" @bind="block" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Also block @Name</label>
-            <div class="report-help" data-report-help>
-                <p class="field-help" data-report-emergency="@(emergency is null ? "none" : "number")">@ReportFollowUpText.Emergency(emergency)</p>
-                <p class="field-help">@(ReportFollowUpText.ContactsBefore)<a class="link" href="/me/safety" data-report-safety>Safety &amp; Support</a>.</p>
-                <p class="field-help">@(ReportFollowUpText.SeriousBefore)<a class="link" href="@ReportFollowUpText.SeriousPath(SubjectType, SubjectId)" data-report-serious>@ReportFollowUpText.SeriousLink</a>.</p>
-                <p class="field-help">@ReportFollowUpText.Context</p>
+        @* Issue 819 (owner): three steps in the one dialog, each with its own heading (focused when the step changes) and
+           Back. Every step stays rendered and only the current one shows, so images keep uploading while the member moves on. *@
+        <form class="stack" @onsubmit="SubmitAsync" data-report-form data-report-step="@step">
+            <p class="report-step-count field-help" data-report-step-count>Step @step of 3</p>
+            @* Each reason is a button: choosing one moves straight on (a radio would move on as arrow keys pass over it). *@
+            <div class="report-step stack" hidden="@(step != 1)" data-report-step-reason>
+                <h3 class="report-step-title" id="report-reason-title" tabindex="-1" @ref="titles[0]">Why are you reporting this?</h3>
+                <ul class="report-reasons" aria-labelledby="report-reason-title">
+                    @foreach (var c in categories)
+                    {
+                        <li><button type="button" class="report-reason" aria-pressed="@(category == c.Id ? "true" : "false")" @onclick="() => ChooseAsync(c.Id)"
+                            data-report-category="@c.Id"><span>@c.Label</span><Icon Name="chevron-right" Size="18" /></button></li>
+                    }
+                </ul>
+                <div class="report-help" data-report-help>
+                    <p class="field-help" data-report-emergency="@(emergency is null ? "none" : "number")">@ReportFollowUpText.Emergency(emergency)</p>
+                    <p class="field-help">@(ReportFollowUpText.ContactsBefore)<a class="link" href="/me/safety" data-report-safety>Safety &amp; Support</a>.</p>
+                    <p class="field-help">@(ReportFollowUpText.SeriousBefore)<a class="link" href="@ReportFollowUpText.SeriousPath(SubjectType, SubjectId)" data-report-serious>@ReportFollowUpText.SeriousLink</a>.</p>
+                    <p class="field-help">@ReportFollowUpText.Context</p>
+                </div>
             </div>
-            <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category) || images?.Uploading == true)">Send report</button>
+            <div class="report-step stack" hidden="@(step != 2)" data-report-step-details>
+                <h3 class="report-step-title" tabindex="-1" @ref="titles[1]">Tell us more (optional)</h3>
+                <div class="field"><label for="report-text">Anything else we should know (optional)</label>
+                    <textarea id="report-text" maxlength="2000" rows="4" @bind="text" @bind:event="oninput"></textarea></div>
+                <ReportImages @ref="images" InputId="report-images" Changed="StateHasChanged" />
+                <div class="dialog-actions">
+                    <button type="button" class="button button-secondary" @onclick="() => GoAsync(1)" data-report-back>Back</button>
+                    <button type="button" class="button" @onclick="() => GoAsync(3)" data-report-next>Next</button>
+                </div>
+            </div>
+            <div class="report-step stack" hidden="@(step != 3)" data-report-step-send>
+                <h3 class="report-step-title" tabindex="-1" @ref="titles[2]">Send your report</h3>
+                <p class="report-summary" data-report-summary><span class="field-help">Reason</span> <strong>@Chosen</strong>
+                    <button type="button" class="link-button" @onclick="() => GoAsync(1)" data-report-change-reason>Change</button></p>
+                <label class="check"><input type="checkbox" @bind="block" data-report-block /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> Also block @Name</label>
+                <div class="dialog-actions">
+                    <button type="button" class="button button-secondary" @onclick="() => GoAsync(2)" data-report-back>Back</button>
+                    <button type="submit" class="button" disabled="@(busy || string.IsNullOrEmpty(category) || images?.Uploading == true)" data-report-send>Send report</button>
+                </div>
+                @if (images?.Uploading == true) { <p class="field-help" data-report-waiting>Your images are still uploading.</p> }
+            </div>
             <p role="status" aria-live="polite" class="field-help" data-report-status="@status">@message</p>
         </form>
     }
@@ -50,7 +76,10 @@
     [Parameter] public EventCallback Blocked { get; set; }
     [Parameter] public EventCallback Submitted { get; set; }
 
-    private bool busy, done, block;
+    private bool busy, done, block, moved;
+    private int step = 1;
+    private readonly ElementReference[] titles = new ElementReference[3];
+    private string? Chosen => categories.FirstOrDefault(c => c.Id == category)?.Label;
     private string? category, text, status, message, reference, emergency;
     private List<ReportCategoryView> categories = [];
     private ReportImages? images;
@@ -89,6 +118,26 @@
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
     }
+
+    // Picking a reason moves straight on to the details step.
+    private Task ChooseAsync(string id) { category = id; return GoAsync(2); }
+
+    private Task GoAsync(int to)
+    {
+        if (to > 1 && string.IsNullOrEmpty(category)) to = 1;
+        (step, moved, status, message) = (to, true, null, null);
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!moved || done) return;
+        moved = false;
+        try { await titles[step - 1].FocusAsync(); } catch (InvalidOperationException) { } catch (JSException) { }
+    }
+
+    // Enter on an earlier step moves on rather than sending; only the last step sends.
+    private Task SubmitAsync() => step < 3 ? GoAsync(step + 1) : SendAsync();
 
     private async Task SendAsync()
     {

@@ -16,7 +16,7 @@
         </div>
     </fieldset>
     <div class="field meetup-where" data-meetup-where>
-        <label for="meetup-venue">Where</label>
+        <label for="@(picked is null ? "meetup-venue" : null)">Where</label>
         @if (picked is { } place)
         {
             <p class="meetup-place-picked" data-meetup-place-picked="@place.Id"><PlaceMark Claimed="place.Claimed" />

@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { web, admin, sleep, localEnv, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillRootAdmin, cli, sql, call, claims, mailTo, matchReady, elevate } = require('../auth/local-tokens.cjs');
+const { fileReport } = require('./report-flow.cjs');
 
 const ADELAIDE = 2078025, MELBOURNE = 2158177;
 
@@ -283,9 +284,7 @@ const ADELAIDE = 2078025, MELBOURNE = 2158177;
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     await page.click('[data-safety-menu]'); // issue 446: Report sits in the Report or block menu
     await page.click('[data-report-open]');
-    await page.selectOption('#report-category', 'spam');
-    await page.fill('#report-text', 'Fictional web report.');
-    await page.click('[data-report-form] button[type=submit]');
+    await fileReport(page, { reason: 'spam', text: 'Fictional web report.' }); // issue 819: three steps
     await page.waitForSelector('[data-report=sent]'); pass();
     assert.equal(await sql(`SELECT count(*) FROM reports WHERE reporter_account_id = '${ids.urg}' AND text = 'Fictional web report.'`), '1'); pass();
     if (output) await page.screenshot({ path: output + '/report-sent-390.png', fullPage: true });

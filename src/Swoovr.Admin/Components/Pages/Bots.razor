@@ -10,7 +10,7 @@
 <PageTitle>Bots — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Bots</h1>
-    <p>Official bots show only the Official Swoovr Bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification.</p>
+    <p>Official bots show only the Official Swoovr Bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification. Scripted replies answer for every bot, so don't mark an account a person still uses.</p>
 </header>
 @if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-bot-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/accounts/@created/verification" data-bot-created="@created">Open the bot</a> }</p> }
 @if (loadError is not null)

@@ -67,6 +67,14 @@ Owner: wording approved on [#609](https://github.com/repasscloud/swoovr/issues/6
 | --- | --- |
 | [src/Swoovr.Client/PrivacyNotice.cs](../../src/Swoovr.Client/PrivacyNotice.cs) | `463a2c99756ff53bc09e87e4c79bd1ebc0d54f4adbea35eef153399c246b80ca` |
 
+## Privacy notice 0.25 — effective 2 December 2026: bot handoff sharing and retention (#775, Q214, D512)
+
+Owner: answered Q214 with 214.1 A and 214.2 A and supplied the wording patch on [#775](https://github.com/repasscloud/swoovr/issues/775); the owner then recorded "[Legal approved.](https://github.com/repasscloud/swoovr/issues/775#issuecomment-7333925200)" on #775 and set the effective date of 2 December 2026 in session (D512, CONFIRMED). The patch is applied word for word: two sentences in the messages section, straight after the chat location paragraph, and one retention sentence straight after the support records paragraph. Version `0.25, 2 December 2026`, status `Privacy notice — approved 2 December 2026.` (D310: never shown as pending). `PrivacyNotice025Checks` holds the sentences, version, status, acknowledgement key (`privacy-0.25`), hash and gate. Members acknowledge 0.25 once, as with 0.24; 0.24's text is unchanged in history under its own hash (`fed35344…e856`). `Bots:Handoff:Enabled` is on in local and UAT; other hosted environments refuse it before 0.25 is in force there (`HostingPolicy`). The approval recorded here is the owner's statement on #775; no separate legal opinion document is held in this repository.
+
+| Source | SHA-256 |
+| --- | --- |
+| [src/Swoovr.Client/PrivacyNotice.cs](../../src/Swoovr.Client/PrivacyNotice.cs) | `b4fc2650e2ccb7396fc10b4ce1a3ad61830bf5b8fcbf1f0e540bf5c9afac8d8c` |
+
 ## Privacy notice 0.24 — effective 30 November 2026: staff viewing the name in a name-only review (#705, Q203, D485)
 
 Owner: answered Q203 with option A in session on 30 November 2026 (D485, CONFIRMED). One sentence is added to "ID verification and your identity record", straight after the date-of-birth review paragraph, word for word as option A gave it: "If the name on your Swoovr account doesn't match the name on your ID, a Swoovr administrator may view the name from your ID check result, to complete your verification. The same safeguards apply." Version `0.24, 30 November 2026`, status `Privacy notice — approved 30 November 2026.` (D310: never shown as pending). `PrivacyNotice024Checks` holds the sentence, version, status, acknowledgement key (`privacy-0.24`) and hash. Members acknowledge 0.24 once, as with 0.23. `Verification:NameReviewIdCheck:Enabled` is on in local and UAT; other hosted environments refuse it before 0.24 is in force there (`HostingPolicy`). This records the owner's direction only: no independent legal opinion is recorded here, and none is implied.
