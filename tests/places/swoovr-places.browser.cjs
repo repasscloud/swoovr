@@ -2,6 +2,9 @@
 // members search listed and claimed places, never retired ones; Admin › Places lists them with the form. Fictional data only.
 // D529 (issue 824): Admin › Places tabs, Needs attention, pages, the place page with back navigation, Add a place (Google Maps
 // off by default: manual only), keyboard, light/dark, desktop/phone, no overlapping controls, Support's read-only view.
+// D530 (issue 825): with Google Maps off (the default) a re-run check, a link review and a link ask nothing and change nothing;
+// the place page's Google Maps card in its reachable states (not linked; linked with a stored outcome), Needs attention from a
+// stored outcome, Remove link, and Support's view.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, call, sql, matchReady, cli } = require('../auth/local-tokens.cjs');
@@ -227,6 +230,40 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.match(await page.locator('[data-result=invalid-request]').innerText(), /Sunday/); pass();
     assert.equal(await editor.locator('[data-place-hours-day=sunday] [data-place-hours-times]').inputValue(), 'noon till late', 'typed hours are kept'); pass();
     assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional park ' + tag)}`)).body[0].hours.days.some(d => d.day === 'sunday'), false, 'not saved'); pass();
+    // D530 (issue 825): Google Maps is off, so a check, a link review and a link ask nothing and change nothing.
+    const offCheck = await call(support, `/api/admin/swoovr-places/${grounds.body.id}/check`, { method: 'POST' });
+    assert.deepEqual([offCheck.status, offCheck.body.status, offCheck.body.proposed], [200, 'not-linked', null], 'an unlinked place is never checked'); pass();
+    assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}/check`, { method: 'POST' })).status, 403, 'members never check a place'); pass();
+    assert.equal((await call(support, `/api/admin/swoovr-places/${grounds.body.id}/link`, { method: 'POST', body: { placeId: 'ChIJFictional', revision: 0 } })).status, 403, 'Support never links'); pass();
+    const offReview = await call(st, `/api/admin/swoovr-places/${grounds.body.id}/link/review`, { method: 'POST', body: { url: 'https://maps.app.goo.gl/FictionalToken' } });
+    assert.deepEqual([offReview.status, offReview.body.status, offReview.body.placeId], [200, 'disabled', null], 'off: the review asks nothing'); pass();
+    const placeId = `ChIJFictionalBrowser${tag}`;
+    // The park is linked as a linked place would be (a stored Place ID and outcome); Google itself is never reached.
+    await sql(`UPDATE swoovr_places SET google_place_id = '${placeId}', last_checked_at = now(), last_check_outcome = 'Changed' WHERE id = '${parkId}'`);
+    const linkedPark = await call(support, `/api/admin/swoovr-places/${parkId}`);
+    assert.deepEqual([linkedPark.body.googlePlaceId, linkedPark.body.lastCheckOutcome], [placeId, 'changed']); pass();
+    assert.ok(linkedPark.body.attention.includes('check-changed'), 'Needs attention from the stored outcome'); pass();
+    const offLinked = await call(support, `/api/admin/swoovr-places/${parkId}/check`, { method: 'POST' });
+    assert.deepEqual([offLinked.body.status, offLinked.body.proposed], ['disabled', null]); pass();
+    assert.match(offLinked.body.message, /turned off/); pass();
+    assert.equal((await call(support, `/api/admin/swoovr-places/${parkId}`)).body.lastCheckedAt, linkedPark.body.lastCheckedAt, 'off: nothing recorded'); pass();
+    const offApply = await call(st, `/api/admin/swoovr-places/${parkId}/check/apply`, { method: 'POST', body: { revision: linkedPark.body.revision, fingerprint: 'x', fields: ['name'] } });
+    assert.deepEqual([offApply.status, offApply.body.code], [409, 'disabled'], 'off: nothing applied'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action IN ('swoovr-place.checked', 'swoovr-place.check-applied', 'swoovr-place.linked') AND target_id IN ('${parkId}', '${grounds.body.id}')`), '0', 'off: nothing audited'); pass();
+    // The place page: not linked (link field off), and linked (the stored outcome, Re-run check off, Remove link).
+    await page.goto(admin + `/places/${grounds.body.id}`); await page.waitForSelector(`[data-place-page="${grounds.body.id}"]`);
+    assert.equal(await page.locator('[data-place-link]').getAttribute('data-place-link'), 'not-linked'); pass();
+    assert.match(await page.locator('[data-place-check-off]').innerText(), /turned off.*can't be linked or checked/s); pass();
+    assert.ok(await page.locator('[data-place-link-url]').isDisabled() && await page.locator('[data-place-link-review]').isDisabled(), 'linking is off'); pass();
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector(`[data-place-page="${parkId}"]`);
+    assert.equal(await page.locator('[data-place-link]').getAttribute('data-place-link'), 'linked'); pass();
+    assert.equal(await page.locator('[data-place-id]').innerText(), placeId); pass();
+    assert.equal(await page.locator('[data-place-last-check]').getAttribute('data-place-last-check'), 'changed'); pass();
+    assert.match(await page.locator('[data-place-needs-notice], .place-needs-notice').innerText(), /Google Maps has different details/); pass();
+    assert.ok(await page.locator('[data-place-recheck]').isDisabled(), 'Re-run check is off'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor: linked place page'); pass();
+    await page.goto(admin + `/places?tab=attention&q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
+    assert.match(await page.locator(`[data-place="${parkId}"] [data-place-attention]`).innerText(), /Google Maps has different details/); pass();
     // Light and dark, desktop and phone: the place page, the list (issue 815 room, no overlapping buttons) and Add a place.
     for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -236,7 +273,8 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       const narrowest = await page.evaluate(() => Math.min(...[...document.querySelectorAll('[data-place-hours-times]')].filter(i => getComputedStyle(i).visibility === 'visible' && i.offsetWidth > 0).map(i => i.offsetWidth)));
       assert.ok(narrowest >= 150, `times fields wide enough to read (${scheme} ${width}): ${narrowest}`); pass();
       if (output) await page.screenshot({ path: `${output}/places-hours-editor-${scheme}-${width}.png`, fullPage: true });
-      await noOverlap(`place page ${scheme} ${width}`, '.place-save, .breadcrumb, [data-place-retire]');
+      await noOverlap(`place page ${scheme} ${width}`, '.place-save, .breadcrumb, [data-place-retire], .place-link-actions');
+      assert.equal(await page.locator('[data-place-link]').getAttribute('data-place-link'), 'linked'); pass();
       await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]'); await theme(scheme);
       const gap = await page.evaluate(() => { const search = document.querySelector('[data-places-search]'), next = search.nextElementSibling; return next.getBoundingClientRect().top - search.getBoundingClientRect().bottom; });
       assert.ok(gap >= 16, `space under the Places search (${scheme} ${width}): ${gap}`); pass();
@@ -249,6 +287,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       if (output) await page.screenshot({ path: `${output}/places-add-${scheme}-${width}.png`, fullPage: true });
     }
     await theme('light'); await page.setViewportSize({ width: 1440, height: 900 });
+    // Remove link works with Google Maps off (it asks nothing) and keeps the place's own details.
+    await page.goto(admin + `/places/${parkId}`); await page.locator('[data-place-unlink]').click();
+    await page.waitForSelector('[data-result=unlinked]');
+    assert.equal(await page.locator('[data-place-link]').getAttribute('data-place-link'), 'not-linked'); pass();
+    assert.deepEqual(await sql(`SELECT coalesce(google_place_id, '-') || '|' || coalesce(last_check_outcome, '-') FROM swoovr_places WHERE id = '${parkId}'`), '-|-'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'swoovr-place.unlinked' AND target_id = '${parkId}' AND detail IS NULL`), '1'); pass();
+    await sql(`UPDATE swoovr_places SET google_place_id = '${placeId}', last_check_outcome = 'NotFound', last_checked_at = now() WHERE id = '${parkId}'`);
     // Retire and restore still work, from the place page and from the list row.
     await page.goto(admin + `/places/${parkId}`); await page.locator('[data-place-retire=retire]').click();
     await page.waitForSelector(`[data-place-page="${parkId}"][data-place-state=retired]`); pass();
@@ -266,6 +311,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await sp.locator('[data-place-form]').count(), 0); pass();
     await sp.goto(admin + `/places/${grounds.body.id}`); await sp.waitForSelector(`[data-place-page="${grounds.body.id}"]`);
     assert.equal(await sp.locator('[data-place-form], [data-place-retire]').count(), 0, 'Support reads the place page'); pass();
+    // Support sees the link and the Re-run check (off here), never Remove link or the link review.
+    await sp.goto(admin + `/places/${parkId}`); await sp.waitForSelector(`[data-place-page="${parkId}"]`);
+    assert.equal(await sp.locator('[data-place-last-check]').getAttribute('data-place-last-check'), 'not-found'); pass();
+    assert.equal(await sp.locator('[data-place-recheck]').count(), 1); pass();
+    assert.equal(await sp.locator('[data-place-unlink], [data-place-link-review]').count(), 0, 'Support never links or unlinks'); pass();
+    if (output) await sp.screenshot({ path: `${output}/places-link-support-1440.png`, fullPage: true });
+    await sql(`UPDATE swoovr_places SET google_place_id = NULL, last_check_outcome = NULL, last_checked_at = NULL WHERE id = '${parkId}'`);
     await supportContext.close();
     await context.close();
     console.log(`PASS: Swoovr places (D491, issue 712), ${passed} checks.`);

@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Places: Google Place ID links and Re-run check — 3 December 2026
+
+D530 (#825, epic #820): a place can be linked to a Google Maps place (stored Place ID, one Swoovr place per ID), from Add a place's preview or from the place page after a duplicate review; never merged automatically. Support and Admin can **Re-run check** a linked place: a transient side-by-side comparison, the outcome (unchanged, changed, closed, moved, not found, quota, error) recorded and audited, and Admin can take ticked fields only (partner values kept; stale checks refused). Each canonical field records its source (manual, partner, provider-prefill-approved). Needs attention lists changed, moved, closed and not-found checks. Google Maps stays off by default; production use waits for the #820 legal approval, and no member ever triggers a Google request.
+
 ## Admin › Places tabs and Add a place — 3 December 2026
 
 D529 (#824, epic #820, also #815): Admin › Places has underline tabs (All places, Add a place, Needs attention), search with status and kind filters, pages, and a page for each place (`/places/{id}`) to edit, retire or restore it, with back navigation to the list as it was. Needs attention lists places missing a postcode, map point, hours or time zone, and possible duplicates, from saved data only. Add a place can retrieve a Google Maps preview into the form (never published on its own; typed values kept and asked before overwriting; duplicates linked); with Google Maps off by default it is manual only. Saving prefilled values waits for the #820 legal gate.

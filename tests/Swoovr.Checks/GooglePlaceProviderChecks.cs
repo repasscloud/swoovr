@@ -97,6 +97,35 @@ static class GooglePlaceProviderChecks
             Check("client re-checks the allow-list", (await client.LookupAsync(new Uri("https://169.254.169.254/latest/meta-data"), default)).Status == PlaceLookupStatus.InvalidUrl && calls == 0);
         }
 
+        // ---- D530 (issue 825): Place Details by a stored Place ID (re-run check, link) ----
+        {
+            var byId = new List<(Uri Uri, string? Key, string? Mask)>();
+            var client = Client(new Fake((request, _) =>
+            {
+                byId.Add((request.RequestUri!, request.Headers.TryGetValues("X-Goog-Api-Key", out var k) ? k.Single() : null,
+                    request.Headers.TryGetValues("X-Goog-FieldMask", out var m) ? m.Single() : null));
+                return Task.FromResult(Json(200, Details()));
+            }), logs);
+            var again = await client.DetailsAsync(PlaceId, default);
+            Check("by id: found with one details request only (no resolution)", again is { Status: PlaceLookupStatus.Found, Place.PlaceId: PlaceId } && byId.Count == 1
+                && byId[0].Uri.AbsoluteUri == "https://places.googleapis.com/v1/places/" + PlaceId && byId[0].Mask == GoogleMapsOptions.FieldMask && byId[0].Key == Key);
+            foreach (var hostile in new[] { "", "../admin", "a/b", "a?b", "a b", "https://evil.example/x", new string('a', PlaceProvenance.PlaceIdMax + 1) })
+                Check("by id: refused id never sent " + hostile[..Math.Min(20, hostile.Length)], (await client.DetailsAsync(hostile, default)).Status == PlaceLookupStatus.NotFound && byId.Count == 1);
+            var off = new GoogleMapsPlaceClient(new HttpClient(new Fake((_, _) => throw new Exception("must not be called"))), new GoogleMapsOptions(false, Key), logs.For<GoogleMapsPlaceClient>());
+            Check("by id: disabled asks nothing", (await off.DetailsAsync(PlaceId, default)).Status == PlaceLookupStatus.Disabled);
+            async Task<(PlaceLookupStatus, int)> ById(Func<int, HttpResponseMessage> answer)
+            {
+                var calls = 0;
+                var c = new GoogleMapsPlaceClient(new HttpClient(new Fake((_, _) => Task.FromResult(answer(++calls)))), new GoogleMapsOptions(true, Key, TimeSpan.FromMilliseconds(200)),
+                    logs.For<GoogleMapsPlaceClient>()) { Delay = (_, _) => Task.CompletedTask };
+                return ((await c.DetailsAsync(PlaceId, default)).Status, calls);
+            }
+            Check("by id: 404 is not-found", await ById(_ => Json(404, "{\"error\":{\"status\":\"NOT_FOUND\"}}")) == (PlaceLookupStatus.NotFound, 1));
+            Check("by id: 400 (an obsolete id) is not-found", await ById(_ => Json(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\"}}")) == (PlaceLookupStatus.NotFound, 1));
+            Check("by id: 429 is quota, not retried", await ById(_ => Json(429, "{}")) == (PlaceLookupStatus.Quota, 1));
+            Check("by id: 503 is retried, then upstream-error", await ById(_ => Json(503, "{}")) == (PlaceLookupStatus.UpstreamError, 3));
+        }
+
         // ---- Not found, ambiguous, quota, upstream ----
         async Task<(PlaceLookupStatus Status, int Calls)> Run(Func<int, HttpRequestMessage, HttpResponseMessage> answer, int attempts = 3)
         {
@@ -274,6 +303,7 @@ static class GooglePlaceProviderChecks
         public PlaceLookupStatus? Off { get; init; }
         public PlaceLookupStatus? Unavailable => Off;
         public Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken) { Calls++; return Task.FromResult(answer); }
+        public Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken) { Calls++; return Task.FromResult(answer); }
     }
 
     sealed class Logs

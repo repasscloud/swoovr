@@ -306,6 +306,17 @@ public sealed partial class AdminClient(HttpClient transport)
     /// <summary>D523 (issue 821): a transient Google Maps preview (Support or Admin). Saves nothing.</summary>
     public Task<ApiResult<GooglePlacePreview>> PreviewGooglePlaceAsync(string url, CancellationToken cancellationToken = default) =>
         SendAsync<GooglePlacePreview>(HttpMethod.Post, "api/admin/swoovr-places/google-preview", new GooglePlacePreviewRequest(url), cancellationToken);
+    // D530 (issue 825): provider linkage and the manual re-run check.
+    public Task<ApiResult<SwoovrPlaceCheck>> CheckSwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCheck>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/check", null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceCheckApplied>> ApplySwoovrPlaceCheckAsync(Guid id, SwoovrPlaceCheckApply request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCheckApplied>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/check/apply", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceLinkReview>> ReviewSwoovrPlaceLinkAsync(Guid id, string url, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceLinkReview>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/link/review", new GooglePlacePreviewRequest(url), cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> LinkSwoovrPlaceAsync(Guid id, SwoovrPlaceLinkRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/link", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> UnlinkSwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/unlink", null, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> RetireSwoovrPlaceAsync(Guid id, bool retire, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/{(retire ? "retire" : "restore")}", null, cancellationToken);
     public Task<ApiResult<SiteBannerView>> SwitchSiteBannerAsync(Guid id, bool on, CancellationToken cancellationToken = default) =>

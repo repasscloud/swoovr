@@ -262,7 +262,7 @@ static class UncoveredRoutePersistenceChecks
         check("routes: Google preview needs Admin MFA elevation like other admin posts", (await Send(HttpMethod.Post, preview, "root-unelevated", link)).Status != HttpStatusCode.OK);
         var mapsPreview = await Send(HttpMethod.Post, preview, "support", link);
         check("routes: Support gets a typed, uncached preview", mapsPreview.Status == HttpStatusCode.OK && mapsPreview.NoStore && mapsPreview.Body.GetProperty("status").GetString() == "found"
-            && Same(Keys(mapsPreview.Body), "status", "message", "place", "missingFields", "warnings", "retrievedAt", "prefill", "duplicates")
+            && Same(Keys(mapsPreview.Body), "status", "message", "place", "missingFields", "warnings", "retrievedAt", "prefill", "duplicates", "linkedTo")
             && mapsPreview.Body.GetProperty("place").GetProperty("attribution").GetString() == "Google Maps" && !mapsPreview.Raw.Contains("rating", StringComparison.OrdinalIgnoreCase));
         check("routes: Admin gets the preview too", (await Send(HttpMethod.Post, preview, "admin", link)).Body.GetProperty("status").GetString() == "found");
         check("routes: Google preview refuses an unsupported link before the provider", (await Send(HttpMethod.Post, preview, "support", new { url = "https://169.254.169.254/latest" })) is { Status: HttpStatusCode.OK } bad
@@ -329,13 +329,215 @@ static class UncoveredRoutePersistenceChecks
             await using var clean = new SwoovrDbContext(options);
             await clean.SwoovrPlaces.Where(p => p.Id == twin.Id).ExecuteDeleteAsync();
         }
+
+        await RecheckRoutesAsync(options, check, Send, admin.Id, support.Id, now, surname);
     }
 
-    /// <summary>D523: a fictional ready provider for the preview route (the configured one is off without a key).</summary>
+    /// <summary>
+    /// D530 (issue 825): linking, the manual re-run check and its selective apply over HTTP, with a fake provider: who may call
+    /// them, the outcomes recorded (and audited with the outcome word only), stale revisions and answers refused, only ticked
+    /// fields taken, partner and manual values kept, one Swoovr place per Place ID, and nothing asked when Google Maps is off.
+    /// </summary>
+    static async Task RecheckRoutesAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check,
+        Func<HttpMethod, string, string?, object?, Task<(HttpStatusCode Status, JsonElement Body, string Raw, bool NoStore)>> send, Guid adminId, Guid supportId,
+        DateTimeOffset now, string run)
+    {
+        Task<(HttpStatusCode Status, JsonElement Body, string Raw, bool NoStore)> Send(HttpMethod method, string path, string? who, object? body = null) => send(method, path, who, body);
+        const string places = "/api/admin/swoovr-places";
+        var suffix = run[^8..];
+        string Id(string name) => $"ChIJRoute{name}{suffix}";
+        SwoovrPlace Seed(string name, string? placeId) => new()
+        {
+            Id = Guid.NewGuid(), Name = $"Fictional Check {name} {suffix}", NameKey = PlaceNames.Key($"Fictional Check {name} {suffix}"), Kind = SwoovrPlaceKind.Cafe,
+            AddressLine1 = "3 Fictional Rd", Suburb = "Adelaide", SuburbKey = "adelaide", State = "SA", Postcode = "5000", CountryCode = "AU", Latitude = -34.95, Longitude = 138.65,
+            Website = "https://check.example.test", GooglePlaceId = placeId, Status = SwoovrPlaceStatus.Listed, AddedBy = adminId, AddedAt = now, UpdatedBy = adminId, UpdatedAt = now,
+            TimeZone = "Australia/Adelaide", OpeningHours = PlaceDetailsChecks.TwoKw(),
+            FieldSources = new() { ["name"] = PlaceFieldSource.Manual, ["website"] = PlaceFieldSource.Partner },
+        };
+        ProviderPlace Provider(string placeId, string name, string? website = "https://check.example.test", string status = "OPERATIONAL", double lat = -34.95) =>
+            new(placeId, name, "cafe", ["cafe"], "3 Fictional Rd, Adelaide SA 5000, Australia", [], null, lat, 138.65, null, null, website, null, status, null, null, 570);
+        var changed = Seed("Changed", Id("Changed"));
+        var gone = Seed("Gone", Id("Gone"));
+        var quota = Seed("Quota", Id("Quota"));
+        var closed = Seed("Closed", Id("Closed"));
+        var loose = Seed("Loose", null);
+        var all = new[] { changed, gone, quota, closed, loose };
+        RoutePlaces.Answers[Id("Changed")] = new(PlaceLookupStatus.Found, Provider(Id("Changed"), $"Fictional Check Coffee {suffix}", "https://other.example.test"));
+        RoutePlaces.Answers[Id("Quota")] = new(PlaceLookupStatus.Quota);
+        RoutePlaces.Answers[Id("Closed")] = new(PlaceLookupStatus.Found, Provider(Id("Closed"), closed.Name, status: "CLOSED_PERMANENTLY"));
+        RoutePlaces.Answers["ChIJFictionalRoute"] = new(PlaceLookupStatus.Found, Provider("ChIJFictionalRoute", RoutePlaces.Name));
+        await using (var seed = new SwoovrDbContext(options))
+        {
+            // A rerun after a failed run starts clean: the fixed preview Place ID belongs to nobody.
+            await seed.SwoovrPlaces.Where(p => p.GooglePlaceId == "ChIJFictionalRoute").ExecuteUpdateAsync(u => u.SetProperty(p => p.GooglePlaceId, (string?)null));
+            seed.SwoovrPlaces.AddRange(all); await seed.SaveChangesAsync();
+        }
+        var added = new List<Guid>();
+        async Task<SwoovrPlace> Load(Guid id) { await using var db = new SwoovrDbContext(options); return await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == id); }
+        async Task<List<AuditEntry>> Audits(Guid id) { await using var db = new SwoovrDbContext(options); return await db.AuditEntries.AsNoTracking().Where(e => e.TargetId == id.ToString()).ToListAsync(); }
+        try
+        {
+            // Who may check.
+            var path = $"{places}/{changed.Id}/check";
+            check("recheck: anonymous callers are refused", (await Send(HttpMethod.Post, path, null)).Status == HttpStatusCode.Unauthorized);
+            check("recheck: members and Business staff are refused", (await Send(HttpMethod.Post, path, "memberA")).Status == HttpStatusCode.Forbidden
+                && (await Send(HttpMethod.Post, path, "business")).Status == HttpStatusCode.Forbidden);
+            check("recheck: there is no member route", (await Send(HttpMethod.Post, $"/api/swoovr-places/{changed.Id}/check", "memberA")).Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+            check("recheck: an unknown place is 404", (await Send(HttpMethod.Post, $"{places}/{Guid.NewGuid()}/check", "support")).Status == HttpStatusCode.NotFound);
+
+            // Changed: Support runs it; a transient comparison; only the outcome and time are kept, audited with the outcome word.
+            var result = await Send(HttpMethod.Post, path, "support");
+            check("recheck: Support runs a check, uncached", result.Status == HttpStatusCode.OK && result.NoStore && result.Body.GetProperty("status").GetString() == "changed");
+            var fields = result.Body.GetProperty("fields").EnumerateArray().ToDictionary(f => f.GetProperty("key").GetString()!, f => f);
+            check("recheck: the new name can be taken; the manual source is shown", fields["name"].GetProperty("differs").GetBoolean() && fields["name"].GetProperty("selectable").GetBoolean()
+                && fields["name"].GetProperty("source").GetString() == "manual");
+            check("recheck: a partner's website is kept", fields["website"].GetProperty("differs").GetBoolean() && !fields["website"].GetProperty("selectable").GetBoolean()
+                && fields["website"].GetProperty("note").GetString() == "partner");
+            check("recheck: hours the provider leaves out are kept", fields["hours"].GetProperty("note").GetString() == "no-value" && !fields["hours"].GetProperty("selectable").GetBoolean());
+            check("recheck: the answer names its source and carries no ratings or raw payload", result.Body.GetProperty("attribution").GetString() == "Google Maps"
+                && !result.Raw.Contains("rating", StringComparison.OrdinalIgnoreCase) && !result.Raw.Contains("addressComponents", StringComparison.Ordinal));
+            var afterCheck = await Load(changed.Id);
+            check("recheck: the outcome and time are recorded; nothing else changes", afterCheck is { LastCheckOutcome: PlaceCheckOutcome.Changed, LastCheckedAt: not null }
+                && afterCheck.Name == changed.Name && afterCheck.Website == changed.Website);
+            check("recheck: audited with the outcome word only", (await Audits(changed.Id)).Single(e => e.Action == "swoovr-place.checked") is { Detail: "outcome=changed" } entry
+                && entry.ActorAccountId == supportId);
+            var needs = await Send(HttpMethod.Get, $"{places}?view=attention&q={Uri.EscapeDataString("fictional check changed " + suffix)}", "support");
+            check("recheck: Needs attention lists a changed place", needs.Body.EnumerateArray().Single().GetProperty("attention").EnumerateArray().Any(a => a.GetString() == "check-changed"));
+            var view = await Send(HttpMethod.Get, $"{places}/{changed.Id}", "admin");
+            check("recheck: the place shows its link, last check and sources", view.Body.GetProperty("googlePlaceId").GetString() == Id("Changed")
+                && view.Body.GetProperty("lastCheckOutcome").GetString() == "changed" && view.Body.GetProperty("fieldSources").GetProperty("website").GetString() == "partner");
+
+            // Apply: Admin only, each field by name, against the checked revision and answer.
+            var revision = result.Body.GetProperty("revision").GetUInt32();
+            var print = result.Body.GetProperty("fingerprint").GetString()!;
+            var apply = $"{places}/{changed.Id}/check/apply";
+            object Take(params string[] keys) => new SwoovrPlaceCheckApply(revision, print, keys);
+            check("apply: Support can't take fields", (await Send(HttpMethod.Post, apply, "support", Take("name"))).Status == HttpStatusCode.Forbidden);
+            check("apply: Admin needs MFA elevation", (await Send(HttpMethod.Post, apply, "root-unelevated", Take("name"))).Status != HttpStatusCode.OK);
+            check("apply: no fields is refused", (await Send(HttpMethod.Post, apply, "admin", Take())).Status == HttpStatusCode.BadRequest
+                && (await Send(HttpMethod.Post, apply, "admin", Take("rating"))).Status == HttpStatusCode.BadRequest);
+            check("apply: a stale revision is refused", (await Send(HttpMethod.Post, apply, "admin", new SwoovrPlaceCheckApply(revision + 1, print, ["name"]))) is { Status: HttpStatusCode.Conflict } s1
+                && s1.Raw.Contains("stale"));
+            check("apply: a different answer is refused", (await Send(HttpMethod.Post, apply, "admin", new SwoovrPlaceCheckApply(revision, "not-the-same-answer", ["name"]))) is { Status: HttpStatusCode.Conflict } s2
+                && s2.Raw.Contains("provider-changed"));
+            check("apply: a partner's value can't be taken", (await Send(HttpMethod.Post, apply, "admin", Take("website"))).Status == HttpStatusCode.BadRequest);
+            check("apply: a value the provider didn't give can't be taken", (await Send(HttpMethod.Post, apply, "admin", Take("hours"))).Status == HttpStatusCode.BadRequest);
+            check("apply: refused applies change nothing", await Load(changed.Id) is var untouched && untouched.Name == changed.Name && untouched.Revision == revision);
+            var applied = await Send(HttpMethod.Post, apply, "admin", Take("name"));
+            check("apply: Admin takes the ticked field only", applied.Status == HttpStatusCode.OK && applied.Body.GetProperty("applied").EnumerateArray().Select(a => a.GetString()).SequenceEqual(["name"])
+                && applied.Body.GetProperty("place").GetProperty("name").GetString() == $"Fictional Check Coffee {suffix}"
+                && applied.Body.GetProperty("place").GetProperty("website").GetString() == "https://check.example.test");
+            var taken = await Load(changed.Id);
+            check("apply: the field's source is provider-prefill-approved; others keep theirs", taken.FieldSources!["name"] == PlaceFieldSource.ProviderPrefillApproved
+                && taken.FieldSources["website"] == PlaceFieldSource.Partner && taken.OpeningHours is not null && taken.TimeZone == "Australia/Adelaide");
+            check("apply: the outcome is worked out again (the partner's website still differs)", taken.LastCheckOutcome == PlaceCheckOutcome.Changed);
+            check("apply: audited with field names and the outcome only", (await Audits(changed.Id)).Single(e => e.Action == "swoovr-place.check-applied").Detail == "fields=name;outcome=changed");
+            check("apply: the same check can't be applied twice (the row moved on)", (await Send(HttpMethod.Post, apply, "admin", Take("name"))).Status == HttpStatusCode.Conflict);
+
+            // Other outcomes; never retired or replaced.
+            var notFound = await Send(HttpMethod.Post, $"{places}/{gone.Id}/check", "support");
+            check("recheck: not found is recorded and the place kept", notFound.Body.GetProperty("status").GetString() == "not-found"
+                && await Load(gone.Id) is { LastCheckOutcome: PlaceCheckOutcome.NotFound, Status: SwoovrPlaceStatus.Listed, GooglePlaceId: not null });
+            check("recheck: quota is recorded", (await Send(HttpMethod.Post, $"{places}/{quota.Id}/check", "support")).Body.GetProperty("status").GetString() == "quota"
+                && (await Load(quota.Id)).LastCheckOutcome == PlaceCheckOutcome.Quota);
+            var closedCheck = await Send(HttpMethod.Post, $"{places}/{closed.Id}/check", "support");
+            check("recheck: closed is recorded, never retired", closedCheck.Body.GetProperty("status").GetString() == "closed"
+                && closedCheck.Body.GetProperty("warnings").EnumerateArray().Single().GetString() == "closed-permanently" && await Load(closed.Id) is { Status: SwoovrPlaceStatus.Listed, LastCheckOutcome: PlaceCheckOutcome.Closed });
+            var attention = (await Send(HttpMethod.Get, $"{places}?view=attention&q={suffix}", "support")).Body.EnumerateArray()
+                .ToDictionary(p => p.GetProperty("id").GetGuid(), p => p.GetProperty("attention").EnumerateArray().Select(a => a.GetString()).ToList());
+            check("recheck: Needs attention lists not found and closed, not quota", attention[gone.Id].Contains("check-not-found") && attention[closed.Id].Contains("check-closed")
+                && !attention.ContainsKey(quota.Id));
+            var calls = RoutePlaces.DetailCalls;
+            var notLinked = await Send(HttpMethod.Post, $"{places}/{loose.Id}/check", "support");
+            check("recheck: an unlinked place asks nothing and records nothing", notLinked.Body.GetProperty("status").GetString() == "not-linked" && RoutePlaces.DetailCalls == calls
+                && await Load(loose.Id) is { LastCheckedAt: null, LastCheckOutcome: null } && !(await Audits(loose.Id)).Any(e => e.Action == "swoovr-place.checked"));
+
+            // Link an existing place after a duplicate review; one Swoovr place per Place ID.
+            var review = await Send(HttpMethod.Post, $"{places}/{loose.Id}/link/review", "admin", new { url = "https://maps.app.goo.gl/FictionalRouteToken" });
+            check("link: the review compares independently sourced details and saves nothing", review.Status == HttpStatusCode.OK && review.NoStore
+                && review.Body.GetProperty("status").GetString() == "found" && review.Body.GetProperty("placeId").GetString() == "ChIJFictionalRoute"
+                && !review.Body.GetProperty("sameName").GetBoolean() && review.Body.GetProperty("sameSuburb").ValueKind == JsonValueKind.Null
+                && review.Body.GetProperty("linkedTo").ValueKind == JsonValueKind.Null && (await Load(loose.Id)).GooglePlaceId is null);
+            check("link: Support can't review or link", (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link/review", "support", new { url = "https://maps.app.goo.gl/FictionalRouteToken" })).Status == HttpStatusCode.Forbidden
+                && (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "support", new SwoovrPlaceLinkRequest("ChIJFictionalRoute", 0))).Status == HttpStatusCode.Forbidden);
+            var looseRevision = review.Body.GetProperty("revision").GetUInt32();
+            check("link: a Place ID another place has is refused", (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "admin", new SwoovrPlaceLinkRequest(Id("Changed"), looseRevision))) is { Status: HttpStatusCode.Conflict } dup
+                && dup.Raw.Contains("place-linked"));
+            check("link: an invalid Place ID is refused", (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "admin", new SwoovrPlaceLinkRequest("../admin", looseRevision))).Status == HttpStatusCode.BadRequest);
+            check("link: a stale revision is refused", (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "admin", new SwoovrPlaceLinkRequest("ChIJFictionalRoute", looseRevision + 1))).Status == HttpStatusCode.Conflict);
+            check("link: a Place ID the provider doesn't know is refused", (await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "admin", new SwoovrPlaceLinkRequest(Id("Unknown"), looseRevision))).Status == HttpStatusCode.Conflict
+                && (await Load(loose.Id)).GooglePlaceId is null);
+            var linked = await Send(HttpMethod.Post, $"{places}/{loose.Id}/link", "admin", new SwoovrPlaceLinkRequest("ChIJFictionalRoute", looseRevision));
+            check("link: Admin links the reviewed place; only the link changes", linked.Status == HttpStatusCode.OK && await Load(loose.Id) is { GooglePlaceId: "ChIJFictionalRoute", LastCheckOutcome: PlaceCheckOutcome.Found } l
+                && l.Name == loose.Name && l.Website == loose.Website && (await Audits(loose.Id)).Any(e => e.Action == "swoovr-place.linked" && e.Detail == null));
+            check("link: a preview names the place already linked", (await Send(HttpMethod.Post, $"{places}/google-preview", "admin", new { url = "https://maps.app.goo.gl/FictionalRouteToken" }))
+                .Body.GetProperty("linkedTo").GetProperty("id").GetGuid() == loose.Id);
+
+            // Add a place from a preview: its Place ID and the fields kept from the preview.
+            object New(string name, string? placeId, params string[] kept) => new SwoovrPlaceRequest(name, "cafe", "5 Fictional Rd", null, "Adelaide", "SA", "5000", "AU", -34.96, 138.66, null,
+                "https://new.example.test", Source: SwoovrPlaceSources.GoogleMapsPrefill, GooglePlaceId: placeId, ProviderFields: kept);
+            check("add: a Place ID already linked is refused", (await Send(HttpMethod.Post, places, "admin", New($"Fictional Check New {suffix}", "ChIJFictionalRoute", "name"))) is { Status: HttpStatusCode.Conflict } taken2
+                && taken2.Raw.Contains("place-linked"));
+            check("add: an unknown provider field is refused", (await Send(HttpMethod.Post, places, "admin", New($"Fictional Check New {suffix}", Id("New"), "rating"))).Status == HttpStatusCode.BadRequest);
+            var fresh = await Send(HttpMethod.Post, places, "admin", New($"Fictional Check New {suffix}", Id("New"), "name", "address"));
+            check("add: a prefilled place keeps its Place ID", fresh.Status == HttpStatusCode.OK && fresh.Body.GetProperty("googlePlaceId").GetString() == Id("New"));
+            var freshId = fresh.Body.GetProperty("id").GetGuid(); added.Add(freshId);
+            var sources = (await Load(freshId)).FieldSources!;
+            check("add: kept fields are provider-prefill-approved, the rest manual", sources["name"] == PlaceFieldSource.ProviderPrefillApproved && sources["address"] == PlaceFieldSource.ProviderPrefillApproved
+                && sources["website"] == PlaceFieldSource.Manual && sources["kind"] == PlaceFieldSource.Manual && sources["map-point"] == PlaceFieldSource.Manual && !sources.ContainsKey("hours"));
+            var manual = await Send(HttpMethod.Post, places, "admin", new SwoovrPlaceRequest($"Fictional Check Manual {suffix}", "cafe", "6 Fictional Rd", null, "Adelaide", null, null, "AU", null, null, null, null,
+                Source: SwoovrPlaceSources.Manual, GooglePlaceId: Id("Manual"), ProviderFields: ["name"]));
+            var manualId = manual.Body.GetProperty("id").GetGuid(); added.Add(manualId);
+            check("add: a manual save ignores a Place ID and provider fields", await Load(manualId) is { GooglePlaceId: null } m && m.FieldSources!.Values.All(v => v == PlaceFieldSource.Manual));
+            var edit = await Send(HttpMethod.Put, $"{places}/{freshId}", "admin", new SwoovrPlaceRequest($"Fictional Check New {suffix}", "cafe", "5 Fictional Rd", null, "Adelaide", "SA", "5000", "AU",
+                -34.96, 138.66, null, "https://edited.example.test", Source: SwoovrPlaceSources.Manual));
+            check("edit: a changed field becomes manual; unchanged ones keep their source", edit.Status == HttpStatusCode.OK && await Load(freshId) is { GooglePlaceId: not null } e
+                && e.FieldSources!["website"] == PlaceFieldSource.Manual && e.FieldSources["name"] == PlaceFieldSource.ProviderPrefillApproved && e.FieldSources["address"] == PlaceFieldSource.ProviderPrefillApproved);
+
+            // Google Maps off: nothing is asked, nothing recorded, nothing linked.
+            RoutePlaces.Off = PlaceLookupStatus.Disabled;
+            calls = RoutePlaces.DetailCalls;
+            var off = await Send(HttpMethod.Post, $"{places}/{changed.Id}/check", "support");
+            var stamp = (await Load(changed.Id)).LastCheckedAt;
+            check("off: a check says Google Maps is off and asks nothing", off.Body.GetProperty("status").GetString() == "disabled" && RoutePlaces.DetailCalls == calls
+                && off.Body.GetProperty("message").GetString()!.Contains("turned off") && (await Load(changed.Id)).LastCheckedAt == stamp);
+            check("off: linking is refused", (await Send(HttpMethod.Post, $"{places}/{gone.Id}/link", "admin", new SwoovrPlaceLinkRequest(Id("Spare"), (await Load(gone.Id)).Revision))) is { Status: HttpStatusCode.Conflict } offLink
+                && offLink.Raw.Contains("disabled") && (await Load(gone.Id)).GooglePlaceId == Id("Gone"));
+            check("off: applying is refused", (await Send(HttpMethod.Post, $"{places}/{changed.Id}/check/apply", "admin", new SwoovrPlaceCheckApply((await Load(changed.Id)).Revision, print, ["name"]))) is { Status: HttpStatusCode.Conflict } offApply
+                && offApply.Raw.Contains("disabled"));
+            RoutePlaces.Off = null;
+
+            // Unlink: forgets the link and the last check; the place's values stay.
+            var unlinked = await Send(HttpMethod.Post, $"{places}/{loose.Id}/unlink", "admin");
+            check("unlink: Admin removes the link only", unlinked.Status == HttpStatusCode.OK && await Load(loose.Id) is { GooglePlaceId: null, LastCheckOutcome: null, LastCheckedAt: null } u
+                && u.Name == loose.Name && (await Audits(loose.Id)).Any(a => a.Action == "swoovr-place.unlinked"));
+            check("unlink: Support can't", (await Send(HttpMethod.Post, $"{places}/{changed.Id}/unlink", "support")).Status == HttpStatusCode.Forbidden);
+            check("audit: no place content in any check, link or apply entry", await new SwoovrDbContext(options).AuditEntries.Where(a => a.Action.StartsWith("swoovr-place.")
+                && (a.Detail ?? "").Contains("Fictional")).CountAsync() == 0);
+        }
+        finally
+        {
+            RoutePlaces.Off = null;
+            await using var clean = new SwoovrDbContext(options);
+            var ids = all.Select(p => p.Id).Concat(added).ToList();
+            await clean.SwoovrPlaces.Where(p => ids.Contains(p.Id)).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>D523: a fictional ready provider for the preview route (the configured one is off without a key). D530: Place
+    /// Details by id answer from <see cref="Answers"/> (not found otherwise); <see cref="Off"/> switches it off.</summary>
     sealed class RoutePlaces : IPlaceDetailsProvider
     {
         public const string Name = "Fictional Route Café";
-        public PlaceLookupStatus? Unavailable => null;
+        public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PlaceLookup> Answers = new();
+        public static PlaceLookupStatus? Off { get; set; }
+        public static int DetailCalls;
+        public PlaceLookupStatus? Unavailable => Off;
+        public Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref DetailCalls);
+            return Task.FromResult(Answers.TryGetValue(placeId, out var answer) ? answer : new PlaceLookup(PlaceLookupStatus.NotFound));
+        }
         public Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken) => Task.FromResult(new PlaceLookup(PlaceLookupStatus.Found,
             new ProviderPlace("ChIJFictionalRoute", Name, "cafe", ["cafe"], "1 Fictional Rd, Adelaide SA 5000, Australia", [], null, -34.9, 138.6, null, null, null, null,
                 "OPERATIONAL", null, null, 570)));

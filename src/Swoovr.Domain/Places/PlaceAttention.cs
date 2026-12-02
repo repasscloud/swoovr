@@ -1,14 +1,18 @@
 namespace Swoovr.Domain;
 
 // D529 (issue 824, epic 820): Admin › Places › Needs attention. Worked out from Swoovr's own saved data only: never a provider
-// call, never provider content. Failed or changed re-run checks join the list with issue 825; ownership with issue 826.
+// call, never provider content. D530 (issue 825): a linked place's last re-run check outcome (an internal status word) adds
+// check-changed, check-moved, check-closed or check-not-found. Ownership joins with issue 826.
 
-/// <summary>What a place needs. Wire values: incomplete-address, no-map-point, no-hours, no-time-zone, possible-duplicate.</summary>
-public enum PlaceAttentionReason { IncompleteAddress, NoMapPoint, NoHours, NoTimeZone, PossibleDuplicate }
+/// <summary>
+/// What a place needs. Wire values: incomplete-address, no-map-point, no-hours, no-time-zone, possible-duplicate, and from the
+/// last re-run check (D530) check-changed, check-moved, check-closed, check-not-found.
+/// </summary>
+public enum PlaceAttentionReason { IncompleteAddress, NoMapPoint, NoHours, NoTimeZone, PossibleDuplicate, CheckChanged, CheckMoved, CheckClosed, CheckNotFound }
 
 /// <summary>The few fields the duplicate and attention rules read, so the list can work them out without loading whole rows.</summary>
 public sealed record PlaceAttentionFacts(Guid Id, string NameKey, string? SuburbKey, string? Postcode, string CountryCode, double? Latitude, double? Longitude,
-    bool HasHours, bool HasTimeZone, SwoovrPlaceStatus Status);
+    bool HasHours, bool HasTimeZone, SwoovrPlaceStatus Status, PlaceCheckOutcome? LastCheck = null);
 
 public static class PlaceAttention
 {
@@ -32,6 +36,10 @@ public static class PlaceAttention
         PlaceAttentionReason.NoMapPoint => "no-map-point",
         PlaceAttentionReason.NoHours => "no-hours",
         PlaceAttentionReason.NoTimeZone => "no-time-zone",
+        PlaceAttentionReason.CheckChanged => "check-changed",
+        PlaceAttentionReason.CheckMoved => "check-moved",
+        PlaceAttentionReason.CheckClosed => "check-closed",
+        PlaceAttentionReason.CheckNotFound => "check-not-found",
         _ => "possible-duplicate",
     };
 
@@ -77,6 +85,13 @@ public static class PlaceAttention
                 ? same.Where(o => o.Id != p.Id && SamePlace(p.NameKey, p.SuburbKey, p.Latitude, p.Longitude, o.NameKey, o.SuburbKey, o.Latitude, o.Longitude)).Select(o => o.Id).Order().ToList()
                 : [];
             if (twins.Count > 0) reasons.Add(PlaceAttentionReason.PossibleDuplicate);
+            switch (p.LastCheck)
+            {
+                case PlaceCheckOutcome.Changed: reasons.Add(PlaceAttentionReason.CheckChanged); break;
+                case PlaceCheckOutcome.Moved: reasons.Add(PlaceAttentionReason.CheckMoved); break;
+                case PlaceCheckOutcome.Closed: reasons.Add(PlaceAttentionReason.CheckClosed); break;
+                case PlaceCheckOutcome.NotFound: reasons.Add(PlaceAttentionReason.CheckNotFound); break;
+            }
             if (reasons.Count > 0) result[p.Id] = (reasons, twins);
         }
         return result;

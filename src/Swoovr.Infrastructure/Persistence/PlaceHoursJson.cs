@@ -31,3 +31,26 @@ public static class PlaceHoursJson
         hours => hours == null ? 0 : Write(hours).GetHashCode(),
         hours => hours == null ? null : Read(Write(hours)));
 }
+
+/// <summary>
+/// D530 (issue 825): a place's per-field sources as one small jsonb object, <c>{"name":"manual","address":"provider-prefill-approved"}</c>.
+/// Source words only: never a value.
+/// </summary>
+public static class PlaceFieldSourcesJson
+{
+    public static string Write(Dictionary<string, PlaceFieldSource> sources) =>
+        JsonSerializer.Serialize(sources.OrderBy(s => s.Key, StringComparer.Ordinal).ToDictionary(s => s.Key, s => PlaceProvenance.Wire(s.Value)));
+
+    public static Dictionary<string, PlaceFieldSource> Read(string json) =>
+        (JsonSerializer.Deserialize<Dictionary<string, string>>(json) ?? []).Where(s => PlaceProvenance.Source(s.Value) is not null)
+            .ToDictionary(s => s.Key, s => PlaceProvenance.Source(s.Value)!.Value);
+
+    public static readonly ValueConverter<Dictionary<string, PlaceFieldSource>?, string?> Converter = new(
+        sources => sources == null ? null : Write(sources),
+        json => json == null ? null : Read(json));
+
+    public static readonly ValueComparer<Dictionary<string, PlaceFieldSource>?> Comparer = new(
+        (a, b) => (a == null ? null : Write(a)) == (b == null ? null : Write(b)),
+        sources => sources == null ? 0 : Write(sources).GetHashCode(),
+        sources => sources == null ? null : Read(Write(sources)));
+}

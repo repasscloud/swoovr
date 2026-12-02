@@ -133,4 +133,9 @@ public interface IPlaceDetailsProvider
 {
     PlaceLookupStatus? Unavailable { get; }
     Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken);
+    /// <summary>
+    /// D530 (issue 825): Place Details for a stored Google Place ID (a re-run check or a link), with the same field mask, size
+    /// caps, retries and logging rules as a link lookup. An id PlaceProvenance.ValidPlaceId refuses never reaches the provider.
+    /// </summary>
+    Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken);
 }

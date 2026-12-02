@@ -45,6 +45,114 @@ else
             <div><dt>Changed</dt><dd>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.UpdatedBy ?? "Staff")</dd><dd></dd></div>
         </dl>
     </section>
+    @* D530 (issue 825): the Google Maps link and the manual re-run check. Support runs a check; Admin links, unlinks and takes
+       fields from a check, each one ticked by name. With Google Maps off (the default) the card says so and nothing is asked. *@
+    <section class="ui-card place-link" aria-labelledby="place-link-heading" data-place-link="@(p.GooglePlaceId is null ? "not-linked" : "linked")" data-place-google="@(availability?.Status ?? "unknown")">
+        <h2 id="place-link-heading">Google Maps</h2>
+        @if (availability is not { Available: true })
+        {
+            <p class="ui-help" data-place-check-off>@(availability?.Status == "missing-key" ? "Google Maps isn't set up on this server" : "Google Maps is turned off"), so this place can't be linked or checked with it. Its details stay as staff entered them.</p>
+        }
+        @if (p.GooglePlaceId is { } linkedId)
+        {
+            <dl class="ad-dl" data-place-link-facts>
+                <div><dt>Linked to</dt><dd><code class="place-id" data-place-id>@linkedId</code></dd><dd></dd></div>
+                <div><dt>Last check</dt><dd><span class="ui-pill" data-tone="@PlaceAdminText.CheckTone(p.LastCheckOutcome)" data-place-last-check="@(p.LastCheckOutcome ?? "none")">@PlaceAdminText.CheckOutcome(p.LastCheckOutcome)</span>@if (p.LastCheckedAt is { } at) { <span class="ui-sub"> @at.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</span> }</dd><dd></dd></div>
+            </dl>
+            <div class="place-link-actions">
+                <form method="post" @formname="place-check" @onsubmit="CheckAsync" data-enhance="true">
+                    <AntiforgeryToken />
+                    <button type="submit" class="ui-button-ghost" disabled="@(availability is not { Available: true })" data-place-recheck>Re-run check</button>
+                </form>
+                @if (p.CanEdit)
+                {
+                    <form method="post" @formname="place-unlink" @onsubmit="UnlinkAsync" data-enhance="true">
+                        <AntiforgeryToken />
+                        <button type="submit" class="ui-button-ghost" data-place-unlink>Remove link</button>
+                    </form>
+                }
+            </div>
+            <p class="ui-help">A check asks Google Maps about this place now and shows any differences. Nothing changes unless an admin ticks a field and applies it; Swoovr never retires or replaces a place on its own.</p>
+        }
+        else
+        {
+            <p class="ui-help" data-place-not-linked>Not linked to a Google Maps place.@(p.CanEdit ? " Paste its Google Maps link to compare it with this place before linking." : "")</p>
+            @if (p.CanEdit)
+            {
+                <form method="post" @formname="place-link-review" @onsubmit="ReviewLinkAsync" data-enhance="true" class="place-google-row">
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>Google Maps link</span><input name="google-url" type="url" inputmode="url" maxlength="2048" value="@reviewUrl" placeholder="https://maps.app.goo.gl/…"
+                        autocomplete="off" spellcheck="false" disabled="@(availability is not { Available: true })" data-place-link-url /></label>
+                    <button type="submit" class="ui-button-ghost" disabled="@(availability is not { Available: true })" data-place-link-review>Compare</button>
+                </form>
+            }
+        }
+        @if (review is { } r)
+        {
+            @if (r.Status != "found")
+            {
+                <p class="notice" role="alert" data-place-link-result="@r.Status">@r.Message</p>
+            }
+            else
+            {
+                <div class="place-link-review" data-place-link-result="found">
+                    @if (r.LinkedTo is { } other)
+                    {
+                        <p class="notice" role="alert" data-place-linked-to="@other.Id"><strong>Already linked to <a href="/places/@other.Id">@other.Name</a>.</strong> Open that place instead: Swoovr keeps one place per Google Maps place and never merges them on its own.</p>
+                    }
+                    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="This place and the Google Maps place">
+                        <table><thead><tr><th scope="col">Compare</th><th scope="col">Google Maps</th><th scope="col">Same as this place?</th></tr></thead><tbody>
+                            <tr data-link-compare="name"><td>Name</td><td>@(r.Name ?? "Not given")</td><td>@Yes(r.SameName)</td></tr>
+                            <tr data-link-compare="address"><td>Address</td><td>@(r.FormattedAddress ?? "Not given")</td><td>Suburb: @Yes(r.SameSuburb) · Postcode: @Yes(r.SamePostcode)</td></tr>
+                            <tr data-link-compare="map-point"><td>Map point</td><td>@(r.DistanceMetres is { } m ? $"{m:0} m from this place's map point" : "Can't compare")</td><td>@(r.DistanceMetres is { } d ? Yes(d <= 200) : "—")</td></tr>
+                            <tr data-link-compare="place-id"><td>Google Place ID</td><td><code class="place-id">@r.PlaceId</code></td><td>@(r.LinkedTo is not null ? "Linked to another place" : "Not linked to another place")</td></tr>
+                        </tbody></table>
+                    </div>
+                    @foreach (var w in r.Warnings) { <p class="ui-help">@PlaceAdminText.Warning(w)</p> }
+                    <form method="post" @formname="place-link" @onsubmit="LinkAsync" data-enhance="true">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="place-id" value="@r.PlaceId" />
+                        <input type="hidden" name="revision" value="@r.Revision" />
+                        <button type="submit" disabled="@(r.LinkedTo is not null)" data-place-link-confirm>Link this place</button>
+                    </form>
+                    <p class="place-attribution">Details from @r.Attribution@if (r.GoogleMapsUri is { } maps && maps.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@maps" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
+                </div>
+            }
+        }
+        @if (check is { } c)
+        {
+            <p class="notice" role="status" data-place-check-result="@c.Status">@c.Message</p>
+            @if (c.Proposed is not null)
+            {
+                <form method="post" @formname="place-check-apply" @onsubmit="ApplyAsync" data-enhance="true" class="place-check" data-place-check-fields="@c.Fields.Count(f => f.Differs)">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="revision" value="@c.Revision" />
+                    <input type="hidden" name="fingerprint" value="@c.Fingerprint" />
+                    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Swoovr's values and Google Maps' values">
+                        <table><thead><tr><th scope="col">Field</th><th scope="col">Swoovr now</th><th scope="col">Google Maps</th>@if (p.CanEdit) { <th scope="col">Take</th> }</tr></thead><tbody>
+                        @foreach (var f in c.Fields)
+                        {
+                            <tr data-check-field="@f.Key" data-check-differs="@(f.Differs ? "true" : "false")">
+                                <td>@PlaceAdminText.FieldLabel(f.Key)@if (PlaceAdminText.SourceLabel(f.Source) is { } source) { <span class="ui-sub">@source</span> }</td>
+                                <td>@(f.Key == "place-id" ? p.GooglePlaceId : PlaceAdminText.FieldText(c.Current, f.Key, Culture))</td>
+                                <td>@(f.Key == "place-id" ? c.ProposedPlaceId : f.Note == "no-value" ? "Not given" : PlaceAdminText.FieldText(c.Proposed, f.Key, Culture))@if (PlaceAdminText.CheckNote(f.Note) is { Length: > 0 } note) { <span class="ui-sub">@note</span> }</td>
+                                @if (p.CanEdit)
+                                {
+                                    <td>@if (f.Selectable) { <label class="place-take"><input type="checkbox" name="take" value="@f.Key" data-check-take="@f.Key" /><span>Use Google's<span class="sr-only"> @PlaceAdminText.FieldLabel(f.Key).ToLowerInvariant()</span></span></label> }</td>
+                                }
+                            </tr>
+                        }
+                        </tbody></table>
+                    </div>
+                    @if (p.CanEdit && c.Fields.Any(f => f.Selectable))
+                    {
+                        <div class="beta-filter-actions place-save"><button type="submit" data-place-check-apply>Apply ticked fields</button></div>
+                    }
+                    <p class="place-attribution" data-google-attribution>Details from @c.Attribution@if (c.GoogleMapsUri is { } link && link.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@link" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
+                </form>
+            }
+        }
+    </section>
     @if (p.CanEdit)
     {
         <PlaceTimeZones />
@@ -80,7 +188,69 @@ else
     private static System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo("en-AU");
     private string? Draft(string key) => draft?.GetValueOrDefault(key);
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private GooglePlaceAvailability? availability;
+    private SwoovrPlaceCheck? check;
+    private SwoovrPlaceLinkReview? review;
+    private string? reviewUrl;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (place is not null) availability = (await Admin.GooglePlaceAvailabilityAsync()).Value;
+    }
+
+    private static string Yes(bool? same) => same switch { true => "Yes", false => "No", _ => "Can't compare" };
+    private string? Posted(string key) => Context?.Request.HasFormContentType == true ? Context.Request.Form[key].ToString() : null;
+
+    // ---- D530 (issue 825): link, check and apply ----
+
+    private async Task CheckAsync()
+    {
+        var result = await Admin.CheckSwoovrPlaceAsync(Id);
+        if (result.Ok) { check = result.Value; resultCode = check?.Status; }
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        var take = Context?.Request.HasFormContentType == true ? Context.Request.Form["take"].Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList() : [];
+        if (take.Count == 0) { (resultCode, message) = ("invalid-request", "Tick at least one field to take from Google Maps, or leave the place as it is."); return; }
+        if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Run the check again."); return; }
+        var result = await Admin.ApplySwoovrPlaceCheckAsync(Id, new SwoovrPlaceCheckApply(revision, Posted("fingerprint"), take));
+        if (result.Ok && result.Value is { } applied)
+            (resultCode, message) = ("applied", $"Took {applied.Applied.Count} {(applied.Applied.Count == 1 ? "field" : "fields")} from Google Maps: {string.Join(", ", applied.Applied.Select(PlaceAdminText.FieldLabel))}.");
+        else if (result.Status is 400 or 409 or 429) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Run the check again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task ReviewLinkAsync()
+    {
+        reviewUrl = Posted("google-url")?.Trim();
+        if (string.IsNullOrEmpty(reviewUrl)) { (resultCode, message) = ("invalid-url", "Paste a Google Maps place link first."); return; }
+        var result = await Admin.ReviewSwoovrPlaceLinkAsync(Id, reviewUrl);
+        if (result.Ok) review = result.Value;
+        else Refused(result.Status, result.Code);
+    }
+
+    private async Task LinkAsync()
+    {
+        if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Compare the link again."); return; }
+        var result = await Admin.LinkSwoovrPlaceAsync(Id, new SwoovrPlaceLinkRequest(Posted("place-id"), revision));
+        if (result.Ok) (resultCode, message) = ("linked", "Linked to Google Maps. Re-run check compares it whenever you choose.");
+        else if (result.Status is 400 or 409 or 429) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Compare the link again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task UnlinkAsync()
+    {
+        var result = await Admin.UnlinkSwoovrPlaceAsync(Id);
+        if (result.Ok) (resultCode, message) = ("unlinked", "The Google Maps link is removed. The place's details are unchanged.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
 
     private async Task LoadAsync()
     {
