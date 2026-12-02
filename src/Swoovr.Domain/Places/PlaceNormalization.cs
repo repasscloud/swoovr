@@ -134,12 +134,21 @@ public static class PlaceAddressNormalizer
         var premise = Long("premise");
         string? line1;
         var rest = new List<string?>();
-        if (BlockAddress.Contains(country))
+        var blocks = BlockAddress.Contains(country)
+            ? new[] { "sublocality_level_2", "sublocality_level_3", "sublocality_level_4", "sublocality_level_5" }.Select(Long).OfType<string>()
+                .Concat(premise is null ? [] : [premise]).ToArray()
+            : [];
+        if (BlockAddress.Contains(country) && route is not null && number is not null)
         {
-            // Japan and its neighbours: the postal address lines are authoritative; otherwise the blocks, largest first.
-            var blocks = new[] { "sublocality_level_2", "sublocality_level_3", "sublocality_level_4", "sublocality_level_5" }.Select(Long).OfType<string>()
-                .Concat(premise is null ? [] : [premise]).ToArray();
-            line1 = postalLines.FirstOrDefault() ?? (blocks.Length == 0 ? route : Blocks(blocks));
+            // A road-name address (Korea's 도로명주소, some Japanese and Chinese streets): keep the street and its number.
+            // Latin script writes "110 Sejong-daero"; the native script "세종대로 110". A building goes to line 2 as usual.
+            line1 = Latin([route, number]) ? $"{number} {route}" : $"{route} {number}";
+        }
+        else if (BlockAddress.Contains(country) && (postalLines.Length > 0 || blocks.Length > 0))
+        {
+            // Block-style (Japan's chōme-ban-gō): the postal address lines are authoritative; otherwise the blocks, largest
+            // first. A route without a number is kept in front of the blocks, never dropped.
+            line1 = postalLines.FirstOrDefault() ?? Join(" ", [route, Blocks(blocks)]);
             if (postalLines.Length > 1) rest.AddRange(postalLines.Skip(1));
             premise = null;
         }
@@ -199,7 +208,8 @@ public static class PlaceAddressNormalizer
         if (BlockAddress.Contains(country) && !Latin([line1, line2, dependent, town, region]))
         {
             // Native script reads from large to small with no separators: postcode, region, town, district, street.
-            var native = string.Concat(new[] { region, town, dependent, line1 }.OfType<string>()) + (line2 is null ? "" : " " + line2);
+            // Korean separates the parts with spaces; Japanese and Chinese run them together.
+            var native = string.Join(country == "KR" ? " " : "", new[] { region, town, dependent, line1 }.OfType<string>()) + (line2 is null ? "" : " " + line2);
             return Join(", ", [Join(" ", [postcode, native]), countryName]) ?? countryName;
         }
         string? postalLine = country switch

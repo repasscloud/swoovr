@@ -2157,3 +2157,4 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - All fixtures are synthetic; no live Google response was mapped (the client is #821).
   - The `places` browser suite was not run; the Admin change is five extra kind options.
   - Templates cover the listed countries and groups; other countries use the default template.
+- **PR 864 review (Codex, one P2):** in Japan, Korea, China and Taiwan a street with its number is now kept (it had dropped the number, or a building/block replaced the route); blocks are assembled only for block-style addresses, with any number-less route kept in front. Korean native display uses spaces. Evidence: `PlaceNormalizationChecks` 56 (new: KR Latin and native road-name addresses, KR building to line 2, JP route plus blocks, JP lone route, JP street pair over blocks and postal lines); `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` as below.

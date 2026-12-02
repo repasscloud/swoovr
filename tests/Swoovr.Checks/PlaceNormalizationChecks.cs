@@ -109,6 +109,26 @@ static class PlaceNormalizationChecks
             C("日本", "JP", "country"), C("100-0005", null, "postal_code")], null)!;
         Check(jpNative is { Line1: "１丁目１-２", Locality: "千代田区" } && jpNative.Display == "100-0005 東京都千代田区丸の内１丁目１-２, Japan", "JP: native script, large to small");
 
+        // Codex review (PR 864): road-name addresses in block countries keep the street and its number; blocks only for block style.
+        var kr = PlaceAddressNormalizer.Normalize([C("110", null, "street_number"), C("Sejong-daero", null, "route"), C("Jung District", null, "sublocality_level_1"),
+            C("Seoul", null, "administrative_area_level_1"), C("South Korea", "KR", "country"), C("04524", null, "postal_code")], null)!;
+        Check(kr is { Line1: "110 Sejong-daero", Line2: null, Locality: "Jung District", Region: "Seoul", Postcode: "04524" }
+            && kr.Display == "110 Sejong-daero, Jung District, Seoul 04524, South Korea", "KR: route and number kept (Latin)");
+        var krNative = PlaceAddressNormalizer.Normalize([C("110", null, "street_number"), C("세종대로", null, "route"), C("중구", null, "sublocality_level_1"),
+            C("서울특별시", null, "administrative_area_level_1"), C("대한민국", "KR", "country"), C("04524", null, "postal_code")], null)!;
+        Check(krNative is { Line1: "세종대로 110" } && krNative.Display == "04524 서울특별시 중구 세종대로 110, South Korea", "KR: route and number kept (native)");
+        var krBuilding = PlaceAddressNormalizer.Normalize([C("110", null, "street_number"), C("Sejong-daero", null, "route"), C("Fictional Tower", null, "premise"),
+            C("Seoul", null, "locality"), C("South Korea", "KR", "country")], null)!;
+        Check(krBuilding is { Line1: "110 Sejong-daero", Line2: "Fictional Tower" }, "KR: a building never replaces the street");
+        var jpMixed = PlaceAddressNormalizer.Normalize([C("Chūō-dōri", null, "route"), C("2", null, "premise"), C("1", null, "sublocality_level_3"),
+            C("4-chōme", null, "sublocality_level_2"), C("Ginza", null, "sublocality_level_1"), C("Chūō City", null, "locality"), C("Japan", "JP", "country")], null)!;
+        Check(jpMixed is { Line1: "Chūō-dōri 4-chōme-1-2", DependentLocality: "Ginza" }, "JP: a route without a number is kept with the blocks");
+        Check(PlaceAddressNormalizer.Normalize([C("Chūō-dōri", null, "route"), C("Chūō City", null, "locality"), C("Japan", "JP", "country")], null) is { Line1: "Chūō-dōri" },
+            "JP: a lone route is the street");
+        Check(PlaceAddressNormalizer.Normalize([C("8", null, "street_number"), C("Chūō-dōri", null, "route"), C("1-chōme", null, "sublocality_level_2"),
+            C("Chūō City", null, "locality"), C("Japan", "JP", "country")], new PlacePostalAddress("JP", null, null, null, null, ["1-chōme-8"])) is { Line1: "8 Chūō-dōri" },
+            "JP: a street with its number wins over blocks and postal lines");
+
         // A country without postcodes.
         var ae = PlaceAddressNormalizer.Normalize([C("1", null, "street_number"), C("Sheikh Mohammed bin Rashid Boulevard", null, "route"), C("Dubai", null, "locality"),
             C("Dubai", null, "administrative_area_level_1"), C("United Arab Emirates", "AE", "country")], null)!;
