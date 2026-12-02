@@ -21,7 +21,8 @@ public static class SupportReferenceFormat
 }
 
 /// <summary>A report category (D131) as members see it: id, label and nothing about priority handling.</summary>
-public sealed record ReportCategoryView(string Id, string Label);
+/// <summary>A report reason. Attachments (Q212, D517): whether report images can be added right now.</summary>
+public sealed record ReportCategoryView(string Id, string Label, bool Attachments = false);
 
 /// <summary>
 /// A member's report (D131). SubjectType is "profile", "request", "bot", "conversation", "message" or (issue 467) "photo"

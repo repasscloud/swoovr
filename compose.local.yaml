@@ -123,6 +123,8 @@ services:
       TextHarm__Enabled: "true"
       # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321). D512: production needs notice 0.25 in force (HostingPolicy).
       Bots__Handoff__Enabled: "true"
+      # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.26, HostingPolicy).
+      Reports__Attachments__Enabled: "true"
       # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
       Profiles__RestrictedDetails__Enabled: "true"
       # D473 part 2 (#663 §2): intimate details have their own flag, on locally as in UAT.

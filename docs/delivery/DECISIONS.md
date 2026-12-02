@@ -2632,3 +2632,14 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Swoovr team replies in bot chats (D510) follow the same rule.** They are Message notifications ("New message from Swoovr team"), so a member who is online gets none and sees the reply in the chat and its unread count; offline, they are notified as before.
 - **Only chat messages are affected.** Requests, connections, travel, account, support and report notices are unchanged. A notification already waiting for a push retry that finds the member online is recorded as suppressed.
 - **`/me/notifications/all`** ("All notifications") lists everything the centre returns, ten per page with Previous/Next, as in D329. That is up to the existing 50 most recent items (`NotificationPolicy.PageSize`); older items aren't reachable, as before. The settings stay on `/me/notifications`. The unread count and badges are unchanged.
+
+### D517 — Report images switched off until the notice mentions them (Q212 A, #758, 2 December 2026)
+
+**CONFIRMED (owner, Q212 / #758, 30 November 2026):** 212.1 A. Report images (D499) get a switch that stays off until the Privacy Notice revision that mentions them is in force. That revision adds one sentence about report images.
+
+**DEFAULT (builder):**
+- **The switch:** `Reports:Attachments:Enabled`, off unless set. It is on locally and in UAT (D321), set in `compose.local.yaml` and `deploy/vultr-uat/compose.yaml` like the bot handoff switch (D512).
+- **Which revision:** 0.26. Notice 0.25 (bot handoff, D512) came first without the sentence. `HostingPolicy` refuses to start a hosted API other than UAT with the switch on before 0.26 is in force (`notice-required:Reports:Attachments:Enabled`). A check fails if the notice reaches 0.26 without a paragraph about images attached to a report, so the gate can't open on a notice that doesn't mention them.
+- **While off:** `POST`, `GET` and `DELETE /api/me/report-attachments` answer 404, as if the routes didn't exist. A report that names images is refused with the usual neutral `report-attachment-invalid`. Reports without images are unchanged.
+- **How the web knows:** each reason from `GET /api/report-categories` carries `attachments` (true or false). The report dialog (D487, D515) and the serious-incident page show the image picker only when it is true. No general features endpoint is added.
+- **The sentence (proposed, for the owner, Q217 / #851):** "If you attach images to a report, we check them for malware and harmful content, only our safety team can see them, and we keep them with the report." The builder doesn't edit the notice text; policies are in force once published (D310).

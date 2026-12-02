@@ -14,11 +14,20 @@ namespace Swoovr.Api.Moderation;
 /// the malware check, quarantine and screening as a private <see cref="MediaItem"/> with the report-evidence purpose, owned
 /// by the reporter. The reporter only ever gets its id and state back (never a link); the report names up to three, and
 /// staff see them on the case under the restricted case-view rules. Unused uploads are purged by the media sweep.
+/// Q212 (D517): off unless `Reports:Attachments:Enabled`; HostingPolicy refuses it outside local and UAT until a Privacy
+/// Notice that covers report images is in force. While off these routes answer 404 and a report naming images is refused.
 /// </summary>
 public static class ReportAttachmentEndpoints
 {
-    public static void Map(RouteGroupBuilder api)
+    public const string Switch = "Reports:Attachments:Enabled";
+
+    public static bool Enabled(IConfiguration configuration) => configuration.GetValue(Switch, false);
+
+    public static void Map(RouteGroupBuilder routes)
     {
+        // Q212 (D517): while the switch is off the routes don't exist as far as members can tell.
+        var api = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
+            Enabled(context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) ? await next(context) : Unknown());
         api.MapPost("/me/report-attachments", async (HttpRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             // Reporting stays open to a member with pending policy steps or a photo restriction: safety comes first. The daily
@@ -131,7 +140,7 @@ public static class ReportAttachmentEndpoints
         return (ids.Select(id => found.Single(i => i.Id == id)).ToList(), null);
     }
 
-    private static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
+    internal static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
         "One of the images can't be added. Remove it and try again, or send the report without it.");
 
     /// <summary>The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it).</summary>

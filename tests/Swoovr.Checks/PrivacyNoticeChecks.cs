@@ -76,6 +76,17 @@ static class PrivacyNoticeChecks
             && Text("holds").Contains("suspends ordinary deletion only for the information it covers"), "30-day raw-original retention and hold scope (D374)");
         Expect(!all.Contains("never the original", StringComparison.OrdinalIgnoreCase) && !all.Contains("re-made copy", StringComparison.OrdinalIgnoreCase),
             "no contradictory claim that originals are never kept (issue 296)");
+        // Q212 (D517, #758): report images reach production only with the revision that mentions them (0.26). If the notice
+        // reaches that revision, it must carry a sentence about images attached to a report, or the gate would open on a
+        // notice that never mentions them.
+        Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.25, 2 December 2026", new(2027, 1, 1))
+            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.26, 10 January 2027", new(2027, 1, 9))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.26, 10 January 2027", new(2027, 1, 10)), "report images wait for notice 0.26 in force (D517)");
+        var current = Version.Parse(Swoovr.Contracts.PrivacyNoticeVersion.Current.Split(',', 2)[0].Trim());
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.ReportImagesFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("attach", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("image", StringComparison.OrdinalIgnoreCase) && p.Contains("report", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens report images (D517) must mention images attached to a report");
         Console.WriteLine($"PASS: approved privacy notice 0.25 ({checks}).");
     }
 }
