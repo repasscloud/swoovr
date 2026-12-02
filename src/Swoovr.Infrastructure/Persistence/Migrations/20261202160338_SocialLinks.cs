@@ -46,7 +46,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     account_id = table.Column<Guid>(type: "uuid", nullable: false),
                     platform = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     url = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: false),
-                    handle = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: true),
+                    handle = table.Column<string>(type: "character varying(253)", maxLength: 253, nullable: true),
                     revision = table.Column<int>(type: "integer", nullable: false),
                     status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     approved_revision = table.Column<int>(type: "integer", nullable: true),

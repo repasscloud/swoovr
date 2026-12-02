@@ -112,7 +112,8 @@ public static class SocialLinkPolicy
 {
     public const string SocialKind = "social", WebsiteKind = "website";
     public const string PersonalWebsite = "personal-website", CompanyWebsite = "company-website";
-    public const int UrlMax = 300, NoteMax = 1000, AppealMax = 1000, InputMax = 400;
+    /// <remarks>HandleMax fits the longest accepted handle (a Bluesky domain handle, up to 253 characters); the database columns use these constants.</remarks>
+    public const int UrlMax = 300, HandleMax = 253, NoteMax = 1000, AppealMax = 1000, InputMax = 400;
 
     private static readonly string[] Every = [ConnectionModeIds.Dating, ConnectionModeIds.Friends, ConnectionModeIds.Activities, ConnectionModeIds.Business];
 
@@ -278,7 +279,7 @@ public static class SocialLinkPolicy
             var handle = bare.Groups[1].Value;
             if (Reserved(platform.Id, handle)) return (null, null, SocialLinkRefusal.Invalid);
             var made = rule.FromHandle(handle);
-            return made.Url.Length > UrlMax ? (null, null, SocialLinkRefusal.TooLong) : (made.Url, made.Handle, SocialLinkRefusal.None);
+            return made.Url.Length > UrlMax || made.Handle?.Length > HandleMax ? (null, null, SocialLinkRefusal.TooLong) : (made.Url, made.Handle, SocialLinkRefusal.None);
         }
         var schemeAt = value.IndexOf("://", StringComparison.Ordinal);
         if (schemeAt >= 0 && !value.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return (null, null, SocialLinkRefusal.NotHttps);
@@ -305,7 +306,7 @@ public static class SocialLinkPolicy
         if (platformRule.Path.Match(path) is not { Success: true } match) return (null, null, SocialLinkRefusal.Invalid);
         var (url, shown) = platformRule.Canonical(match);
         if (Reserved(platform.Id, shown)) return (null, null, SocialLinkRefusal.Invalid);
-        return url.Length > UrlMax ? (null, null, SocialLinkRefusal.TooLong) : (url, shown, SocialLinkRefusal.None);
+        return url.Length > UrlMax || shown?.Length > HandleMax ? (null, null, SocialLinkRefusal.TooLong) : (url, shown, SocialLinkRefusal.None);
     }
 
     /// <summary>Instagram's share sheet adds ?igsh=… or ?utm_source=…; those alone are dropped, anything else is refused.</summary>

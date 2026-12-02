@@ -9586,8 +9586,8 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnName("escalated");
 
                     b.Property<string>("Handle")
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
                         .HasColumnName("handle");
 
                     b.Property<string>("Platform")

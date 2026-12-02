@@ -14,7 +14,7 @@ public static class SocialLinkModel
         model.Entity<SocialLink>(e =>
         {
             e.ToTable("social_links");
-            e.Property(x => x.Platform).HasMaxLength(32); e.Property(x => x.Url).HasMaxLength(SocialLinkPolicy.UrlMax); e.Property(x => x.Handle).HasMaxLength(120);
+            e.Property(x => x.Platform).HasMaxLength(32); e.Property(x => x.Url).HasMaxLength(SocialLinkPolicy.UrlMax); e.Property(x => x.Handle).HasMaxLength(SocialLinkPolicy.HandleMax);
             e.Property(x => x.ReasonCode).HasMaxLength(32); e.Property(x => x.AppealText).HasMaxLength(SocialLinkPolicy.AppealMax);
             e.HasIndex(x => new { x.AccountId, x.Platform }).IsUnique();
             e.HasIndex(x => new { x.Status, x.SubmittedAt });

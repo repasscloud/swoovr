@@ -28,7 +28,37 @@
     </form>
 </section>
 @if (message is not null) { <p class="notice" role="status" data-social-result="@resultCode">@message</p> }
-@if (rows is null) { <p data-social-queue="unavailable">Not available to your role, or sign in again to continue.</p> }
+@if (CurrentView == "restrictions")
+{
+    @* Codex P2 on PR 885: platforms disabled for a member, listed on their own, so they can be reinstated even after the member
+       removed the link. Trust & Safety or an admin reinstates (the API decides); conflicts of interest hide the member. *@
+    @if (restrictions is null) { <p data-social-restrictions-list="unavailable">Not available to your role, or sign in again to continue.</p> }
+    else if (restrictions.Count == 0) { <div class="ui-empty" data-social-restrictions-list="none"><strong>Nothing here</strong>Platforms disabled for a member appear here.</div> }
+    else
+    {
+        <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Platform restrictions">
+        <table data-social-restrictions-list="@restrictions.Count"><thead><tr><th scope="col">Member</th><th scope="col">Platform</th><th scope="col">Reason</th><th scope="col">Disabled</th><th scope="col">Reinstate</th></tr></thead><tbody>
+        @foreach (var x in restrictions)
+        {
+            var row = x;
+            <tr data-social-restriction-row="@row.Restriction.Id">
+                <td><strong>@(row.DisplayName ?? "Member")</strong><span class="ui-sub"><a href="/accounts/@row.AccountId">Account</a>@(row.LinkExists ? "" : " · link removed")</span></td>
+                <td>@PlatformLabel(row.Restriction.Platform)</td>
+                <td>@ReasonLabel(row.Restriction.ReasonCode)@if (row.Restriction.Note is { } note) { <span class="ui-sub">@note</span> }</td>
+                <td>@row.Restriction.CreatedAt.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC<span class="ui-sub">@row.Restriction.CreatedBy</span></td>
+                <td>
+                    <form method="post" @formname="@($"social-restriction-{row.Restriction.Id}")" @onsubmit="() => ReinstateRowAsync(row)" class="stack" data-enhance="true" data-social-restriction-form="@row.Restriction.Platform">
+                        <AntiforgeryToken />
+                        <label class="ui-field"><span>Reason</span><textarea name="reinstateReason" rows="2" maxlength="1000" required></textarea></label>
+                        <button type="submit" class="ui-button-ghost" data-social-restriction-reinstate="@row.Restriction.Platform">Reinstate @PlatformLabel(row.Restriction.Platform)</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
+}
+else if (rows is null) { <p data-social-queue="unavailable">Not available to your role, or sign in again to continue.</p> }
 else if (rows.Count == 0) { <div class="ui-empty" data-social-queue="none"><strong>Nothing here</strong>New and changed links appear under Waiting.</div> }
 else
 {
@@ -146,9 +176,10 @@ else
     [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
     [SupplyParameterFromQuery(Name = "link")] public Guid? Focus { get; set; }
     private List<StaffSocialLinkView>? rows;
+    private List<StaffSocialRestrictionRow>? restrictions;
     private StaffSocialLinkDetail? detail;
     private string? message, resultCode;
-    private static readonly (string, string)[] ViewTabs = [("pending", "Waiting"), ("appeals", "Appeals"), ("reported", "Reported"), ("due", "Re-review due"), ("escalated", "Escalated"), ("approved", "Approved"), ("rejected", "Rejected"), ("removed", "Removed")];
+    private static readonly (string, string)[] ViewTabs = [("pending", "Waiting"), ("appeals", "Appeals"), ("reported", "Reported"), ("due", "Re-review due"), ("escalated", "Escalated"), ("approved", "Approved"), ("rejected", "Rejected"), ("removed", "Removed"), ("restrictions", "Platform restrictions")];
     private static readonly Dictionary<string, string> ModeLabels = new() { ["dating"] = "Dating", ["friends"] = "Friends", ["activities"] = "Activities", ["business"] = "Business" };
     private string CurrentView => ViewTabs.Any(t => t.Item1 == View) ? View! : "pending";
     private static string PlatformLabel(string id) => SocialLinkWire.Platforms.FirstOrDefault(p => p.Id == id).Label ?? id;
@@ -164,9 +195,18 @@ else
 
     private async Task LoadAsync()
     {
-        var list = await Admin.SocialLinksAsync(CurrentView, Platform, Mode, Query);
-        rows = list.Value;
-        if (!list.Ok && list.Status != 403) message = AdminText.Refusal(list.Status, list.Code);
+        if (CurrentView == "restrictions")
+        {
+            var held = await Admin.SocialRestrictionsAsync(Platform, Query);
+            restrictions = held.Value;
+            if (!held.Ok && held.Status != 403) message = AdminText.Refusal(held.Status, held.Code);
+        }
+        else
+        {
+            var list = await Admin.SocialLinksAsync(CurrentView, Platform, Mode, Query);
+            rows = list.Value;
+            if (!list.Ok && list.Status != 403) message = AdminText.Refusal(list.Status, list.Code);
+        }
         if (Focus is { } id)
         {
             var one = await Admin.SocialLinkAsync(id);
@@ -200,6 +240,9 @@ else
 
     private async Task DisableAsync(StaffSocialLinkView link) =>
         await Done(await Admin.DisableSocialPlatformAsync(link.AccountId, link.Platform, new(string.IsNullOrEmpty(Field("disableReason")) ? null : Field("disableReason"), Field("disableNote"))), "Platform disabled for this member.");
+
+    private async Task ReinstateRowAsync(StaffSocialRestrictionRow row) =>
+        await Done(await Admin.ReinstateSocialPlatformAsync(row.AccountId, row.Restriction.Platform, Field("reinstateReason")), "Platform reinstated. Nothing was republished.");
 
     private async Task ReinstateAsync(StaffSocialLinkView link) =>
         await Done(await Admin.ReinstateSocialPlatformAsync(link.AccountId, link.Platform, Field("reinstateReason")), "Platform reinstated. Nothing was republished.");

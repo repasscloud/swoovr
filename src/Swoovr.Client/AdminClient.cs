@@ -29,6 +29,9 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<List<StaffSocialLinkView>>> SocialLinksAsync(string? view, string? platform = null, string? mode = null, string? q = null, CancellationToken token = default) =>
         SendAsync<List<StaffSocialLinkView>>(HttpMethod.Get, "api/admin/social-links?" + string.Join("&", new[] { ("view", view), ("platform", platform), ("mode", mode), ("q", q) }
             .Where(p => !string.IsNullOrEmpty(p.Item2)).Select(p => p.Item1 + "=" + Uri.EscapeDataString(p.Item2!))), null, token);
+    public Task<ApiResult<List<StaffSocialRestrictionRow>>> SocialRestrictionsAsync(string? platform = null, string? q = null, CancellationToken token = default) =>
+        SendAsync<List<StaffSocialRestrictionRow>>(HttpMethod.Get, "api/admin/social-links/restrictions?" + string.Join("&", new[] { ("platform", platform), ("q", q) }
+            .Where(p => !string.IsNullOrEmpty(p.Item2)).Select(p => p.Item1 + "=" + Uri.EscapeDataString(p.Item2!))), null, token);
     public Task<ApiResult<StaffSocialLinkDetail>> SocialLinkAsync(Guid id, CancellationToken token = default) =>
         SendAsync<StaffSocialLinkDetail>(HttpMethod.Get, $"api/admin/social-links/{id}", null, token);
     public Task<ApiResult<StaffSocialLinkDetail>> DecideSocialLinkAsync(Guid id, SocialLinkDecisionRequest request, CancellationToken token = default) =>

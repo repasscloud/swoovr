@@ -56,6 +56,8 @@ public sealed record StaffSocialLinkView(Guid Id, Guid AccountId, string? Displa
 public sealed record StaffSocialLinkDecisionView(string Action, int Revision, string? ReasonCode, string? Note, string Actor, DateTimeOffset At);
 public sealed record StaffSocialRestrictionView(Guid Id, string Platform, string ReasonCode, string? Note, string CreatedBy, DateTimeOffset CreatedAt,
     DateTimeOffset? LiftedAt, string? LiftedBy, string? LiftReason);
+/// <summary>Staff: one platform disabled for one member, with or without a link (Codex P2 on PR 885: reinstate never needs a link row).</summary>
+public sealed record StaffSocialRestrictionRow(Guid AccountId, string? DisplayName, bool LinkExists, StaffSocialRestrictionView Restriction);
 public sealed record StaffSocialReportView(Guid ReportId, Guid CaseId, string Category, string? Mode, int Revision, DateTimeOffset At);
 
 public sealed record StaffSocialLinkDetail(StaffSocialLinkView Link, IReadOnlyList<StaffSocialLinkDecisionView> Decisions, IReadOnlyList<StaffSocialReportView> Reports,

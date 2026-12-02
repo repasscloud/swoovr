@@ -159,6 +159,15 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.ok(Number(await page.getAttribute('table[data-social-queue]', 'data-social-queue')) >= 1, 'the Admin queue lists it'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'admin accessibility'); pass();
     if (output) await page.screenshot({ path: `${output}/social-admin-queue-1440.png`, fullPage: true });
+    // Codex P2 on PR 885: a platform disabled with no link left is still listed under Platform restrictions, with Reinstate.
+    assert.equal((await call(st1, `/api/admin/accounts/${id.pub}/social-platforms/instagram/disable`, { method: 'POST', body: { reasonCode: 'scam' } })).status, 200);
+    await page.goto(admin + '/social-links?view=restrictions'); await page.waitForSelector('[data-social-restrictions-list]', { timeout: 20000 });
+    assert.ok(Number(await page.getAttribute('table[data-social-restrictions-list]', 'data-social-restrictions-list')) >= 1, 'restrictions listed without a link'); pass();
+    assert.equal(await page.locator('[data-social-restriction-reinstate=instagram]').count() >= 1, true, 'with Reinstate'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'restrictions accessibility'); pass();
+    if (output) await page.screenshot({ path: `${output}/social-admin-restrictions-1440.png`, fullPage: true });
+    assert.equal((await call(root, `/api/admin/accounts/${id.pub}/social-platforms/instagram/reinstate`, { method: 'POST', body: { reason: 'Fictional review' } })).status, 200);
+    assert.equal((await put('pub', 'instagram', 'fictional.social', [{ mode: 'friends' }])).status, 200, 'the member can add it again'); pass();
 
     // Export and the audit: the member's own links and decisions, never a staff note; the audit never holds an address.
     const ticket = await call(tk.pub, '/api/me/export', { method: 'POST' });

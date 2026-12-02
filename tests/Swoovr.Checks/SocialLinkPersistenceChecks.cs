@@ -167,6 +167,10 @@ static class SocialLinkPersistenceChecks
         check("D539 disable then reinstate a website: it stays removed", await SocialLinkEndpoints.DisableAsync(db, Admin, owner, "personal-website", new("unsafe-link", null), now, default) is null
             && await SocialLinkEndpoints.ReinstateAsync(db, Admin, owner, "personal-website", "Site cleaned up.", now, default) is null
             && (await Link(owner, "personal-website")).Status == SocialLinkStatus.Removed && !(await Sees(stranger, owner, "friends")).Contains("personal-website"));
+        var reinstated = await Link(owner, "personal-website");
+        check("D539 after reinstatement the same address can be submitted again for a fresh review (no dead end)",
+            await SocialLinkEndpoints.SaveAsync(db, owner, "personal-website", U(reinstated.Url, ("friends", "everyone")), true, now, default) is null
+            && (await Link(owner, "personal-website")) is { Status: SocialLinkStatus.Pending } again && again.Revision == reinstated.Revision + 1);
 
         // The reported queue, and the staff views.
         var category = await db.ReportCategories.Select(c => c.Id).FirstAsync();
@@ -197,6 +201,26 @@ static class SocialLinkPersistenceChecks
         check("D539 admin authority: Support's detail offers no appeal decision", (await SocialLinkEndpoints.DetailAsync(db, B, byAdmin.Id, 0, now, default))?.MayDecideAppeal == false);
         check("D539 admin authority: another admin decides it", await SocialLinkEndpoints.DecideAppealAsync(db, Admin2, byAdmin.Id, new("uphold", byAdmin.Revision, "Upheld."), now, default) is null);
         check("D539 a Support decision is recorded without admin authority", await db.SocialLinkDecisions.AnyAsync(d => d.ActorAccountId == supportA && !d.ByAdmin));
+
+        // Codex P2 on PR 885 (round 4): the columns use the policy's own limits, so an accepted value always fits; a 253-character
+        // Bluesky handle saves; a platform disabled after the member removed the link is still listed and can be reinstated.
+        var entity = db.Model.FindEntityType(typeof(SocialLink))!;
+        check("D539 column limits are the policy's", entity.FindProperty(nameof(SocialLink.Handle))!.GetMaxLength() == SocialLinkPolicy.HandleMax
+            && entity.FindProperty(nameof(SocialLink.Url))!.GetMaxLength() == SocialLinkPolicy.UrlMax && entity.FindProperty(nameof(SocialLink.AppealText))!.GetMaxLength() == SocialLinkPolicy.AppealMax
+            && db.Model.FindEntityType(typeof(SocialLinkDecision))!.FindProperty(nameof(SocialLinkDecision.Note))!.GetMaxLength() == SocialLinkPolicy.NoteMax);
+        var longHandle = new string('a', 63) + "." + new string('b', 63) + "." + new string('c', 63) + "." + new string('d', 54) + ".social";
+        check("D539 a 253-character Bluesky handle saves", await SocialLinkEndpoints.SaveAsync(db, verifiedStranger, "bluesky", U(longHandle, ("friends", null)), true, now, default) is null
+            && (await Link(verifiedStranger, "bluesky")).Handle!.Length == 253);
+        check("D539 restriction: disabled", await SocialLinkEndpoints.DisableAsync(db, A, verifiedStranger, "bluesky", new("impersonation", null), now, default) is null);
+        await SocialLinkEndpoints.RemoveAsync(db, verifiedStranger, "bluesky", now, default);
+        check("D539 restriction: the member removes the link", !await db.SocialLinks.AnyAsync(l => l.AccountId == verifiedStranger && l.Platform == "bluesky"));
+        var held = await SocialLinkEndpoints.RestrictionsAsync(db, supportA, "bluesky", null, default);
+        check("D539 restriction: still listed without a link", held.Any(r => r.AccountId == verifiedStranger && r.Restriction.Platform == "bluesky" && !r.LinkExists));
+        check("D539 restriction: hidden from staff with a conflict", !(await SocialLinkEndpoints.RestrictionsAsync(db, verifiedStranger, null, null, default)).Any(r => r.AccountId == verifiedStranger));
+        check("D539 restriction: reinstated from the list", await SocialLinkEndpoints.ReinstateAsync(db, TS, verifiedStranger, "bluesky", "Fictional review.", now, default) is null
+            && !(await SocialLinkEndpoints.RestrictionsAsync(db, supportA, "bluesky", null, default)).Any(r => r.AccountId == verifiedStranger));
+        check("D539 restriction: the member can add it again (waiting for review)", await SocialLinkEndpoints.SaveAsync(db, verifiedStranger, "bluesky", U("fictional-again.bsky.social", ("friends", null)), true, now, default) is null
+            && (await Link(verifiedStranger, "bluesky")).Status == SocialLinkStatus.Pending);
 
         // Codex P1 on PR 885: a conflict of interest hides the member from the queue in every view, as in other moderation queues.
         db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = supportB, SubjectAccountId = owner, Reason = "Fictional conflict", CreatedBy = admin, CreatedAt = now });

@@ -170,6 +170,24 @@ static class SocialLinkChecks
         var page = File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Admin/Components/Pages/SocialLinks.razor"));
         Expect(System.Text.RegularExpressions.Regex.Matches(page, @"<input type=""hidden"" name=""revision"" value=""@l.Revision""").Count == 2, "both decision forms carry the shown revision");
         Expect(!page.Contains("link.Revision", StringComparison.Ordinal) && page.Contains("ShownRevision()", StringComparison.Ordinal), "decisions use the posted revision, not the reloaded one");
+        // Codex P2 on PR 885: whatever is accepted fits the database. A 253-character Bluesky domain handle (the longest DNS name)
+        // is accepted and stored whole; one longer is refused as too long, never passed on to fail at the database.
+        string Domain(int last) => new string('a', 63) + "." + new string('b', 63) + "." + new string('c', 63) + "." + new string('d', last) + ".social";
+        Expect(Domain(54).Length == 253 && SocialLinkPolicy.Canonicalise("bluesky", Domain(54)) is { Refusal: SocialLinkRefusal.None, Handle.Length: 253, Url.Length: <= SocialLinkPolicy.UrlMax }, "a 253-character Bluesky handle fits");
+        Expect(SocialLinkPolicy.Canonicalise("bluesky", Domain(55)) is { Refusal: SocialLinkRefusal.TooLong, Url: null }, "a longer Bluesky handle is refused as too long");
+        Expect(SocialLinkPolicy.Canonicalise("bluesky", "https://bsky.app/profile/" + Domain(55)) is { Refusal: SocialLinkRefusal.TooLong }, "and as a profile URL");
+        // For every platform, inputs of every length up to the input limit, bare and as the platform's URL: anything accepted fits.
+        var fuzzed = 0;
+        foreach (var platform in SocialLinkPolicy.Platforms)
+            for (var n = 1; n <= SocialLinkPolicy.InputMax; n += 7)
+                foreach (var body in new[] { new string('a', n), string.Join(".", Enumerable.Repeat("a", (n + 1) / 2)), new string('a', Math.Max(1, n - 4)) + ".com" })
+                    foreach (var input in new[] { body, "https://" + (platform.Website ? body : (SocialLinkPolicy.Canonicalise(platform.Id, "fictional").Url?.Split('/')[2] ?? "x.com")) + "/" + body })
+                    {
+                        var (u, h, r) = SocialLinkPolicy.Canonicalise(platform.Id, input);
+                        Expect(r != SocialLinkRefusal.None || (u!.Length <= SocialLinkPolicy.UrlMax && (h?.Length ?? 0) <= SocialLinkPolicy.HandleMax), $"{platform.Id} accepted input fits ({input.Length})");
+                        fuzzed++;
+                    }
+        Expect(fuzzed > 1000, "length fuzzing ran");
         Expect(roundTrips.SetEquals(SocialLinkPolicy.Platforms.Select(p => p.Id)), "a canonical round trip for every platform");
         var editor = File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Web.Client/Profiles/SocialLinksEditor.razor"));
         Expect(editor.Contains("value = link?.Url;", StringComparison.Ordinal) && !editor.Contains("link?.Handle", StringComparison.Ordinal), "the editor reopens a link with its canonical URL");

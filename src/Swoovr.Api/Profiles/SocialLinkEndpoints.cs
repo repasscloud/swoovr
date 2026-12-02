@@ -84,6 +84,13 @@ public static class SocialLinkEndpoints
             if (denied is not null) return denied;
             return Results.Ok(await QueueAsync(accounts.Db!, current!.Account!.Id, view, platform, mode, q, ReviewDays(configuration), clock.GetUtcNow(), cancellationToken));
         });
+        // Codex P2 on PR 885: every platform disabled for a member, whether or not a link still exists, so it can always be reinstated.
+        staff.MapGet("/restrictions", async (string? platform, string? q, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
+            if (denied is not null) return denied;
+            return Results.Ok(await RestrictionsAsync(accounts.Db!, current!.Account!.Id, platform, q, cancellationToken));
+        });
         staff.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
@@ -163,7 +170,7 @@ public static class SocialLinkEndpoints
     {
         var status = restricted ? "disabled" : SocialLinkPolicy.Wire(l.Status);
         var appealPending = l.AppealedRevision == l.Revision && l.AppealAgainst is not null;
-        var canAppeal = !restricted && l.Status is SocialLinkStatus.Rejected or SocialLinkStatus.Removed && l.AppealedRevision != l.Revision;
+        var canAppeal = !restricted && l.Status is SocialLinkStatus.Rejected or SocialLinkStatus.Removed && l.ReviewedBy is not null && l.AppealedRevision != l.Revision;
         return new(l.Id, l.Platform, l.Url, l.Handle, l.Revision, status,
             restricted ? "Staff turned this platform off for your profile." : l.Status is SocialLinkStatus.Rejected or SocialLinkStatus.Removed ? SocialLinkPolicy.MemberReason(l.ReasonCode) : null,
             Modes(l), canAppeal, appealPending, l.SubmittedAt, l.ReviewedAt);
@@ -207,9 +214,10 @@ public static class SocialLinkEndpoints
             db.SocialLinks.Add(link);
             changed = true;
         }
-        else if (link.Url != url)
+        else if (link.Url != url || link.Status is SocialLinkStatus.Removed or SocialLinkStatus.Rejected && link.ReviewedBy is null)
         {
-            // A new destination: fresh human review, and the old approval no longer publishes anything.
+            // A new destination: fresh human review, and the old approval no longer publishes anything. The same after staff
+            // reinstated a disabled platform: submitting again (even the same address) is reviewed afresh, never a dead end.
             (link.Url, link.Handle, link.Revision, link.Status, link.ApprovedRevision, link.SubmittedAt, link.ReviewedAt, link.ReviewedBy, link.ReasonCode, link.Escalated)
                 = (url!, handle, link.Revision + 1, SocialLinkStatus.Pending, null, now, null, null, null, false);
             (link.AppealAgainst, link.AppealText, link.AppealedAt) = (null, null, null);
@@ -345,6 +353,33 @@ public static class SocialLinkEndpoints
         var reviewers = await StaffNamesAsync(db, rows.Where(l => l.ReviewedBy is not null).Select(l => l.ReviewedBy!.Value), cancellationToken);
         return rows.Select(l => Staff(l, names.GetValueOrDefault(l.AccountId), reviewers, reported.GetValueOrDefault(l.Id),
             restricted.Any(r => r.AccountId == l.AccountId && r.Platform == l.Platform), reviewDays, now)).ToList();
+    }
+
+    /// <summary>
+    /// Active platform restrictions, newest first, for members the staff member has no conflict with, independent of any link
+    /// (the member may have removed it). Filtered and searched in the database before the limit.
+    /// </summary>
+    public static async Task<List<StaffSocialRestrictionRow>> RestrictionsAsync(SwoovrDbContext db, Guid staff, string? platform, string? q, CancellationToken cancellationToken)
+    {
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        var query = db.SocialPlatformRestrictions.AsNoTracking().Where(r => r.LiftedAt == null && !excluded.Contains(r.AccountId));
+        if (SocialLinkPolicy.Find(platform) is { } p) query = query.Where(r => r.Platform == p.Id);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            var pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var exact = Guid.TryParse(term, out var g) ? g : (Guid?)null;
+            query = query.Where(r => (exact != null && r.AccountId == exact)
+                || db.MemberProfiles.Any(m => m.AccountId == r.AccountId && m.DisplayName != null && EF.Functions.ILike(m.DisplayName, pattern, "\\")));
+        }
+        var rows = await query.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.Id).Take(500).ToListAsync(cancellationToken);
+        var accounts = rows.Select(r => r.AccountId).Distinct().ToList();
+        var names = await db.MemberProfiles.AsNoTracking().Where(m => accounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, m => m.DisplayName, cancellationToken);
+        var links = (await db.SocialLinks.AsNoTracking().Where(l => accounts.Contains(l.AccountId)).Select(l => new { l.AccountId, l.Platform }).ToListAsync(cancellationToken))
+            .Select(l => (l.AccountId, l.Platform)).ToHashSet();
+        var staffNames = await StaffNamesAsync(db, rows.Select(r => r.CreatedBy), cancellationToken);
+        return rows.Select(r => new StaffSocialRestrictionRow(r.AccountId, names.GetValueOrDefault(r.AccountId), links.Contains((r.AccountId, r.Platform)),
+            new StaffSocialRestrictionView(r.Id, r.Platform, r.ReasonCode, r.Note, staffNames.GetValueOrDefault(r.CreatedBy) ?? "Staff", r.CreatedAt, null, null, null))).ToList();
     }
 
     private static StaffSocialLinkView Staff(SocialLink l, string? name, IReadOnlyDictionary<Guid, string> reviewers, int reports, bool restricted, int reviewDays, DateTimeOffset now) =>
@@ -543,8 +578,13 @@ public static class SocialLinkEndpoints
         if (restriction is null) return new(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "That platform isn't disabled.");
         (restriction.LiftedAt, restriction.LiftedBy, restriction.LiftReason) = (now, actor.Id, why);
         if (await db.SocialLinks.SingleOrDefaultAsync(l => l.AccountId == account && l.Platform == platform.Id, cancellationToken) is { } link)
+        {
+            // Nothing is republished; an unpublished link is released from its last review, so submitting again (even the same
+            // address) is a fresh review rather than a dead end. No appeal then: there is nothing left to appeal.
+            if (link.Status is SocialLinkStatus.Removed or SocialLinkStatus.Rejected) (link.ReviewedBy, link.AppealAgainst, link.UpdatedAt) = (null, null, now);
             db.SocialLinkDecisions.Add(new SocialLinkDecision { Id = Guid.NewGuid(), LinkId = link.Id, AccountId = account, Platform = platform.Id, Revision = link.Revision,
                 Action = "platform-reinstated", Note = why, ActorAccountId = actor.Id, ByAdmin = actor.Admin, At = now });
+        }
         Audit.Record(db, now, actor.Id, "account", "social-platform.reinstated", "account", account.ToString(), platform.Id);
         await db.SaveChangesAsync(cancellationToken);
         return null;
