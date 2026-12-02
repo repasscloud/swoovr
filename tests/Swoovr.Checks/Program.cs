@@ -21,6 +21,7 @@ if(args is ["--ticketing-checks"]){TicketingRuntimeChecks.Run();await TicketingG
 if(args is ["--chat-location-checks"]){MessagingChecks.Run();ChatLocationChecks.Run();ProfileAttributeChecks.Run();return;}
 if(args is ["--media-checks"]){MediaChecks.Run();ImageProcessingChecks.Run();ScannerFreshnessChecks.Run();return;}
 if(args is ["--device-client-checks"]){await DeviceClientChecks.Run();return;}
+if(args is ["--google-places-checks"]){await GooglePlaceProviderChecks.Run();return;}
 if(args is ["--sms-checks"]){await SmsTransportChecks.Run();return;}
 
 if(args is ["--hosting-checks"]){HostingPolicyChecks.Run();await HostingProxyChecks.Run();await SmsSelectionChecks.Run();return;}
@@ -53,6 +54,7 @@ MeetingSafetyChecks.Run();
 MeetingSafetyContactAccessChecks.Run();
 ContentRemovalChecks.Run();
 SwoovrPlacePolicyChecks.Run();
+await GooglePlaceProviderChecks.Run();
 ProfileLayoutChecks.Run();
 MeetupSafetyPrefillChecks.Run();
 CountsSignalChecks.Run();

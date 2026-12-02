@@ -2714,3 +2714,40 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Rejecting (PR 858 review):** Reject shows whenever this person may reject (any eligible admin but the proposer, including one who already approved), separately from Approve.
 - **Storage (PR 858 review):** the proposed request is stored as `text`: a valid request with a non-ASCII reason and note JSON-escapes past any fixed size. Only the one-open-proposal index reads as "already waiting for sign-off"; any other save failure is a real error.
 - **Open (Q218, #857):** who else holds Trust and Safety Leader. If the leader proposes or is conflicted, nobody else can give the leader approval until a second leader exists.
+
+### D523 — Google Maps place provider: server-side previews, off by default (#821, epic #820, 3 December 2026)
+
+**CONFIRMED (owner, #820 and #821, 2 December 2026):**
+- **Server-side only.** Google Maps link resolution and Place Details (New) run on the server, following the owner's `google-place.sh` prototype. The resolution API resolves the link, then Place Details is read by resource ID with an explicit field mask. Ratings and review counts are not requested.
+- **Who can use it.** Support and Admin only, through a server-side check. There is no member endpoint. A future partner portal reuses the same service behind an organisation-scoped policy.
+- **Configuration.** `GoogleMaps__Enabled=false` by default, and `GoogleMaps__ApiKey` is empty in the templates. The operator supplies the key. It never appears in the UI, URLs, logs or git.
+- **Safety.** A strict allow-list for links, no fetching of arbitrary URLs and no unsafe redirects. Clear states for disabled, missing key, invalid URL, not found, ambiguous, quota and upstream error. Nothing is published automatically.
+- **Legal gate (#820).** Production use of the provider waits for owner/legal approval of the exact storage, display and refresh architecture. No provider response is stored permanently. Manual place management stays available.
+
+**DEFAULT (builder):**
+- **Route.** `POST /api/admin/swoovr-places/google-preview` (beside the existing D491 admin routes), body `{ "url": … }`, so the link stays out of URLs and access logs.
+  - It answers 200 with a typed `GooglePlacePreview` whose `status` is one of `found`, `disabled`, `missing-key`, `invalid-url`, `ambiguous`, `not-found`, `quota`, `rate-limited` or `upstream-error`.
+  - `Cache-Control: no-store`.
+  - Admins need MFA elevation like every admin POST (D366); Support does not.
+- **Accepted links.**
+  - `https` only, with no user info and the default port.
+  - `maps.app.goo.gl/<token>`, or `(www.|maps.)google.<com|cc|co.cc|com.cc>/maps/place/…`.
+  - Search, directions and map-view links are `ambiguous`. Everything else is `invalid-url`.
+  - Swoovr never fetches the link. Google's resolution API also resolves shortened links, so no redirect is followed (`AllowAutoRedirect=false`).
+- **Timeouts and retry.**
+  - 5 seconds per attempt and at most 3 attempts.
+  - Backoff of 250 ms, then 500 ms.
+  - Retried only on timeouts, transport errors, 500/502/503/504 and per-item INTERNAL. Quota and other 4xx errors are never retried.
+- **Rate limit.** Per API process: 10 previews a minute per caller and 60 a minute in total (configurable).
+- **Answers.** Capped at 256 KiB and reduced to typed fields. Text is cleaned and capped at 512 characters. Only `http(s)` links are kept.
+- **Preview contents.**
+  - `missingFields` lists requested fields that came back empty.
+  - `warnings`: `closed-permanently`, `closed-temporarily`, `no-opening-hours`, `website-not-https`.
+  - Attribution "Google Maps".
+- **Storage and audit.** Nothing is stored or audited for a preview. Logs carry the stage and HTTP status only.
+- **Deployment wiring.**
+  - GitHub secret `UAT_GOOGLE_MAPS_API_KEY` and variable `UAT_GOOGLE_MAPS_ENABLED`, mapped to `env/api.env`.
+  - Azure Key Vault binding `google-maps-key`.
+  - Local `SWOOVR_GOOGLE_MAPS_*`.
+  - Key restrictions (Places API (New) and Maps Experience agent tools only, the server's outbound IP), quotas and 12-monthly rotation are in [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md).
+- **Prototype.** `google-place.sh` holds no credential (it reads `GOOGLE_MAPS_API_KEY` from the environment) and is left unchanged.
