@@ -18,8 +18,10 @@
 </form>
 @if (admin)
 {
-    <PlaceTimeZones />
+    @* Merge chain (3 December 2026): the time zone list sits inside the card, so the Add a place card follows the search
+       form directly (issue 815's spacing). *@
     <section class="ui-card" aria-labelledby="new-place-heading">
+        <PlaceTimeZones />
         <h2 id="new-place-heading">Add a place</h2>
         <p class="ui-help">It's listed straight away: members see it in the meet-up place search.</p>
         @PlaceForm(null)
