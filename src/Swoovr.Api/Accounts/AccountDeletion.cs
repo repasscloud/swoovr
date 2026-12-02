@@ -41,6 +41,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.PushDevices.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
         // D348, #278: the stored Near me reading goes with the request, not at final deletion.
         await db.MemberLocations.Where(l => l.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
+        // D526 (Q210, #59): an "Available for…" status goes with the request too (the account is hidden at once).
+        await Swoovr.Api.Profiles.AvailabilityEndpoints.ForgetAsync(db, account.Id, cancellationToken);
         // D349: daily Home City outcomes go with the request too; no check runs for a member who is leaving.
         await db.HomeCityDays.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
         if(services.GetService<Swoovr.Api.Safety.MeetingSafetyStore>() is{}meetingSafety)await meetingSafety.RevokeAccountAsync(account.Id,now,cancellationToken);
@@ -285,6 +287,7 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         // D508: a bot's flow choices go with it (its chats' states and turns go with the conversations and messages).
         await db.BotFlowAssignments.Where(b => b.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D510: questions a member passed to the team are theirs; they go with the account (staff keep the audit ids only).
+        // D527 (#860): each request's thread goes with it (database cascade).
         await db.BotHandoffs.Where(h => h.MemberAccountId == id || h.BotAccountId == id).ExecuteDeleteAsync(cancellationToken);
         // PR 812 review: unrewritten draft steps copied from their questions go with them (and on every retention run after).
         await Swoovr.Api.Bots.BotDraftScrub.SweepAsync(db, cancellationToken);

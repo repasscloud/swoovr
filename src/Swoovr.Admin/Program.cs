@@ -29,6 +29,12 @@ builder.Services.AddHttpClient("StaffElevation", http =>
     http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");
     http.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+// D529 (PR 872 review): Admin › Places › Retrieve details waits longer than the API's overall preview deadline (20 s).
+builder.Services.AddHttpClient(Swoovr.Admin.PlaceAdminText.PreviewClient, http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");
+    http.Timeout = Swoovr.Admin.PlaceAdminText.PreviewTimeout;
+}).AddHttpMessageHandler<StaffTokenHandler>();
 builder.Services.AddHttpClient(Swoovr.Admin.AdminTransfers.Client, http =>
 {
     http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");
@@ -208,7 +214,23 @@ app.MapGet("/media/{token}", async (string token, HttpContext context, Swoovr.Cl
 {
     context.Response.Headers.CacheControl = "no-store";
     if (!System.Text.RegularExpressions.Regex.IsMatch(token, @"^[0-9a-f]{32}\.(review|case|member|inspection|appeal|verification)\.[0-9]{1,12}\.[A-Za-z0-9_-]{43}$")) return Results.NotFound();
-    return await admin.MediaAsync("api/media/" + token, cancellationToken) is { } bytes ? Results.File(bytes, "image/jpeg") : Results.NotFound();
+    // D525: a voice clip comes back as audio/mp4 (with ranges, which audio players ask for); everything else stays image/jpeg.
+    return await admin.MediaFileAsync("api/media/" + token, cancellationToken) is { } file ? Results.File(file.Data, file.ContentType, enableRangeProcessing: file.ContentType == "audio/mp4") : Results.NotFound();
+}).RequireAuthorization();
+// D532 (issue 828): a previewed Google place photo (thumb or large), only for signed-in staff, fetched server-side with the staff
+// member's token. Never cached or stored; a photo that can't be loaded (expired, limited, Google failed) is a neutral tile.
+app.MapGet("/places/google-photos/{token}", async (string token, string? size, HttpContext context, Swoovr.Client.AdminClient admin, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    if (!Swoovr.Admin.PlacePhotoText.ValidToken(token) || size is not ("thumb" or "large")) return Results.NotFound();
+    (int Status, byte[]? Body, string? ContentType) answer;
+    try { answer = await admin.GooglePlacePhotoAsync(token, size, cancellationToken); }
+    catch (Exception error) when (error is HttpRequestException or IOException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested) { answer = (504, null, null); }
+    var (status, body, type) = answer;
+    if (status is 401 or 403) return Results.StatusCode(status);
+    return body is not null && type is "image/jpeg" or "image/png" or "image/webp" ? Results.File(body, type)
+        : Results.Text(Swoovr.Admin.PlacePhotoText.UnavailableSvg, "image/svg+xml");
 }).RequireAuthorization();
 // A support request's plain-text attachment, fetched server-side with the staff member's token; the API rechecks access.
 app.MapGet("/tickets/{id:long}/articles/{article:long}/attachments/{attachment:long}", async (long id, long article, long attachment, IHttpClientFactory clients, CancellationToken cancellationToken) =>
@@ -223,6 +245,14 @@ app.MapGet("/code-reports/{year:int}/export",async(int year,Swoovr.Client.AdminC
 {
     var(status,body)=await admin.ModerationReportExportAsync(year,token);
     return body is null?Results.StatusCode(status):Results.File(body,"application/json",$"swoovr-code-report-{year}.json");
+}).RequireAuthorization();
+// D527 (#860): an open bot request's stamp (status, revision, message count; no text) for the page's light refresh
+// (bot-conversations.js). The API applies the staff and conflict rules again.
+app.MapGet("/bot-conversations/{id:guid}/stamp", async (Guid id, HttpContext context, Swoovr.Client.AdminClient admin, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var stamp = await admin.BotHandoffStampAsync(id, cancellationToken);
+    return stamp.Ok ? Results.Json(stamp.Value) : Results.StatusCode(stamp.Status is 401 or 403 or 404 ? stamp.Status : 503);
 }).RequireAuthorization();
 app.MapRazorComponents<App>().RequireAuthorization();
 app.Run();

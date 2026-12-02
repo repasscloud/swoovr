@@ -130,3 +130,24 @@ public static class ConnectionRequestPolicy
         _ => ConnectionRequestStatus.Withdrawn,
     };
 }
+
+/// <summary>
+/// D536 (DEFAULT, #834): the optional Explore filter "Hide people I've declined". Direction is the viewer's own decisions
+/// only: a person is left out when they sent the viewer a request in this mode and the viewer declined it. It never looks
+/// at requests the viewer sent, so nothing about who declined the viewer can be learned from it. Only Declined counts:
+/// withdrawn, cancelled, ended and disconnected requests are not hidden (no blanket exclusion). A pending or accepted
+/// request between the two in this mode (a later request, a reconnection) supersedes the old decline, so they show again.
+/// Another mode's history never counts. If the declined record is gone (deleted with either account), so is the effect.
+/// The API applies the same rule in the candidate query (ProfileEndpoints.ExceptDeclined); keep the two in step.
+/// </summary>
+public static class DeclinedFilterPolicy
+{
+    public static bool Hides(bool hideDeclined, Guid viewer, Guid person, string modeId, IEnumerable<ConnectionRequest> requests)
+    {
+        if (!hideDeclined) return false;
+        var between = requests.Where(r => r.ModeId == modeId
+            && (r.FromAccountId == person && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == person)).ToList();
+        return between.Any(r => r.FromAccountId == person && r.Status == ConnectionRequestStatus.Declined)
+            && !between.Any(r => r.Status is ConnectionRequestStatus.Pending or ConnectionRequestStatus.Accepted);
+    }
+}

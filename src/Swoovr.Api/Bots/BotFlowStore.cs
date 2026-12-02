@@ -63,6 +63,15 @@ public sealed class StructuredFlowProvider(SwoovrDbContext db, IConfiguration co
 
     /// <summary>D510: on locally and in UAT (D321), off in production until Q214 is answered.</summary>
     public static bool HandoffEnabled(IConfiguration configuration) => configuration.GetValue("Bots:Handoff:Enabled", false);
+
+    /// <summary>
+    /// D527 (#860): while a request is open, the member's typed messages go to the team as one conversation. Needs handoff on
+    /// too. On locally and in UAT (D321); production refuses to start with it on until a Privacy Notice that covers it is in
+    /// force (Q220, HostingPolicy). Off: D510 as before (only the question is shared).
+    /// </summary>
+    public const string ConversationSwitch = "Bots:Handoff:Conversation:Enabled";
+    public static bool ConversationEnabled(IConfiguration? configuration) =>
+        configuration is not null && HandoffEnabled(configuration) && configuration.GetValue(ConversationSwitch, false);
 }
 
 /// <summary>

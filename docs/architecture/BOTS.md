@@ -99,11 +99,15 @@ BotTurnResult    Outputs = [Text | Card], NextNodeId, FlowVersionId,
 - **Who.** Support and Admin, with a recent sign-in, the conflict-of-interest exclusion, the sensitive-access log, the MFA content-read gate and id-only audit.
 - **Staff replies.** These are `StaffReply` messages, shown as "Swoovr team".
 - **Production.** `Bots:Handoff:Enabled` may be on in production only while Privacy Notice 0.25 or later is in force (D512).
+- **The request as a conversation (D527, #860).** With `Bots:Handoff:Conversation:Enabled` on as well, the member's typed messages in that bot chat while the request is open are copied into `bot_handoff_messages` (handoff id, message id, text, sent time) with the turn, under the conversation lock; the bot writes nothing for them. Staff replies are copied there always. Staff read the question and this thread together, under the same rules. The waiting card offers only *Close request*; a photo, place or album isn't passed on (the bot says so once). The offer adds one fixed line saying what else is shared. Off, D510 holds: only the question is shared. A text is bound to the request when it is sent, under the conversation lock, unless an earlier Close request may still be waiting (PR 868 review). Only a bound text goes to the team; the responder never decides that afresh. Only a request whose accepted offer carried that line shares follow-ups (`bot_handoffs.shares_follow_ups`, from `bot_conversation_states.follow_ups_offered`). Older requests stay question-only, and switching off stops sharing at once.
+- **Release (D527).** The assignee or an Admin puts a claimed request back in the queue, unassigned (`Revision` bumped, id-only audit). A member's follow-up never bumps `Revision`, so it never races a staff action.
+- **Live Admin page (D527).** The open request polls `GET /api/admin/bot-handoffs/{id}/stamp` (status, revision, message count; not a sensitive view) through Admin's `/bot-conversations/{id}/stamp`, and fetches the page again only when the thread grew.
+- **Production (D527, Q220).** `Bots:Handoff:Conversation:Enabled` may be on in production only while the notice revision that says follow-ups are shared is in force (`PrivacyNoticeVersion.BotHandoffConversationFrom`, 0.26 by Q220.2 A).
 
 ## Insights and retention (D511, #769)
 
 - **Counts.** `bot_insight_days` holds counts only and is written in the turn transaction, so each turn is counted once. Small numbers are suppressed.
-- **Retention.** Handoff text is purged 90 days after the item closes (D512, Q214 A). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
+- **Retention.** Handoff text is purged 90 days after the item closes (D512, Q214 A), the request's thread with it (D527). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
 - **Deletion and holds.** Account deletion, data export and evidence preservation cover the new tables.
 
 ## Phases (D514)

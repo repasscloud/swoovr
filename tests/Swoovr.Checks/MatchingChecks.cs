@@ -53,6 +53,11 @@ static class MatchingChecks
         Expect(MatchPolicy.FilterAllows(new ModeFilter { PhotoVerifiedOnly = true }, F(), F() with { PhotoVerified = true }, free), "Photo Verified person");
         Expect(!MatchPolicy.FilterAllows(new ModeFilter { PhotoVerifiedOnly = true }, F(), F(id: true), free), "ID Verified isn't Photo Verified");
         Expect(MatchPolicy.FilterAllows(new ModeFilter(), F(), F(), free) && !new ModeFilter().PhotoVerifiedOnly, "off by default");
+        // D526 (Q210.3 A): Available now, every tier. Available is already false for an ended status or another mode's (FactsAsync).
+        Expect(!MatchPolicy.FilterAllows(new ModeFilter { AvailableNow = true }, F(), F(), free), "Available now leaves out people who aren't");
+        Expect(MatchPolicy.FilterAllows(new ModeFilter { AvailableNow = true }, F(), F() with { Available = true }, free), "Available now keeps people who are (Free)");
+        Expect(!new ModeFilter().AvailableNow && MatchPolicy.FilterAllows(new ModeFilter(), F(), F(), free), "Available now is off by default");
+        Expect(MatchPolicy.Reciprocal("friends", F() with { Available = true }, F()), "availability is never a reciprocal fact");
         var adelaide = F(lat: -34.93, lon: 138.6);
         var gawler = F(lat: -34.6, lon: 138.74); // about 39 km away
         Expect(!MatchPolicy.FilterAllows(new ModeFilter { MaxDistanceKm = 20 }, adelaide, gawler, PlanTier.Plus), "Plus distance excludes");

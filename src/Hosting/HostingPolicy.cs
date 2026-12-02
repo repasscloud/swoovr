@@ -106,10 +106,18 @@ public static class HostingPolicy
         // run it as D321 does.
         if(Flag("Bots:Handoff:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Bots:Handoff:Enabled");
+        // D527 (#860, Q220): follow-up messages in an open bot request reach staff only once a notice that says so is in force.
+        // Local and UAT run it as D321 does.
+        if(Flag("Bots:Handoff:Conversation:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Bots:Handoff:Conversation:Enabled");
         // D517 (Q212 A, #758): report images only once the notice revision that mentions them (0.26) is in force. Local and UAT
         // run them as D321 does.
         if(Flag("Reports:Attachments:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Reports:Attachments:Enabled");
+        // D525 (Q208, Q219, #449): voice introductions only once the notice revision that mentions them is in force. Local and UAT
+        // run them as D321 does.
+        if(Flag("Profiles:Voice:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Profiles:Voice:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

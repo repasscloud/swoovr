@@ -110,7 +110,7 @@
         @if (decisions.Count > 0)
         {
             <section class="card ph-card" aria-labelledby="photo-decisions-heading">
-                <h2 id="photo-decisions-heading">Photo decisions and appeals</h2>
+                <h2 id="photo-decisions-heading">@(decisions.Any(d => d.Kind == "voice") ? "Photo and voice decisions and appeals" : "Photo decisions and appeals")</h2>
                 <p class="field-help">You can appeal a decision once, within 30 days. A different person on the Swoovr team reviews it.</p>
                 <ul class="ph-items">
                     @foreach (var decision in decisions)
@@ -119,7 +119,7 @@
                         <li class="ph-item@(focusedDecision == decision.Id ? " ph-item-focused" : "")" id="@($"decision-{decision.Id:N}")" data-photo-decision="@decision.Id" data-photo-decision-focused="@(focusedDecision == decision.Id ? "true" : null)" tabindex="-1" @ref="decisionRows[decision.Id]">
                             <span class="ph-item-thumb">@if (photo is not null) {<button type="button" class="ph-open" @onclick="() => Open(photo.Id, Context.Library)" aria-label="Open the photo that wasn't approved"><PhotoShot Photo="photo" Alt="" /></button>}</span>
                             <div class="ph-item-main">
-                                <p><strong>A photo wasn't approved</strong> <span class="ph-tag">@(decision.AppealId is null ? decision.CanAppeal ? "Can appeal" : "Final" : decision.AppealOutcome is null ? "Appeal being reviewed" : "Appeal " + decision.AppealOutcome)</span></p>
+                                <p><strong>@(decision.Kind == "voice" ? "A voice introduction wasn't approved" : "A photo wasn't approved")</strong> <span class="ph-tag">@(decision.AppealId is null ? decision.CanAppeal ? "Can appeal" : "Final" : decision.AppealOutcome is null ? "Appeal being reviewed" : "Appeal " + decision.AppealOutcome)</span></p>
                                 <p class="field-help">@decision.At.ToLocalTime().ToString("d MMM yyyy") · @decision.Reason</p>
                             </div>
                             <div class="ph-row">
