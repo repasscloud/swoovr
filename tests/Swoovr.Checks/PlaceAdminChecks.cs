@@ -1,5 +1,6 @@
 extern alias AdminHost;
 using Swoovr.Api.Places;
+using Swoovr.Client;
 using Swoovr.Contracts;
 using Swoovr.Domain;
 using Swoovr.Infrastructure.Places;
@@ -114,6 +115,27 @@ static class PlaceAdminChecks
         Check(PlaceAdminText.Back("/places?tab=attention&q=lantern&page=2") == "/places?tab=attention&q=lantern&page=2", "back to the list as it was");
         Check(new[] { "https://evil.example.test/places", "//evil.example.test", "/placesx", "/accounts", "/places?q=//x", null }.All(b => PlaceAdminText.Back(b) == "/places"), "back never leaves Places");
         Check(PlaceAdminText.Attention("no-time-zone") == "No time zone" && PlaceAdminText.MissingField("websiteUri") == "Website", "labels");
+
+        // PR 872 review: Retrieve details waits longer than the API's overall deadline, and a timeout or transport failure in
+        // the Admin call is a typed outcome (the page keeps the draft), never an unhandled form error.
+        Check(PlaceAdminText.PreviewTimeout > TimeSpan.FromSeconds(GooglePlaceLimits.MaxDeadlineSeconds) && PlaceAdminText.PreviewTimeout > new GooglePlaceLimits().Deadline,
+            "the Admin preview call outlasts the API's preview deadline");
+        foreach (var failure in new Exception[] { new TaskCanceledException("timeout", new TimeoutException()), new HttpRequestException("refused"), new IOException("reset") })
+        {
+            var (result, failed) = PlaceAdminText.PreviewAsync(_ => Task.FromException<ApiResult<GooglePlacePreview>>(failure), CancellationToken.None).GetAwaiter().GetResult();
+            Check(result is null && failed is { Status: "timeout", Place: null } && failed.Message.Contains("in time"), "Admin preview failure is typed: " + failure.GetType().Name);
+        }
+        var ok = PlaceAdminText.PreviewAsync(_ => Task.FromResult(new ApiResult<GooglePlacePreview>(200, new GooglePlacePreview("not-found", "x", null, [], [], DateTimeOffset.UnixEpoch), null)), CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Check(ok is { Failed: null, Result.Value.Status: "not-found" }, "an answer passes through");
+        using (var aborted = new CancellationTokenSource())
+        {
+            aborted.Cancel();
+            var rethrown = false;
+            try { PlaceAdminText.PreviewAsync(t => Task.FromCanceled<ApiResult<GooglePlacePreview>>(t), aborted.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { rethrown = true; }
+            Check(rethrown, "a closed page's own cancellation isn't dressed up as a Google timeout");
+        }
 
         Console.WriteLine($"PASS: place admin (D529, issue 824), {count} checks.");
     }

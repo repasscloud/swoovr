@@ -29,6 +29,12 @@ builder.Services.AddHttpClient("StaffElevation", http =>
     http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");
     http.Timeout = TimeSpan.FromSeconds(10);
 }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+// D529 (PR 872 review): Admin › Places › Retrieve details waits longer than the API's overall preview deadline (20 s).
+builder.Services.AddHttpClient(Swoovr.Admin.PlaceAdminText.PreviewClient, http =>
+{
+    http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");
+    http.Timeout = Swoovr.Admin.PlaceAdminText.PreviewTimeout;
+}).AddHttpMessageHandler<StaffTokenHandler>();
 builder.Services.AddHttpClient(Swoovr.Admin.AdminTransfers.Client, http =>
 {
     http.BaseAddress = new Uri(builder.Configuration["Api:BaseUrl"] ?? "http://127.0.0.1:5080/");

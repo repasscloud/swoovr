@@ -16,9 +16,20 @@ public sealed class GooglePlaceLimits : IDisposable
     private readonly PartitionedRateLimiter<string> perCaller;
     private readonly RateLimiter global;
 
-    public GooglePlaceLimits(int perCallerPerMinute = 10, int globalPerMinute = 60)
+    /// <summary>
+    /// D529 (PR 872 review): the most one preview may take in all (both Google calls, their retries and backoff). DEFAULT 20
+    /// seconds, from GoogleMaps__PreviewDeadlineSeconds (1–25); Admin's preview call waits 30 seconds
+    /// (PlaceAdminText.PreviewTimeout), so the API always answers first.
+    /// </summary>
+    public TimeSpan Deadline { get; }
+
+    public const int MaxDeadlineSeconds = 25;
+
+    public GooglePlaceLimits(int perCallerPerMinute = 10, int globalPerMinute = 60, TimeSpan? deadline = null)
     {
         if (perCallerPerMinute is < 1 or > 1000 || globalPerMinute is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(perCallerPerMinute));
+        Deadline = deadline ?? TimeSpan.FromSeconds(20);
+        if (Deadline <= TimeSpan.Zero || Deadline > TimeSpan.FromSeconds(MaxDeadlineSeconds)) throw new ArgumentOutOfRangeException(nameof(deadline));
         perCaller = PartitionedRateLimiter.Create<string, string>(caller => RateLimitPartition.GetFixedWindowLimiter(caller,
             _ => new FixedWindowRateLimiterOptions { PermitLimit = perCallerPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         global = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions { PermitLimit = globalPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
@@ -53,7 +64,12 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
         var check = GoogleMapsLinks.Check(link);
         if (!check.Accepted) return Outcome(check.Status);
         if (!limits.TryTake(caller)) return Outcome(PlaceLookupStatus.RateLimited);
-        var result = await provider.LookupAsync(check.Url!, cancellationToken);
+        // D529 (PR 872 review): one overall deadline for the whole lookup, so a slow Google can't outlast the caller.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limits.Deadline);
+        PlaceLookup result;
+        try { result = await provider.LookupAsync(check.Url!, deadline.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return Outcome(PlaceLookupStatus.Timeout); }
         return result is { Status: PlaceLookupStatus.Found, Place: { } place } ? Found(place) : Outcome(result.Status == PlaceLookupStatus.Found ? PlaceLookupStatus.UpstreamError : result.Status);
     }
 
@@ -109,7 +125,7 @@ public static class GooglePlaceSetup
         services.AddHttpClient<IPlaceDetailsProvider, GoogleMapsPlaceClient>(http => http.Timeout = TimeSpan.FromSeconds(30))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddSingleton(new GooglePlaceLimits(configuration.GetValue("GoogleMaps:RateLimit:PerCallerPerMinute", 10),
-            configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60)));
+            configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60), TimeSpan.FromSeconds(configuration.GetValue("GoogleMaps:PreviewDeadlineSeconds", 20))));
         services.AddScoped<GooglePlacePreviewService>();
         // D529 (issue 824): a found preview's suggested form values use D524's normaliser (the phone port is registered by the API).
         services.TryAddSingleton<IPlacePhoneNormalizer, LibPhonePlacePhoneNormalizer>();

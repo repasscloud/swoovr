@@ -1,6 +1,7 @@
 @page "/places"
 @inject AdminClient Admin
 @inject NavigationManager Navigation
+@inject IHttpClientFactory Clients
 @* D491 (issue 712, Q204 A): Swoovr places members can pick for a meet-up. Admin adds, edits, retires and restores them;
    Support can see them. Members see listed and claimed places only.
    D529 (issue 824): underline tabs as on Bot conversations: All places (default; search, status and kind filters, pages),
@@ -265,8 +266,11 @@ else
             (resultCode, message) = ("invalid-url", "Paste a Google Maps place link first.");
             return;
         }
-        var result = await Admin.PreviewGooglePlaceAsync(url);
-        if (!result.Ok || result.Value is not { } answer) { Refused(result.Status, result.Code); return; }
+        // PR 872 review: its own longer-waiting client; a timeout or transport failure is a typed outcome and keeps the draft.
+        var previews = new AdminClient(Clients.CreateClient(PlaceAdminText.PreviewClient));
+        var (result, failed) = await PlaceAdminText.PreviewAsync(token => previews.PreviewGooglePlaceAsync(url, token), Context?.RequestAborted ?? default);
+        if (failed is not null) { (googleResult, preview, draft!["google-preview"]) = (failed, null, ""); return; }
+        if (!result!.Ok || result.Value is not { } answer) { Refused(result.Status, result.Code); return; }
         if (answer.Status != "found" || answer.Prefill is null)
         {
             // Typed values stay; an earlier preview no longer applies.
