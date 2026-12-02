@@ -175,12 +175,41 @@ static class SocialLinkPersistenceChecks
         db.Reports.Add(new Report { Id = Guid.NewGuid(), ReporterAccountId = stranger, SubjectAccountId = owner, SubjectType = ReportSubject.SocialLink, SubjectRef = site.Id.ToString(), CategoryId = category,
             Priority = ReportPriority.Normal, CaseId = item.Id, CreatedAt = now, SupportReference = SupportReference.New() });
         await db.SaveChangesAsync();
-        var reported = await SocialLinkEndpoints.QueueAsync(db, "reported", null, null, null, 0, now, default);
+        var reported = await SocialLinkEndpoints.QueueAsync(db, supportA, "reported", null, null, null, 0, now, default);
         check("D539 a reported link is in the Reported queue", reported.Any(r => r.Id == site.Id && r.OpenReports == 1));
-        var pendingQueue = await SocialLinkEndpoints.QueueAsync(db, "pending", "instagram", "friends", "Fictional owner", 0, now, default);
+        var pendingQueue = await SocialLinkEndpoints.QueueAsync(db, supportA, "pending", "instagram", "friends", "Fictional owner", 0, now, default);
         check("D539 the waiting queue filters by platform, mode and member", pendingQueue.Count == 1 && pendingQueue[0].AccountId == owner);
         var detail = await SocialLinkEndpoints.DetailAsync(db, A, site.Id, 0, now, default);
         check("D539 the detail shows reports, prior decisions and restrictions", detail is { Reports.Count: 1 } && detail.Decisions.Count >= 3 && detail.Restrictions.Count == 1);
+
+        // Codex P1 on PR 885: a conflict of interest hides the member from the queue in every view, as in other moderation queues.
+        db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = supportB, SubjectAccountId = owner, Reason = "Fictional conflict", CreatedBy = admin, CreatedAt = now });
+        await db.SaveChangesAsync();
+        var hidden = true;
+        foreach (var view in new[] { "pending", "appeals", "reported", "due", "escalated", "approved", "rejected", "removed", "all" })
+            hidden &= !(await SocialLinkEndpoints.QueueAsync(db, supportB, view, null, null, null, 90, now.AddYears(1), default)).Any(r => r.AccountId == owner);
+        check("D539 an excluded staff member sees none of the member's links in any view", hidden
+            && (await SocialLinkEndpoints.QueueAsync(db, supportA, "all", null, null, null, 0, now, default)).Any(r => r.AccountId == owner));
+
+        // Codex P2 on PR 885: views and search run before the 500-row limit. 528 older decided links can't push out a report or a match.
+        var filler = new List<Guid>();
+        for (var i = 0; i < 44; i++)
+        {
+            var id = Guid.NewGuid(); filler.Add(id);
+            db.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "social-filler-" + id, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+            foreach (var platform in SocialLinkPolicy.Platforms)
+                db.SocialLinks.Add(new SocialLink { Id = Guid.NewGuid(), AccountId = id, Platform = platform.Id, Url = $"https://filler-{i}-{platform.Id}.example.org/", Status = SocialLinkStatus.Removed,
+                    Revision = 1, SubmittedAt = now.AddYears(-2), UpdatedAt = now.AddYears(-2) });
+        }
+        await db.SaveChangesAsync();
+        check("D539 more than 500 links exist", await db.SocialLinks.CountAsync() > 500);
+        check("D539 a report beyond the first 500 links is still in Reported",
+            (await SocialLinkEndpoints.QueueAsync(db, supportA, "reported", null, null, null, 0, now, default)).Any(r => r.Id == site.Id));
+        check("D539 search beyond the first 500 links still finds the address",
+            (await SocialLinkEndpoints.QueueAsync(db, supportA, "all", null, null, "fictional-owner.example", 0, now, default)).Any(r => r.Id == site.Id));
+        check("D539 search treats % and _ literally", (await SocialLinkEndpoints.QueueAsync(db, supportA, "all", null, null, "%", 0, now, default)).Count == 0);
+        db.Accounts.RemoveRange(await db.Accounts.Where(a => filler.Contains(a.Id)).ToListAsync());
+        await db.SaveChangesAsync();
 
         // Everything goes with the account.
         check("D539 a restriction and decision for the matrix member", await SocialLinkEndpoints.DisableAsync(db, A, cells, "x", new("scam", null), now, default) is null);

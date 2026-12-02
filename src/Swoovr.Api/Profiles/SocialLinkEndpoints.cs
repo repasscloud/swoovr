@@ -82,7 +82,7 @@ public static class SocialLinkEndpoints
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
             if (denied is not null) return denied;
-            return Results.Ok(await QueueAsync(accounts.Db!, view, platform, mode, q, ReviewDays(configuration), clock.GetUtcNow(), cancellationToken));
+            return Results.Ok(await QueueAsync(accounts.Db!, current!.Account!.Id, view, platform, mode, q, ReviewDays(configuration), clock.GetUtcNow(), cancellationToken));
         });
         staff.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken cancellationToken) =>
         {
@@ -293,43 +293,57 @@ public static class SocialLinkEndpoints
 
     private static readonly string[] Views = ["pending", "appeals", "reported", "due", "escalated", "approved", "rejected", "removed", "all"];
 
-    /// <summary>The review queue: waiting (new or changed), appeals, reported, due for periodic re-review, escalated, decided.</summary>
-    public static async Task<List<StaffSocialLinkView>> QueueAsync(SwoovrDbContext db, string? view, string? platform, string? mode, string? q, int reviewDays,
+    /// <summary>
+    /// The review queue: waiting (new or changed), appeals, reported, due for periodic re-review, escalated, decided. Members the
+    /// acting staff member is excluded from (conflicts of interest) never appear. Every view, filter and search runs in the
+    /// database before the 500-row limit, most urgent first (escalated, then appeals, then the longest waiting).
+    /// </summary>
+    public static async Task<List<StaffSocialLinkView>> QueueAsync(SwoovrDbContext db, Guid staff, string? view, string? platform, string? mode, string? q, int reviewDays,
         DateTimeOffset now, CancellationToken cancellationToken)
     {
         view = Views.Contains(view) ? view : "pending";
-        var query = db.SocialLinks.AsNoTracking().Include(l => l.Modes).AsQueryable();
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        var query = db.SocialLinks.AsNoTracking().Include(l => l.Modes).Where(l => !excluded.Contains(l.AccountId));
         if (SocialLinkPolicy.Find(platform) is { } p) query = query.Where(l => l.Platform == p.Id);
         if (mode is not null && ConnectionModeIds.All.Contains(mode)) query = query.Where(l => l.Modes.Any(m => m.ModeId == mode));
         var reportedIds = await db.Reports.AsNoTracking().Where(r => r.SubjectType == ReportSubject.SocialLink)
             .Join(db.ModerationCases.AsNoTracking().Where(c => c.Status != CaseStatus.Closed), r => r.CaseId, c => c.Id, (r, _) => r.SubjectRef).ToListAsync(cancellationToken);
-        var reported = reportedIds.GroupBy(r => r).ToDictionary(g => g.Key, g => g.Count());
+        var reported = reportedIds.Select(r => Guid.TryParse(r, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).GroupBy(g => g).ToDictionary(g => g.Key, g => g.Count());
+        var reportedKeys = reported.Keys.ToList();
+        var dueBefore = now.AddDays(-Math.Max(reviewDays, 0));
         query = view switch
         {
             "pending" => query.Where(l => l.Status == SocialLinkStatus.Pending && !l.Escalated),
             "appeals" => query.Where(l => l.AppealAgainst != null && l.AppealedRevision == l.Revision),
+            "reported" => query.Where(l => reportedKeys.Contains(l.Id)),
             "escalated" => query.Where(l => l.Escalated),
-            "approved" or "due" => query.Where(l => l.Status == SocialLinkStatus.Approved),
+            "approved" => query.Where(l => l.Status == SocialLinkStatus.Approved),
+            "due" => reviewDays > 0
+                ? query.Where(l => l.Status == SocialLinkStatus.Approved && l.ApprovedRevision == l.Revision && l.ReviewedAt != null && l.ReviewedAt <= dueBefore)
+                : query.Where(_ => false),
             "rejected" => query.Where(l => l.Status == SocialLinkStatus.Rejected),
             "removed" => query.Where(l => l.Status == SocialLinkStatus.Removed),
             _ => query,
         };
-        var rows = await query.OrderBy(l => l.SubmittedAt).Take(500).ToListAsync(cancellationToken);
-        if (view == "reported") rows = rows.Where(l => reported.ContainsKey(l.Id.ToString())).ToList();
-        if (view == "due") rows = rows.Where(l => SocialLinkPolicy.DueForReview(l, reviewDays, now)).ToList();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            var pattern = "%" + term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+            var exact = Guid.TryParse(term, out var g) ? g : (Guid?)null;
+            query = query.Where(l => (exact != null && l.AccountId == exact)
+                || EF.Functions.ILike(l.Url, pattern, "\\")
+                || db.MemberProfiles.Any(m => m.AccountId == l.AccountId && m.DisplayName != null && EF.Functions.ILike(m.DisplayName, pattern, "\\"))
+                || (l.ReviewedBy != null && db.Accounts.Any(a => a.Id == l.ReviewedBy && ((a.RegisteredFirstName != null && EF.Functions.ILike(a.RegisteredFirstName, pattern, "\\"))
+                    || (a.RegisteredLastName != null && EF.Functions.ILike(a.RegisteredLastName, pattern, "\\")) || (a.Email != null && EF.Functions.ILike(a.Email, pattern, "\\"))))));
+        }
+        var rows = await query.OrderByDescending(l => l.Escalated).ThenByDescending(l => l.AppealAgainst != null && l.AppealedRevision == l.Revision)
+            .ThenBy(l => l.SubmittedAt).ThenBy(l => l.Id).Take(500).ToListAsync(cancellationToken);
         var accounts = rows.Select(l => l.AccountId).Distinct().ToList();
         var names = await db.MemberProfiles.AsNoTracking().Where(m => accounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, m => m.DisplayName, cancellationToken);
         var restricted = await db.SocialPlatformRestrictions.AsNoTracking().Where(r => accounts.Contains(r.AccountId) && r.LiftedAt == null)
             .Select(r => new { r.AccountId, r.Platform }).ToListAsync(cancellationToken);
         var reviewers = await StaffNamesAsync(db, rows.Where(l => l.ReviewedBy is not null).Select(l => l.ReviewedBy!.Value), cancellationToken);
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var term = q.Trim();
-            rows = rows.Where(l => (names.GetValueOrDefault(l.AccountId) ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)
-                || l.AccountId.ToString().StartsWith(term, StringComparison.OrdinalIgnoreCase) || l.Url.Contains(term, StringComparison.OrdinalIgnoreCase)
-                || l.ReviewedBy is { } r && (reviewers.GetValueOrDefault(r) ?? "").Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
-        }
-        return rows.Select(l => Staff(l, names.GetValueOrDefault(l.AccountId), reviewers, reported.GetValueOrDefault(l.Id.ToString()),
+        return rows.Select(l => Staff(l, names.GetValueOrDefault(l.AccountId), reviewers, reported.GetValueOrDefault(l.Id),
             restricted.Any(r => r.AccountId == l.AccountId && r.Platform == l.Platform), reviewDays, now)).ToList();
     }
 

@@ -70,6 +70,7 @@ else
         @if (d.MayDecide && !l.AppealPending)
         {
             <form method="post" @formname="@($"social-decide-{l.Id}")" @onsubmit="() => DecideAsync(l)" class="stack" data-enhance="true" data-social-decide-form>
+                <input type="hidden" name="revision" value="@l.Revision" data-social-form-revision />
                 <AntiforgeryToken />
                 <fieldset class="ui-field"><legend>Decision</legend>
                     <div class="media-decide" role="radiogroup">
@@ -90,6 +91,7 @@ else
             @if (d.MayDecideAppeal)
             {
                 <form method="post" @formname="@($"social-appeal-{l.Id}")" @onsubmit="() => AppealAsync(l)" class="stack" data-enhance="true" data-social-appeal-form>
+                <input type="hidden" name="revision" value="@l.Revision" data-social-form-revision />
                     <AntiforgeryToken />
                     <fieldset class="ui-field"><legend>Appeal</legend>
                         <div class="media-decide" role="radiogroup">
@@ -179,14 +181,22 @@ else
         await LoadAsync();
     }
 
+    // Issue 818: the revision the reviewer saw travels with the form, so a destination changed after the page opened is refused
+    // (409 social-link-stale) instead of being approved unseen. Never the freshly loaded revision.
+    private int? ShownRevision() => int.TryParse(Field("revision"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : null;
+
     private async Task DecideAsync(StaffSocialLinkView link)
     {
+        if (ShownRevision() is not { } revision) { (resultCode, message) = ("invalid-request", "Open the link again and decide from the page."); await LoadAsync(); return; }
         var action = Field("action");
-        await Done(await Admin.DecideSocialLinkAsync(link.Id, new(action, link.Revision, string.IsNullOrEmpty(Field("reasonCode")) ? null : Field("reasonCode"), Field("note"))), "Decision recorded.");
+        await Done(await Admin.DecideSocialLinkAsync(link.Id, new(action, revision, string.IsNullOrEmpty(Field("reasonCode")) ? null : Field("reasonCode"), Field("note"))), "Decision recorded.");
     }
 
-    private async Task AppealAsync(StaffSocialLinkView link) =>
-        await Done(await Admin.DecideSocialLinkAppealAsync(link.Id, new(Field("outcome"), link.Revision, Field("appealNote"))), "Appeal decision recorded.");
+    private async Task AppealAsync(StaffSocialLinkView link)
+    {
+        if (ShownRevision() is not { } revision) { (resultCode, message) = ("invalid-request", "Open the link again and decide from the page."); await LoadAsync(); return; }
+        await Done(await Admin.DecideSocialLinkAppealAsync(link.Id, new(Field("outcome"), revision, Field("appealNote"))), "Appeal decision recorded.");
+    }
 
     private async Task DisableAsync(StaffSocialLinkView link) =>
         await Done(await Admin.DisableSocialPlatformAsync(link.AccountId, link.Platform, new(string.IsNullOrEmpty(Field("disableReason")) ? null : Field("disableReason"), Field("disableNote"))), "Platform disabled for this member.");

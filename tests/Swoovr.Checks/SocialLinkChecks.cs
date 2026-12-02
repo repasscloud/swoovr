@@ -158,6 +158,18 @@ static class SocialLinkChecks
             "periodic re-review only with a configured cadence (OPEN)");
         Expect(SocialLinkPolicy.MayDecide(admin: false, escalated: false) && !SocialLinkPolicy.MayDecide(admin: false, escalated: true) && SocialLinkPolicy.MayDecide(admin: true, escalated: true), "escalated links need an admin");
         Expect(SocialLinkPolicy.Reasons.All(r => r.Member.Length > 0 && !r.Member.Contains("note", StringComparison.OrdinalIgnoreCase)), "every reason has member-safe wording");
+        // Codex P1 on PR 885: the Admin decision and appeal forms post the revision the reviewer saw, never a freshly loaded one,
+        // so a destination changed after the page opened is refused (409 social-link-stale) instead of approved unseen.
+        var page = File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Admin/Components/Pages/SocialLinks.razor"));
+        Expect(System.Text.RegularExpressions.Regex.Matches(page, @"<input type=""hidden"" name=""revision"" value=""@l.Revision""").Count == 2, "both decision forms carry the shown revision");
+        Expect(!page.Contains("link.Revision", StringComparison.Ordinal) && page.Contains("ShownRevision()", StringComparison.Ordinal), "decisions use the posted revision, not the reloaded one");
         Console.WriteLine($"PASS: social links ({checks}).");
+    }
+
+    static string Root()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Swoovr.sln"))) return dir.FullName;
+        throw new Exception("Social link checks need the repository (Swoovr.sln not found above the checks).");
     }
 }
