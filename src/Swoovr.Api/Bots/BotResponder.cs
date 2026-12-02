@@ -15,11 +15,20 @@ namespace Swoovr.Api.Bots;
 public static class BotTurns
 {
     /// <summary>Adds a turn when the other person in the chat is an official bot and the message is something to answer.</summary>
+    /// <param name="conversation">D527 (PR 868 review): <c>Bots:Handoff:Conversation:Enabled</c>. A text sent while a request is
+    /// open is bound to that request here, in the send's own transaction under the conversation lock (the lock staff take before
+    /// they resolve or cancel), so a follow-up whose turn runs after a resolve, cancel or release still lands in the request.</param>
     public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken,
-        BotCard? card = null, string? optionId = null)
+        BotCard? card = null, string? optionId = null, bool conversation = false)
     {
         if (BotTurnPolicy.InputFor(message.Kind) is not { } input) return false;
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
+        if (conversation && input == BotInputKind.Text && card is null
+            && await db.BotHandoffs.Where(h => h.ConversationId == message.ConversationId && h.MemberAccountId == member
+                    && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned))
+                .Select(h => (Guid?)h.Id).SingleOrDefaultAsync(cancellationToken) is { } open
+            && BotHandoffPolicy.Route(true, true, BotInputKind.Text, message.Body, false) == BotHandoffRoute.Team)
+            db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = open, MessageId = message.Id, FromTeam = false, Text = message.Body, SentAt = message.SentAt });
         db.BotTurns.Add(new BotTurn
         {
             Id = Guid.NewGuid(), ConversationId = message.ConversationId, BotAccountId = other, MemberAccountId = member, TriggerMessageId = message.Id,
@@ -127,12 +136,25 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
                     && c.SupersededAt == null && c.ChosenAt == null, cancellationToken) && BotCardPolicy.Typed(text, BotCopy.PendingCard().Options) is { } typedOption)
                 (waitingCard, waitingOption) = (true, typedOption.Id);
             var route = BotHandoffPolicy.Route(handoff is not null, conversationMode, turn.InputKind, text, waitingCard && waitingOption == BotCopy.CloseRequestOption);
+            // D527 (PR 868 review): a text bound to a request when it was sent (BotTurns.EnqueueAsync) belongs to that request,
+            // even if staff resolved, cancelled or released it before this turn ran; the bot says nothing for it.
+            // Turns run in the order they were sent, so a bound text whose request the member has already closed was sent after
+            // their Close request: it isn't for the team after all, and the bot answers it.
+            var boundRow = turn.InputKind == BotInputKind.Text ? await db.BotHandoffMessages.SingleOrDefaultAsync(m => m.MessageId == trigger.Id, cancellationToken) : null;
+            if (boundRow is not null && await db.BotHandoffs.AnyAsync(h => h.Id == boundRow.HandoffId && h.Status == BotHandoffStatus.Cancelled
+                    && h.CancelReason == BotHandoffPolicy.CancelMember, cancellationToken))
+            {
+                db.BotHandoffMessages.Remove(boundRow);
+                boundRow = null;
+            }
+            var bound = boundRow is not null;
+            if (bound) route = BotHandoffRoute.Team;
             var cancel = route == BotHandoffRoute.Close;
             if (route == BotHandoffRoute.Team)
             {
                 // D527: the member's message joins the request's thread for staff; the bot says nothing (no card per message). A
                 // message already deleted or removed has nothing readable to pass on.
-                if (text is not null)
+                if (text is not null && !bound)
                     db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = handoff!.Id, MessageId = trigger.Id, FromTeam = false, Text = text, SentAt = trigger.SentAt });
                 (turn.Status, turn.CompletedAt, turn.Outcome, turn.FailureCode) = (BotTurnStatus.Done, now, BotOutcomes.ToTeam, null);
                 turn.Attempts++;

@@ -2157,3 +2157,6 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - The suites ran with the conversation switch on only; `SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION=0` (D510 behaviour) was not run in a browser this time; the persistence checks cover it.
   - No dark-mode screenshot was taken; the window uses theme tokens only.
   - Privacy Notice wording is open (Q220, #865).
+- **PR 868 review (Codex P2):**
+  - **Change:** a text is bound to the open request when it is sent (`BotTurns.EnqueueAsync`, in the send transaction under the conversation lock), so a follow-up whose turn runs after staff resolve, cancel or release still lands in that request and the bot stays quiet. A bound text whose request the member closed before its turn ran (so it was sent after Close request) is unbound and answered by the bot.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: 1684 persistence cases PASS (new: bound at send; turn after a resolve stays in the request with no bot message, outcome `to-team`; queued before a release lands in the same request, still Waiting; a text after the member's Close request goes to the bot). The first run stopped at `git diff --check` (one blank line with spaces in the checks file); fixed, `git diff --check` clean. Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.

@@ -74,14 +74,14 @@ static class BotHandoffPersistenceChecks
             Email = bot ? null : "fictional.handoff." + Guid.NewGuid().ToString("N")[..8] + "@example.test", EmailAcceptedAt = bot ? null : now.AddDays(-3),
             RegisteredFirstName = bot ? null : "Fictional", RegisteredLastName = bot ? null : "Handoff", RegisteredNamesConfirmedAt = bot ? null : now.AddDays(-3),
         };
-        Account ana = A(AccountRealm.Members), ben = A(AccountRealm.Members), cara = A(AccountRealm.Members), guide = A(AccountRealm.Members, bot: true);
+        Account ana = A(AccountRealm.Members), ben = A(AccountRealm.Members), cara = A(AccountRealm.Members), dan = A(AccountRealm.Members), guide = A(AccountRealm.Members, bot: true);
         guide.Subject = BotProfiles.Subject(guide.Id);
         Account support = A(AccountRealm.Staff), support2 = A(AccountRealm.Staff), staffAdmin = A(AccountRealm.Staff);
         const string welcome = "Hey! I'm Swoovr's fictional dating companion.";
         await using (var db = new SwoovrDbContext(options))
         {
-            db.Accounts.AddRange(ana, ben, cara, guide, support, support2, staffAdmin);
-            foreach (var a in new[] { ana, ben, cara, guide })
+            db.Accounts.AddRange(ana, ben, cara, dan, guide, support, support2, staffAdmin);
+            foreach (var a in new[] { ana, ben, cara, dan, guide })
             {
                 var bot = a == guide;
                 db.MemberProfiles.Add(new MemberProfile { AccountId = a.Id, PublicId = Guid.NewGuid(), Bot = bot, BotWelcome = bot ? welcome : null, DisplayName = bot ? "Fictional Guide" : "Fictional Member",
@@ -122,16 +122,19 @@ static class BotHandoffPersistenceChecks
                 .AnswerAsync(conversation, default);
         }
         async Task<DateTimeOffset> Latest(SwoovrDbContext db, Guid conversation) => (await db.Messages.Where(m => m.ConversationId == conversation).MaxAsync(m => m.SentAt)).AddMilliseconds(1);
+        // Sending exactly as the text route records it: the message, its turn and (D527) its binding to an open request, in one save.
+        async Task<Message> Queue(Guid conversation, Account member, string text)
+        {
+            await using var db = new SwoovrDbContext(options);
+            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = member.Id, Kind = MessageKind.Text, Body = text, SentAt = await Latest(db, conversation) };
+            db.Messages.Add(message);
+            await BotTurns.EnqueueAsync(db, message, member.Id, guide.Id, message.SentAt, default, conversation: conversationOn);
+            await db.SaveChangesAsync();
+            return message;
+        }
         async Task<Message> Say(Guid conversation, Account member, string text)
         {
-            Message message;
-            await using (var db = new SwoovrDbContext(options))
-            {
-                message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = member.Id, Kind = MessageKind.Text, Body = text, SentAt = await Latest(db, conversation) };
-                db.Messages.Add(message);
-                await BotTurns.EnqueueAsync(db, message, member.Id, guide.Id, message.SentAt, default);
-                await db.SaveChangesAsync();
-            }
+            var message = await Queue(conversation, member, text);
             await Answer(conversation);
             return message;
         }
@@ -460,6 +463,7 @@ static class BotHandoffPersistenceChecks
         conversationOn = true;
         var caraChat = await Connect(cara);
         async Task<List<BotHandoffMessage>> Thread(Guid handoffId) { await using var db = new SwoovrDbContext(options); return await db.BotHandoffMessages.Where(m => m.HandoffId == handoffId).OrderBy(m => m.SentAt).ToListAsync(); }
+        async Task<bool> BotThreadHas(Guid message) { await using var db = new SwoovrDbContext(options); return await db.BotHandoffMessages.AnyAsync(m => m.MessageId == message); }
         async Task<bool> BotSaid(Guid conversation, string body) { await using var db = new SwoovrDbContext(options); return await db.Messages.AnyAsync(m => m.ConversationId == conversation && m.SenderAccountId == guide.Id && m.Body == body); }
         async Task<int> BotMessages(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.Messages.CountAsync(m => m.ConversationId == conversation && m.SenderAccountId == guide.Id); }
         var caraQuestion = await Say(caraChat, cara, "Can you recommend a florist in Glenelg?");
@@ -577,6 +581,47 @@ static class BotHandoffPersistenceChecks
             await db.BotHandoffs.Where(h => h.MemberAccountId == cara.Id).ExecuteDeleteAsync();
             check("D527 deleting the account's handoffs deletes their threads", !await db.BotHandoffMessages.AnyAsync(m => m.HandoffId == doomed || m.HandoffId == request.Id));
         }
+
+        // PR 868 review: a follow-up belongs to the request that was open when it was sent, whenever its turn runs.
+        var danChat = await Connect(dan);
+        async Task<BotHandoff> Ask(string text)
+        {
+            await Say(danChat, dan, text);
+            await Choose(danChat, dan, "ask-team");
+            await Choose(danChat, dan, "share");
+            return (await Handoffs(danChat)).Single(h => BotHandoffPolicy.Open(h.Status));
+        }
+        var raced = await Ask("Can you recommend a florist in Glenelg?");
+        var claimedRace = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{raced.Id}/claim", "support", new BotHandoffAction(raced.Revision));
+        var beforeResolve = await BotMessages(danChat);
+        var late = await Queue(danChat, dan, "Sent just before the team resolved it.");
+        check("PR 868 the follow-up is bound to the open request when it is sent", (await Thread(raced.Id)) is [{ FromTeam: false } bound] && bound.MessageId == late.Id);
+        var resolvedRace = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{raced.Id}/resolve", "support", new BotHandoffAction(Rev(claimedRace.Body)));
+        await Answer(danChat);
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 868 its turn runs after the resolve: still in the request, and the bot stays quiet", resolvedRace.Status == HttpStatusCode.OK
+                && (await Thread(raced.Id)).Count == 1 && await BotMessages(danChat) == beforeResolve
+                && await db.BotTurns.AnyAsync(t => t.TriggerMessageId == late.Id && t.Status == BotTurnStatus.Done && t.Outcome == BotOutcomes.ToTeam));
+
+        var releasedRace = await Ask("Can you recommend a florist in Glenelg again?");
+        var claimedAgain = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{releasedRace.Id}/claim", "support", new BotHandoffAction(releasedRace.Revision));
+        var beforeRelease = await BotMessages(danChat);
+        var queued = await Queue(danChat, dan, "Sent just before the team released it.");
+        var releasedNow = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{releasedRace.Id}/release", "support", new BotHandoffAction(Rev(claimedAgain.Body)));
+        await Answer(danChat);
+        check("PR 868 a follow-up queued before a release lands in the same request", releasedNow.Status == HttpStatusCode.OK
+            && (await Thread(releasedRace.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)queued.Id]) && await BotMessages(danChat) == beforeRelease
+            && (await Handoffs(danChat)).Single(h => h.Id == releasedRace.Id).Status == BotHandoffStatus.Pending);
+
+        // The member's own Close request is answered in order: a text sent after it (bound while the close waited its turn) is
+        // for the bot again, not the team.
+        await Queue(danChat, dan, "Close request");
+        var afterClose = await Queue(danChat, dan, "Another fictional question nobody wrote a topic for");
+        await Answer(danChat);
+        check("PR 868 a text sent after Close request goes to the bot, not the closed request",
+            (await Handoffs(danChat)).Single(h => h.Id == releasedRace.Id) is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
+            && (await Thread(releasedRace.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)queued.Id]) && (await Card(danChat)).NodeId == "fallback"
+            && !await BotThreadHas(afterClose.Id));
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
