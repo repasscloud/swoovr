@@ -139,6 +139,23 @@ Staff sign in with **Sign in with Microsoft**. Two things in Entra decide what h
 - **First sign-in for a staff member:** Microsoft, then verify their email by link, then set up an authenticator app (Keycloak shows a QR code). After that first set-up, **sign out and in once more** so the session counts as multi-factor.
 - **Helpdesk** (`helpdesk-uat.swoovr.app` → **Swoovr staff sign-in**): only works for staff who already have a role; Swoovr creates their helpdesk access from their roles within a minute. Without a role you get 403.
 
+### Giving someone a role through Entra, step by step (example: Trust & Safety)
+
+Use this when you need to test as Trust & Safety yourself, or when you give the role to someone else. Support, Admin and Legal work the same way: change the group name and the role value.
+
+1. **App registration** (**Swoovr UAT staff**) → **App roles**: check that `TrustSafety` exists and is enabled, with allowed member types Users/Groups. The **Value** must be exactly `TrustSafety` (case-sensitive). The other values are `Support`, `Admin` and `Legal`.
+2. **Security group "Swoovr UAT Trust & Safety"**: add the person as a **direct** member. Roles don't pass through nested groups.
+3. **Enterprise app → Users and groups**: check that "Swoovr UAT Trust & Safety" is assigned with the **TrustSafety** role.
+4. **Group "Swoovr UAT"** (Default Access): the person must be in it too. Assignment required is Yes, and this group is the one that decides who may sign in.
+5. **Sign out of `admin-uat.swoovr.app` and sign in again with Microsoft.** The role only arrives at the next Microsoft sign-in. Then enter the Keycloak one-time code. On a first sign-in there's also the one-off email verification link and the authenticator set-up (see above).
+6. Check in Admin → **Staff** → the person: the role shows as **Trust & Safety · Managed in Entra**. It can't be edited in Admin. To take it away, remove the person from the group; the role goes at their next sign-in.
+
+Things to know:
+
+- The role belongs to the **staff** account (Microsoft sign-in on `admin-uat`). A **member** account in the member app (`uat.swoovr.app`) is a separate account and never gets staff roles, even with the same email address.
+- If your staff account is **linked to your own member test account**, Swoovr treats that as a conflict of interest (D197). Moderation actions against that member are refused ("A conflict of interest keeps you away from this member's records."). Reports and cases about other test accounts work normally, so test with a second member account.
+- **Without Entra** (fallback only), on the server: `./bin/swoovr job api-command staff-role grant <subject> trust-safety` (also `support`, `admin`, `business`; `revoke` takes the role away). `<subject>` is the person's staff-realm Keycloak user ID, and they must have signed in once first. A role granted this way is a **Swoovr** grant: Entra never removes it, so take it away again in Admin or with `revoke`. Day to day, use Entra.
+
 ## 6. Email
 
 ### Who sends what
@@ -614,7 +631,7 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 | Wipe and rebuild UAT | Follow the [UAT refresh SOP](UAT-REFRESH-SOP.md) from top to bottom |
 | Resend the root admin's set-up email | Maintenance `admin-invite` **from the tag** (section 2) |
 | Give the root admin role | Maintenance `admin-finalize` **from the tag** after the account signed in once |
-| Give someone a staff role | Add them to Swoovr UAT + the role group in Entra (section 5) |
+| Give someone a staff role | Add them directly to Swoovr UAT + the role group in Entra, then they sign out and in (section 5, step by step) |
 | Check an email problem | `scripts/uat/mail-test.sh <server IPv4> <address>` (section 6) |
 | See what's running | Maintenance `status` / `history` |
 | Change a setting | Section 7, then deploy |
