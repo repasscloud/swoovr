@@ -26,7 +26,7 @@ using Swoovr.Infrastructure.Persistence;
 /// <summary>
 /// HTTP checks for API routes no other check reached (1 December 2026 audit): admin registration availability, the image
 /// processing status and its public health probe, staff account search, the account permissions view, the account action
-/// history and a member's "sign out of other devices". The routes run in an in-process host with the API's own route maps and
+/// history, a member's "sign out of other devices" and the staff Google Maps place preview (D523). The routes run in an in-process host with the API's own route maps and
 /// the same middleware order (authentication, authorisation, member mutation authority, MFA elevation, D322/D366), against a
 /// real PostgreSQL. Callers are fictional, already validated principals; only the token validation is replaced.
 /// </summary>
@@ -248,6 +248,39 @@ static class UncoveredRoutePersistenceChecks
             check("routes: ending other sessions is audited against the caller only",
                 await fresh.AuditEntries.CountAsync(e => e.Action == "sessions.ended" && e.ActorAccountId == memberA.Id) == 1
                 && !await fresh.AuditEntries.AnyAsync(e => e.Action == "sessions.ended" && e.ActorAccountId == memberB.Id));
+
+        // ---- /api/admin/swoovr-places/google-preview (D523, issue 821: Support and Admin only; no member route; saves nothing) ----
+        const string preview = "/api/admin/swoovr-places/google-preview";
+        var link = new { url = "https://maps.app.goo.gl/FictionalRouteToken" };
+        // The unelevated Admin call below records its own elevation-denied entry; a preview itself records nothing.
+        int AuditCount() { using var fresh = new SwoovrDbContext(options); return fresh.AuditEntries.Count(e => e.Action.StartsWith("swoovr-place")); }
+        var previewAuditsBefore = AuditCount();
+        check("routes: Google preview refuses anonymous callers", (await Send(HttpMethod.Post, preview, null, link)).Status == HttpStatusCode.Unauthorized);
+        check("routes: Google preview refuses members", (await Send(HttpMethod.Post, preview, "memberA", link)).Status == HttpStatusCode.Forbidden);
+        check("routes: Google preview refuses Business and Legal staff", (await Send(HttpMethod.Post, preview, "business", link)).Status == HttpStatusCode.Forbidden
+            && (await Send(HttpMethod.Post, preview, "legal", link)).Status == HttpStatusCode.Forbidden);
+        check("routes: Google preview needs Admin MFA elevation like other admin posts", (await Send(HttpMethod.Post, preview, "root-unelevated", link)).Status != HttpStatusCode.OK);
+        var mapsPreview = await Send(HttpMethod.Post, preview, "support", link);
+        check("routes: Support gets a typed, uncached preview", mapsPreview.Status == HttpStatusCode.OK && mapsPreview.NoStore && mapsPreview.Body.GetProperty("status").GetString() == "found"
+            && Same(Keys(mapsPreview.Body), "status", "message", "place", "missingFields", "warnings", "retrievedAt")
+            && mapsPreview.Body.GetProperty("place").GetProperty("attribution").GetString() == "Google Maps" && !mapsPreview.Raw.Contains("rating", StringComparison.OrdinalIgnoreCase));
+        check("routes: Admin gets the preview too", (await Send(HttpMethod.Post, preview, "admin", link)).Body.GetProperty("status").GetString() == "found");
+        check("routes: Google preview refuses an unsupported link before the provider", (await Send(HttpMethod.Post, preview, "support", new { url = "https://169.254.169.254/latest" })) is { Status: HttpStatusCode.OK } bad
+            && bad.Body.GetProperty("status").GetString() == "invalid-url" && bad.Body.GetProperty("place").ValueKind == JsonValueKind.Null);
+        check("routes: Google preview with no body is invalid-url", (await Send(HttpMethod.Post, preview, "support", new { })).Body.GetProperty("status").GetString() == "invalid-url");
+        check("routes: there is no member Google preview route", (await Send(HttpMethod.Post, "/api/swoovr-places/google-preview", "memberA", link)).Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+        check("routes: previews save nothing", AuditCount() == previewAuditsBefore && await new SwoovrDbContext(options).SwoovrPlaces.CountAsync(p => p.Name == RoutePlaces.Name) == 0);
+        check("routes: the configured provider is off by default", host.App.Services.GetRequiredService<Swoovr.Infrastructure.Places.GoogleMapsOptions>().Enabled == false);
+    }
+
+    /// <summary>D523: a fictional ready provider for the preview route (the configured one is off without a key).</summary>
+    sealed class RoutePlaces : IPlaceDetailsProvider
+    {
+        public const string Name = "Fictional Route Café";
+        public PlaceLookupStatus? Unavailable => null;
+        public Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken) => Task.FromResult(new PlaceLookup(PlaceLookupStatus.Found,
+            new ProviderPlace("ChIJFictionalRoute", Name, "cafe", ["cafe"], "1 Fictional Rd, Adelaide SA 5000, Australia", [], null, -34.9, 138.6, null, null, null, null,
+                "OPERATIONAL", null, null, 570)));
     }
 
     /// <summary>The API's route maps and middleware order, in-process on a loopback port; authentication reads a fixture key.</summary>
@@ -291,6 +324,7 @@ static class UncoveredRoutePersistenceChecks
             builder.Services.AddSingleton<IMediaScreening, ReadyScreening>();
             builder.Services.AddSingleton<IAttachmentMalwareScanner, ReadyScanner>();
             builder.Services.AddSingleton<IIdentityAdmin>(identity);
+            builder.Services.AddSingleton<IPlaceDetailsProvider, RoutePlaces>();
             builder.Services.AddSingleton<MessagesConnections>();
             builder.Services.AddSingleton(principals);
             builder.Services.AddAuthentication(Scheme).AddScheme<AuthenticationSchemeOptions, FixtureAuthentication>(Scheme, null);
@@ -306,6 +340,7 @@ static class UncoveredRoutePersistenceChecks
             AccountControlEndpoints.Map(app);
             SignInEndpoints.Map(app);
             AdminEndpoints.Map(app);
+            Swoovr.Api.Places.SwoovrPlaceEndpoints.Map(app);
             await app.StartAsync();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
             return new Host { App = app, Http = new HttpClient { BaseAddress = new Uri(address) } };

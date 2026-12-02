@@ -90,6 +90,16 @@ public static class SwoovrPlaceEndpoints
             await db.SaveChangesAsync(token);
             return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
         });
+        // D523 (issue 821): a transient Google Maps preview for Support and Admin. No member route exists; it saves nothing
+        // and the answer is never cached. Admins need MFA elevation like every other POST under /api/admin (D366).
+        admin.MapPost("/google-preview", async (GooglePlacePreviewRequest? request, ClaimsPrincipal user, AccountResolver accounts,
+            GooglePlacePreviewService previews, HttpContext context, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await previews.PreviewAsync(request?.Url, "staff:" + current!.Account!.Id, token));
+        });
         // Retire hides it from members (meet-ups keep their own copy of its name and address); restore lists it again, as
         // claimed when a business holds it.
         admin.MapPost("/{id:guid}/{action:regex(^(retire|restore)$)}", async (Guid id, string action, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,

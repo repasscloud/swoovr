@@ -945,6 +945,8 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 /* Issue 588 (D445): the banner form on Announcements. */
 .banner-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; margin-top: 12px; }
 .banner-form .banner-text { grid-column: 1 / -1; }
+/* Issue 815: the Places search form stands on its own (not inside a card), so it needs room before the card below. */
+.banner-form[data-places-search] { margin-bottom: 24px; }
 .banner-places { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; border: 0; }
 .banner-places legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .banner-edit-row td { padding-top: 0; }
