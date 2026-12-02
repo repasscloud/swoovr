@@ -57,9 +57,11 @@
     protected override async Task OnParametersSetAsync()
     {
         if (loaded == PlaceId) return;
-        (loaded, place, gone, failed) = (PlaceId, null, false, false);
-        var result = await Members.SwoovrPlaceAsync(PlaceId);
-        if (loaded != PlaceId) return;
+        // PR 872 review: the place asked for is captured before waiting, so an older answer never replaces a newer place's.
+        var requested = PlaceId;
+        (loaded, place, gone, failed) = (requested, null, false, false);
+        var result = await Members.SwoovrPlaceAsync(requested);
+        if (requested != PlaceId || requested != loaded) return;
         (place, gone, failed) = (result.Ok ? result.Value : null, result.Status == 404, !result.Ok && result.Status != 404);
     }
 }
