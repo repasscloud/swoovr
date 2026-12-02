@@ -953,7 +953,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.PhoneExtension).HasMaxLength(16);
             place.Property(p => p.OpeningHours).HasColumnType("jsonb").HasConversion(PlaceHoursJson.Converter, PlaceHoursJson.Comparer);
             place.Property(p => p.TimeZone).HasMaxLength(PlaceDetailsPolicy.TimeZoneMax);
-            place.Property(p => p.PriceLevel).HasConversion<string>().HasMaxLength(16);
+            // The enum convention at the end of OnModelCreating makes it varchar(32), as every enum column (PR 869 review).
+            place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
         });
