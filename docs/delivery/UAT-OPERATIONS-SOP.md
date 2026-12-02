@@ -148,7 +148,7 @@ Use this when you need to test as Trust & Safety yourself, or when you give the 
 3. **Enterprise app → Users and groups**: check that "Swoovr UAT Trust & Safety" is assigned with the **TrustSafety** role.
 4. **Group "Swoovr UAT"** (Default Access): the person must be in it too. Assignment required is Yes, and this group is the one that decides who may sign in.
 5. **Sign out of `admin-uat.swoovr.app` and sign in again with Microsoft.** The role only arrives at the next Microsoft sign-in. Then enter the Keycloak one-time code. On a first sign-in there's also the one-off email verification link and the authenticator set-up (see above).
-6. Check in Admin → **Staff** → the person: the role shows as **Trust & Safety · Managed in Entra**. It can't be edited in Admin. To take it away, remove the person from the group; the role goes at their next sign-in.
+6. **Check it from an Admin session**, not the account you just changed: **Staff accounts** is Admin-only (not in the menu, and refused by the API, for anyone without Admin). Sign in separately as an Entra Admin or the break-glass root admin (section 4), open **Staff accounts** → the person, and the role shows as **Trust & Safety · Managed in Entra**. It can't be edited in Admin. A Trust & Safety-only account not seeing **Staff accounts** is expected, not a failed setup. To take the role away, remove the person from the group; it goes at their next sign-in.
 
 Things to know:
 
