@@ -24,7 +24,7 @@ public sealed class ReportCategory
 /// What a report is about (D131). Stored by name, so types that arrive later (conversations, messages, photos,
 /// albums) need no redesign; <see cref="ReportPolicy.Supported"/> says which can be reported today.
 /// </summary>
-public enum ReportSubject { Profile, Request, Conversation, Message, Photo, Album, Bot }
+public enum ReportSubject { Profile, Request, Conversation, Message, Photo, Album, Bot, SocialLink }
 
 /// <summary>
 /// One member's report. The subject account is the person (or bot) reported; SubjectRef is the reported object's id
@@ -369,7 +369,7 @@ public static class ReportPolicy
     public static readonly TimeSpan BurstWindow = TimeSpan.FromMinutes(10);
 
     /// <summary>Subjects that exist in the product today. Issue 467: a photo on another member's profile; albums come later.</summary>
-    public static bool Supported(ReportSubject subject) => subject is ReportSubject.Profile or ReportSubject.Request or ReportSubject.Bot or ReportSubject.Conversation or ReportSubject.Message or ReportSubject.Photo;
+    public static bool Supported(ReportSubject subject) => subject is ReportSubject.Profile or ReportSubject.Request or ReportSubject.Bot or ReportSubject.Conversation or ReportSubject.Message or ReportSubject.Photo or ReportSubject.SocialLink;
 
     /// <summary>
     /// What the reporter sees (D131): Submitted, Under review, Reviewed or Closed. Since D190 a closed report also shows a

@@ -3216,3 +3216,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
 - **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
 - **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.
+
+### Q222 — Social links and websites: Privacy Notice sentence, re-review interval and reinstatement
+
+- Issue: [#883](https://github.com/repasscloud/swoovr/issues/883) (for #818, D539). Status: **OPEN**. Social links stay off in production until a notice revision that describes them is in force; local and UAT run them (D321). D539's defaults apply until answered.
+- **Why:** Privacy Notice 0.25 doesn't describe social links and websites on profiles (what is kept, that staff open each link, that other members can open it).
+- **222.1** **A (recommended):** approve "If you add social profiles or websites to your profile, we keep the link, the modes you show it in and who can see it there, and our staff's review decisions. Our staff open each link to check it before it shows. Anyone who can see a link can open it, and the other site may show more about you than Swoovr does. A link isn't proof that the account is yours." for the next revision (0.26, with Q217). **B:** other wording.
+- **222.2** Periodic re-review of approved links (`Profiles:SocialLinks:ReviewDays`, off by default). **A (recommended):** every 12 months. **B:** only on reports and appeals. **C:** another interval.
+- **222.3** Who reinstates a disabled platform. **A (recommended, today's DEFAULT):** Trust & Safety or an admin. **B:** Support too.

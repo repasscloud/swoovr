@@ -354,6 +354,9 @@ public static class ProblemCodes
     public const string InvalidAlbum = "invalid-album";
     public const string AlbumOnlyPhoto = "album-only-photo";
     public const string IdVerificationRequired = "id-verification-required";
+    /// <summary>Issue 818 (D539): social links and websites.</summary>
+    public const string InvalidSocialLink = "invalid-social-link", SocialModeNotAllowed = "social-mode-not-allowed", SocialPlatformDisabled = "social-platform-disabled",
+        SocialLinkStale = "social-link-stale", SocialLinkUnavailable = "social-links-unavailable";
     public const string AlbumApprovalNotAllowed = "album-approval-not-allowed";
     public const string InvalidDecision = "invalid-decision";
     /// <summary>#103: safety resources.</summary>

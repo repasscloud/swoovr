@@ -31,10 +31,11 @@ public sealed record ReportCategoryView(string Id, string Label, bool Attachment
 /// </summary>
 /// Serious incidents (D190) add Police ("contacted", "will-contact" or "not-now"), an optional PoliceReference (up to 100
 /// characters, kept encrypted) and MessageIds: up to 20 messages from the reported conversation chosen as evidence.
+/// Issue 818 (D539): a "socialLink" report names the link's id and the Mode it was seen in.
 /// D499 (#86): AttachmentIds names up to 3 images the reporter uploaded first (`POST /api/me/report-attachments`) in the last
 /// 24 hours; they are seen only by Swoovr's safety team, never by the reported member.
 public sealed record NewReport(string SubjectType, string SubjectId, string Category, string? Text, bool Block, string? Police = null,
-    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null, List<Guid>? AttachmentIds = null);
+    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null, List<Guid>? AttachmentIds = null, string? Mode = null);
 
 /// <summary>
 /// D499 (#86): a reporter's own image for a report, as they see it: only its id and state ("checking", "ready" or

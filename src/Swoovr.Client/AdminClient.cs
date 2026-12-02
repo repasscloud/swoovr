@@ -25,6 +25,20 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<DobGrantView>> GrantDobCorrectionAsync(Guid id,string reason,CancellationToken token=default)=>SendAsync<DobGrantView>(HttpMethod.Post,$"api/admin/accounts/{id}/dob-correction",new DobGrantRequest(reason),token);
     public Task<ApiResult<DobGrantView>> RevokeDobCorrectionAsync(Guid id,Guid grant,CancellationToken token=default)=>SendAsync<DobGrantView>(HttpMethod.Post,$"api/admin/accounts/{id}/dob-correction/{grant}/revoke",new{},token);
     public Task<ApiResult<List<DobHistoryView>>> DobHistoryAsync(Guid id,string purpose,CancellationToken token=default)=>SendAsync<List<DobHistoryView>>(HttpMethod.Post,$"api/admin/accounts/{id}/dob-history",new IdentityAccessRequest(purpose),token);
+    /// <summary>Issue 818 (D539): the social link review queue, one link, decisions, appeals and platform restrictions.</summary>
+    public Task<ApiResult<List<StaffSocialLinkView>>> SocialLinksAsync(string? view, string? platform = null, string? mode = null, string? q = null, CancellationToken token = default) =>
+        SendAsync<List<StaffSocialLinkView>>(HttpMethod.Get, "api/admin/social-links?" + string.Join("&", new[] { ("view", view), ("platform", platform), ("mode", mode), ("q", q) }
+            .Where(p => !string.IsNullOrEmpty(p.Item2)).Select(p => p.Item1 + "=" + Uri.EscapeDataString(p.Item2!))), null, token);
+    public Task<ApiResult<StaffSocialLinkDetail>> SocialLinkAsync(Guid id, CancellationToken token = default) =>
+        SendAsync<StaffSocialLinkDetail>(HttpMethod.Get, $"api/admin/social-links/{id}", null, token);
+    public Task<ApiResult<StaffSocialLinkDetail>> DecideSocialLinkAsync(Guid id, SocialLinkDecisionRequest request, CancellationToken token = default) =>
+        SendAsync<StaffSocialLinkDetail>(HttpMethod.Post, $"api/admin/social-links/{id}/decide", request, token);
+    public Task<ApiResult<StaffSocialLinkDetail>> DecideSocialLinkAppealAsync(Guid id, SocialLinkAppealDecision request, CancellationToken token = default) =>
+        SendAsync<StaffSocialLinkDetail>(HttpMethod.Post, $"api/admin/social-links/{id}/appeal", request, token);
+    public Task<ApiResult<SocialPlatformState>> DisableSocialPlatformAsync(Guid account, string platform, SocialPlatformRestrictionRequest request, CancellationToken token = default) =>
+        SendAsync<SocialPlatformState>(HttpMethod.Post, $"api/admin/accounts/{account}/social-platforms/{Uri.EscapeDataString(platform)}/disable", request, token);
+    public Task<ApiResult<SocialPlatformState>> ReinstateSocialPlatformAsync(Guid account, string platform, string reason, CancellationToken token = default) =>
+        SendAsync<SocialPlatformState>(HttpMethod.Post, $"api/admin/accounts/{account}/social-platforms/{Uri.EscapeDataString(platform)}/reinstate", new SocialPlatformReinstateRequest(reason), token);
     private readonly HttpClient http = ApiContractClient.Configure(transport);
 
     public async Task<ApiResult<BannedIdentifierPage>> RegistryAsync(Guid? caseId = null,bool due = true,Guid? after = null,CancellationToken cancellationToken = default)

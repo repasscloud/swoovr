@@ -250,6 +250,8 @@ services:
       Bots__Handoff__Enabled: "true"
       # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.26, HostingPolicy).
       Reports__Attachments__Enabled: "true"
+      # D539 (#818, Q222): social links and websites are on locally and in UAT (D321). Production needs the notice revision that describes them (HostingPolicy).
+      Profiles__SocialLinks__Enabled: "true"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

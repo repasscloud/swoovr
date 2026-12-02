@@ -25,6 +25,8 @@ public static class NotificationLinks
         NotificationKind.PhotoDecision => "/me/photos",
         // D454 (#530): the verification page shows the outcome (and the reason for a refusal).
         NotificationKind.PhotoVerified => "/me/verification",
+        // Issue 818 (D539): the member's own links, with each one's status and member-safe reason.
+        NotificationKind.SocialLinkDecision => "/me/profile#social-links",
         NotificationKind.Support => SupportNotice.Ticket(n.SubjectId) is { } ticket ? $"/me/support/{ticket}" : "/me/support",
         NotificationKind.Request => "/connections",
         NotificationKind.Connection when n.ActorAccountId is { } actor
@@ -289,6 +291,7 @@ public static class NotificationEndpoints
                 NotificationKind.Announcement => "From Swoovr: " + broadcasts[n.SubjectId!.Value],
                 NotificationKind.PhotoDecision => "There is an update to one of your photos. Open Your photos to review it.",
                 NotificationKind.PhotoVerified => "There is an update to your Photo Verified request. Open Verification to see it.",
+                NotificationKind.SocialLinkDecision => "There is an update to one of your social links. Open your profile to see it.",
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
                 NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),

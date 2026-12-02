@@ -224,6 +224,25 @@ public static class ModerationEndpoints
                 }
             }
         }
+        else if (subjectType == ReportSubject.SocialLink && Guid.TryParse(request.SubjectId, out var linkId))
+        {
+            // Issue 818 (D539): a social link or website on another member's profile. Only one this reporter can see now, in a
+            // mode they can see the profile in (the profile view's own path decides), and kept by platform, URL and revision.
+            var link = await db.SocialLinks.AsNoTracking().Include(l => l.Modes).SingleOrDefaultAsync(l => l.Id == linkId, cancellationToken);
+            var owner = link is null ? null : await db.MemberProfiles.SingleOrDefaultAsync(p => p.AccountId == link.AccountId, cancellationToken);
+            var reporter = await db.MemberProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AccountId == me, cancellationToken);
+            if (link is not null && owner is not null && reporter is not null && !owner.Bot && await MayReportAsync(db, configuration, me, owner, cancellationToken))
+            {
+                var modes = request.Mode is { } asked ? [asked] : link.Modes.Select(m => m.ModeId).ToList();
+                var seen = await Profiles.SocialLinkEndpoints.ShownAsync(db, Profiles.SocialLinkEndpoints.Enabled(configuration), reporter, owner, modes, cancellationToken);
+                var mode = modes.FirstOrDefault(m => seen.GetValueOrDefault(m)?.Any(v => v.Platform == link.Platform) == true);
+                if (mode is not null)
+                {
+                    subject = owner;
+                    snapshot = new { owner.DisplayName, SocialLink = link.Id, link.Platform, link.Url, link.Revision, Mode = mode };
+                }
+            }
+        }
         else if (subjectType is ReportSubject.Message or ReportSubject.Conversation && Guid.TryParse(request.SubjectId, out var itemId))
         {
             // D143 rules 10, 18–21: the member's own conversation (even after a block, a disconnect or the other's

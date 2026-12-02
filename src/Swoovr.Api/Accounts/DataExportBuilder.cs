@@ -147,6 +147,15 @@ public static class DataExportBuilder
             // D473: consent to identity and background details (part 2: and to intimate details), and its withdrawal (no values).
             restrictedDetailConsents = await db.RestrictedDetailConsents.Where(c => c.AccountId == id).OrderBy(c => c.GrantedAt)
                 .Select(c => new { c.Category, c.GrantedAt, c.NoticeVersion, c.WithdrawnAt, c.WithdrawnReason }).ToListAsync(cancellationToken),
+            // Issue 818 (D539): social links and websites with their modes, visibility and review status; the decisions on them
+            // with the member-safe reason (never staff notes or who decided); platforms staff disabled (reason only).
+            socialLinks = (await db.SocialLinks.AsNoTracking().Include(l => l.Modes).Where(l => l.AccountId == id).OrderBy(l => l.Platform).ToListAsync(cancellationToken))
+                .Select(l => new { l.Platform, l.Url, l.Handle, l.Revision, status = SocialLinkPolicy.Wire(l.Status), reason = SocialLinkPolicy.MemberReason(l.ReasonCode),
+                    shownIn = l.Modes.Select(m => new { mode = m.ModeId, visibility = SocialLinkPolicy.Wire(m.Visibility) }).ToList(), l.SubmittedAt, l.ReviewedAt, l.AppealedAt, l.AppealText }).ToList(),
+            socialLinkDecisions = (await db.SocialLinkDecisions.AsNoTracking().Where(d => d.AccountId == id).OrderBy(d => d.At).ToListAsync(cancellationToken))
+                .Select(d => new { d.Platform, d.Revision, d.Action, reason = SocialLinkPolicy.MemberReason(d.ReasonCode), d.At }).ToList(),
+            socialPlatformRestrictions = (await db.SocialPlatformRestrictions.AsNoTracking().Where(r => r.AccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
+                .Select(r => new { r.Platform, reason = SocialLinkPolicy.MemberReason(r.ReasonCode), r.CreatedAt, r.LiftedAt }).ToList(),
             modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.

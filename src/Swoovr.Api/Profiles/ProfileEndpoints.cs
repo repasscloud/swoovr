@@ -327,6 +327,9 @@ public static class ProfileEndpoints
                     TravelPolicy.LocalToday(visit.City.TimeZone, clock.GetUtcNow()) >= visit.Trip.Arrival);
                 break;
             }
+            // Issue 818 (D539): approved links only, per shown mode, each by its own visibility (connections in that mode, ID
+            // Verified viewers, everyone), websites only while their owner is ID Verified now. Never another mode's.
+            var socialLinks = await SocialLinkEndpoints.ShownAsync(db, SocialLinkEndpoints.Enabled(configuration), current.Profile!, person.Profile, shownIds, cancellationToken);
             // Issue 452 (D459): interests both chose and both published in that mode; labels only, no score.
             var interests = await db.ProfileAttributeValues.AsNoTracking().Where(v => (v.AccountId == viewer || v.AccountId == person.Profile.AccountId) && v.AttributeId == "interests")
                 .ToListAsync(cancellationToken);
@@ -343,7 +346,7 @@ public static class ProfileEndpoints
                           MainPhoto = photos.Main.GetValueOrDefault((person.Profile.AccountId, m.Id)),
                           Photos = photos.Modes.GetValueOrDefault((person.Profile.AccountId, m.Id)) ?? [],
                           Orientation = OrientationIn(m.Id, identity, orientations), Details = details.GetValueOrDefault(m.Id) is { Count: > 0 } d ? d : null,
-                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id) };
+                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id), SocialLinks = socialLinks.GetValueOrDefault(m.Id) };
                 }).ToList(),
                 Badges(person.Profile, await BadgeOrderAsync(db, cancellationToken), clock.GetUtcNow()), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
                 photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])),

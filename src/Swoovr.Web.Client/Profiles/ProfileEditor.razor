@@ -135,6 +135,9 @@
     @* Issue 448 (D457): optional details, published per mode; only the modes the member uses can be chosen. *@
     <ProfileDetailsEditor Modes="@(modes.Where(m => profile.Modes.Any(x => x.Id == m.Id && x.Enabled)).Select(m => (m.Id, m.Label)).ToList())"
                           AllModes="@(modes.Select(m => (m.Id, m.Label)).ToList())" Units="@profile.Units" />
+    @* Issue 818 (D539): social links and websites, each reviewed by a person before it shows. *@
+    <SocialLinksEditor Modes="@(modes.Where(m => profile.Modes.Any(x => x.Id == m.Id && x.Enabled)).Select(m => (m.Id, m.Label)).ToList())"
+                       AllModes="@(modes.Select(m => (m.Id, m.Label)).ToList())" />
     @* D500 (issue 573): the order of the profile's sections and an optional header accent. *@
     <ProfileLayoutEditor Profile="profile" />
 }

@@ -177,6 +177,7 @@ Swoovr.Api.Bots.BotHandoffEndpoints.Map(app);
 Swoovr.Api.Bots.BotInsightEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfileAttributeEndpoints.Map(app);
 Swoovr.Api.Profiles.RestrictedDetailEndpoints.Map(app);
+Swoovr.Api.Profiles.SocialLinkEndpoints.Map(app);
 Swoovr.Api.Profiles.IntimateDetailEndpoints.Map(app);
 Swoovr.Api.Verification.VerificationEndpoints.Map(app);
 Swoovr.Api.Moderation.ModerationEndpoints.Map(app);

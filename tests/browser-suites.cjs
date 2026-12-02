@@ -62,6 +62,8 @@ const suites = Object.freeze([
   // Q207 (D522, #743): decisions on cases about staff need an admin and the Trust and Safety Leader to sign off.
   Object.freeze({ name: 'admin-staff-signoff', path: 'tests/admin/staff-signoff.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
+  // Issue 818 (D539): social links and websites, each approved by a person.
+  Object.freeze({ name: 'social-links', path: 'tests/profiles/social-links.browser.cjs', owned: true }),
   Object.freeze({ name: 'site-banner', path: 'tests/notifications/site-banner.browser.cjs', owned: true }),
   Object.freeze({ name: 'swoovr-places', path: 'tests/places/swoovr-places.browser.cjs', owned: true }),
   Object.freeze({ name: 'broadcast', path: 'tests/notifications/broadcast.browser.cjs', owned: true }),
