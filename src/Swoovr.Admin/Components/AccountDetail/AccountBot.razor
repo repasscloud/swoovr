@@ -57,6 +57,11 @@
             <p class="ui-help">@(state.Bot
                 ? "The Official Swoovr Bot badge leaves the profile and every mode and market authorisation is removed."
                 : "The profile shows only the Official Swoovr Bot badge. A Staff badge is turned off. It is listed nowhere until you choose its modes and markets.")</p>
+            @if (!state.Bot)
+            {
+                @* D513 (Q215 A, #776): the scripted responder answers for every bot, including a marked member account. *@
+                <p class="ui-help" data-bot-mark-warning>Scripted replies, the welcome and the menu will answer in this account's chats. If a person still uses this account, don't mark it: their own replies would mix with the bot's.</p>
+            }
         </ConfirmDialog>
     }
 </div>

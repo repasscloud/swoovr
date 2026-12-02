@@ -307,10 +307,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(`${admin}/accounts/${memberId}/verification`); await page.locator('[data-bot-section]').waitFor();
     assert.equal(await page.locator('[data-bot-section]').getAttribute('data-bot-section'), 'off'); pass();
     await page.click('[data-bot-switch]'); await page.locator('dialog#bot-classify').waitFor();
+    // D513 (Q215 A): marking warns that the scripted responder will answer for the account.
+    assert.match(await page.locator('dialog#bot-classify [data-bot-mark-warning]').innerText(), /Scripted replies[\s\S]*still uses this account/); pass();
     await Promise.all([page.waitForLoadState('load'), page.locator('dialog#bot-classify button[type=submit]').click()]); await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[data-result]').innerText(), 'Marked as an official bot.'); pass();
     assert.equal(await page.locator('[data-bot-sign-in]').getAttribute('data-bot-sign-in'), 'yes'); pass();
     await page.click('[data-bot-switch]'); await page.locator('dialog#bot-classify').waitFor();
+    assert.equal(await page.locator('dialog#bot-classify [data-bot-mark-warning]').count(), 0, 'no warning when unmarking'); pass();
     await Promise.all([page.waitForLoadState('load'), page.locator('dialog#bot-classify button[type=submit]').click()]); await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[data-result]').innerText(), 'No longer an official bot.'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action IN ('bot.classified','bot.declassified') AND target_id='${memberId}'`), '2'); pass();
