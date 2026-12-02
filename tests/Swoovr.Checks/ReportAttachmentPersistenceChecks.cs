@@ -166,13 +166,16 @@ static class ReportAttachmentPersistenceChecks
         var report = new Report { Id = Guid.NewGuid(), ReporterAccountId = reporter, SubjectAccountId = subject, SubjectType = ReportSubject.Profile, SubjectRef = Guid.NewGuid().ToString(),
             CategoryId = "spam", Priority = ReportPriority.Normal, CaseId = item.Id, CreatedAt = now };
         db.ModerationCases.Add(item); db.Reports.Add(report);
-        ReportAttachmentEndpoints.Link(db, report, item.Id, ordered!, now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        ReportAttachmentEndpoints.Link(db, scope.ServiceProvider.GetRequiredService<EvidenceKeys>(), report, item.Id, ordered!, now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await db.SaveChangesAsync();
         check("D499 each image is linked to the report in order", (await db.ReportAttachments.Where(a => a.ReportId == report.Id).OrderBy(a => a.Position).Select(a => a.MediaId).ToListAsync())
             .SequenceEqual([flagged.Id, pending.Id, passed.Id]));
-        var kept = await db.CaseEvidence.SingleAsync(e => e.ReportId == report.Id && e.Kind == "report-attachments");
+        var keptRow = await db.CaseEvidence.AsNoTracking().SingleAsync(e => e.ReportId == report.Id && e.Kind == "report-attachments");
+        check("D521 the case keeps only a reference to the images' sealed record", keptRow.Snapshot is null && keptRow.EvidenceItemId is not null && keptRow.Sha256 is { Length: 32 }
+            && await db.EvidenceItems.AnyAsync(i => i.Id == keptRow.EvidenceItemId && i.HoldId == null && i.CaseId == item.Id && i.ReportId == report.Id && i.AccountId == null));
+        var kept = (await ReportEvidence.OpenAsync(db, scope.ServiceProvider.GetRequiredService<EvidenceKeys>(), db.CaseEvidence.Where(e => e.Id == keptRow.Id), token)).Single();
         check("D499 the case evidence keeps the images (ids and hashes, never the bytes)", kept.MediaIds!.Order().SequenceEqual(new[] { flagged.Id, pending.Id, passed.Id }.Order())
-            && kept.Snapshot.Contains($"\"photo\":\"{passed.Id}\"") && kept.Snapshot.Contains(Convert.ToHexStringLower(passed.Sha256)) && !kept.Snapshot.Contains("reports/"));
+            && kept.Snapshot!.Contains($"\"photo\":\"{passed.Id}\"") && kept.Snapshot.Contains(Convert.ToHexStringLower(passed.Sha256)) && !kept.Snapshot.Contains("reports/"));
         check("D499 an image already in a report can't be used again", !await Accepted(passed.Id));
 
         // PR 757 review: removal is serialised with report submission by the reporter's lifecycle lease, and a linked image stays.
@@ -234,7 +237,7 @@ static class ReportAttachmentPersistenceChecks
             CategoryId = "threats", Priority = ReportPriority.Urgent, CaseId = serious.Id, CreatedAt = now };
         var evidenceImage = await Upload(victim, ScreeningVerdict.Passed);
         db.ModerationCases.Add(serious); db.Reports.Add(seriousReport);
-        ReportAttachmentEndpoints.Link(db, seriousReport, serious.Id, [evidenceImage], now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        ReportAttachmentEndpoints.Link(db, scope.ServiceProvider.GetRequiredService<EvidenceKeys>(), seriousReport, serious.Id, [evidenceImage], now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await db.SaveChangesAsync();
         var seriousEvidence = await db.CaseEvidence.SingleAsync(e => e.ReportId == seriousReport.Id && e.Kind == "report-attachments");
         var hold = await LegalHoldEndpoints.PlaceAsync(db, evidence, AccountRole.Unknown, null, "Fictional serious incident hold", [victim, offender], [], null, null, null,
@@ -268,7 +271,7 @@ static class ReportAttachmentPersistenceChecks
         var leaverImage = await Upload(leaver, ScreeningVerdict.Passed);
         var leaverPending = await Upload(leaver, null);
         db.ModerationCases.Add(leaverCase); db.Reports.Add(leaverReport);
-        ReportAttachmentEndpoints.Link(db, leaverReport, leaverCase.Id, [leaverImage, leaverPending], now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        ReportAttachmentEndpoints.Link(db, scope.ServiceProvider.GetRequiredService<EvidenceKeys>(), leaverReport, leaverCase.Id, [leaverImage, leaverPending], now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await db.SaveChangesAsync();
         await MediaPipeline.RemoveAllAsync(db, leaver, now, token);
         await db.Accounts.Where(a => a.Id == leaver).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.Deleted));

@@ -314,6 +314,13 @@ public static class Cli
                 Console.WriteLine($"Registry backfill: {run.Sanctions} terminations inspected; {run.Restrictions} restrictions added; {run.Unresolved} lack usable current contact provenance.");
                 return run.Unresolved > 0 ? 1 : 0;
             }
+            // Q206 (D521, #742): seal the plain case evidence reports wrote before reports were sealed (counts only; --dry-run changes nothing).
+            case ["evidence", "seal-reports", .. var sealOptions] when sealOptions is [] or ["--dry-run"]:
+            {
+                var run = await Swoovr.Api.Evidence.ReportEvidence.BackfillAsync(db, scope.ServiceProvider.GetRequiredService<Swoovr.Api.Evidence.EvidenceKeys>(), now, sealOptions is ["--dry-run"], CancellationToken.None);
+                Console.WriteLine($"Report evidence: {run.Sealed} plain snapshots {(run.DryRun ? "would be sealed" : "sealed")}; {run.NeedsReview} left for review (media references unreadable).");
+                return run.NeedsReview > 0 ? 1 : 0;
+            }
             case ["staff", "conflicts", "reconcile"]:
             {
                 var history = scope.ServiceProvider.GetRequiredService<StaffConflictHistory>();

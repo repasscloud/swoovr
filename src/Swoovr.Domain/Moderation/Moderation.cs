@@ -97,7 +97,12 @@ public sealed class CaseEvidence
     public Guid CaseId { get; set; }
     public Guid ReportId { get; set; }
     public string Kind { get; set; } = "";
-    public string Snapshot { get; set; } = "";
+    /// <summary>Plain snapshot: legacy rows from before Q206 (D521), and content-removal markers (ids only). A report's own
+    /// snapshots are sealed into evidence_items instead and this is null.</summary>
+    public string? Snapshot { get; set; }
+    /// <summary>Q206 (D521): the sealed copy in evidence_items (no hold; its case and report set), and its SHA-256.</summary>
+    public Guid? EvidenceItemId { get; set; }
+    public byte[]? Sha256 { get; set; }
     /// <summary>Objects referenced by this independent review snapshot. Null denotes legacy provenance; disposal checks its snapshot conservatively.</summary>
     public Guid[]? MediaIds { get; set; }
     public DateTimeOffset CapturedAt { get; set; }

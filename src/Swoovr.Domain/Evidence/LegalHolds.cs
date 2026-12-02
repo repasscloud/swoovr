@@ -71,7 +71,11 @@ public sealed class LegalHoldScope
 public sealed class EvidenceItem
 {
     public Guid Id { get; set; }
-    public Guid HoldId { get; set; }
+    /// <summary>The hold that captured it; null for a report's own sealed evidence (Q206, D521), which sets CaseId and ReportId
+    /// instead and lives exactly as long as the case content does.</summary>
+    public Guid? HoldId { get; set; }
+    public Guid? CaseId { get; set; }
+    public Guid? ReportId { get; set; }
     public int Capture { get; set; }
     /// <summary>account, profile, mode, identity, phone, contact-history, request, conversation, message, report, case, case-evidence, sanction, verification, audit.</summary>
     public string Kind { get; set; } = "";

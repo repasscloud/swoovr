@@ -5,7 +5,7 @@
 // and phone widths. Owned stack; every person is fictional.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, memberToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
+const { web, createMember, memberToken, rootAdminToken, caseEvidence, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
 const fieldGaps = require('../accessibility/field-gaps.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
@@ -74,7 +74,8 @@ const ADELAIDE = 2078025;
     // Report: the message (with its place) is case evidence.
     const reported = await call(tokens.ada, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: sent.id, category: 'harassment', text: null, block: false } });
     assert.equal(reported.status, 201);
-    const evidence = JSON.parse(await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'message'`));
+    // Q206 (D521): sealed, so it's read the way staff read it.
+    const evidence = JSON.parse((await caseEvidence(await rootAdminToken(browser), reported.body.id, 'message'))[0]);
     assert.equal(evidence.messages.find(m => m.id === sent.id)?.kind, 'location', 'evidence: ' + JSON.stringify(evidence).slice(0, 300)); pass();
 
     // Delete for both: the place disappears for both at once; the text is kept 30 days for investigations (D167).

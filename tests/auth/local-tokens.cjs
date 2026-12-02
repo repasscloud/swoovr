@@ -322,6 +322,18 @@ async function call(token, path, { method = 'GET', body, headers = {} } = {}) {
   return { status: response.status, body: text ? JSON.parse(text) : null };
 }
 
+/**
+ * Q206 (D521): a report's evidence is sealed, so the database holds no snapshot to read. This reads it the way staff do:
+ * the case page (GET /api/admin/cases/{id}) with an admin or support token, which opens the sealed items and audits the read.
+ * Returns the snapshot strings for that report (optionally one kind), oldest first.
+ */
+async function caseEvidence(staffToken, reportId, kind) {
+  const caseId = await sql(`SELECT case_id FROM reports WHERE id = '${reportId}'`);
+  const detail = await call(staffToken, `/api/admin/cases/${caseId}`);
+  if (detail.status !== 200) throw new Error('Case evidence read failed: ' + detail.status);
+  return detail.body.evidence.filter(e => e.reportId === reportId && (kind === undefined || e.kind === kind)).map(e => e.snapshot);
+}
+
 /** The local members realm's admin API (management only, never sign-in evidence). */
 async function membersRealm() {
   return realmApiFor('swoovr-members-dev');
@@ -333,5 +345,5 @@ async function mailTo(address) {
   return Promise.all((list.messages ?? []).map(async m => (await (await fetch(`http://127.0.0.1:8025/api/v1/message/${m.ID}`)).json()).Text));
 }
 
-module.exports = { markFictionalOnboarded, keycloak, api, web, admin, memberClientId,staffClientId,ownedRunId:owned?.runId,expectOwnedRegistration,claimOwnedRegistration,sleep, claims, localEnv, createMember, createStaff, memberToken, appToken, staffToken, fillStaffOtp, rootAdminToken, elevatedRootToken, fillRootAdmin,
+module.exports = { caseEvidence, markFictionalOnboarded, keycloak, api, web, admin, memberClientId,staffClientId,ownedRunId:owned?.runId,expectOwnedRegistration,claimOwnedRegistration,sleep, claims, localEnv, createMember, createStaff, memberToken, appToken, staffToken, fillStaffOtp, rootAdminToken, elevatedRootToken, fillRootAdmin,
   cli, sql, call, membersRealm, mailTo, matchReady, elevate };

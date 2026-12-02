@@ -135,18 +135,15 @@ public static class ReportAttachmentEndpoints
         "One of the images can't be added. Remove it and try again, or send the report without it.");
 
     /// <summary>The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it).</summary>
-    public static void Link(SwoovrDbContext db, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
+    public static void Link(SwoovrDbContext db, Evidence.EvidenceKeys keys, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
     {
         if (items.Count == 0) return;
         for (var n = 0; n < items.Count; n++) db.ReportAttachments.Add(new ReportAttachment { MediaId = items[n].Id, ReportId = report.Id, Position = n, LinkedAt = now });
-        db.CaseEvidence.Add(new CaseEvidence
+        // Q206 (D521): the images' record is sealed with the rest of the report's evidence.
+        Evidence.ReportEvidence.SealReport(db, keys, caseId, report.Id, "report-attachments", System.Text.Json.JsonSerializer.Serialize(new
         {
-            Id = Guid.NewGuid(), CaseId = caseId, ReportId = report.Id, Kind = "report-attachments", CapturedAt = now, MediaIds = items.Select(i => i.Id).ToArray(),
-            Snapshot = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                Attachments = items.Select((i, n) => new { Position = n + 1, Photo = i.Id, PhotoSha256 = Convert.ToHexStringLower(i.Sha256), i.Width, i.Height, i.CreatedAt }).ToList(),
-            }, json),
-        });
+            Attachments = items.Select((i, n) => new { Position = n + 1, Photo = i.Id, PhotoSha256 = Convert.ToHexStringLower(i.Sha256), i.Width, i.Height, i.CreatedAt }).ToList(),
+        }, json), items.Select(i => i.Id).ToArray(), now);
     }
 
     /// <summary>Each report's attachments with their state now, for the staff case page.</summary>

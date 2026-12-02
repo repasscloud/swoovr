@@ -3137,7 +3137,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q206 — Seal the reported messages of every report
 
-- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: **ANSWERED** (owner, 30 November 2026): 206.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: **ANSWERED** (owner, 30 November 2026): 206.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Built as **D521**.
 - **Why:** serious reports and legal holds seal reported messages into the encrypted evidence store. An ordinary report keeps a plain snapshot in `case_evidence` (restricted by staff role, but not sealed and with no custody chain).
 - **206.1** **A (recommended):** every report seals its reported messages (and attachments, D499) into `evidence_items`, and the case keeps references only. **B:** keep the split.
 
