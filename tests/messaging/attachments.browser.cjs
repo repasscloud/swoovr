@@ -11,7 +11,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:
 if(!process.env.SWOOVR_TEST_APP_DATABASE||!process.env.ConnectionStrings__Swoovr)throw Error('Chat photos require the owned runner.');
 const { execFile, spawn } = require('node:child_process');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { api, web, admin, sleep, localEnv, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, sql, call, claims, matchReady, mailTo, elevate } = require('../auth/local-tokens.cjs');
+const { api, web, admin, sleep, localEnv, createMember, createStaff, memberToken, staffToken, rootAdminToken, caseEvidence, cli, sql, call, claims, matchReady, mailTo, elevate } = require('../auth/local-tokens.cjs');
 const { synthetic, withExif, upload } = require('../media/synthetic-images.cjs');
 
 const ADELAIDE = 2078025;let EXTRA,extraProcess,extraFolder;
@@ -177,7 +177,8 @@ const waitFor = async (predicate, ms = 60000) => { for (let i = 0; i < ms / 500;
     r = await call(tk.ben, '/api/reports', { method: 'POST', body: { subjectType: 'conversation', subjectId: ab, category: cats[cats.length - 1].id, block: false, messageIds: [first, second] } });
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const caseId = await sql(`SELECT case_id FROM reports WHERE id = '${r.body.id}'`);
-    const snapshot = await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${r.body.id}'`);
+    // Q206 (D521): sealed, so it's read the way staff read it.
+    const snapshot = (await caseEvidence(root, r.body.id)).join('\n');
     const firstSha = await sql(`SELECT encode(sha256, 'hex') FROM media_items WHERE id = '${firstMedia}'`);
     assert.ok(snapshot.includes(`"photo":"${firstMedia}"`) && snapshot.includes(`"photoSha256":"${firstSha}"`)); pass();
     const caseView = (token, media, body) => call(token, `/api/admin/media/${media}/case-view`, { method: 'POST', body });

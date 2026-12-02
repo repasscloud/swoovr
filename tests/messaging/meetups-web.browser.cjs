@@ -4,7 +4,7 @@
 // is a file made on the device; I'm meeting someone is offered, never started. Owned stack; every person is fictional.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
+const { web, createMember, createStaff, memberToken, staffToken, rootAdminToken, caseEvidence, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
 const fieldGaps = require('../accessibility/field-gaps.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
@@ -90,9 +90,11 @@ const ADELAIDE = 2078025;
     // PR 583 review: a reported card keeps its plan in the case, even with no note.
     const reported = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: fourthMessage, category: 'harassment', text: null, block: false } });
     assert.equal(reported.status, 201);
-    const evidence = JSON.parse(await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'message'`));
+    // Q206 (D521): sealed, so it's read the way staff read it.
+    const evidenceRoot = await rootAdminToken(browser);
+    const evidence = JSON.parse((await caseEvidence(evidenceRoot, reported.body.id, 'message'))[0]);
     assert.equal(evidence.messages.find(m => m.id === fourthMessage)?.kind, 'meetup'); pass();
-    const plans = (await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'meetup-plan'`)).split('\n').filter(Boolean).map(x => JSON.parse(x));
+    const plans = (await caseEvidence(evidenceRoot, reported.body.id, 'meetup-plan')).map(x => JSON.parse(x));
     const kept = plans.find(x => x.messageId === fourthMessage);
     assert.deepEqual([kept?.venue, kept?.category, kept?.status], ['Fictional Reported Cafe', 'coffee', 'Declined'], 'plan kept: ' + JSON.stringify(plans)); pass();
     // PR 583 review: invitations count toward the other member's unanswered limit, and one sent back is a reply.
@@ -249,7 +251,7 @@ const ADELAIDE = 2078025;
     await liveCard.locator('[data-meetup-note]', { hasText: 'Fictional note to remove' }).waitFor({ timeout: 15000 });
     const liveReport = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: liveMessage, category: 'harassment', text: null, block: false } });
     assert.equal(liveReport.status, 201, JSON.stringify(liveReport.body)); pass();
-    assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE report_id = '${liveReport.body.id}' AND kind = 'meetup-plan' AND position('U67B6' in upper(snapshot)) > 0 AND length(snapshot) < 8192`), '20', 'one bounded item per wide plan'); pass();
+    assert.equal((await caseEvidence(root, liveReport.body.id, 'meetup-plan')).filter(x => x.toUpperCase().includes('U67B6') && x.length < 8192).length, 20, 'one bounded item per wide plan'); pass();
     const liveCase = await sql(`SELECT case_id FROM reports WHERE id = '${liveReport.body.id}'`);
     const source = (await call(st, `/api/admin/cases/${liveCase}/content-sources`)).body.find(x => x.reportId === liveReport.body.id && x.field === 'message' && x.messageId === liveMessage);
     assert.equal(source?.text, 'Fictional note to remove', 'the note is offered for removal'); pass();

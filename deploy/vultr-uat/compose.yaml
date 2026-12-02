@@ -248,6 +248,8 @@ services:
       TextHarm__Worker: "true"
       # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321). D512: production needs notice 0.25 in force (HostingPolicy).
       Bots__Handoff__Enabled: "true"
+      # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.26, HostingPolicy).
+      Reports__Attachments__Enabled: "true"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

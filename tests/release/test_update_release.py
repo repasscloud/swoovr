@@ -21,7 +21,6 @@ PROPS = """<Project>
     <SwoovrVersionMajor>{0}</SwoovrVersionMajor>
     <SwoovrVersionMinor>{1}</SwoovrVersionMinor>
     <SwoovrVersionBuild Condition="'$(SwoovrVersionBuild)' == ''">{2}</SwoovrVersionBuild>
-    <SwoovrNativeBuild Condition="'$(SwoovrNativeBuild)' == ''">7</SwoovrNativeBuild>
     <SwoovrVersion>$(SwoovrVersionMajor).$(SwoovrVersionMinor).$(SwoovrVersionBuild)</SwoovrVersion>
     <Version>$(SwoovrVersion)</Version>
     <PackageReference Include="Unrelated" Version="9.8.7" />
@@ -147,7 +146,6 @@ class UpdateRelease(unittest.TestCase):
             self.assertIn(f"<SwoovrVersion{name}>{value}</SwoovrVersion{name}>", props)
         self.assertIn(f"== ''\">{build}</SwoovrVersionBuild>", props)
         self.assertIn('Version="9.8.7"', props, "unrelated dependency versions are untouched")
-        self.assertIn("<SwoovrNativeBuild Condition=\"'$(SwoovrNativeBuild)' == ''\">7<", props, "store build untouched")
         theme = self.git(self.origin, "show", f"v{version}:containers/keycloak/themes/swoovr/login/theme.properties")
         self.assertIn(f"swoovrVersion={version}\n", theme + "\n")
         changed = self.git(self.origin, "diff", "--name-only", f"{tag_commit}~1", tag_commit).split()

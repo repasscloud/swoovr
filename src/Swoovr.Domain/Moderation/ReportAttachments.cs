@@ -6,7 +6,8 @@ namespace Swoovr.Domain;
 /// quarantine and screening as every upload, and only then named in the report (up to <see cref="MaxPerReport"/>). It is
 /// never shown to the reported member, to any other member, or back to the reporter (they keep only their own preview and
 /// a state): staff see it on the case under the restricted case-view rules (D197). A blocked one follows the known-content
-/// route (sealed, a Serious Safety Incident, no staff view or download). Serious reports and held accounts seal it into
+/// route (sealed, a Serious Safety Incident, no staff view or download), with its case and hold on the reported member, never the
+/// reporter (D518, Q213). Serious reports and held accounts seal it into
 /// the evidence store with the rest of the case (D189, D192).
 /// </summary>
 public static class ReportEvidencePolicy
@@ -60,13 +61,30 @@ public static class ReportEvidencePolicy
     public static bool Openable(MediaItem item) => MediaPolicy.CaseReviewable(item) && item.ObjectKey is { } key && !key.StartsWith("evidence/", StringComparison.Ordinal);
 
     /// <summary>
-    /// Whether this upload may be named in a new report by <paramref name="reporter"/> now: their own report image, kept, uploaded
-    /// within <see cref="LinkWindow"/>, and still checking or usable (a refused or blocked one is refused like a missing one).
+    /// Whether a report by <paramref name="reporter"/> may name this upload at all: their own report image. Anything else (someone
+    /// else's, a profile, chat or verification photo, an unknown id) fails the whole report with the neutral refusal.
+    /// </summary>
+    public static bool Own(MediaItem item, Guid reporter) => item.AccountId == reporter && item.Purpose == Purpose;
+
+    /// <summary>
+    /// Whether this upload goes with a new report by <paramref name="reporter"/> now: their own report image, kept, uploaded within
+    /// <see cref="LinkWindow"/>, and still checking or usable, or blocked (D518, Q213: a blocked one goes with the report so the case
+    /// on the reported member carries it, sealed; its image is already in the evidence store, so it needs no object key). Any other
+    /// of the reporter's own images (refused, removed or too old) is silently left out of the report (D518), so the response never
+    /// tells a blocked image from any other one that couldn't be used.
     /// </summary>
     public static bool Linkable(MediaItem item, Guid reporter, DateTimeOffset now) =>
-        item.AccountId == reporter && item.Purpose == Purpose && item.RemovedAt is null && item.ObjectKey is not null
-        && item.Status is MediaStatus.Pending or MediaStatus.Passed or MediaStatus.Uncertain
+        Own(item, reporter) && item.RemovedAt is null
+        && (item.Status is MediaStatus.Blocked || item.ObjectKey is not null && item.Status is MediaStatus.Pending or MediaStatus.Passed or MediaStatus.Uncertain)
         && now - item.CreatedAt <= LinkWindow && item.CreatedAt <= now + TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// D518 (DEFAULT, Q213): a blocked report image that no report can name any more (the reporter removed it, or the link window
+    /// and its purge margin, <see cref="PurgeAfter"/>, have passed). It is escalated with ids only, with no case, no subject and
+    /// nothing on the reporter.
+    /// </summary>
+    public static bool NeverLinked(MediaItem item, DateTimeOffset now) =>
+        item.Purpose == Purpose && item.Status == MediaStatus.Blocked && (item.RemovedAt is not null || now - item.CreatedAt > PurgeAfter);
 
     /// <summary>Whether a request's attachment ids are acceptable in shape: at most three, none repeated, no empty id.</summary>
     public static bool ValidShape(IReadOnlyCollection<Guid>? ids) =>

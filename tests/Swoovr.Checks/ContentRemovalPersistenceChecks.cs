@@ -64,7 +64,7 @@ static class ContentRemovalPersistenceChecks
             &&!await db.AuditEntries.AnyAsync(a=>a.Detail!=null&&(a.Detail.Contains("Fictional original profile text")||a.Detail.Contains(command.Reason))));
         check("standing notice is committed once",await db.MemberNotices.CountAsync(n=>n.AccountId==subject&&n.Kind==NoticeKind.ContentRemoved)==1);
         check("case evidence pointer contains no original text",await db.CaseEvidence.AnyAsync(e=>e.CaseId==review&&e.Kind=="content-removal")
-            &&!await db.CaseEvidence.AnyAsync(e=>e.CaseId==review&&e.Kind=="content-removal"&&e.Snapshot.Contains("Fictional original profile text")));
+            &&!await db.CaseEvidence.AnyAsync(e=>e.CaseId==review&&e.Kind=="content-removal"&&e.Snapshot!=null&&e.Snapshot.Contains("Fictional original profile text")));
         check("command cannot be reused for another field",await Refused(actor,command with{Field="mode-about",ModeId="friends"},409));
         check("case-scoped retained evidence opens independently",(await service.EvidenceAsync(actor,review,command.CommandId,default)).Text=="Fictional original profile text");
         // D473 (PR 706 review): evidence of a removed restricted detail keeps its restriction: a role that may open restricted

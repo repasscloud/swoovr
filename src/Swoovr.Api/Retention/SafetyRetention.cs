@@ -34,6 +34,8 @@ public sealed class SafetyRetention(SwoovrDbContext db, EvidencePreservation evi
         if (await (from a in db.Appeals join s in db.Sanctions on a.SanctionId equals s.Id
                    where s.CaseId == item.Id && a.Status == AppealStatus.Pending select a.Id).AnyAsync(token)) return new(null, null);
         if(await db.Set<TextHarmReview>().AnyAsync(r=>r.CaseId==item.Id&&r.ReviewedAt==null,token))return new(null,null);
+        // Q207 (D522): like a pending appeal, a decision waiting for sign-off keeps the case content (PR 858 review).
+        if (await db.CaseSignOffs.AnyAsync(o => o.CaseId == item.Id && o.State == CaseSignOffState.Proposed, token)) return new(null, null);
         var serious = item.SystemFlag == "media-known-content"
             || await db.AuditEntries.AnyAsync(a => a.Action == "report.serious" && a.TargetId == item.Id.ToString(), token)
             || await db.MediaItems.AnyAsync(i => i.CaseId == item.Id && i.Status == MediaStatus.Blocked, token)
@@ -245,7 +247,7 @@ public sealed class SafetyRetention(SwoovrDbContext db, EvidencePreservation evi
             || db.Reports.Any(r => r.CaseId == c.Id && r.ReporterAccountId == item.AccountId)).Select(c => c.Id);
         foreach (var legacy in await db.CaseEvidence.AsNoTracking().Where(e => e.MediaIds == null && cases.Contains(e.CaseId)).ToListAsync(token))
         {
-            var references = ReviewMediaReferences.Read(legacy.Kind, legacy.Snapshot);
+            var references = ReviewMediaReferences.Read(legacy.Kind, legacy.Snapshot ?? "");
             if (!references.Known || references.Ids.Contains(item.Id)) return true;
         }
         return false;
@@ -305,17 +307,22 @@ public sealed class SafetyRetention(SwoovrDbContext db, EvidencePreservation evi
             if (item.EvidencePurgedAt is null && SafetyRetentionPolicy.MayDispose(window.ContentUntil, now, false))
             {
                 var legacy = await db.CaseEvidence.Where(e => e.CaseId == id && e.MediaIds == null).ToListAsync(token);
-                if (legacy.Any(e => !ReviewMediaReferences.Read(e.Kind, e.Snapshot).Known)) { reviews++; continue; }
+                if (legacy.Any(e => !ReviewMediaReferences.Read(e.Kind, e.Snapshot ?? "").Known)) { reviews++; continue; }
                 await using var transaction = await db.Database.BeginTransactionAsync(token);
                 // The guarded evidence transition sees this flag within the same atomic case-content transaction.
                 await db.ModerationCases.Where(c=>c.Id==id).ExecuteUpdateAsync(set=>set.SetProperty(c=>c.EvidencePurgedAt,now),token);
                 await db.Set<ContentRemoval>().Where(r=>r.CaseId==id&&r.SealedSnapshot!=null).ExecuteUpdateAsync(set=>set.SetProperty(r=>r.SealedSnapshot,(byte[]?)null).SetProperty(r=>r.SnapshotHash,Array.Empty<byte>()).SetProperty(r=>r.EvidenceDisposedAt,now),token);
                 await db.Set<TextHarmReview>().Where(r=>r.CaseId==id&&r.SealedEvidence!=null).ExecuteUpdateAsync(set=>set.SetProperty(r=>r.SealedEvidence,(byte[]?)null).SetProperty(r=>r.EvidenceDisposedAt,now),token);
                 await db.CaseEvidence.Where(e => e.CaseId == id).ExecuteDeleteAsync(token);
+                // Q206 (D521): the report's own sealed copies go with the case content; a hold's copies follow the hold.
+                await db.EvidenceItems.Where(e => e.CaseId == id && e.HoldId == null).ExecuteDeleteAsync(token);
                 await db.Reports.Where(r => r.CaseId == id).ExecuteUpdateAsync(u => u.SetProperty(r => r.Text, (string?)null).SetProperty(r => r.PoliceReference, (byte[]?)null), token);
                 var sanctions = db.Sanctions.Where(s => s.CaseId == id).Select(s => s.Id);
                 await db.Appeals.Where(a => sanctions.Contains(a.SanctionId)).ExecuteUpdateAsync(u => u.SetProperty(a => a.Text, (string?)null), token);
                 await db.Sanctions.Where(s => s.CaseId == id).ExecuteUpdateAsync(u => u.SetProperty(s => s.Reason, "Historical enforcement decision; detailed record retention ended."), token);
+                // Q207 (D522, PR 858 review): a sign-off keeps who proposed and approved what, never the reason or note once the content ends.
+                foreach (var signOff in await db.CaseSignOffs.Where(o => o.CaseId == id).ToListAsync(token))
+                    signOff.Request = Moderation.ModerationEndpoints.RedactedSignOffRequest(signOff.Request);
                 item.EvidencePurgedAt = now;
                 Audit.Record(db, now, null, "retention", "case.content-expired", "moderation-case", id.ToString());
                 await db.SaveChangesAsync(token);

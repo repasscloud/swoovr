@@ -30,6 +30,13 @@ public static class PrivacyNoticeVersion
     /// <summary>D512 (Q214 A, #775): a bot handoff (staff see a question a member chose to share) only once notice 0.25 or later is in force.</summary>
     public static bool CoversBotHandoff(string version, DateOnly today) => InForce(version, today, new Version(0, 25));
 
+    /// <summary>Q212 (D517, #758): the notice revision that must add the report-images sentence. 0.25 (bot handoff) came
+    /// first without it, so it is the next one. PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version ReportImagesFrom = new(0, 26);
+
+    /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
+    public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

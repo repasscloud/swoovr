@@ -6,7 +6,7 @@
 // purge job. Same local stack as tests/discovery/matching.browser.cjs; every member is a fictional adult.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { api, web, sleep, createMember, createStaff, memberToken, staffToken, rootAdminToken, cli, sql, call, claims, matchReady } = require('../auth/local-tokens.cjs');
+const { api, web, sleep, createMember, createStaff, memberToken, staffToken, rootAdminToken, caseEvidence, cli, sql, call, claims, matchReady } = require('../auth/local-tokens.cjs');
 
 const ADELAIDE = 2078025, MELBOURNE = 2158177;
 const todayIn = zone => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
@@ -175,7 +175,10 @@ const waitFor = async (predicate, ms = 5000) => { for (let i = 0; i < ms / 100 &
     const reported = r.body.items.find(m => !m.mine).id;
     r = await call(tokens.ana, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: reported, category: 'harassment', text: null, block: false } });
     assert.deepEqual([r.status, r.body.subjectType], [201, 'message']); pass();
-    const evidence = JSON.parse(await sql(`SELECT e.snapshot FROM case_evidence e JOIN reports r ON r.id = e.report_id WHERE r.subject_ref = '${reported}'`));
+    // Q206 (D521): the database keeps a reference only; staff read the sealed content opened.
+    const reportedId = await sql(`SELECT id FROM reports WHERE subject_ref = '${reported}'`);
+    assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE report_id = '${reportedId}' AND (snapshot IS NOT NULL OR evidence_item_id IS NULL)`), '0', 'no plain snapshot'); pass();
+    const evidence = JSON.parse((await caseEvidence(root, reportedId))[0]);
     assert.equal(evidence.messages.length, 21); pass();
     assert.equal(evidence.messages.at(-1).id, reported); pass();
     assert.ok(evidence.messages.every(m => typeof m.text === "string" && typeof m.fromSubject === "boolean")); pass();
@@ -189,7 +192,7 @@ const waitFor = async (predicate, ms = 5000) => { for (let i = 0; i < ms / 100 &
     const regret = (await send('bob', ab, 'Fictional message to regret')).body.id;
     await call(tokens.bob, `/api/messages/${regret}`, { method: 'DELETE' });
     assert.equal((await call(tokens.ana, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: regret, category: 'harassment', block: false } })).status, 201); pass();
-    assert.match(await sql(`SELECT e.snapshot FROM case_evidence e JOIN reports r ON r.id = e.report_id WHERE r.subject_ref = '${regret}'`), /"deleted":true,"text":"Fictional message to regret"/); pass();
+    assert.match((await caseEvidence(root, await sql(`SELECT id FROM reports WHERE subject_ref = '${regret}'`)))[0], /"deleted":true,"text":"Fictional message to regret"/); pass();
 
     // 30 messages a minute per sender (D165).
     const burst = (await start('ana', 'res')).body.id;

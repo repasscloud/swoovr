@@ -24,14 +24,14 @@ holds the full version of the latest release commit. Every .NET project compiles
 Where it shows:
 
 - **Footers:** every web page (public, signed-in, invite-only), every admin page, and Keycloak sign-in and registration.
-- **Mobile:** the app's welcome screen and Me area.
+- **Mobile:** none today. The MAUI app was removed (D520); the Flutter app, built after the web, will show the same version.
 - **API:** `GET /version` (unauthenticated) returns `{ "version", "major", "minor", "build" }`.
 
 None of these need a network call to know their own version.
 
 Separate things that are **not** the product version:
 
-- the native store build number (`SwoovrNativeBuild` → MAUI `ApplicationVersion`, monotonically increasing for Apple/Google);
+- a store build number (the Flutter app will bring its own; `SwoovrNativeBuild` went with the MAUI app, D520);
 - the API contract date (`Swoovr-Version` header);
 - deployment ids;
 - database migrations.
@@ -44,8 +44,8 @@ One command, from a clean `main`: `./scripts/update-release.sh X.Y.Z`. In order,
    and tags, and fast-forwards (never resets or force-pushes). If that brought a new release script, it restarts with it.
 2. **Validates** X.Y.Z: well formed, newer than the committed version and newer than every local or remote `vX.Y.Z` tag.
 3. **Updates** `Directory.Build.props` and the Keycloak theme's `swoovrVersion` (`release_version.py set`). Nothing
-   else holds a version: the projects, API `/version`, footers and mobile display read the props.
-   `SwoovrNativeBuild` (store build) and dependency versions are not touched.
+   else holds a version: the projects, API `/version` and footers read the props.
+   Dependency versions are not touched.
 4. **Checks.** Every version file holds X.Y.Z (`verify`), `msbuild-args` and `check_version.py` accept it, the release
    tests pass and `./scripts/check.sh` passes. Any failure restores the files and stops with nothing committed.
 5. **Commits** `updating to vX.Y.Z` and pushes it to `origin/main` (fast-forward only), then confirms the remote has it.
@@ -69,7 +69,7 @@ Building blocks (`python3 scripts/release_version.py ...`): `show [REV]`, `next`
 `set X.Y.Z`, `verify X.Y.Z [REV]`, `for-head`, and `msbuild-args [X.Y.Z]` (refuses anything but the committed version).
 
 ```sh
-dotnet publish ... $(python3 scripts/release_version.py msbuild-args) -p:SwoovrNativeBuild=<store build>
+dotnet publish ... $(python3 scripts/release_version.py msbuild-args)
 docker build --build-arg SWOOVR_VERSION=$(python3 scripts/release_version.py for-head) -f containers/uat/Keycloak.Dockerfile .
 ```
 

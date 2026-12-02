@@ -383,6 +383,12 @@ public static class ProblemCodes
     /// <summary>D499 (#86): a report image that can't be attached (not the reporter's own report image, refused, too old or already
     /// used), and the reporter's daily report-image limit. Both read the same whatever the reason.</summary>
     public const string ReportAttachmentInvalid = "report-attachment-invalid";
+    /// <summary>Q207 (D522): a case about staff needs a proposal signed off by an admin and the Trust and Safety Leader.</summary>
+    public const string SignOffRequired = "sign-off-required";
+    /// <summary>Q207 (D522): this person can't approve or reject this proposal (their own, already approved, or not eligible), or none is pending.</summary>
+    public const string SignOffRefused = "sign-off-refused";
+    /// <summary>Q207 (D522): the case is assigned to another reviewer.</summary>
+    public const string CaseAssigned = "case-assigned";
     public const string ReportAttachmentLimit = "report-attachment-limit";
 }
 

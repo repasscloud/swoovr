@@ -367,7 +367,7 @@ Gaps: only the account page is WebAssembly; appearance sync, real Explore/profil
 
 ## Slice E: MAUI on the iOS simulator — 23 October 2026
 
-Branch `feature/swoovr-accounts-beta-wasm`. Decisions D87–D88. Owner setup for the rest: [mobile tooling setup](MOBILE-TOOLING-SETUP.md).
+Branch `feature/swoovr-accounts-beta-wasm`. Decisions D87–D88. Owner setup for the rest: mobile tooling setup (`MOBILE-TOOLING-SETUP.md`, removed by D520).
 
 Environment: macOS 27.0.1 (26A434), Xcode 27.1 (27A9275), .NET SDK 10.0.400, `maui` workload 10.0.110 (iOS SDK pack 27.1.10018), iOS 27.0 simulator runtime. No Android SDK or JDK overnight (installed by the owner later the same day; see below).
 
@@ -385,7 +385,7 @@ Executed locally:
 
 ### Android emulator — owner run, 23 October 2026
 
-Set up by the owner with [mobile tooling setup](MOBILE-TOOLING-SETUP.md) steps 2–3: Android SDK platform `android-36`, build-tools 36.0.0, emulator 37.2.12.0, system image `android-35;google_apis;arm64-v8a` (AVD `swoovr-pixel`, Android 15), Microsoft OpenJDK 17.0.14 from `InstallAndroidDependencies`, MAUI Android pack 36.1.118.
+Set up by the owner with mobile tooling setup (`MOBILE-TOOLING-SETUP.md`, removed by D520) steps 2–3: Android SDK platform `android-36`, build-tools 36.0.0, emulator 37.2.12.0, system image `android-35;google_apis;arm64-v8a` (AVD `swoovr-pixel`, Android 15), Microsoft OpenJDK 17.0.14 from `InstallAndroidDependencies`, MAUI Android pack 36.1.118.
 
 - `dotnet build src/Swoovr.Mobile -f net10.0-android` (owner): Build succeeded (Debug).
 - `dotnet build src/Swoovr.Mobile -t:Run -f net10.0-android`: first attempt failed with `XA0010: No available device` because no emulator was running (`-t:Run` does not boot one); after starting the AVD it installed and launched. Installed package `com.swoovr.app`, `minSdk=21`, `targetSdk=36`.
@@ -412,7 +412,7 @@ Executed locally:
 
 Observed on Android: on the very first sign-in Chrome showed its first-run screen inside the Custom Tab ("Use without an account" tapped), and that Custom Tab stayed in Recents after the app came back; later sign-ins and sign-outs left no Chrome task behind. Gboard's stylus tutorial intercepted the first text input; `stylus_handwriting_enabled` was turned off on the emulator.
 
-**iOS simulator (iPhone 18 Pro, iOS 27.0): built, installed and launched only.** The app showed the signed-out screen ("Sign in to see your account.", Sign in button, browser note) in Helvetica Neue. The sign-in itself was **not run on iOS**: this machine has no simulator UI driver (no `idb`, XCUITest runner or computer-use access, and Xcode 27's DeviceHub did not receive synthesised clicks), and the `ASWebAuthenticationSession` consent prompt needs a tap. So `SecureStorage` on the simulator without a Keychain entitlement is **unverified**; adding the entitlement made the simulator build ask for a provisioning profile, so it was left out. Owner steps are in [mobile tooling setup](MOBILE-TOOLING-SETUP.md#5-sign-in-against-the-local-stack).
+**iOS simulator (iPhone 18 Pro, iOS 27.0): built, installed and launched only.** The app showed the signed-out screen ("Sign in to see your account.", Sign in button, browser note) in Helvetica Neue. The sign-in itself was **not run on iOS**: this machine has no simulator UI driver (no `idb`, XCUITest runner or computer-use access, and Xcode 27's DeviceHub did not receive synthesised clicks), and the `ASWebAuthenticationSession` consent prompt needs a tap. So `SecureStorage` on the simulator without a Keychain entitlement is **unverified**; adding the entitlement made the simulator build ask for a provisioning profile, so it was left out. Owner steps are in mobile tooling setup (`MOBILE-TOOLING-SETUP.md`, removed by D520).
 
 Not run or not verified: iOS sign-in, sign-out and token restore; the beta link opening swoovr.com in the browser (not tapped); passkeys from the app (the local relying-party ID is `localhost`); a physical device; Release builds (sign-in is off there by design); TalkBack/VoiceOver; dark mode; Apple/Google sign-in (not configured).
 
@@ -510,7 +510,7 @@ Built: a Shell tab bar (Me, Profile, Explore, Travel) and three code-built pages
 
 **Bug found and fixed:** the page reload after that save crashed the app (`Java.Lang.IllegalStateException: The specified child already has a parent`). The pages re-added the same input views to new cards. `Ui.Detach` now removes a reused view from its old parent; the same bug in Travel's visibility switch was fixed after it crashed on a trip toggle. After the fixes: a second chip gave "2 OF 5", two stored rows and no crash. The home city search for "glenel" listed Glenelg North, Glenelg East and Glenelg (South Australia); picking Glenelg and Save stored 2070830. Explore: Dating, Friends, Activities, Business (no Travel); people with chips and badges as words in the API's order ("SWOOVR FOUNDER · PHOTO VERIFIED · ID VERIFIED · SWOOVR STAFF"; the bot shows only "SWOOVR GUIDE (BOT)"); Friends: "Friends is off for you. Turn it on in the Profile tab."; Send request: "Request sent to Fictional Visitor Vee." (stored: dating, pending, no trip). Travel: searching "melbou" and Save trip stored Melbourne with today's dates, visible; after a force restart the session came back from SecureStorage and the list showed "24 Oct 2026 – 24 Oct 2026 · Visible to locals" with "Swoovr isn't open there yet"; the switch hid it ("Hidden"), then showed it again; Cancel trip gave "Trip cancelled. It stays in your history." and the state "Cancelled". The visitors feed for the Glenelg local listed travellers as "Visiting Adelaide, Australia · <dates>"; Send request on one stored a pending Dating request with its trip. No unhandled exception in logcat after the fixes. A screenshot of the feed is kept locally (`.local/maui-frames/android-travel-feed.png`, not committed).
 
-**iOS simulator: built, installed and launched only.** `dotnet build src/Swoovr.Mobile -f net10.0-ios`: Build succeeded, 0 warnings. `-t:Run` launched it (pid in the log); `xcrun simctl launch` showed the signed-out Me screen with the four-tab bar (Me, Profile, Explore, Travel). Nothing was tapped on iOS (no simulator UI driver here; owner steps in [mobile tooling setup](MOBILE-TOOLING-SETUP.md#6-profile-explore-and-travel-tabs-slice-n-24-october-2026)).
+**iOS simulator: built, installed and launched only.** `dotnet build src/Swoovr.Mobile -f net10.0-ios`: Build succeeded, 0 warnings. `-t:Run` launched it (pid in the log); `xcrun simctl launch` showed the signed-out Me screen with the four-tab bar (Me, Profile, Explore, Travel). Nothing was tapped on iOS (no simulator UI driver here; owner steps in mobile tooling setup (`MOBILE-TOOLING-SETUP.md`, removed by D520)).
 
 Not run or not verified: anything on iOS beyond launch; badge artwork in the app; the Connections lists, blocking and person pages in the app; itinerary choice in the app's trip form; TalkBack/VoiceOver; dark mode; a physical device; Release builds.
 
@@ -614,7 +614,7 @@ Executed locally (hosts built from this worktree; Docker api/web not running; th
 - `./scripts/check.sh`: PASS (exit 0). App parity checks 104 (new): every badge the API returns has artwork, a brand label and a generated colour; absolute path commands only; the three birds share one shape; no artwork for unknown kinds (admin verified has none, D58); the path transform (moves, lines, curves, arcs, repeats, relative commands refused) and every badge placed inside a 16 px square; the web badge has no inline path data; the app and web tabs are Explore, Connections, Chats, Me in that order; barred codes versus ordinary refusals; restricted, suspended and terminated headings, an unknown state failing closed; Explore notices; request, answer, notice, appeal and verification wording; the web panels use the shared wording; the app asks Didit for the `app` return address.
 - `tests/mobile/app-parity.browser.cjs` (new): PASS, 104 checks, with tokens from the app's own client (`azp` `swoovr-mobile`). Covers every route the app's screens call (20); Explore by market with no date of birth in any card; `date-of-birth-required`, `dating-details-required` (Friends still open), `market-not-open`, `beta-not-enrolled` and `unknown-mode` (Travel isn't a mode); the age check barring four routes while `/me` and verification stay open; a restricted and a suspended member barred on seven routes each with notices open and `/me` reporting the state, and both hidden from others; person pages for another market, no date of birth, an unknown id, an account id instead of a public id and a malformed id all read the same 404; a request with tampered `from`, `status` and `direction` stored as an ordinary pending request from the sender; a duplicate, an unknown mode, another market and a numeric mode refused; another member, and the sender, can't answer it; accept, then a settled request refused; bots shown with only the bot badge, never initiating, reportable; a numeric report type refused; block both ways (profiles, Explore, requests), the blocked side not told and unable to unblock; staff tokens refused on member routes and a member token on staff routes; no token 401; no date of birth or sanction reason in the audit. In Edge at 390 px: the gallery's five badges draw from the shared artwork (5, 5, 1, 1, 1 paths, no rect or circle), in the fixed colours, with the bird transform only on birds; the tab bar order; no horizontal scroll.
 - **Android emulator (`swoovr-pixel`, API 35), full run through adb and uiautomator, tapping by resource id:** `dotnet build src/Swoovr.Mobile -t:Run -f net10.0-android` installed and launched the app on Explore with the tabs Explore, Connections, Chats, Me. Signed in through the Custom Tab as a fictional beta member ("You're in.", the Your Swoovr links). Explore: "People in Adelaide", cards with "36 · Woman" and, for a member with simulated founding, photo, ID and staff statuses (set in SQL for the artwork only; no verification happened), four badge icons. **Bug found and fixed:** the first build drew badges with a MAUI render transform and Android clipped them (the ID card lost its left edge); the app now places the path data itself (`BadgeArtwork.Placed`), and the screenshot shows the portrait, card, check discs and birds as on the web. Person page: name, badges with "checked 26 Oct 2026", details, about, Dating and Friends; Send request gave "Request sent." and a stored pending Dating request, then Withdraw request; Report with the reason picker (ten categories) and Spam gave the thank-you text and a stored `Profile`/`spam` report. Connections: a received Friends request, Accept gave "Connected." and moved it to Connected; the sent request showed with its badges. Chats: the not-available text. Me → Who I'd like to meet: pronouns "she/her" and hidden age saved (stored), a Dating minimum age of 25 saved (stored), Plus filters labelled Plus-only; Travel shows the trip list and form; ID verification shows the test-mode label and "Verify my ID" (no session was started from the app); Notices and reports lists the report as Submitted. With the date of birth cleared in SQL, Explore showed "Add your date of birth under Me to discover people. It's never shown." After a root-admin restriction: Explore showed the restricted text with Read the notice, Me showed only "Your account is restricted" and Read the notice, and the notice offered Appeal. **Unexplained once:** the first appeal from the app answered "That appeal couldn't be sent." and stored nothing; two later appeals on new restrictions (one without text, one with) were stored (201), and the same request through the API succeeded, so the cause wasn't found. Who's visiting listed a traveller "Visiting Adelaide, Australia · 22 Oct 2026 – 26 Oct 2026".
-- iOS: `dotnet build src/Swoovr.Mobile -f net10.0-ios` succeeded with 0 warnings; installed with `xcrun simctl install` and launched on the iPad (A16) simulator, iOS 27.0, showing Explore and the four tabs. Nothing was tapped on iOS (steps for the owner in [mobile tooling setup](MOBILE-TOOLING-SETUP.md#8-explore-connections-chats-me-slice-s-26-october-2026)).
+- iOS: `dotnet build src/Swoovr.Mobile -f net10.0-ios` succeeded with 0 warnings; installed with `xcrun simctl install` and launched on the iPad (A16) simulator, iOS 27.0, showing Explore and the four tabs. Nothing was tapped on iOS (steps for the owner in mobile tooling setup (`MOBILE-TOOLING-SETUP.md`, removed by D520)).
 
 Not run or not verified: anything on iOS beyond launch; starting a Didit check from the app (it would create a real test-mode session) and the return to the app from Didit; the app's date picker (the date was set through the API); the itinerary choice in the app's trip form (still not built); TalkBack/VoiceOver, dark mode, a physical device and Release builds.
 
@@ -2049,6 +2049,43 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - `name-check` fails at its API step "ID Verified stays" (line 62, before any UI). This is unrelated to this change and is reported for follow-up.
   - No human screen-reader pass.
 
+## D517 Report images switched off until the notice mentions them (Q212) — 2 December 2026
+
+- **Change:**
+  - `Reports:Attachments:Enabled` (default off). While off, `/api/me/report-attachments` answers 404, a report naming images is refused with `report-attachment-invalid`, and the dialog and serious-incident page show no picker (`attachments` on each reason from `/api/report-categories`).
+  - `PrivacyNoticeVersion.CoversReportImages` (0.26) and a `HostingPolicy` guard: no hosted API outside UAT starts with the switch on before 0.26 is in force. On in local and UAT compose (D321).
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1585 persistence cases against PostgreSQL. New checks in `HostingPolicyChecks` (refused with 0.25, allowed with 0.26 in force, UAT before the notice, nothing needed when off), `PrivacyNoticeChecks` (the 0.26 gate, and 0.26 must mention images attached to a report), `ReportAttachmentChecks` (switch name, off unless set, contract default off).
+  - `report-dialog` (owned runner, Release) with images on: PASS, 66 checks; every reason says `attachments: true` and the D499 image checks run unchanged.
+  - `report-dialog` with `SWOOVR_OWNED_REPORT_IMAGES=0`: PASS, 32 checks; no picker, the three routes answer 404, a report naming an image is refused (400 `report-attachment-invalid`), and the report still sends without images.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - The serious-incident page's picker is hidden by the same condition but has no browser run with images off.
+  - The notice sentence and the date 0.26 comes into force are for the owner (Q217, #851).
+  - The image-moderation Python tests were skipped (no local venv); this change doesn't touch them.
+
+## D518 A blocked report image opens the case on the reported member (Q213, #759) — 2 December 2026
+
+- **Change:**
+  - `MediaPipeline.RecoverBlockedAsync` branches on the report-evidence purpose. A blocked report image that a report names opens or joins the case and hold on the report's subject, never the reporter, and records the reporter as the source (`media.known-content-source`, ids only). One no report names yet is only sealed and waits. One no report can name any more is escalated with ids only, with no case.
+  - `ReportAttachmentEndpoints.ForReportAsync` links a blocked image and silently leaves out the reporter's other unusable ones. The web's `ReportImages.Ids` sends every kept upload, whatever its state.
+  - The reporter's account deletion no longer waits on a blocked report image, and Account standing no longer lists report images.
+- **Evidence:**
+  - `SWOOVR_TEST_DATABASE=… ./scripts/check.sh`: exit 0, Release build with 0 warnings and 0 errors, 1609 persistence cases against PostgreSQL (after the PR 855 review fix). `ReportAttachmentPersistenceChecks` covers each case with the real media pipeline, a local store and fake screening:
+    - blocked after linking;
+    - blocked before the report, then named in it;
+    - a refused and a removed image named in a report: left out, the report goes, the same answer as for a blocked one;
+    - never linked, through the recovery sweep and through the reporter removing it;
+    - in each case: no sanction, case or hold on the reporter; the image sealed under `evidence/`; staff read "withheld"; the escalation email has ids only.
+    - PR 855 review: naming the linked blocked image again, or removing it, answers exactly as for a refused or removed image (left out; 204), and it stays in its report.
+    - It also checks that a blocked profile photo still opens the case and hold on its uploader. D499's checks "never one uploaded more than 24 hours ago" and "never one the reporter removed" (a 400) now expect them to be left out (D518). "Never a blocked image" now expects a blocked one to link for its own reporter and never for anyone else.
+  - `ReportAttachmentChecks`: 51 checks, covering the new `Linkable`, `Own` and `NeverLinked` rules and the picker's `Ids` sending every kept upload regardless of state.
+  - `report-dialog` (owned runner, Release): PASS, 71 checks. The new checks cover an upload the API reads as unusable: the dialog shows "Couldn't be used" and the same status line as any refusal, the `POST /api/reports` body still carries its id, the report is sent, and no `report_attachments` row names it. Report images were on: S1's switch wasn't on `main` when this ran.
+- **Gaps:**
+  - No browser run blocks a real image through the known-content route: the owned stack's screening simulation flags every image. That route is covered by the persistence checks.
+  - The media-decision transparency fact for a blocked report image still names its uploader (the reporter), as for every blocked upload. It isn't shown to members and restricts nothing (noted in D518).
+  - Once S1's `Reports:Attachments:Enabled` switch lands, `report-dialog` needs to run again with the switch on.
+
 ## D519 The local emergency number in the meeting-safety message (Q209, #745) — 2 December 2026
 
 - **Change:**
@@ -2066,3 +2103,46 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - The SMS body is covered through the shared text body (same string), not through a provider-level SMS send.
   - `meeting-flow` (isolated harness) was not run; it doesn't assert the emergency line.
   - Policy and guideline text naming "000 in Australia" (`PublicPolicies.cs`, in force under D310) is deliberately unchanged.
+
+## D520 MAUI apps removed (Q211, #747) — 2 December 2026
+
+- **Change:** `src/Swoovr.Mobile` (68 files), `tests/mobile` (3), `MOBILE-TOOLING-SETUP.md`, `NATIVE-UAT.md`, `NativeSignIn.cs` and `NativeSignInChecks.cs` deleted; the `Swoovr.sln` entry, `SwoovrNativeBuild`, the MAUI outputs and checks in `check_design.py`, `check_version.py` and `check_naming.py`, the MAUI comparisons in `AppParityChecks`, the two mobile browser suites and the meeting runner's emulator branch (and fixed port 5400) removed. Docs describe the current state; history keeps its text.
+- **Evidence:**
+  - `MSBuildEnableWorkloadResolver=false dotnet build Swoovr.sln -c Release --no-incremental`: 0 warnings, 0 errors. With the workload resolver off, a project that needed MAUI (or any workload) would fail to evaluate. `dotnet sln list` shows the same nine projects in both solutions, all `net10.0`.
+  - `SWOOVR_TEST_DATABASE=… ./scripts/check.sh`: exit 0, including 1585 persistence cases, the design, version and naming scripts, app parity (108 checks), the release tests and the suite registry test. The image-moderation Python tests SKIP (no local venv), as before.
+  - `python3 -m unittest discover -s tests/release`: 36 tests OK. The release-version test now asserts that `set` changes only the three version lines.
+  - Registry comparison against the previous `tests/browser-suites.cjs`: the meeting list is the old 50 paths minus the two mobile ones, in the same order (now positions 1–48, no gap); the owned map, admin scenarios and every other field are unchanged; `problems()` is empty.
+  - Owned browser runs (Release, managed platform): `accounts` PASS (169), `notifications` PASS (159).
+- **Gaps:**
+  - The meeting isolated runner was not run end to end. It needs the legacy native MAIN hosts and the root-admin fixture under the worktree's `.local` (it stopped at `ENOENT .local/swoovr-root-admin.json` before starting anything), and the managed Docker platform owns ports 5081/5082. Its list and order are checked by the comparison above.
+  - No machine without the MAUI workload was used; the workload-resolver-off build stands in for it.
+
+## D521 Every report's evidence is sealed (Q206) — 2 December 2026
+
+- **Change:** reports seal their snapshots into `evidence_items` (no hold, case and report set); `case_evidence` keeps references (migration `SealedReportEvidence`). The case page opens them and audits each opening. Hold capture includes the opened content. Retention deletes them with the case content. `evidence seal-reports [--dry-run]` seals legacy rows.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1607 persistence cases. The new `ReportEvidencePersistenceChecks` (21 checks) covers: references only, no plain text in any row, opening and the integrity refusal, both database constraints, other retention jobs ignoring report items, the backfill (dry run, real run with ids, times and media kept, content-removal and unreadable rows left plain, audited, rerun), hold capture with content, and retention disposal at content expiry (18 months after closing) while a live case keeps its items. The existing `ReportAttachmentPersistenceChecks` and `ContentRemovalPersistenceChecks` were updated to read through the sealed path.
+  - Owned runner (Release): `chat-albums` PASS 169, `report-dialog` PASS 65, `chat-location` PASS 40, `meetups-web` PASS 108. Each reads the opened evidence through the admin case page (`caseEvidence` in `tests/auth/local-tokens.cjs`).
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - The meeting-harness suites changed here (`messaging-messaging`, `messaging-attachments`, `moderation-moderation`) were not run: the isolated runner needs the legacy native hosts. Their SQL snapshot reads now go through `caseEvidence`, and `moderation-moderation` also asserts no plain snapshot, two sealed items and the audit entry.
+  - `evidence-holds` and `media-reporting` were not run, for the same reason.
+  - The backfill hasn't been run on UAT data.
+
+## D522 Decisions on cases about staff need sign-off (Q207) — 2 December 2026
+
+- **Change:** on a case whose subject is staff (employee or a staff member's linked member account), every action is proposed (`case_sign_offs`) and runs only after another admin with no conflict and the Trust and Safety Leader approve, neither the proposer. Leader flag (`accounts.trust_safety_leader`) granted in Admin → Staff or by CLI `ts-leader`. Case reviewer with claim/release. Admin case page sign-off panel and queue tab *Awaiting sign-off*. Migration `StaffCaseSignOff`.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1615 persistence cases. New `CaseSignOffChecks` (22: who may approve which part, proposer refused, never one person twice, the lone-leader DEFAULT, reject, decided proposals closed) and `CaseSignOffPersistenceChecks` (one open proposal per case, request kept, reviewer stored, state stored by name, rejected doesn't block, cascade with the case, leader flag default off).
+  - Owned runner (Release): new `admin-staff-signoff` PASS 41: leader grant (root; refused for Support-only and for oneself; audited); proposing applies nothing and claims the case; second proposal, another reviewer, own approval/rejection, Support and a conflicted admin refused; no closing or account-level shortcut before sign-off; leader rejects, new proposal; admin approval alone applies nothing; leader approves on the case page and the warning is applied, audited with the sign-off id; *Awaiting sign-off* list; close afterwards; member case unaffected, claim/release. Screenshots at 1440 and 390 px checked.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - `staff-access` and the meeting-harness moderation suites were not run (they need the legacy native hosts); none of them acts on a staff subject's case.
+  - Queue routing is unchanged: a staff member's linked member account's case can sit in the Support queue (Support may propose, never approve).
+  - Who else holds Trust and Safety Leader is open (Q218, #857).
+- **PR 858 review (Codex, three P2 findings):**
+  - **Change:** the sign-off view and the Admin case page show every decision-bearing field (restriction scopes, termination reporting choice, reason code, internal note); the leader's no-other-admin check uses the case-wide conflict scope (`SafetyRetention.CaseAccountsAsync`); a pending sign-off keeps the case content, and content expiry redacts each sign-off's reason and internal note in the disposal transaction.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1645 persistence cases. Six new `CaseSignOffPersistenceChecks`: another admin with no conflict blocks the leader acting alone; one conflicted with the case's reporter doesn't; the redacted request keeps action, days, scopes, reporting choice and reason code and loses the reason and note; a pending proposal keeps the case content through a retention run; once decided, the run expires the content and redacts the proposal. Owned runner (Release): `admin-staff-signoff` PASS 41.
+  - **Round 2 (P1 + two P2 at 08742475):** root admins count as another admin; `CaseDetailView.CanReject` shows Reject apart from Approve; `case_sign_offs.request` is `text` (migration `StaffCaseSignOff` changed in place: unmerged and never deployed), and only the unique index maps to the "already waiting" conflict. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1648 persistence cases (new: a root admin without a grant counts; a conflicted one doesn't; a 12,000+ character escaped request is stored whole). `admin-staff-signoff` PASS 42 (new: after approving, the admin's case view has `canApprove` false and `canReject` true).
+  - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
+  - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.

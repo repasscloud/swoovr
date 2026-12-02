@@ -4,8 +4,9 @@
 // shows the report's reference, and the reporter gets one "we've received your report" note in the notification centre per
 // report, opening Account standing and never naming the reported member. D499 (#86): images picked in the dialog upload at
 // once and show their state, can be removed with the keyboard, go with the report, are never readable by the reported member
-// or returned to the reporter as anything but a state, and appear on the staff case with their state. Owned local stack;
-// every person is fictional and every image synthetic.
+// or returned to the reporter as anything but a state, and appear on the staff case with their state. D518 (Q213): an image
+// that couldn't be used still goes in the request, the API silently leaves it out, and the dialog says only "Couldn't be
+// used". Owned local stack; every person is fictional and every image synthetic.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { web, admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
@@ -102,6 +103,30 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     assert.equal(await page.getAttribute(`${dialog} [data-report-serious]`, 'href'), `/me/safety/report?type=message&id=${sent.body.id}`); pass();
     await page.click(`${dialog} [data-report-category=spam]`);
     await page.fill(`${dialog} #report-text`, 'Fictional report note');
+    // Q212 (D517, #758): report images only while Reports__Attachments__Enabled is on. run-owned sets it, as locally and in
+    // UAT (D321), unless SWOOVR_OWNED_REPORT_IMAGES=0; production stays off until the notice that mentions them is in force.
+    const imagesOn = process.env.Reports__Attachments__Enabled === 'true';
+    const reasons = await call(tokens.me, '/api/report-categories');
+    assert.ok(reasons.body.length > 0 && reasons.body.every(c => c.attachments === imagesOn), 'every reason says whether images can be added'); pass();
+    if (!imagesOn) {
+      assert.equal(await page.locator(`${dialog} [data-report-images], ${dialog} [data-report-image-input]`).count(), 0, 'no image picker while report images are off'); pass();
+      const unknown = '00000000-0000-4000-8000-000000000086';
+      assert.equal((await call(tokens.me, '/api/me/report-attachments', { method: 'POST', body: {} })).status, 404, 'no upload'); pass();
+      assert.equal((await call(tokens.me, `/api/me/report-attachments/${unknown}`)).status, 404); pass();
+      assert.equal((await call(tokens.me, `/api/me/report-attachments/${unknown}`, { method: 'DELETE' })).status, 404); pass();
+      const named = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'conversation', subjectId: chat, category: 'spam', block: false, attachmentIds: [unknown] } });
+      assert.deepEqual([named.status, named.body?.code], [400, 'report-attachment-invalid'], 'a report naming images is refused, neutrally'); pass();
+      // The report itself still goes without them.
+      await page.click(`${dialog} [data-report-next]`);
+      await page.waitForSelector(`${dialog} [data-report-form][data-report-step="3"]`);
+      await page.click(`${dialog} [data-report-send]`);
+      await page.waitForSelector(`${dialog} [data-report=sent]`); pass();
+      const sentWithout = await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference');
+      assert.equal(await sql(`SELECT count(*) FROM report_attachments a JOIN reports r ON r.id = a.report_id WHERE r.support_reference = '${sentWithout}'`), '0'); pass();
+      await context.close();
+      console.log(`PASS: report dialog with report images off (Q212, D517), ${passed} checks.`);
+      return;
+    }
     // D499 (#86): optional images. Two are picked (uploaded at once, each with its own state), one is removed with the
     // keyboard, and the other goes with the report. Synthetic images only.
     assert.equal(await page.textContent(`${dialog} [data-report-images-privacy]`), "Only Swoovr's safety team sees these images, never the person you're reporting."); pass();
@@ -210,6 +235,46 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.click('[data-report-conversation]');
     await page.waitForSelector(`${dialog} [data-report-form]`);
     if (output) await page.screenshot({ path: output + '/report-dialog-chat-390.png' });
+    // D518 (Q213): an image that couldn't be used still goes in the request (the API silently leaves it out), and the dialog says
+    // only "Couldn't be used". The upload is made to read "checking" and its state reads wait until the test marks it removed, so
+    // the owned screening can't decide it first; the API then reads it as unusable, exactly as it would a blocked one.
+    // The chat's dialog is open (390 px wide). Close it so the route is in place before the upload.
+    await page.keyboard.press('Escape');
+    await page.waitForSelector(dialog, { state: 'detached' });
+    let releaseState, unusableId;
+    const stateHeld = new Promise(resolve => { releaseState = resolve; });
+    await page.route('**/api/me/report-attachments**', async route => {
+      if (route.request().method() === 'POST') {
+        const response = await route.fetch();
+        const body = await response.json();
+        unusableId = body.id;
+        await route.fulfill({ response, json: { ...body, state: 'checking' } });
+      } else { if (route.request().method() === 'GET') await stateHeld; await route.continue().catch(() => {}); }
+    });
+    await page.click('[data-report-conversation]');
+    await page.waitForSelector(`${dialog} [data-report-form]`);
+    await page.click(`${dialog} [data-report-category=spam]`);
+    await page.waitForSelector(`${dialog} [data-report-form][data-report-step="2"]`);
+    const unusable = await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 89, label: 'SWOOVR UNUSABLE' });
+    await page.setInputFiles(`${dialog} [data-report-image-input]`, [{ name: 'fictional-unusable.jpg', mimeType: 'image/jpeg', buffer: unusable }]);
+    await page.waitForSelector(`${dialog} [data-report-image][data-report-image-state=checking]`, { timeout: 30000 });
+    assert.match(unusableId, /^[0-9a-f-]{36}$/);
+    await sql(`UPDATE media_items SET removed_at = now() WHERE id = '${unusableId}'`);
+    releaseState();
+    await page.waitForSelector(`${dialog} [data-report-image][data-report-image-state=unusable]`, { timeout: 15000 }); pass();
+    assert.equal((await page.textContent(`${dialog} [data-report-image] .report-image-state`)).trim(), "Couldn't be used", 'the same words as any image that couldn\'t be used'); pass();
+    assert.equal((await page.textContent(`${dialog} [data-report-images-status]`)).trim(), "fictional-unusable.jpg couldn't be used.", 'and nothing says why'); pass();
+    await page.click(`${dialog} [data-report-next]`);
+    await page.waitForSelector(`${dialog} [data-report-form][data-report-step="3"]`);
+    const [submitted] = await Promise.all([
+      page.waitForRequest(r => r.url().endsWith('/api/reports') && r.method() === 'POST'),
+      page.click(`${dialog} [data-report-send]`),
+    ]);
+    assert.deepEqual(submitted.postDataJSON().attachmentIds, [unusableId], 'the request still carries the unusable image'); pass();
+    await page.waitForSelector(`${dialog} [data-report=sent]`); pass(); // the report still goes
+    const leftOutReport = await sql(`SELECT id FROM reports WHERE support_reference = '${await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference')}'`);
+    assert.equal(await sql(`SELECT count(*) FROM report_attachments WHERE report_id = '${leftOutReport}' OR media_id = '${unusableId}'`), '0', 'silently left out'); pass();
+    await page.unroute('**/api/me/report-attachments**');
     await context.close();
     console.log(`PASS: report dialog and report-received note (D487, issue 719), ${passed} checks.`);
   } finally {

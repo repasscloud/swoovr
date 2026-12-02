@@ -14,11 +14,20 @@ namespace Swoovr.Api.Moderation;
 /// the malware check, quarantine and screening as a private <see cref="MediaItem"/> with the report-evidence purpose, owned
 /// by the reporter. The reporter only ever gets its id and state back (never a link); the report names up to three, and
 /// staff see them on the case under the restricted case-view rules. Unused uploads are purged by the media sweep.
+/// Q212 (D517): off unless `Reports:Attachments:Enabled`; HostingPolicy refuses it outside local and UAT until a Privacy
+/// Notice that covers report images is in force. While off these routes answer 404 and a report naming images is refused.
 /// </summary>
 public static class ReportAttachmentEndpoints
 {
-    public static void Map(RouteGroupBuilder api)
+    public const string Switch = "Reports:Attachments:Enabled";
+
+    public static bool Enabled(IConfiguration configuration) => configuration.GetValue(Switch, false);
+
+    public static void Map(RouteGroupBuilder routes)
     {
+        // Q212 (D517): while the switch is off the routes don't exist as far as members can tell.
+        var api = routes.MapGroup("").AddEndpointFilter(async (context, next) =>
+            Enabled(context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()) ? await next(context) : Unknown());
         api.MapPost("/me/report-attachments", async (HttpRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             // Reporting stays open to a member with pending policy steps or a photo restriction: safety comes first. The daily
@@ -90,7 +99,9 @@ public static class ReportAttachmentEndpoints
     public enum RemoveOutcome { Removed, InReport, Unknown }
 
     /// <summary>
-    /// The reporter removes one of their own report images before sending (PR 757 review). It holds the reporter's lifecycle
+    /// The reporter removes one of their own report images before sending (PR 757 review). PR 855 review (D518): an image they
+    /// read as unusable always answers "removed", whether a report already carries it (a blocked one stays as evidence), it was
+    /// removed before, or it is removed now, so removing never tells a blocked image from any other refusal. It holds the reporter's lifecycle
     /// lease, the same one a report submission holds while it checks and links its images, from the linked check through the
     /// removal: a removal that overlaps a submission waits for it, then finds the image linked and refuses. Once a report
     /// names an image it is case evidence and stays.
@@ -98,11 +109,13 @@ public static class ReportAttachmentEndpoints
     public static async Task<RemoveOutcome> RemoveUnlinkedAsync(SwoovrDbContext db, MediaPipeline pipeline, Guid me, Guid id, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
-        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null, cancellationToken);
+        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose, cancellationToken);
         if (item is null) return RemoveOutcome.Unknown;
         await db.Entry(item).ReloadAsync(cancellationToken);
-        if (item.RemovedAt is not null) return RemoveOutcome.Unknown;
-        if (await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken)) return RemoveOutcome.InReport;
+        var unusable = ReportEvidencePolicy.ReporterState(item) == "unusable";
+        var linked = await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken);
+        if (unusable && (linked || item.RemovedAt is not null)) return RemoveOutcome.Removed;
+        if (linked) return RemoveOutcome.InReport;
         await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
         return RemoveOutcome.Removed;
     }
@@ -116,9 +129,11 @@ public static class ReportAttachmentEndpoints
     private static IResult Unknown() => Problem(StatusCodes.Status404NotFound, ProblemCodes.ReportAttachmentInvalid, "That image isn't available.");
 
     /// <summary>
-    /// The images a new report names, checked while the reporter's lifecycle lease is held: each must be the reporter's own
-    /// report image, kept, uploaded within 24 hours, still checking or usable, and not already part of another report. Every
-    /// failure reads the same (never whether the image was blocked). Returns them in the order given.
+    /// The images a new report names, checked while the reporter's lifecycle lease is held. Every id must be the reporter's own
+    /// report image, not already part of another report, at most three and none repeated; anything else fails the report with
+    /// the neutral refusal. Of those, the ones that may go with it (<see cref="ReportEvidencePolicy.Linkable"/>: checking, usable
+    /// or blocked, kept, within 24 hours) are returned in the order given; the rest are silently left out (D518, Q213), so the
+    /// response never tells a blocked image from any other one that couldn't be used.
     /// </summary>
     public static async Task<(List<MediaItem>? Items, IResult? Error)> ForReportAsync(SwoovrDbContext db, Guid reporter, IReadOnlyList<Guid>? ids, DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -126,27 +141,37 @@ public static class ReportAttachmentEndpoints
         if (ids is null || ids.Count == 0) return ([], null);
         if (!ReportEvidencePolicy.ValidShape(ids)) return (null, Invalid());
         var found = await db.MediaItems.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(cancellationToken);
-        var used = await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).AnyAsync(cancellationToken);
-        if (used || found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Linkable(i, reporter, now))) return (null, Invalid());
-        return (ids.Select(id => found.Single(i => i.Id == id)).ToList(), null);
+        var used = (await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).Select(a => a.MediaId).ToListAsync(cancellationToken)).ToHashSet();
+        if (found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Own(i, reporter))) return (null, Invalid());
+        // PR 855 review: an image the reporter reads as unusable that a report already carries (a blocked one) is left out again,
+        // never refused, so naming it twice reads exactly like naming a refused or removed one twice.
+        if (found.Any(i => used.Contains(i.Id) && ReportEvidencePolicy.ReporterState(i) != "unusable")) return (null, Invalid());
+        return (ids.Select(id => found.Single(i => i.Id == id)).Where(i => !used.Contains(i.Id) && ReportEvidencePolicy.Linkable(i, reporter, now)).ToList(), null);
     }
 
-    private static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
+    internal static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
         "One of the images can't be added. Remove it and try again, or send the report without it.");
 
-    /// <summary>The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it).</summary>
-    public static void Link(SwoovrDbContext db, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
+    /// <summary>
+    /// The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it). A blocked image
+    /// is linked like any other (staff read it as "withheld", D499, and never open it).
+    /// </summary>
+    public static void Link(SwoovrDbContext db, Evidence.EvidenceKeys keys, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
     {
         if (items.Count == 0) return;
         for (var n = 0; n < items.Count; n++) db.ReportAttachments.Add(new ReportAttachment { MediaId = items[n].Id, ReportId = report.Id, Position = n, LinkedAt = now });
-        db.CaseEvidence.Add(new CaseEvidence
+        // D518 (Q213): a blocked image is due for its known-content route at once, now on the reported member's case. The report
+        // runs it after committing (MediaPipeline.RecoverBlockedAsync); this makes the recovery sweep pick it up if that's interrupted.
+        foreach (var blocked in items.Where(i => i.Status == MediaStatus.Blocked))
         {
-            Id = Guid.NewGuid(), CaseId = caseId, ReportId = report.Id, Kind = "report-attachments", CapturedAt = now, MediaIds = items.Select(i => i.Id).ToArray(),
-            Snapshot = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                Attachments = items.Select((i, n) => new { Position = n + 1, Photo = i.Id, PhotoSha256 = Convert.ToHexStringLower(i.Sha256), i.Width, i.Height, i.CreatedAt }).ToList(),
-            }, json),
-        });
+            var tracked = db.MediaItems.Local.FirstOrDefault(i => i.Id == blocked.Id) ?? db.MediaItems.Attach(blocked).Entity;
+            tracked.NextPreservationAt = now;
+        }
+        // Q206 (D521): the images' record is sealed with the rest of the report's evidence.
+        Evidence.ReportEvidence.SealReport(db, keys, caseId, report.Id, "report-attachments", System.Text.Json.JsonSerializer.Serialize(new
+        {
+            Attachments = items.Select((i, n) => new { Position = n + 1, Photo = i.Id, PhotoSha256 = Convert.ToHexStringLower(i.Sha256), i.Width, i.Height, i.CreatedAt }).ToList(),
+        }, json), items.Select(i => i.Id).ToArray(), now);
     }
 
     /// <summary>Each report's attachments with their state now, for the staff case page.</summary>

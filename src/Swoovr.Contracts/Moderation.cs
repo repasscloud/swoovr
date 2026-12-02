@@ -21,7 +21,8 @@ public static class SupportReferenceFormat
 }
 
 /// <summary>A report category (D131) as members see it: id, label and nothing about priority handling.</summary>
-public sealed record ReportCategoryView(string Id, string Label);
+/// <summary>A report reason. Attachments (Q212, D517): whether report images can be added right now.</summary>
+public sealed record ReportCategoryView(string Id, string Label, bool Attachments = false);
 
 /// <summary>
 /// A member's report (D131). SubjectType is "profile", "request", "bot", "conversation", "message" or (issue 467) "photo"
@@ -74,7 +75,8 @@ public sealed record PlanView(string Tier, string? Source, DateTimeOffset? EndsA
 /// <param name="SystemFlag">Set on a case Swoovr opened itself: "returning-terminated" (D171).</param>
 /// <param name="MatchSignals">D465: returning-member matches on this case ("identity", "phone", "email").</param>
 public sealed record CaseSummaryView(Guid Id, Guid SubjectAccountId, string? SubjectName, string Status, string Queue, string Priority,
-    int Reports, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool AwaitingAcknowledgement, string? SystemFlag = null, IReadOnlyList<string>? MatchSignals = null);
+    int Reports, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool AwaitingAcknowledgement, string? SystemFlag = null, IReadOnlyList<string>? MatchSignals = null,
+    bool AwaitingSignOff = false, Guid? AssignedTo = null);
 /// <summary>D187: an account that used a contact value, and when (never the value itself).</summary>
 public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom, DateTimeOffset ValidUntil, string Reason);
 
@@ -93,7 +95,18 @@ public sealed record SanctionView(Guid Id, Guid AccountId, Guid? CaseId, string 
     bool HideFromDiscovery, bool NoNewRequests, bool NoMessages, Guid CreatedBy, string CreatedByRole, DateTimeOffset? LiftedAt, bool Live,
     string? ReasonCode = null, string? InternalNote = null, bool NoPhotoUploads = false);
 public sealed record CaseDetailView(CaseSummaryView Case, bool StaffAffiliatedSubject, IReadOnlyList<CaseReportView> Reports,
-    IReadOnlyList<CaseEvidenceView> Evidence, IReadOnlyList<SanctionView> Sanctions, DateTimeOffset? EvidencePurgedAt = null);
+    IReadOnlyList<CaseEvidenceView> Evidence, IReadOnlyList<SanctionView> Sanctions, DateTimeOffset? EvidencePurgedAt = null,
+    bool SignOffRequired = false, CaseSignOffView? SignOff = null, bool CanApprove = false, bool CanReject = false);
+/// <summary>
+/// Q207 (D522): a decision proposed on a case about staff. It takes effect once an admin (adminApprovedBy) and the Trust
+/// and Safety Leader (leaderApprovedBy) have approved it, neither of them the proposer. State: proposed, approved, rejected.
+/// Everything the approval runs is shown: what a restriction records, the termination reporting choice, the reason code and
+/// the internal note (PR 858 review).
+/// </summary>
+public sealed record CaseSignOffView(Guid Id, string Action, string? Reason, int? Days, Guid ProposedBy, DateTimeOffset ProposedAt,
+    Guid? AdminApprovedBy, Guid? LeaderApprovedBy, string State, Guid? RejectedBy, DateTimeOffset? DecidedAt,
+    bool HideFromDiscovery = false, bool NoNewRequests = false, bool NoMessages = false, bool NoPhotoUploads = false,
+    ModerationReportingChoice? Reporting = null, string? ReasonCode = null, string? Note = null);
 
 /// <summary>
 /// A staff action (D133): "dismiss", "warn", "restrict", "suspend" or "terminate", with a reason (required except to

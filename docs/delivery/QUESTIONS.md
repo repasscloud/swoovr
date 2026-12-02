@@ -3137,7 +3137,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q206 — Seal the reported messages of every report
 
-- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: **ANSWERED** (owner, 30 November 2026): 206.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#742](https://github.com/repasscloud/swoovr/issues/742) (for #84; D189, D192, D193, D288 policy §7). Status: **ANSWERED** (owner, 30 November 2026): 206.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Built as **D521**.
 - **Why:** serious reports and legal holds seal reported messages into the encrypted evidence store. An ordinary report keeps a plain snapshot in `case_evidence` (restricted by staff role, but not sealed and with no custody chain).
 - **206.1** **A (recommended):** every report seals its reported messages (and attachments, D499) into `evidence_items`, and the case keeps references only. **B:** keep the split.
 
@@ -3172,7 +3172,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q211 — Remove the MAUI apps now
 
-- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: **ANSWERED** (owner, 30 November 2026): 211.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: **ANSWERED** (owner, 30 November 2026): 211.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Recorded as **D520**.
 - **211.1** **A (recommended):** remove `src/Swoovr.Mobile`, `tests/mobile`, the solution entry, mobile build scripts and steps, and the docs that describe them, in one PR. Shared `Swoovr.Client` and `Swoovr.Contracts` stay. **B:** leave them until the Flutter work starts.
 
 ### Q212 — Privacy Notice wording for images attached to a report
@@ -3182,7 +3182,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q213 — A blocked report image: whose case
 
-- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: **ANSWERED** (owner, 30 November 2026): 213.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: **ANSWERED** (owner, 30 November 2026): 213.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Built as **D518** (S2).
 - **Why:** a known-content match on an upload opens a Serious Safety Incident and a hold over the uploader. For a report image, the uploader is the reporter, who may be a victim sending evidence.
 - **213.1** **A (recommended):** the case and hold are about the reported member, with the reporter recorded as the source; the image is still sealed and never viewable; the reporter isn't restricted automatically. **B:** keep the standard route; staff decide by hand. #757 keeps B until answered.
 
@@ -3202,3 +3202,17 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 - Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: **ANSWERED** (owner, 2 December 2026): 216.1 A; this batch is approved for the design and mock-only tests. Recorded as **D514**.
 - **216.1** **A (recommended):** a design and threat model (#770) reviewed by the owner, then a separate approval for each step: building against mocks, any credentials or network calls, UAT, and production. Privacy Notice wording first, and "AI" returns to bot copy only then. **B:** another gate.
+
+### Q217 — Privacy Notice 0.26: the report-images sentence and when it comes into force
+
+- Issue: [#851](https://github.com/repasscloud/swoovr/issues/851) (follows Q212 / #758, D499, D517). Status: **OPEN**. Report images stay off in production until answered and in force; local and UAT keep them on (D321).
+- **Why:** Q212 A asked for one sentence at the next notice revision. Notice 0.25 (bot handoff) came first without it, so the switch now waits for 0.26.
+- **217.1** **A (recommended):** approve "If you attach images to a report, we check them for malware and harmful content, only our safety team can see them, and we keep them with the report." for notice 0.26. **B:** other wording.
+- **217.2** **A (recommended):** 0.26 comes into force with the next release after legal approval, with any other pending notice changes. **B:** a specific date.
+
+### Q218 — Trust and Safety Leader: who else holds it, and a proposal by the leader
+
+- Issue: [#857](https://github.com/repasscloud/swoovr/issues/857) (follows Q207 / #743, D304, D522). Status: **OPEN**. D522's defaults apply until answered.
+- **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
+- **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
+- **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.
