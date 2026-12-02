@@ -530,6 +530,13 @@ public static class ProfileEndpoints
             // nearest-band-first would miss them. The nearest appearing members (by GPS, on the server only) are always
             // candidates, capped like the recency window; filtering, ordering and paging follow as for everyone.
             var listed = people.Select(c => c.Profile.AccountId).ToHashSet();
+            // D536 (Codex on PR 874): people hidden by Hide people I've declined are left out before the cap, so they can't
+            // use up the nearest-people window. Appearing is held in memory, so the same rule is read as ids first.
+            if (hideDeclined)
+            {
+                var appearingIds = nearMe.Appearing.Keys.Where(k => !listed.Contains(k)).ToList();
+                listed.UnionWith(await DeclinedHidden(db, viewer.AccountId, selected.Id).Where(id => appearingIds.Contains(id)).ToListAsync(cancellationToken));
+            }
             var nearest = nearMe.Appearing.Where(a => !listed.Contains(a.Key))
                 .OrderBy(a => PlaceNames.DistanceKm(nearMe.Viewer.Cell.Latitude, nearMe.Viewer.Cell.Longitude, a.Value.Cell.Latitude, a.Value.Cell.Longitude))
                 .Take(ExploreLimit * 4).Select(a => a.Key).ToList();
@@ -868,10 +875,14 @@ public static class ProfileEndpoints
     /// Only the viewer's own declines; requests the viewer sent are never read, so it can't reveal who declined them.
     /// </summary>
     public static IQueryable<Row> ExceptDeclined(this IQueryable<Row> rows, SwoovrDbContext db, Guid viewer, string modeId, bool on) => !on ? rows
-        : rows.Where(c => !db.ConnectionRequests.Any(r => r.ModeId == modeId && r.FromAccountId == c.Profile.AccountId && r.ToAccountId == viewer
-                && r.Status == ConnectionRequestStatus.Declined)
-            || db.ConnectionRequests.Any(r => r.ModeId == modeId && (r.Status == ConnectionRequestStatus.Pending || r.Status == ConnectionRequestStatus.Accepted)
-                && (r.FromAccountId == c.Profile.AccountId && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == c.Profile.AccountId)));
+        : rows.Where(c => !DeclinedHidden(db, viewer, modeId).Contains(c.Profile.AccountId));
+
+    /// <summary>D536: the accounts Hide people I've declined leaves out for this viewer in this mode (DeclinedFilterPolicy.Hides).</summary>
+    public static IQueryable<Guid> DeclinedHidden(SwoovrDbContext db, Guid viewer, string modeId) =>
+        db.ConnectionRequests.Where(r => r.ModeId == modeId && r.ToAccountId == viewer && r.Status == ConnectionRequestStatus.Declined)
+            .Select(r => r.FromAccountId)
+            .Where(person => !db.ConnectionRequests.Any(r => r.ModeId == modeId && (r.Status == ConnectionRequestStatus.Pending || r.Status == ConnectionRequestStatus.Accepted)
+                && (r.FromAccountId == person && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == person)));
 
     public static IQueryable<Row> Candidates(SwoovrDbContext db, IConfiguration configuration, Guid viewer)
     {

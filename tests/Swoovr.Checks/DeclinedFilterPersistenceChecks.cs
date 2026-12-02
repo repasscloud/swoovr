@@ -172,6 +172,50 @@ static class DeclinedFilterPersistenceChecks
         var reset = await Explore(viewer);
         check("D536 turning it off restores the list", reset.SequenceEqual(await Explore(viewer)) && crowd.Take(10).All(reset.Contains) && !reset.Contains(blocked));
 
+        // Near me (Codex on PR 874): the nearest-people window (ExploreLimit * 4) is filled after the declined people are left
+        // out. The 200 declined crowd appear nearer than nearby; 200 newer fillers take the whole recency window, so nearby
+        // can only come in through the nearest window.
+        var nearby = Guid.NewGuid();
+        var fillers = Enumerable.Range(0, ProfileEndpoints.ExploreLimit * 4).Select(_ => Guid.NewGuid()).ToList();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var n = 0;
+            foreach (var id in fillers.Append(nearby))
+            {
+                db.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "declined-filter-near-" + id, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+                db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional near member " + n, AgeStatus = AgeStatus.Attested,
+                    DateOfBirth = new DateOnly(1990, 1, 1), HomeMarketId = market, AppearInNearby = id == nearby, ShowDistance = id == nearby });
+                db.MemberModes.Add(new MemberMode { AccountId = id, ModeId = friends, Enabled = true, Visible = true, UpdatedAt = id == nearby ? now.AddDays(-1) : now.AddMinutes(1 + n) });
+                n++;
+            }
+            foreach (var id in crowd) (await db.MemberProfiles.SingleAsync(p => p.AccountId == id)).AppearInNearby = true;
+            (await db.MemberProfiles.SingleAsync(p => p.AccountId == viewer)).ShowDistance = true;
+            await db.SaveChangesAsync();
+        }
+        MemberLocation At(Guid id) => new() { AccountId = id, MarketId = market, Accuracy = LocationAccuracy.Fine, ObservedAt = now, AcceptedAt = now };
+        var here = (Latitude: -34.93, Longitude: 138.6);
+        var appearing = crowd.Select((id, i) => (id, cell: (Latitude: here.Latitude + 0.0001 * (i + 1) / ProfileEndpoints.ExploreLimit, here.Longitude)))
+            .Append((id: nearby, cell: (Latitude: here.Latitude + 0.01, here.Longitude)))
+            .ToDictionary(a => a.id, a => new Swoovr.Api.Travel.NearMeEndpoints.Present(At(a.id), a.cell));
+        var near = new ProfileEndpoints.NearMe(new Swoovr.Api.Travel.NearMeEndpoints.Present(At(viewer), here), appearing);
+        async Task<List<Guid>> NearMe()
+        {
+            await using var db = new SwoovrDbContext(options);
+            var profile = await db.MemberProfiles.SingleAsync(p => p.AccountId == viewer);
+            var selected = await db.ConnectionModes.SingleAsync(m => m.Id == friends);
+            var own = await db.MemberModes.SingleAsync(m => m.AccountId == viewer && m.ModeId == friends);
+            var facts = await ProfileEndpoints.FactsAsync(db, [viewer], friends, DateOnly.FromDateTime(now.UtcDateTime), default, now);
+            var cards = await ProfileEndpoints.PeopleAsync(db, configuration, profile, selected, own, facts[viewer], market, now, default, nearMe: near);
+            var ids = await db.MemberProfiles.ToDictionaryAsync(p => p.PublicId, p => p.AccountId);
+            return cards.Select(c => ids[c.Id]).ToList();
+        }
+        var nearOff = await NearMe();
+        check("D536 Near me fixture: with the filter off the nearer declined crowd fills the window and nearby is cut", !nearOff.Contains(nearby));
+        await Filter(viewer, friends, true);
+        var nearOn = await NearMe();
+        check("D536 Near me: declined people are left out before the nearest window is capped, so nearby is found", nearOn.Contains(nearby) && !crowd.Any(nearOn.Contains));
+        await Filter(viewer, friends, false);
+
         var other = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {
