@@ -3216,3 +3216,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
 - **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
 - **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.
+
+### Q223 — #837 saved filter presets: Plus only (D137 "saved searches") or every plan?
+
+- Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **OPEN**. D538's defaults (the A answers) apply until answered.
+- **Why:** D137 (CONFIRMED) makes "saved searches" part of Plus; issue #837 proposes saved filter presets without saying which plans get them.
+- **223.1 Who can save presets.** **A (recommended, built):** Plus only, as D137 says. Members whose Plus lapses keep their presets: list, apply (narrowed to their plan, with notices), rename, delete and export. **B:** every plan.
+- **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.
+- **223.3 Saving over an existing preset.** **A (recommended, built):** no; delete and save again (rename is available). **B:** add "Save over" to replace a preset's values with the current filters.
