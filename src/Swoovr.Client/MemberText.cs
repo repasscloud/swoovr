@@ -130,6 +130,9 @@ public static class MemberText
         ProblemCodes.RecentlyDeclined => "You can't ask again in this mode yet.",
         ProblemCodes.BotCannotInitiate => "This account can't send requests.",
         ProblemCodes.ArrivalRequired => "You can send requests here once you've confirmed you've arrived.",
+        // D533 (issue 838): the introduction's refusals, in the API's words.
+        ProblemCodes.ProfileTextContact => "Remove phone numbers, email addresses, links and handles, then try again.",
+        ProblemCodes.InvalidIntroduction => $"Keep an introduction to {RequestIntroductionLimits.Max} characters and a few lines.",
         _ => "That request couldn't be sent.",
     };
 

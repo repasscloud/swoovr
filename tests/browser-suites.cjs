@@ -94,7 +94,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'auth-root-admin', path: 'tests/auth/root-admin.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-sign-ins', path: 'tests/auth/sign-ins.browser.cjs', standalone: true, slow: true }),
   Object.freeze({ name: 'connections-lifecycle-privacy', path: 'tests/connections/lifecycle-privacy.browser.cjs', standalone: true }),
-  Object.freeze({ name: 'connections-requests', path: 'tests/connections/requests.browser.cjs', meeting: 9 }),
+  Object.freeze({ name: 'connections-requests', path: 'tests/connections/requests.browser.cjs', owned: true, meeting: 9 }),
   Object.freeze({ name: 'discovery-market', path: 'tests/discovery/market.browser.cjs', meeting: 27 }),
   Object.freeze({ name: 'discovery-mode-race', path: 'tests/discovery/mode-race.browser.cjs', meeting: 24 }),
   Object.freeze({ name: 'enforcement-admin-isolated', path: 'tests/enforcement/admin-isolated.browser.cjs', runner: true }),

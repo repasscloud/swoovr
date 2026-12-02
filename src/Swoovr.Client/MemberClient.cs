@@ -271,8 +271,9 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, $"api/requests/{connectionId}/disconnect"), cancellationToken);
 
     /// <summary>Sends a connection request in one mode to a person shown to the member (D112).</summary>
-    public Task<ApiResult<ConnectionRequestView>> SendRequestAsync(Guid to, string modeId, Guid? trip = null, CancellationToken cancellationToken = default) =>
-        SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, "api/requests") { Content = JsonContent.Create(new NewConnectionRequest(to, modeId, trip)) }, cancellationToken);
+    /// <remarks>D533 (issue 838): <paramref name="introduction"/> is the optional short introduction sent with the request.</remarks>
+    public Task<ApiResult<ConnectionRequestView>> SendRequestAsync(Guid to, string modeId, Guid? trip = null, CancellationToken cancellationToken = default, string? introduction = null) =>
+        SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, "api/requests") { Content = JsonContent.Create(new NewConnectionRequest(to, modeId, trip, introduction)) }, cancellationToken);
 
     /// <summary>GeoNames city search (D111), largest places first.</summary>
     /// <summary>D491 (issue 712): Swoovr places for the meet-up place type-ahead (listed and claimed only).</summary>

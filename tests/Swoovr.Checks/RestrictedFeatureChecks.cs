@@ -66,7 +66,8 @@ static class RestrictedFeatureChecks
                 (families.TryGetValue(name, out var set) ? set : families[name] = []).Add(m.Groups[2].Value);
             }
         }
-        Expect(families.GetValueOrDefault("RequestEndpoints.cs")?.SetEquals(["requests"]) == true, "requests: POST /api/requests");
+        // D533 (issue 838): a request's introduction is message-like text, so a messages restriction refuses it too.
+        Expect(families.GetValueOrDefault("RequestEndpoints.cs")?.SetEquals(["requests", "messages"]) == true, "requests: POST /api/requests (and its introduction: messages)");
         Expect(families.GetValueOrDefault("MessagingEndpoints.cs")?.SetEquals(["messages", "photos"]) == true, "messages and chat photos: conversations, messages, photos");
         Expect(new[] { "MessagingEndpoints.Location.cs", "MessagingEndpoints.Meetups.cs", "MessagingEndpoints.AlbumRequests.cs" }.All(f => families.GetValueOrDefault(f)?.SetEquals(["messages"]) == true),
             "messages: locations, meet-ups, album requests");

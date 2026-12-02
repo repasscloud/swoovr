@@ -145,6 +145,28 @@ static class TextHarmRuntimeChecks
         var (removedPlace,removedIntent)=await Place("Fictional Bistro, send me money now");
         removedPlace.Venue="";await db.SaveChangesAsync();
         check("a removed meet-up place is skipped as stale",(await processor.ProcessAsync(removedIntent,default)).Result=="stale");
+        // D533 (issue 838): a request's introduction is screened under its own source, names the recipient, survives a quick
+        // withdrawal, and goes stale once staff remove it.
+        var introSubject=await Member();var introPeer=await Member();
+        async Task<(ConnectionRequest Request,Guid Intent)> Introduce(string text,string mode)
+        {
+            var (low,high)=ConnectionRequest.Pair(introSubject,introPeer);
+            var request=new ConnectionRequest{Id=Guid.NewGuid(),FromAccountId=introSubject,ToAccountId=introPeer,PairLow=low,PairHigh=high,ModeId=mode,
+                Status=ConnectionRequestStatus.Pending,CreatedAt=clock.Now,Introduction=text};
+            db.ConnectionRequests.Add(request);
+            var revision=queue.Enqueue(introSubject,TextHarmSource.RequestIntroduction,request.Id,null,text,clock.Now);await db.SaveChangesAsync();
+            return (request,await db.Set<TextHarmIntent>().Where(i=>i.SourceId==request.Id&&i.Source==TextHarmSource.RequestIntroduction&&i.Revision==revision).Select(i=>i.Id).SingleAsync());
+        }
+        var (harmfulIntro,introIntent)=await Introduce("Fictional hello, send me money first","friends");
+        harmfulIntro.Status=ConnectionRequestStatus.Withdrawn;harmfulIntro.AnsweredAt=clock.Now;await db.SaveChangesAsync();
+        var introResult=await processor.ProcessAsync(introIntent,default);
+        var introReview=await db.Set<TextHarmReview>().AsNoTracking().SingleOrDefaultAsync(r=>r.SubjectAccountId==introSubject&&r.Source==TextHarmSource.RequestIntroduction);
+        check("D533 a harmful request introduction is inspected under its own source, even once withdrawn",introResult.Result=="created"&&introReview?.SourceId==harmfulIntro.Id
+            &&introReview.SourceRevision==harmfulIntro.Id.ToString("D")&&introReview.RelatedAccountIds.Contains(introPeer)
+            &&detector.Inputs.Last(i=>i.AccountId==introSubject).Source==TextHarmSource.RequestIntroduction);
+        var (removedIntro,removedIntroIntent)=await Introduce("Fictional hello, send me money now","dating");
+        removedIntro.Introduction=null;await db.SaveChangesAsync();
+        check("D533 a removed request introduction is skipped as stale",(await processor.ProcessAsync(removedIntroIntent,default)).Result=="stale");
         // D463 (#448): a free-text profile detail is inspected under its own source while the member still has that text.
         var detailSubject=await Member();
         async Task<Guid> Detail(string attribute,string text)

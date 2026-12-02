@@ -3216,3 +3216,9 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
 - **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
 - **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.
+
+### Q221 — Privacy Notice: name introductions sent with connection requests
+
+- Issue: [#873](https://github.com/repasscloud/swoovr/issues/873) (for #838, D533; with the notice 0.26 questions Q217 / #851, Q219 and Q220). Status: **OPEN**. Introductions work as built (D533) meanwhile; no switch, because collecting them is already covered ("connection requests", "messages").
+- **Why:** the automated-inspection paragraph names only "profile about text and text messages", and the content-removal paragraph only "a profile-text field or a reported text message". Introductions are screened and removed like chat messages.
+- **221.1** **A (recommended):** add to notice 0.26: inspection "…profile about text, text messages and introductions sent with connection requests…"; removal "…an individual profile-text field, a reported text message or a reported request introduction." **B:** other wording. **C:** no change.

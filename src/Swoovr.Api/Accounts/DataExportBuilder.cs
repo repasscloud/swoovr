@@ -42,8 +42,9 @@ public static class DataExportBuilder
             ? ModePrivacy.DisplayName(modeNames.FirstOrDefault(m => m.AccountId == other && m.ModeId == mode)?.DisplayName, publicName) ?? DeletedMember
             : DeletedMember;
         var requests = (await db.ConnectionRequests.Where(r => r.FromAccountId == id || r.ToAccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
+            // D533 (issue 838): the member's own introductions always; one they received only while it's still shown to them (pending).
             .Select(r => new { direction = r.FromAccountId == id ? "sent" : "received", with = Name(r.FromAccountId == id ? r.ToAccountId : r.FromAccountId, r.ModeId),
-                mode = r.ModeId, r.Status, r.CreatedAt, r.AnsweredAt });
+                mode = r.ModeId, r.Status, r.CreatedAt, r.AnsweredAt, introduction = r.FromAccountId == id ? r.Introduction : RequestIntroductionPolicy.Shown(r) });
         var blocks = (await db.Blocks.Where(b => b.BlockerAccountId == id).ToListAsync(cancellationToken)).Select(b => new { person = Name(b.BlockedAccountId) });
         // Issue 572 (D448): the members you saved, and when.
         var favourites = (await db.MemberFavourites.Where(f => f.AccountId == id).OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken)).Select(f => new { person = Name(f.TargetAccountId), savedAt = f.CreatedAt });

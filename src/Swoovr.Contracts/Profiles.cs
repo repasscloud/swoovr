@@ -84,9 +84,10 @@ public sealed record ExploreResult(string Mode, IReadOnlyList<ProfileCard> Peopl
 /// <param name="About">The person's about in this mode (their mode about, else their core about if they agreed to show it here, #91).</param>
 /// <param name="ConnectionId">The accepted connection in this mode, for disconnecting (D176); null otherwise.</param>
 /// <param name="Orientation">Issue 447, D175: Dating only, and only when the person chose to show it; null everywhere else.</param>
+/// <param name="Introduction">D533 (issue 838): the introduction on the pending request in this mode, either way; null otherwise.</param>
 public sealed record SharedModeView(string Id, string Label, IReadOnlyList<string> Intentions, string Connection, Guid? RequestId, bool CanRequest = true,
     bool ArrivalRequired = false, string? About = null, Guid? ConnectionId = null, IReadOnlyList<PhotoView>? Photos = null, string? DisplayName = null, PhotoView? MainPhoto = null, string? Orientation = null,
-    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null);
+    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, string? Introduction = null);
 
 /// <summary>Issue 448 (D457): one published profile detail as a viewer reads it in a mode: its labels, never option ids or unpublished values.</summary>
 public sealed record ProfileDetailView(string Id, string Category, string Label, IReadOnlyList<string> Values, string CategoryLabel = "");

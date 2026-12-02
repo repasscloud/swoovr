@@ -58,7 +58,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             return new(prior.Id,caseId,prior.Field,prior.RemovedAt,true);
         }
         if(review.Status==CaseStatus.Closed||review.EvidencePurgedAt is not null)throw Refuse(409,"content-review-closed");
-        MemberMode? mode=null;Message? message=null;Meetup? plan=null;ProfileAttributeValue? detail=null;MediaItem? photo=null;string? text;
+        MemberMode? mode=null;Message? message=null;Meetup? plan=null;ProfileAttributeValue? detail=null;MediaItem? photo=null;ConnectionRequest? connection=null;string? text;
         if(request.Field=="meetup-venue")
         {
             // Issue 586 (D444): a meet-up's place, only for a plan whose card is in this report's evidence.
@@ -82,6 +82,16 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==caseId&&e.ReportId==request.ReportId),token);
             if(!snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot??"",message.Id)))throw Refuse(409,"message-not-in-report");
             text=message.Body;
+        }
+        else if(request.Field=="request-introduction")
+        {
+            // D533 (issue 838): the introduction on the request this report is about, sent by the case's subject.
+            if(report.SubjectType!=ReportSubject.Request||!Guid.TryParse(report.SubjectRef,out var reportedRequest)||reportedRequest.ToString("D")!=request.Target)
+                throw Refuse(409,"request-not-in-report");
+            connection=await db.ConnectionRequests.SingleOrDefaultAsync(r=>r.Id==reportedRequest&&r.FromAccountId==subject.Value,token);
+            if(connection is null)throw Refuse(404,"content-not-available");
+            await db.Entry(connection).ReloadAsync(token);
+            text=connection.Introduction;
         }
         else
         {
@@ -135,6 +145,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             if(plan.Status is MeetupStatus.Pending or MeetupStatus.Accepted)(plan.Status,plan.AnsweredAt,plan.AnsweredBy)=(MeetupStatus.Cancelled,now,null);
         }
         else if(message is not null){message.Body="";message.ModerationRemovedAt=now;message.ModerationRemovalId=request.CommandId;}
+        else if(connection is not null)connection.Introduction=null;
         else if(mode is not null){mode.About=null;mode.ShareCoreAbout=false;mode.UpdatedAt=now;}
         // D463: the removed detail is gone from every mode (the member can write a new one, screened again); a caption is cleared.
         else if(detail is not null)db.ProfileAttributeValues.Remove(detail);
@@ -149,7 +160,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         review.UpdatedAt=now;
         Audit.Record(db,now,actor,"account","content.removed","content-removal",request.CommandId.ToString(),request.Field);
         await db.SaveChangesAsync(token);
-        if(message is null&&plan is null)await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db,subject.Value,now,token);
+        if(message is null&&plan is null&&connection is null)await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db,subject.Value,now,token);
         // Original removal/evidence/notice sources are saved under the existing state/barrier/case authority.
         await ReportOutcomeCapture.InTransactionAsync(db,caseId,now,token);
         await transaction.CommitAsync(token);
@@ -198,6 +209,9 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             // D463 (PR 662 review): a photo report offers that photo's caption.
             else if(report.SubjectType==ReportSubject.Photo&&Guid.TryParse(report.SubjectRef,out var photoRef))
                 Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),"Photo caption");
+            // D533 (issue 838): a request report offers that request's introduction, when the subject sent it.
+            else if(report.SubjectType==ReportSubject.Request&&Guid.TryParse(report.SubjectRef,out var requestRef))
+                Add("request-introduction",null,null,await db.ConnectionRequests.Where(r=>r.Id==requestRef&&r.FromAccountId==subject).Select(r=>r.Introduction).SingleOrDefaultAsync(token),requestRef.ToString("D"),"Request introduction");
             else if(report.SubjectType is ReportSubject.Message or ReportSubject.Conversation)
             {
                 var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")),token);

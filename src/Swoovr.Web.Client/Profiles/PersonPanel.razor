@@ -231,6 +231,35 @@
             <p role="status" data-connect-status="sent" data-connect-sent>Connection request sent.</p>
             <div class="dialog-actions"><button type="button" class="button" @onclick="Close" data-connect-ok>OK</button></div>
         }
+        else if (introducing is { } introMode)
+        {
+            @* D533 (Issue 838): an optional introduction, written, then confirmed before it's sent. *@
+            @if (!introReview)
+            {
+                <div class="request-intro-compose" data-introduction="write" data-introduction-mode="@introMode">
+                    <div class="field"><label for="request-introduction">Introduction (optional)</label>
+                        <textarea id="request-introduction" rows="4" maxlength="@RequestIntroductionLimits.Max" @bind="introText" @bind:event="oninput" data-introduction-text></textarea></div>
+                    <p class="field-help" data-introduction-left>@(RequestIntroductionLimits.Max - (introText?.Length ?? 0)) characters left. They see it with your request. No links or contact details. They don't have to reply.</p>
+                    <div class="dialog-actions">
+                        <button type="button" class="button" disabled="@(string.IsNullOrWhiteSpace(introText))" @onclick="ReviewIntroduction" data-introduction-review>Review</button>
+                        <button type="button" class="button button-secondary" @onclick="CancelIntroduction" data-introduction-cancel>Cancel</button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="request-intro-compose" data-introduction="confirm" data-introduction-mode="@introMode">
+                    <p>Send your request@(person.Modes.Count > 1 ? $" in {person.Modes.FirstOrDefault(m => m.Id == introMode)?.Label}" : "") with this introduction?</p>
+                    <blockquote class="request-intro" data-introduction-preview>@introText?.Trim()</blockquote>
+                    <p class="field-help">They see it only while your request is waiting. If you withdraw the request, it goes too.</p>
+                    <div class="dialog-actions">
+                        <button type="button" class="button" disabled="@busy" @onclick="() => SendAsync(introMode, introText)" data-introduction-send>Send request</button>
+                        <button type="button" class="button button-secondary" disabled="@busy" @onclick="() => introReview = false" data-introduction-edit>Edit</button>
+                    </div>
+                </div>
+            }
+            <p role="status" aria-live="polite" class="field-help" data-connect-status="@connectStatus">@connectMessage<RestrictedNoticeLink Status="@connectStatus" /></p>
+        }
         else
         {
         @* Issue 687: once connected in every shown mode there's nothing to request, so no request help. *@
@@ -262,9 +291,11 @@
                             break;
                         case "sent":
                             <span class="field-help" data-connect-pending>Request pending</span>
+                            @if (mode.Introduction is { } sentIntro) { <blockquote class="request-intro" data-request-intro>@sentIntro</blockquote> }
                             <button type="button" class="button button-secondary" disabled="@busy" @onclick='() => AnswerAsync(mode.RequestId!.Value, "withdraw")'>Withdraw</button>
                             break;
                         case "received":
+                            @if (mode.Introduction is { } receivedIntro) { <blockquote class="request-intro" data-request-intro>@receivedIntro</blockquote> }
                             <button type="button" class="button" disabled="@busy" @onclick='() => AnswerAsync(mode.RequestId!.Value, "accept")'>Accept</button>
                             <button type="button" class="button button-secondary" disabled="@busy" @onclick='() => AnswerAsync(mode.RequestId!.Value, "decline")'>Decline</button>
                             break;
@@ -278,6 +309,8 @@
                             break;
                         default:
                             <button type="button" class="button" disabled="@busy" @onclick="() => SendAsync(mode.Id)">Send request</button>
+                            @* D533 (Issue 838): official bots don't read introductions. *@
+                            @if (!IsBot) { <button type="button" class="button button-secondary" disabled="@busy" @onclick="() => StartIntroduction(mode.Id)" data-add-introduction>Add an introduction</button> }
                             break;
                     }
                 </li>
@@ -330,7 +363,14 @@
     /// <summary>Connected in at least one shown mode: Message is the one primary action, and the connection (including a
     /// request in another mode) is managed from the ⋯ menu, so focus returns there (PR 582 review, issue 638).</summary>
     private bool AnyConnected => person is not null && person.Modes.Any(m => m.Connection == "connected");
-    private void Close() => (dialog, connectStatus, connectMessage) = (null, null, null);
+    private void Close() => (dialog, connectStatus, connectMessage, introducing, introText, introReview) = (null, null, null, null, null, false);
+
+    // D533 (Issue 838): the mode an introduction is being written for, its text, and whether it's being confirmed.
+    private string? introducing, introText;
+    private bool introReview;
+    private void StartIntroduction(string modeId) => (introducing, introReview, connectStatus, connectMessage) = (modeId, false, null, null);
+    private void ReviewIntroduction() => (introReview, connectStatus, connectMessage) = (true, null, null); // an earlier refusal no longer applies
+    private void CancelIntroduction() => (introducing, introText, introReview, connectStatus, connectMessage) = (null, null, false, null, null);
 
     /// <summary>D175, issue 638: the mode the profile was opened from, else the first one shown.</summary>
     private SharedModeView? Viewed => person?.Modes.FirstOrDefault(m => m.Id == Mode) ?? person?.Modes.FirstOrDefault();
@@ -545,10 +585,16 @@
         loaded = true;
     }
 
-    private async Task SendAsync(string modeId)
+    private async Task SendAsync(string modeId, string? introduction = null)
     {
         busy = true;
-        var result = await Members.SendRequestAsync(Id, modeId);
+        var result = await Members.SendRequestAsync(Id, modeId, introduction: introduction);
+        // D533: a refused introduction goes back to the text, with the reason; a sent one clears it.
+        if (introduction is not null)
+        {
+            if (result.Ok) (introducing, introText, introReview) = (null, null, false);
+            else introReview = false;
+        }
         // D494 (issue 735): an official bot accepts at once, so this shows the connected buttons, as after accepting, and
         // its welcome (if any) is already an unread chat.
         var accepted = result.Ok && result.Value?.Status == "accepted";

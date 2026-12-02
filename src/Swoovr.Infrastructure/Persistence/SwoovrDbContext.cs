@@ -788,6 +788,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         model.Entity<ConnectionRequest>(request =>
         {
             request.Property(r => r.ModeId).HasMaxLength(32);
+            // D533 (issue 838): the optional introduction, at most RequestIntroductionPolicy.Max characters.
+            request.Property(r => r.Introduction).HasMaxLength(RequestIntroductionPolicy.Max);
             request.HasOne<Account>().WithMany().HasForeignKey(r => r.FromAccountId).OnDelete(DeleteBehavior.Cascade);
             request.HasOne<Account>().WithMany().HasForeignKey(r => r.ToAccountId).OnDelete(DeleteBehavior.Cascade);
             request.HasOne<ConnectionMode>().WithMany().HasForeignKey(r => r.ModeId).OnDelete(DeleteBehavior.Restrict);

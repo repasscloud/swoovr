@@ -137,6 +137,14 @@ public static class ModerationEndpoints
     private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     /// <summary>The latest of a start time and optional later events (issue 217's "last interaction").</summary>
+    /// <summary>
+    /// What a request report keeps (D131). D533 (issue 838): the request's introduction too, when the reporter received it (it
+    /// is the reported member's text); a reporter's own introduction isn't evidence about the other member.
+    /// </summary>
+    public static object RequestSnapshot(ConnectionRequest found, Guid reporter) => found.FromAccountId == reporter
+        ? new { found.ModeId, Status = found.Status.ToString(), found.CreatedAt, FromReporter = true, Introduction = (string?)null }
+        : new { found.ModeId, Status = found.Status.ToString(), found.CreatedAt, FromReporter = false, found.Introduction };
+
     private static DateTimeOffset Latest(DateTimeOffset start, params DateTimeOffset?[] later) =>
         later.Aggregate(start, (max, at) => at is { } value && value > max ? value : max);
 
@@ -203,7 +211,7 @@ public static class ModerationEndpoints
             if (found is not null && (found.FromAccountId == me || found.ToAccountId == me))
             {
                 subject = await db.MemberProfiles.FindAsync([found.FromAccountId == me ? found.ToAccountId : found.FromAccountId], cancellationToken);
-                snapshot = new { found.ModeId, Status = found.Status.ToString(), found.CreatedAt, FromReporter = found.FromAccountId == me };
+                snapshot = RequestSnapshot(found, me);
             }
         }
         else if (subjectType == ReportSubject.Photo && Guid.TryParse(request.SubjectId, out var photoId))

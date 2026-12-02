@@ -12,7 +12,7 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
   let passed = 0; const pass = () => passed++;
   const output = process.env.SWOOVR_SCREENSHOTS;
   try {
-    const names = ['ann', 'bob', 'cat', 'dan', 'eve', 'fin', 'gil', 'hal'];
+    const names = ['ann', 'bob', 'cat', 'dan', 'eve', 'fin', 'gil', 'hal', 'ivy', 'jon'];
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('requests-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const tokens = {}, pid = {}, ids = {};
@@ -36,7 +36,7 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     let r = await send('ann', 'bob', 'dating');
     assert.equal(r.status, 201); assert.deepEqual([r.body.mode, r.body.direction, r.body.status, r.body.person.id], ['dating', 'sent', 'pending', pid.bob]); pass();
     const annBob = r.body.id;
-    assert.deepEqual(Object.keys(r.body.person).sort(), ['badges', 'displayName', 'id']); pass(); // no account id or email
+    assert.deepEqual(Object.keys(r.body.person).sort(), ['age', 'badges', 'displayName', 'id', 'photo']); pass(); // no account id or email (issue 539 added photo and age; null in single answers)
     assert.ok((await box('bob', 'received')).some(x => x.id === annBob && x.direction === 'received' && x.person.id === pid.ann)); pass();
     assert.ok((await box('ann', 'sent')).some(x => x.id === annBob)); pass();
     assert.deepEqual(await connections('ann'), []); pass();
@@ -110,7 +110,9 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     assert.deepEqual(code(await send('dan', 'ann', 'dating')), [403, 'bot-cannot-initiate']); pass();
     assert.deepEqual(code(await send('dan', 'ann', 'friends')), [403, 'bot-cannot-initiate']); pass();
     r = await send('ann', 'dan', 'dating'); assert.equal(r.status, 201); pass();
-    assert.equal((await answer('dan', r.body.id, 'accept')).body.status, 'accepted'); pass();
+    // D494 (issue 735): an official bot accepts a member's request at once, so it's already settled.
+    assert.equal(r.body.status, 'accepted'); pass();
+    assert.deepEqual(code(await answer('dan', r.body.id, 'accept')), [409, 'request-settled']); pass();
     assert.deepEqual(code(await send('ann', 'dan', 'friends')), [404, 'not-available']); pass(); // not authorised there
 
     // Blocks: both ways, everywhere, pending requests cancelled, always 404.
@@ -167,6 +169,43 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'request.rate-limited' AND actor_account_id = '${ids.gil}'`), '1'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'request.%' AND (detail LIKE '%@%' OR detail LIKE '%Fictional%')`), '0'); pass();
 
+    // D533 (issue 838): an optional introduction with a request. Shown to both while pending, screened, never in the
+    // notification or the audit, refused with contact details, too long, too many lines or to a bot; gone once withdrawn,
+    // declined or cancelled by a block; the quota and the one-pending rule are unchanged.
+    const hello = 'Hi Ivy! Fictional Jon here. I saw we both like bushwalking.';
+    assert.deepEqual(code(await send('jon', 'ivy', 'dating', { introduction: 'Write to me at jon@example.test' })), [400, 'profile-text-contact']); pass();
+    for (const contact of ['see https://example.test', 'find me on example.com', 'I am @fictional_jon', 'call 0400 000 000'])
+      assert.deepEqual(code(await send('jon', 'ivy', 'dating', { introduction: contact })), [400, 'profile-text-contact'], contact); pass();
+    assert.deepEqual(code(await send('jon', 'ivy', 'dating', { introduction: 'a'.repeat(281) })), [400, 'invalid-introduction']); pass();
+    assert.deepEqual(code(await send('jon', 'ivy', 'dating', { introduction: '1\n2\n3\n4\n5\n6' })), [400, 'invalid-introduction']); pass();
+    assert.equal(await sql(`SELECT count(*) FROM connection_requests WHERE from_account_id = '${ids.jon}'`), '0', 'a refused introduction sends nothing'); pass();
+    assert.deepEqual(code(await send('jon', 'dan', 'dating', { introduction: hello })), [400, 'invalid-introduction']); pass(); // an official bot
+    r = await send('jon', 'ivy', 'dating', { introduction: '  ' + hello + '  ' });
+    assert.deepEqual([r.status, r.body.status, r.body.introduction], [201, 'pending', hello]); pass();
+    const jonIvy = r.body.id;
+    assert.equal((await box('ivy', 'received')).find(x => x.id === jonIvy)?.introduction, hello); pass();
+    assert.equal((await box('jon', 'sent')).find(x => x.id === jonIvy)?.introduction, hello); pass();
+    assert.equal((await call(tokens.ivy, `/api/profiles/${pid.jon}`)).body.modes.find(m => m.id === 'dating').introduction, hello); pass();
+    assert.equal(await sql(`SELECT introduction FROM connection_requests WHERE id = '${jonIvy}'`), hello); pass();
+    // Screening (the text-harm queue, source RequestIntroduction) is checked in TextHarmRuntimeChecks; the owned runner turns it off.
+    assert.ok(!JSON.stringify((await call(tokens.ivy, '/api/me/notifications')).body).includes('bushwalking'), 'the notification never quotes it'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE detail LIKE '%bushwalking%'`), '0'); pass();
+    assert.deepEqual(code(await send('jon', 'ivy', 'dating', { introduction: 'A second fictional hello' })), [409, 'request-pending']); pass();
+    assert.deepEqual(code(await send('ivy', 'jon', 'dating', { introduction: 'A fictional hello back' })), [409, 'request-pending']); pass();
+    // The recipient can report it through the existing report flow (subject: the request).
+    assert.equal((await call(tokens.ivy, '/api/reports', { method: 'POST', body: { subjectType: 'request', subjectId: jonIvy, category: 'spam', block: false } })).status, 201); pass();
+    // Withdrawn: gone from both sides; the pair may ask again.
+    assert.equal((await answer('jon', jonIvy, 'withdraw')).body.introduction, null); pass();
+    assert.ok(!(await box('ivy', 'received')).some(x => x.id === jonIvy)); pass();
+    assert.equal((await call(tokens.ivy, `/api/profiles/${pid.jon}`)).body.modes.find(m => m.id === 'dating')?.introduction ?? null, null); pass();
+    // Declined: no reply needed; the introduction goes too.
+    r = await send('jon', 'ivy', 'friends', { introduction: hello }); assert.equal(r.status, 201); pass();
+    assert.equal((await answer('ivy', r.body.id, 'decline')).body.introduction, null); pass();
+    // A blank introduction is no introduction.
+    r = await send('ivy', 'jon', 'dating', { introduction: '   ' }); assert.deepEqual([r.status, r.body.introduction], [201, null]); pass();
+    assert.equal(await sql(`SELECT coalesce(introduction, 'none') FROM connection_requests WHERE id = '${r.body.id}'`), 'none'); pass();
+    await answer('ivy', r.body.id, 'withdraw');
+
     // Through the backend-for-frontend: the new routes are allowed, others and bodies past 16 KB are not.
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const page = await context.newPage();
@@ -203,7 +242,10 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-open-connect')), true, 'Escape closes and focus returns to Connect'); pass();
     // Issue 638 (D462): no status line; with Friends still open to a request the button stays Connect, and the Dating
     // line of the modes card says the request is pending.
+    // The standing shows when more than one mode is listed (issue 568), so open the profile from Friends to read it.
+    await page.goto(web + `/people/${pid.hal}?mode=friends`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     assert.equal((await page.locator('[data-mode-standing=sent]').innerText()).trim(), 'Request sent'); pass();
+    await page.goto(web + `/people/${pid.hal}`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     const halContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const halPage = await halContext.newPage();
     await signIn(halPage, members.hal);
@@ -214,12 +256,17 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     if (output) await halPage.screenshot({ path: output + '/connections-390.png', fullPage: true });
     await incoming.getByRole('button', { name: 'Accept' }).click();
     await halPage.waitForSelector('[data-connections-status=accept]'); pass();
-    assert.equal(await halPage.locator(`[data-box=received] a[href^="/people/${pid.ann}"]`).count(), 0); pass();
+    await halPage.waitForSelector(`[data-box=received] a[href^="/people/${pid.ann}"]`, { state: 'detached' }); pass(); // the list reloads after the status
     await halPage.click('[data-section=connected]'); // issue 539: one section at a time
     assert.equal(await halPage.locator(`[data-box=connected] a[href^="/people/${pid.ann}"]`).count(), 1); pass();
     await page.reload(); await page.waitForSelector('[data-person=ready] [data-message-person]', { timeout: 20000 });
     // Issue 638: connected in Dating, Message is the one primary action; Connect in Friends is in the ⋯ menu.
     assert.equal(await page.locator('[data-open-connect]').count(), 0); pass();
+    await page.click('[data-safety-menu]');
+    assert.equal((await page.locator('[data-manage-connection]').innerText()).trim(), 'Manage connection', 'only Dating is listed from a plain link'); pass();
+    await page.keyboard.press('Escape');
+    // From Friends both modes are listed, so the menu offers the other mode (issue 638).
+    await page.goto(web + `/people/${pid.hal}?mode=friends`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     await page.click('[data-safety-menu]');
     assert.equal((await page.locator('[data-manage-connection]').innerText()).trim(), 'Connect in another mode'); pass();
     await page.click('[data-manage-connection]');
@@ -242,8 +289,61 @@ const { web, createMember, memberToken, rootAdminToken, cli, sql, call, claims, 
     await page.locator(`[data-blocked="${pid.hal}"]`).getByRole('button', { name: 'Unblock' }).click();
     await page.waitForSelector('[data-connections-status=unblocked]'); pass();
     assert.ok((await explore('ann')).includes(pid.hal)); pass();
+    // D533: write an introduction, confirm it, and see it on the other member's Connections page (light and dark, phone and desktop).
+    const jonContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const jonPage = await jonContext.newPage();
+    await signIn(jonPage, members.jon);
+    await jonPage.goto(web + `/people/${pid.ivy}?mode=dating`);
+    await jonPage.waitForSelector('[data-person=ready]', { timeout: 20000 });
+    await jonPage.click('[data-open-connect]');
+    await jonPage.click('[data-connect-mode=dating] [data-add-introduction]');
+    await jonPage.waitForSelector('[data-introduction=write]'); pass();
+    assert.equal(await jonPage.locator('[data-introduction-review]').isDisabled(), true, 'nothing to review yet'); pass();
+    assert.equal(await jonPage.locator('[data-introduction-text]').getAttribute('maxlength'), '280'); pass();
+    await jonPage.fill('[data-introduction-text]', 'Email me at jon@example.test');
+    await jonPage.click('[data-introduction-review]');
+    await jonPage.waitForSelector('[data-introduction=confirm]');
+    assert.equal(await sql(`SELECT count(*) FROM connection_requests WHERE from_account_id = '${ids.jon}' AND status = 'Pending'`), '0', 'reviewing sends nothing'); pass();
+    await jonPage.click('[data-introduction-send]');
+    await jonPage.waitForSelector('[data-introduction=write]'); await jonPage.waitForSelector('[data-connect-status=profile-text-contact]');
+    assert.match(await jonPage.locator('[data-connect-status=profile-text-contact]').innerText(), /Remove phone numbers, email addresses, links and handles/); pass();
+    await jonPage.fill('[data-introduction-text]', hello);
+    assert.match(await jonPage.locator('[data-introduction-left]').innerText(), new RegExp(`^${280 - hello.length} characters left`)); pass();
+    await jonPage.click('[data-introduction-review]');
+    assert.equal((await jonPage.locator('[data-introduction-preview]').innerText()).trim(), hello); pass();
+    assert.equal(await jonPage.locator('[data-connect-status=profile-text-contact]').count(), 0, 'the earlier refusal is cleared on Review'); pass();
+    if (output) await jonPage.screenshot({ path: output + '/request-introduction-confirm-390.png', fullPage: true });
+    await jonPage.click('[data-introduction-send]');
+    await jonPage.waitForSelector('[data-connect-sent]'); pass();
+    assert.equal(await sql(`SELECT introduction FROM connection_requests WHERE from_account_id = '${ids.jon}' AND status = 'Pending'`), hello); pass();
+    const ivyContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const ivyPage = await ivyContext.newPage();
+    await signIn(ivyPage, members.ivy);
+    await ivyPage.goto(web + '/connections');
+    await ivyPage.waitForSelector('[data-connections=ready]', { timeout: 20000 });
+    const fromJon = ivyPage.locator(`[data-box=received] li:has(a[href^="/people/${pid.jon}"])`);
+    assert.equal((await fromJon.locator('[data-request-intro] blockquote').innerText()).trim(), hello); pass();
+    for (const [scheme, width] of [['light', 390], ['dark', 390], ['light', 1280], ['dark', 1280]]) {
+      await ivyPage.emulateMedia({ colorScheme: scheme }); await ivyPage.setViewportSize({ width, height: width > 400 ? 900 : 844 });
+      // The appearance bootstrap reads the system mode when the page loads (the member's mode is System).
+      await ivyPage.reload(); await ivyPage.waitForSelector('[data-connections=ready]', { timeout: 20000 });
+      await fromJon.locator('[data-request-intro]').waitFor();
+      assert.equal(await ivyPage.evaluate(() => document.documentElement.dataset.theme), scheme); pass();
+      const box = await fromJon.locator('[data-request-intro]').boundingBox();
+      assert.ok(box && box.width > 0 && box.x + box.width <= width + 1, `the introduction fits at ${width}px`); pass();
+      if (output) await ivyPage.screenshot({ path: `${output}/request-introduction-${scheme}-${width}.png`, fullPage: true });
+    }
+    await ivyPage.setViewportSize({ width: 390, height: 844 });
+    await fromJon.locator('[data-report-intro]').click();
+    await ivyPage.waitForSelector('[data-member-dialog=report-request] [role=dialog]'); pass();
+    await ivyPage.click('[data-member-dialog=report-request] [data-dialog-close]');
+    await ivyPage.waitForSelector('[data-member-dialog=report-request]', { state: 'detached' });
+    await fromJon.getByRole('button', { name: 'Decline' }).click();
+    await ivyPage.waitForSelector('[data-connections-status=decline]'); pass();
+    await ivyPage.waitForSelector('[data-request-intro]', { state: 'detached' }); pass(); // declined: the introduction is gone
+    await ivyContext.close(); await jonContext.close();
     await halContext.close(); await context.close();
-    console.log(`PASS: connection requests and blocks acceptance, ${passed} checks (send and both boxes, nothing connects on its own, one pending per pair and mode including a concurrent race, only the recipient answers and only the sender withdraws, accept/decline/withdraw and settled requests, 30-day wait after a decline, modes off/hidden/unknown, self and unknown ids, a tampered body, bots never initiate but may accept, blocks both ways in Explore/profiles/requests/lists with 404s that never say "blocked", blocking back and unblocking, connections hidden while blocked, 20-a-day audited rate limit, BFF allow-list and 16 KB limit, web send/accept/block/unblock in Edge).`);
+    console.log(`PASS: connection requests and blocks acceptance, ${passed} checks (send and both boxes, nothing connects on its own, one pending per pair and mode including a concurrent race, only the recipient answers and only the sender withdraws, accept/decline/withdraw and settled requests, 30-day wait after a decline, modes off/hidden/unknown, self and unknown ids, a tampered body, bots never initiate but may accept, blocks both ways in Explore/profiles/requests/lists with 404s that never say "blocked", blocking back and unblocking, connections hidden while blocked, 20-a-day audited rate limit, BFF allow-list and 16 KB limit, web send/accept/block/unblock in Edge, D533 introductions: refused with contact details, too long, too many lines or to a bot, shown to both while pending, never in notifications or the audit, reportable, gone once withdrawn or declined, written and confirmed in the Connect dialog and shown on Connections in light and dark at 390 and 1280).`);
   } finally {
     await browser.close();
   }

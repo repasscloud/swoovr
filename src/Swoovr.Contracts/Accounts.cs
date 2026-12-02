@@ -261,6 +261,8 @@ public static class ProblemCodes
     public const string UnknownProfileDetail = "unknown-profile-detail", InvalidProfileDetail = "invalid-profile-detail";
     /// <summary>D463: free text (a profile detail or a photo caption) with a phone number, email address, link or handle.</summary>
     public const string ProfileTextContact = "profile-text-contact";
+    /// <summary>D533 (issue 838): a request's introduction that is too long or has more than a few lines, or one sent to an official bot.</summary>
+    public const string InvalidIntroduction = "invalid-introduction";
     /// <summary>D464 (#450): a fourth prompt answer; remove one first.</summary>
     public const string ProfilePromptLimit = "profile-prompt-limit";
     /// <summary>D473 (#663): a sensitive identity or background detail needs the member's consent first (RestrictedDetailState).</summary>
