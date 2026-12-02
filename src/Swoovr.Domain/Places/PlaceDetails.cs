@@ -111,7 +111,10 @@ public static class PlaceDetailsPolicy
             }
         }
         // An overnight opening must end before the next day's first opening (Friday 12:00–02:00 and Saturday 01:00 clash).
-        foreach (var day in hours.Days.Where(d => d.State == PlaceDayState.Open && d.Intervals is { Count: > 0 } list && list[^1].NextDay))
+        // One that closes at midnight (00:00 next day) takes nothing from the next day, so a 24-hour day may follow it
+        // (PR 869 review).
+        foreach (var day in hours.Days.Where(d => d.State == PlaceDayState.Open && d.Intervals is { Count: > 0 } list && list[^1] is { NextDay: true } last
+            && last.Closes != TimeOnly.MinValue))
         {
             var next = hours.Days.FirstOrDefault(d => d.Day == (DayOfWeek)(((int)day.Day + 1) % 7));
             var close = day.Intervals![^1].Closes;

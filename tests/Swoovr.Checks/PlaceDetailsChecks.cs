@@ -46,6 +46,15 @@ static class PlaceDetailsChecks
             "an overnight opening can't run into the next day's hours");
         Check(PlaceDetailsPolicy.HoursProblem(new([Open(DayOfWeek.Saturday, ("12:00", "02:00", true)), new(DayOfWeek.Sunday, PlaceDayState.Open24Hours)])) is not null,
             "Saturday night runs into Sunday's 24 hours (the week wraps)");
+        // PR 869 review: closing at midnight takes nothing from the next day.
+        Check(PlaceDetailsPolicy.HoursProblem(new([Open(DayOfWeek.Friday, ("12:00", "00:00", true)), new(DayOfWeek.Saturday, PlaceDayState.Open24Hours)])) is null,
+            "closing at midnight, then open 24 hours");
+        Check(PlaceDetailsPolicy.HoursProblem(new([Open(DayOfWeek.Saturday, ("18:00", "00:00", true)), new(DayOfWeek.Sunday, PlaceDayState.Open24Hours)])) is null,
+            "closing at midnight, then open 24 hours (the week wraps)");
+        Check(PlaceDetailsPolicy.HoursProblem(new([Open(DayOfWeek.Friday, ("12:00", "00:00", true)), Open(DayOfWeek.Saturday, ("00:00", "03:00", false))])) is null,
+            "closing at midnight, then opening at midnight");
+        Check(PlaceDetailsPolicy.HoursProblem(new([Open(DayOfWeek.Friday, ("12:00", "00:01", true)), new(DayOfWeek.Saturday, PlaceDayState.Open24Hours)])) is not null,
+            "a minute past midnight still runs into a 24-hour day");
         Check(PlaceDetailsPolicy.HoursProblem(new(Enumerable.Range(0, 1).Select(_ => Open(DayOfWeek.Monday, Enumerable.Range(0, 7).Select(i => ($"{i * 2:00}:00", $"{i * 2:00}:30", false)).ToArray())).ToList())) is not null,
             "at most six openings a day");
 
