@@ -125,6 +125,9 @@ public static class PlaceCoverEndpoints
             db.SwoovrPlacePhotos.Add(photo);
             var waiting = await db.SwoovrPlacePhotos.Where(p => p.PlaceId == placeId && p.State == PlacePhotoState.Pending && p.Id != photo.Id).ToListAsync(token);
             foreach (var earlier in waiting) (earlier.State, earlier.RemovedBy, earlier.RemovedAt) = (PlacePhotoState.Removed, actor, now);
+            // PR 884 review: the withdrawn media is marked removed in the same save, so the sweep deletes its object even if
+            // the immediate deletion below can't run.
+            await MarkRemovedAsync(db, waiting.Select(p => p.MediaId).ToList(), now, token);
             Audit.Record(db, now, actor, "account", "swoovr-place.cover-added", "swoovr-place", placeId.ToString(), $"source={PlacePhotoPolicy.Wire(source)};photo={photo.Id}");
             await db.SaveChangesAsync(token);
             foreach (var earlier in waiting)
@@ -147,13 +150,23 @@ public static class PlaceCoverEndpoints
             gone = await db.SwoovrPlacePhotos.Where(p => p.PlaceId == placeId && (p.State == PlacePhotoState.Pending || p.State == PlacePhotoState.Active)).ToListAsync(token);
             if (gone.Count == 0) return;
             foreach (var photo in gone) (photo.State, photo.IsCover, photo.RemovedBy, photo.RemovedAt) = (PlacePhotoState.Removed, false, actor, now);
+            // PR 884 review: the removal intent is saved with the photo state, whether or not the store is configured now; only the
+            // physical deletion is left to the pipeline below or, failing that, the media sweep.
+            await MarkRemovedAsync(db, gone.Select(p => p.MediaId).ToList(), now, token);
             Audit.Record(db, now, actor, "account", "swoovr-place.cover-removed", "swoovr-place", placeId.ToString(), string.Join(",", gone.Select(p => p.Id)));
             await db.SaveChangesAsync(token);
         }
         // The objects follow the usual media rules (deleted unless a hold or safety retention needs them; the sweep retries).
         if (pipeline.Available)
             foreach (var photo in gone)
-                if (await db.MediaItems.SingleOrDefaultAsync(i => i.Id == photo.MediaId, token) is { RemovedAt: null } media) await pipeline.RemoveAsync(media, actor, now, token);
+                if (await db.MediaItems.SingleOrDefaultAsync(i => i.Id == photo.MediaId, token) is { } media) await pipeline.RemoveAsync(media, actor, now, token);
+    }
+
+    /// <summary>Hides the media at once (tracked, saved with the caller's changes); the pipeline or the sweep deletes the object.</summary>
+    private static async Task MarkRemovedAsync(SwoovrDbContext db, IReadOnlyList<Guid> mediaIds, DateTimeOffset now, CancellationToken token)
+    {
+        if (mediaIds.Count == 0) return;
+        foreach (var media in await db.MediaItems.Where(i => mediaIds.Contains(i.Id) && i.RemovedAt == null).ToListAsync(token)) media.RemovedAt = now;
     }
 
     /// <summary>The staff view: the approved cover (with a short-lived member link, shown through Admin's media proxy) and a newer photo waiting.</summary>

@@ -621,9 +621,11 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // #231: albums (their entries and modes cascade) and the explicit media choices go with the profile.
         await db.PhotoAlbums.Where(a => a.AccountId == account).ExecuteDeleteAsync(cancellationToken);
         await db.ExplicitMediaPreferences.Where(p => p.AccountId == account).ExecuteDeleteAsync(cancellationToken);
-        await db.MediaItems.Where(i => i.AccountId == account && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
+        // D532 (PR 884 review): a place cover belongs to the place, not to the staff member who added it, so it stays when
+        // their account is deleted (staff remove covers on the place page).
+        await db.MediaItems.Where(i => i.AccountId == account && i.Purpose != PlacePhotoPolicy.Purpose && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Removed).SetProperty(i => i.RemovedAt, now).SetProperty(i => i.NextScreenAt, (DateTimeOffset?)null), cancellationToken);
-        await db.MediaItems.Where(i => i.AccountId == account && i.RemovedAt == null).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
+        await db.MediaItems.Where(i => i.AccountId == account && i.Purpose != PlacePhotoPolicy.Purpose && i.RemovedAt == null).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
     }
 
     /// <summary>D298: an independent Admin can clear a retained rejection only after a fresh complete screening pass.</summary>

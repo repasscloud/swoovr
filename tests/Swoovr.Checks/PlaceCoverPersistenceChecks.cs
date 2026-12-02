@@ -284,6 +284,34 @@ static class PlaceCoverPersistenceChecks
                 && removed.Body.GetProperty("pending").ValueKind == JsonValueKind.Null && !rows.Any(r => r.IsCover || r.State is PlacePhotoState.Active or PlacePhotoState.Pending) && await MemberCover(place.Id) is null);
             check("place cover: removing twice is harmless", (await send(HttpMethod.Delete, Cover(place.Id), "support", null, null)).Status == HttpStatusCode.OK);
 
+            // PR 884 review: a cover belongs to the place. Deleting the account of the staff member who added it (D170's media
+            // step) leaves it on the place card and served.
+            await send(HttpMethod.Put, Cover(place.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(780, 580), "Kept", "Photo: Fictional Keeper"));
+            await Screen(ScreeningVerdict.Passed);
+            var kept = (await Rows(place.Id)).Single(r => r.IsCover);
+            await using (var db = new SwoovrDbContext(options))
+            {
+                await MediaPipeline.RemoveAllAsync(db, support.Id, DateTimeOffset.UtcNow, default);
+                check("place cover: deleting the uploader's media leaves the cover", await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == kept.MediaId) is { Status: MediaStatus.Passed, RemovedAt: null }
+                    && await MemberCover(place.Id) is { Attribution: "Photo: Fictional Keeper" } keptCover
+                    && (await host.Http.GetAsync("/api/media/" + keptCover.Link["api/media/".Length..])).StatusCode == HttpStatusCode.OK);
+            }
+            // PR 884 review: removing while the media store isn't configured still records the removal on the media, and the
+            // sweep deletes the object once a store is back.
+            await using (var storeless = await Host.StartAsync(connection, folder, keycloak, principals, screening, photos, rehost: true, store: false))
+            {
+                var offline = await Sender(storeless)(HttpMethod.Delete, Cover(place.Id), "support", null, null);
+                await using var db = new SwoovrDbContext(options);
+                var media = await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == kept.MediaId);
+                check("place cover: removing without a store saves the removal on the media too", offline.Status == HttpStatusCode.OK && media.RemovedAt is not null && media.ObjectKey is not null
+                    && (await Rows(place.Id)).Single(r => r.Id == kept.Id).State == PlacePhotoState.Removed && await MemberCover(place.Id) is null);
+            }
+            await using (var scope = services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<MediaPipeline>().SweepAsync(DateTimeOffset.UtcNow, default, deferredOnly: true);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: the sweep then deletes the removed cover's object", await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == kept.MediaId) is { Status: MediaStatus.Removed, ObjectKey: null }
+                    && !File.Exists(Path.Combine(folder, "photos", kept.MediaId.ToString("N"))));
+
             await using (var db = new SwoovrDbContext(options))
             {
                 check("place cover: changes are audited with ids and the source only", await db.AuditEntries.AnyAsync(a => a.Action == "swoovr-place.cover-added" && a.TargetId == place.Id.ToString() && a.Detail!.StartsWith("source=google"))
@@ -326,7 +354,7 @@ static class PlaceCoverPersistenceChecks
         }
 
         public static async Task<Host> StartAsync(string connection, string folder, KeycloakOptions keycloak, IReadOnlyDictionary<string, ClaimsPrincipal> principals, IMediaScreening screening,
-            FakePhotos photos, bool rehost)
+            FakePhotos photos, bool rehost, bool store = true)
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
             builder.Logging.ClearProviders();
@@ -335,7 +363,7 @@ static class PlaceCoverPersistenceChecks
             {
                 ["ConnectionStrings:Swoovr"] = connection, ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false",
                 ["Founders:Secrets:1"] = Convert.ToHexString(Enumerable.Repeat((byte)43, 32).ToArray()),
-                ["Media:Store"] = "local", ["Media:Local:Path"] = folder, ["Media:Screening:Worker"] = "false",
+                ["Media:Store"] = store ? "local" : "none", ["Media:Local:Path"] = folder, ["Media:Screening:Worker"] = "false",
                 ["Places:Photos:GoogleRehostAllowed"] = rehost ? "true" : "false",
             });
             builder.Services.AddSingleton(TimeProvider.System);
