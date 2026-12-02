@@ -1007,3 +1007,22 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .flow-preview-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-preview-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .8125rem; color: var(--muted); }
 .flow-slot select { min-width: 200px; }
+/* D528 (issue 823): the place form's weekly hours editor; one compact row a day, the times field only when it's open at set times. */
+.place-hours { border: 0; padding: 0; margin: 0; min-width: 0; }
+.place-hours > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-hours > legend .ui-sub { display: inline; margin-left: 6px; font-size: .75rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.place-hours-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 8px 16px; }
+.place-hours-row { display: grid; grid-template-columns: 96px minmax(150px, 190px) minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.place-hours-day { font-size: .875rem; font-weight: 600; }
+.place-hours-row select, .place-hours-row input { box-sizing: border-box; height: 36px; width: 100%; min-width: 0; margin: 0; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--border)); border-radius: 8px; background-color: var(--surface); color: var(--text); font-size: .8125rem; }
+.place-hours-row select { appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238A8A8A' stroke-width='2'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+.place-hours-row select:focus-visible, .place-hours-row input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.place-hours-row:not(:has(option[value="open"]:checked)) .place-hours-times { visibility: hidden; }
+.place-hours .ui-help, .place-phone-parts { margin: 6px 0 0; }
+.place-phone-parts { grid-column: 1 / -1; }
+@media (max-width: 520px) {
+  .place-hours-grid { grid-template-columns: 1fr; }
+  .place-hours-row { grid-template-columns: 1fr 1fr; }
+  .place-hours-day { grid-column: 1 / -1; }
+  .place-hours-row:not(:has(option[value="open"]:checked)) .place-hours-times { display: none; }
+}

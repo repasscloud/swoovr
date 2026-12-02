@@ -1,0 +1,65 @@
+@* D528 (issue 823): the place information card a member opens from a meet-up's listed Swoovr place: name, kind, the address
+   in the country's own order, phone, website, price level ($ to $$$$, relative), weekly hours and, when the venue's time zone
+   and today's hours are known, today's hours on the venue's own date. Unknown details are left out. Everything comes from
+   Swoovr's own place record (staff-entered); no provider call, no ratings or reviews, no owner contact details. *@
+@using System.Globalization
+@inject MemberClient Members
+<div class="place-info" data-place-info="@PlaceId" data-place-info-state="@(place is not null ? "ready" : gone ? "gone" : failed ? "failed" : "loading")">
+    @if (place is { } p)
+    {
+        <p class="place-info-kind"><PlaceMark Claimed="p.Claimed" /><span data-place-info-kind>@PlaceDetailsText.KindLabel(p.Kind)@(p.Claimed ? " · run by the business" : "")</span></p>
+        @if (ShowName) { <p class="place-info-name" data-place-info-name>@p.Name</p> }
+        <dl class="place-info-list">
+            <div><dt><Icon Name="pin" Size="16" /><span>Address</span></dt><dd data-place-info-address>@p.Address</dd></div>
+            @if (PlaceDetailsText.Phone(p.Phone, p.PhoneParts) is { } phone)
+            {
+                <div><dt><Icon Name="phone" Size="16" /><span>Phone</span></dt><dd>@if (PlaceDetailsText.PhoneLink(p.PhoneParts) is { } tel) { <a href="@tel" data-place-info-phone>@phone</a> } else { <span data-place-info-phone>@phone</span> }</dd></div>
+            }
+            @if (p.Website is { } site && Uri.TryCreate(site, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+            {
+                <div><dt><Icon Name="globe" Size="16" /><span>Website</span></dt><dd><a href="@uri.AbsoluteUri" target="_blank" rel="noopener noreferrer" data-place-info-website>@uri.Host<span class="visually-hidden"> (opens in a new tab)</span></a></dd></div>
+            }
+            @if (PlaceDetailsText.Price(p.PriceLevel) is { } price)
+            {
+                <div><dt><Icon Name="card" Size="16" /><span>Price</span></dt><dd data-place-info-price="@p.PriceLevel"><span aria-hidden="true" class="place-info-price">@price.Symbol</span><span class="visually-hidden">@price.Label</span>@if (price.Symbol != "Free") { <span class="field-help" aria-hidden="true"> relative to similar places</span> }</dd></div>
+            }
+            @if (PlaceDetailsText.WeekLines(p.Hours, Culture) is { } week)
+            {
+                <div class="place-info-hours"><dt><Icon Name="clock" Size="16" /><span>Hours</span></dt><dd>
+                    @if (PlaceDetailsText.Today(p.Today, Culture) is { } today) { <p class="place-info-today" data-place-info-today="@p.Today!.Date">@today</p> }
+                    <table class="place-info-week" data-place-info-week>
+                        <caption class="visually-hidden">Usual opening hours</caption>
+                        <tbody>
+                            @foreach (var (day, name, hours) in week)
+                            {
+                                <tr data-place-info-day="@PlaceDetailsText.Wire(day)" aria-current="@(p.Today is { } t && t.Hours.Day == PlaceDetailsText.Wire(day) ? "date" : null)"><th scope="row">@name</th><td>@hours</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                    <p class="field-help" data-place-info-zone>@(p.TimeZone is { } zone ? $"Times are the venue's local time ({zone})." : "Times are the venue's local time.")</p>
+                </dd></div>
+            }
+        </dl>
+    }
+    else if (gone) { <p class="field-help" data-place-info-gone>This place's details aren't available any more. The invitation keeps the name and address it was sent with.</p> }
+    else if (failed) { <p class="field-help" role="status" data-place-info-failed>The place's details couldn't be loaded. Try again in a moment.</p> }
+    else { <p class="field-help" role="status">Loading the place's details…</p> }
+</div>
+@code {
+    [Parameter, EditorRequired] public Guid PlaceId { get; set; }
+    /// <summary>Show the name inside the card (the inline form card); a dialog already has it as its title.</summary>
+    [Parameter] public bool ShowName { get; set; }
+    private SwoovrPlaceDetails? place;
+    private bool gone, failed;
+    private Guid loaded;
+    private static CultureInfo Culture => CultureInfo.CurrentCulture;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (loaded == PlaceId) return;
+        (loaded, place, gone, failed) = (PlaceId, null, false, false);
+        var result = await Members.SwoovrPlaceAsync(PlaceId);
+        if (loaded != PlaceId) return;
+        (place, gone, failed) = (result.Ok ? result.Value : null, result.Status == 404, !result.Ok && result.Status != 404);
+    }
+}

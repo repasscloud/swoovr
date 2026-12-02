@@ -37,6 +37,24 @@ public sealed class SwoovrPlace
     public double? Longitude { get; set; }
     public string? Phone { get; set; }
     public string? Website { get; set; }
+    // D528 (issue 823): structured details, all optional and independently sourced or staff-entered (never stored provider
+    // data unless the epic 820 release gate approves it). Existing rows have none of them.
+    /// <summary>A village or district inside the town (UK dependent locality), as D524's canonical address.</summary>
+    public string? DependentLocality { get; set; }
+    /// <summary>The state or region's full name ("South Australia") when State holds its short form.</summary>
+    public string? RegionName { get; set; }
+    /// <summary>The phone number's parts (D524, libphonenumber), set from Phone when it is a valid number; else all null.</summary>
+    public string? PhoneE164 { get; set; }
+    public string? PhoneCountryCode { get; set; }
+    public string? PhoneAreaCode { get; set; }
+    public string? PhoneSubscriber { get; set; }
+    public string? PhoneExtension { get; set; }
+    /// <summary>Usual weekly opening hours in the venue's local time; null when unknown.</summary>
+    public PlaceOpeningHours? OpeningHours { get; set; }
+    /// <summary>The venue's IANA time zone ("Australia/Adelaide"), chosen by staff; never inferred from a viewer.</summary>
+    public string? TimeZone { get; set; }
+    /// <summary>Relative price level; null is unknown (never free).</summary>
+    public SwoovrPlacePriceLevel? PriceLevel { get; set; }
     public SwoovrPlaceStatus Status { get; set; }
     /// <summary>Hook for the venue portal (#42, #196): the business that claimed it. Nothing sets it yet.</summary>
     public Guid? ClaimedByVenueId { get; set; }

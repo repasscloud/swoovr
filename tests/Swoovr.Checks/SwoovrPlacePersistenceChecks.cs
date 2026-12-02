@@ -40,6 +40,10 @@ static class SwoovrPlacePersistenceChecks
     {
         var grounds = Place("The Grounds Café", "Adelaide");
         grounds.Latitude = -34.9285; grounds.Longitude = 138.6007; grounds.Phone = "+61 8 0000 0000"; grounds.Website = "https://grounds.example.test";
+        // D528 (issue 823): the structured details on a fictional place; parkside keeps none (an existing row's shape).
+        grounds.DependentLocality = "East End"; grounds.RegionName = "South Australia"; grounds.TimeZone = "Australia/Adelaide"; grounds.PriceLevel = SwoovrPlacePriceLevel.Moderate;
+        (grounds.PhoneE164, grounds.PhoneCountryCode, grounds.PhoneAreaCode, grounds.PhoneSubscriber, grounds.PhoneExtension) = ("+61882125511", "+61", "8", "8212 5511", null);
+        grounds.OpeningHours = PlaceDetailsChecks.TwoKw();
         var parkside = Place("Parkside Bar", "Norwood", kind: SwoovrPlaceKind.Bar);
         var claimed = Place("Fictional Grounds Kitchen", "Glenelg", SwoovrPlaceStatus.Claimed, SwoovrPlaceKind.Restaurant);
         claimed.ClaimedByVenueId = Guid.NewGuid();
@@ -58,6 +62,22 @@ static class SwoovrPlacePersistenceChecks
                 Latitude: -34.9285, Longitude: 138.6007, Phone: "+61 8 0000 0000", Website: "https://grounds.example.test" });
             check("place: one-line address for the card and the calendar",
                 SwoovrPlacePolicy.Address(saved) == "7 Fictional St, Adelaide SA 5000, Australia");
+            check("details: phone parts, time zone, price level and address parts saved", saved is { PhoneE164: "+61882125511", PhoneCountryCode: "+61", PhoneAreaCode: "8",
+                PhoneSubscriber: "8212 5511", PhoneExtension: null, TimeZone: "Australia/Adelaide", PriceLevel: SwoovrPlacePriceLevel.Moderate, DependentLocality: "East End", RegionName: "South Australia" });
+            check("details: weekly hours round-trip (2KW overnight Friday)", saved.OpeningHours is { Days.Count: 7 } hours
+                && PlaceHoursJson.Write(hours) == PlaceHoursJson.Write(PlaceDetailsChecks.TwoKw())
+                && hours.Days.Single(d => d.Day == DayOfWeek.Friday).Intervals is [{ NextDay: true } friday] && friday.Closes == new TimeOnly(2, 0));
+            var bare = await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == parkside.Id);
+            check("details: a place without them keeps working (all null, unknown price)", bare is { OpeningHours: null, TimeZone: null, PriceLevel: null, PhoneE164: null, DependentLocality: null }
+                && PlaceDetailsPolicy.Wire(bare.PriceLevel) == "unknown");
+            var card = SwoovrPlaceDetailsMapping.Details(bare, DateTimeOffset.UtcNow);
+            check("details: the card of a place without them hides them", card is { Hours: null, TimeZone: null, Today: null, PriceLevel: "unknown", PhoneParts: null });
+            var stored = db.Database.SqlQueryRaw<string>("SELECT jsonb_typeof(opening_hours) AS \"Value\" FROM swoovr_places WHERE id = {0}", grounds.Id).AsEnumerable().Single();
+            var price = db.Database.SqlQueryRaw<string>("SELECT price_level AS \"Value\" FROM swoovr_places WHERE id = {0}", grounds.Id).AsEnumerable().Single();
+            check("details: hours are a jsonb object, price stored by name", stored == "object" && price == "Moderate");
+            check("details: the card reads the saved place (country order address, today in the venue zone)",
+                SwoovrPlaceDetailsMapping.Details(saved, new DateTimeOffset(2026, 12, 4, 20, 0, 0, TimeSpan.Zero)) is { PriceLevel: "moderate", TimeZone: "Australia/Adelaide", Today.Date: "2026-12-05" } d
+                && d.Address == "7 Fictional St, East End, Adelaide SA 5000, Australia");
             check("place: claimed keeps the venue hook", (await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == claimed.Id)).ClaimedByVenueId == claimed.ClaimedByVenueId);
 
             async Task<List<Guid>> Find(string text) => await SwoovrPlaceEndpoints.MemberSearch(db, PlaceNames.Key(text)).Select(p => p.Id).ToListAsync();
