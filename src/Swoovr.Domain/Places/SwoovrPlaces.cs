@@ -1,7 +1,10 @@
 namespace Swoovr.Domain;
 
-/// <summary>D491 (issue 712, Q204.2 A): what kind of place a Swoovr place is.</summary>
-public enum SwoovrPlaceKind { Cafe, Bar, Restaurant, Park, Venue, Landmark, EventSpace }
+/// <summary>
+/// D491 (issue 712, Q204.2 A): what kind of place a Swoovr place is. D524 (issue 822) appends five kinds; existing names and
+/// positions never change (the column stores the name, so adding kinds needs no migration).
+/// </summary>
+public enum SwoovrPlaceKind { Cafe, Bar, Restaurant, Park, Venue, Landmark, EventSpace, Cinema, Entertainment, SportRecreation, MuseumGallery, Shopping }
 
 /// <summary>
 /// D491: Listed (added by Swoovr, teal mark), Claimed (a business runs it, violet mark), Retired (hidden from members;
@@ -51,13 +54,18 @@ public static class SwoovrPlacePolicy
     public static string Wire(SwoovrPlaceKind kind) => kind switch
     {
         SwoovrPlaceKind.Cafe => "cafe", SwoovrPlaceKind.Bar => "bar", SwoovrPlaceKind.Restaurant => "restaurant", SwoovrPlaceKind.Park => "park",
-        SwoovrPlaceKind.Venue => "venue", SwoovrPlaceKind.Landmark => "landmark", _ => "event-space",
+        SwoovrPlaceKind.Venue => "venue", SwoovrPlaceKind.Landmark => "landmark", SwoovrPlaceKind.EventSpace => "event-space",
+        SwoovrPlaceKind.Cinema => "cinema", SwoovrPlaceKind.Entertainment => "entertainment", SwoovrPlaceKind.SportRecreation => "sport-recreation",
+        SwoovrPlaceKind.MuseumGallery => "museum-gallery", SwoovrPlaceKind.Shopping => "shopping",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     public static SwoovrPlaceKind? Kind(string? value) => value switch
     {
         "cafe" => SwoovrPlaceKind.Cafe, "bar" => SwoovrPlaceKind.Bar, "restaurant" => SwoovrPlaceKind.Restaurant, "park" => SwoovrPlaceKind.Park,
-        "venue" => SwoovrPlaceKind.Venue, "landmark" => SwoovrPlaceKind.Landmark, "event-space" => SwoovrPlaceKind.EventSpace, _ => null,
+        "venue" => SwoovrPlaceKind.Venue, "landmark" => SwoovrPlaceKind.Landmark, "event-space" => SwoovrPlaceKind.EventSpace,
+        "cinema" => SwoovrPlaceKind.Cinema, "entertainment" => SwoovrPlaceKind.Entertainment, "sport-recreation" => SwoovrPlaceKind.SportRecreation,
+        "museum-gallery" => SwoovrPlaceKind.MuseumGallery, "shopping" => SwoovrPlaceKind.Shopping, _ => null,
     };
 
     public static string Wire(SwoovrPlaceStatus status) => status.ToString().ToLowerInvariant();

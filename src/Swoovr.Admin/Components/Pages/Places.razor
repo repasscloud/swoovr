@@ -129,7 +129,8 @@ else
         await LoadAsync();
     }
 
-    private static readonly (string Value, string Label)[] Kinds = [("cafe", "Café"), ("bar", "Bar"), ("restaurant", "Restaurant"), ("park", "Park"), ("venue", "Venue"), ("landmark", "Landmark"), ("event-space", "Event space")];
+    private static readonly (string Value, string Label)[] Kinds = [("cafe", "Café"), ("bar", "Bar"), ("restaurant", "Restaurant"), ("park", "Park"), ("venue", "Venue"), ("landmark", "Landmark"), ("event-space", "Event space"),
+        ("cinema", "Cinema"), ("entertainment", "Entertainment"), ("sport-recreation", "Sport & recreation"), ("museum-gallery", "Museum & gallery"), ("shopping", "Shopping")];
     private static readonly (string Value, string Label)[] Statuses = [("", "Any"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     private static string KindLabel(string kind) => Kinds.FirstOrDefault(k => k.Value == kind).Label ?? kind;
     private static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };

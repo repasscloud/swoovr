@@ -18,7 +18,7 @@ Run API/web in separate terminals. `/health/live` is liveness only and does not 
 
 `./scripts/check.sh` also starts the built hosts briefly on loopback ports 5187/5188, verifies API JSON and web HTML, and stops them. Keep these ports free.
 
-Infrastructure references Npgsql.EntityFrameworkCore.PostgreSQL and Microsoft.EntityFrameworkCore.Design (D68); the first restore needs nuget.org or a warm cache. Local restore disables NuGet audit network access and tolerates unavailable sources. Future dependencies need an explicit cache/restore step and later security audit; offline checks do not replace dependency vulnerability review.
+Infrastructure references Npgsql.EntityFrameworkCore.PostgreSQL and Microsoft.EntityFrameworkCore.Design (D68), SkiaSharp (D203) and libphonenumber-csharp 9.0.44 (D524, place phone numbers); the first restore needs nuget.org or a warm cache. Local restore disables NuGet audit network access and tolerates unavailable sources. Future dependencies need an explicit cache/restore step and later security audit; offline checks do not replace dependency vulnerability review.
 
 ## Design and docs
 
