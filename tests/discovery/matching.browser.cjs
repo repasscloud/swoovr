@@ -379,6 +379,19 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.waitForSelector('[data-preset-status=applied]');
     assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), photoOnly, 'the preset filled the form'); pass();
     await page.waitForSelector('[data-filter-status=preset]'); pass();
+    // PR 880 review: while an apply is in flight, Save and Reset wait, so a save can't race it; the apply then lands.
+    let releaseApply; const applyHeld = new Promise(resolve => releaseApply = resolve);
+    await page.route('**/filter-presets/*/apply', async route => { await applyHeld; await route.continue(); });
+    await page.setChecked('[data-filter-layout=dialog] [data-photo-only]', !photoOnly);
+    await page.click('[data-presets-toggle]');
+    await page.click('[data-preset="Photo Verified nearby"] [data-preset-apply]');
+    await page.waitForFunction(() => document.querySelector('[data-filter-layout=dialog] [data-filter-save]')?.disabled === true);
+    assert.equal(await page.isDisabled('[data-filter-layout=dialog] [data-filter-reset]'), true, 'Reset waits too'); pass();
+    releaseApply();
+    await page.waitForFunction(() => document.querySelector('[data-filter-layout=dialog] [data-filter-save]')?.disabled === false);
+    await page.unroute('**/filter-presets/*/apply');
+    assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), photoOnly, 'the held apply landed'); pass();
+    await page.waitForSelector('[data-preset-status=applied]'); pass();
     // Rename inline.
     await page.click('[data-presets-toggle]');
     await page.click('[data-preset="Photo Verified nearby"] [data-preset-rename]');

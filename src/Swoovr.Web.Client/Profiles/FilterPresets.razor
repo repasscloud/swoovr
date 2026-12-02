@@ -81,8 +81,10 @@
     [Parameter, EditorRequired] public string ModeId { get; set; } = "";
     /// <summary>The filter form's values as they stand (saved or not).</summary>
     [Parameter, EditorRequired] public Func<FilterUpdate> Current { get; set; } = default!;
-    /// <summary>Fills the filter form with a preset as it applies now; nothing is saved.</summary>
-    [Parameter] public EventCallback<FilterView> Applied { get; set; }
+    /// <summary>Fills the filter form with a preset as it applies now; nothing is saved. False when the form couldn't take it.</summary>
+    [Parameter, EditorRequired] public Func<FilterView, bool> Apply { get; set; } = default!;
+    /// <summary>PR 880 review: true while a preset action is in flight, so the filter form holds Save and Reset.</summary>
+    [Parameter] public EventCallback<bool> WorkingChanged { get; set; }
     /// <summary>"page" or "dialog" (spacing only).</summary>
     [Parameter] public string Layout { get; set; } = "page";
     /// <summary>While the filter form is loading or saving.</summary>
@@ -107,6 +109,9 @@
         (list, loading) = (result.Value, false);
     }
 
+    private async Task BeginAsync() { working = true; await WorkingChanged.InvokeAsync(true); }
+    private async Task EndAsync() { working = false; await WorkingChanged.InvokeAsync(false); }
+
     private void Say(string code, string text) => (statusCode, status) = (code, text);
 
     private static string Problem(string? code) => code switch
@@ -130,7 +135,7 @@
     private async Task SaveAsync()
     {
         if (working || Disabled || string.IsNullOrWhiteSpace(newName)) return;
-        working = true; var mode = ModeId;
+        await BeginAsync(); var mode = ModeId;
         try
         {
             var result = await Members.SaveFilterPresetAsync(mode, newName, Current());
@@ -138,20 +143,21 @@
             if (result.Ok) { newName = ""; notices = []; Say("saved", $"Saved as “{result.Value!.Name}”."); await ReloadAsync(mode); }
             else { Say(result.Code ?? "failed", Problem(result.Code)); if (result.Code is ProblemCodes.PresetLimit or ProblemCodes.PlusRequired) await ReloadAsync(mode); }
         }
-        finally { working = false; }
+        finally { await EndAsync(); }
     }
 
     private async Task ApplyAsync(FilterPresetView preset)
     {
         if (working || Disabled) return;
-        working = true; var mode = ModeId;
+        await BeginAsync(); var mode = ModeId;
         try
         {
             var result = await Members.ApplyFilterPresetAsync(mode, preset.Id);
             if (mode != loadedMode) return;
             if (result.Value is { } applied)
             {
-                await Applied.InvokeAsync(applied.Filter);
+                // PR 880 review: announce only what the form actually took (it refuses while loading or saving).
+                if (!Apply(applied.Filter)) { notices = []; Say("not-applied", "The preset wasn’t applied because your filters are busy. Try again."); return; }
                 notices = applied.Notices.ToList();
                 open = false;
                 // DEFAULT (D538): anything that couldn't be applied as saved is listed; the rest is applied.
@@ -160,7 +166,7 @@
             }
             else { notices = []; Say(result.Code ?? "failed", Problem(result.Code)); if (result.Code == ProblemCodes.NotAvailable) await ReloadAsync(mode); }
         }
-        finally { working = false; }
+        finally { await EndAsync(); }
     }
 
     private void StartRename(FilterPresetView preset) => (renaming, deleting, renameText) = (preset.Id, null, preset.Name);
@@ -168,7 +174,7 @@
     private async Task RenameAsync(FilterPresetView preset)
     {
         if (working || string.IsNullOrWhiteSpace(renameText)) return;
-        working = true; var mode = ModeId;
+        await BeginAsync(); var mode = ModeId;
         try
         {
             var result = await Members.RenameFilterPresetAsync(mode, preset.Id, renameText, preset.Revision);
@@ -180,13 +186,13 @@
                 if (result.Code is ProblemCodes.RevisionConflict or ProblemCodes.NotAvailable) { renaming = null; await ReloadAsync(mode); }
             }
         }
-        finally { working = false; }
+        finally { await EndAsync(); }
     }
 
     private async Task DeleteAsync(FilterPresetView preset)
     {
         if (working) return;
-        working = true; var mode = ModeId;
+        await BeginAsync(); var mode = ModeId;
         try
         {
             var result = await Members.DeleteFilterPresetAsync(mode, preset.Id);
@@ -195,6 +201,6 @@
             if (result.Value is { } value) { list = value; Say("deleted", $"Deleted “{preset.Name}”."); }
             else Say(result.Code ?? "failed", Problem(result.Code));
         }
-        finally { working = false; }
+        finally { await EndAsync(); }
     }
 }
