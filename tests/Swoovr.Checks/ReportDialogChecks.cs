@@ -53,6 +53,13 @@ static class ReportDialogChecks
         Expect(!System.Text.RegularExpressions.Regex.IsMatch(form, @"(?<![\d,])000(?!\d)") && !form.Contains("Australia"), "no country-specific emergency text in the report form");
         Expect(form.Contains("href=\"/me/safety\"") && form.Contains("ReportFollowUpText.Emergency(emergency)"), "the form links the member's country's contacts and uses the pack's line");
         Expect(!form.Contains("data-report-open") && !form.Contains("InDialog"), "no extra Report step and no in-place form mode");
+        // Issue 819 (owner): three steps (reason, details, block and send), each reason a button that moves on, Enter on an
+        // earlier step moves on instead of sending, and the images stay mounted across steps so uploads keep going.
+        Expect(!form.Contains("<select") && form.Contains("data-report-category=\"@c.Id\"") && form.Contains("ChooseAsync(c.Id)"), "no reason drop-down: one button per reason");
+        Expect(form.Contains("data-report-step-reason") && form.Contains("data-report-step-details") && form.Contains("data-report-step-send") && form.Contains("Step @step of 3"), "three steps with a step count");
+        Expect(form.Contains("step < 3 ? GoAsync(step + 1) : SendAsync()"), "only the last step sends");
+        Expect(form.Contains("hidden=\"@(step != 2)\"") && form.IndexOf("<ReportImages", StringComparison.Ordinal) > form.IndexOf("data-report-step-details", StringComparison.Ordinal)
+            && !form[..form.IndexOf("<ReportImages", StringComparison.Ordinal)].Contains("@if (step"), "the images stay mounted (hidden, not removed) between steps");
         var init = form[form.IndexOf("protected override async Task OnInitializedAsync()", StringComparison.Ordinal)..];
         init = init[..init.IndexOf("\n    }", StringComparison.Ordinal)];
         Expect(init.Contains("_ = ShowEmergencyAsync();") && !init.Contains("await country") && !init.Contains("emergency ="),

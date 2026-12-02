@@ -6,6 +6,7 @@ const assert = require('node:assert/strict'), crypto = require('node:crypto'), f
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { createMember, memberToken, elevatedRootToken, cli, call, matchReady, sql, claims, web, api } = require('../auth/local-tokens.cjs');
 const { synthetic } = require('../media/synthetic-images.cjs');
+const { fileReport } = require('../moderation/report-flow.cjs');
 if (!process.env.SWOOVR_TEST_API_BASE || !process.env.SWOOVR_TEST_APP_DATABASE || process.env.Media__Store !== 'local' || !process.env.Media__Local__Path?.startsWith(os.tmpdir())) throw Error('Person profile checks require the owned local media/database runner');
 const output = process.env.SWOOVR_SCREENSHOTS;
 let checks = 0; const pass = () => checks++;
@@ -68,7 +69,7 @@ let checks = 0; const pass = () => checks++;
    assert.equal(await page.getAttribute('[data-serious-link]', 'href'), `/me/safety/report?type=profile&id=${id}`); pass();
    if (output) await page.screenshot({ path: `${output}/person-safety-menu-1280.png` });
    await page.click('[data-report-open]');
-   await page.waitForSelector('[data-member-dialog=report] #report-category'); pass();
+   await page.waitForSelector('[data-member-dialog=report] [data-report-category]'); pass();
    assert.equal(await page.evaluate(() => document.activeElement?.id), 'report-dialog-heading'); pass();
    if (output) await page.screenshot({ path: `${output}/person-report-dialog-1280.png` });
    await page.click('[data-dialog-close]'); await page.waitForSelector('[data-member-dialog=report]', { state: 'detached' });
@@ -126,9 +127,7 @@ let checks = 0; const pass = () => checks++;
    await page.waitForFunction(() => document.activeElement?.matches('[data-safety-menu]')); pass();
    // Codex (PR 464): a sent report replaces its form; focus returns to the dialog heading and Escape still closes it.
    await page.click('[data-safety-menu]'); await page.click('[data-report-open]');
-   await page.waitForSelector('[data-member-dialog=report] #report-category');
-   await page.selectOption('#report-category', { index: 1 });
-   await page.focus('[data-report-form] button[type=submit]'); await page.keyboard.press('Enter');
+   await fileReport(page, { scope: '[data-member-dialog=report]', reason: 1, keyboard: true });
    await page.waitForSelector('[data-member-dialog=report] [data-report=sent]');
    await page.waitForFunction(() => document.activeElement?.id === 'report-dialog-heading'); pass();
    await page.keyboard.press('Escape'); await page.waitForSelector('[data-member-dialog=report]', { state: 'detached' }); pass();
@@ -277,13 +276,13 @@ let checks = 0; const pass = () => checks++;
    await page.click('[data-person-photo-open="1"]'); await page.waitForSelector('[data-person-photo-viewer]');
    assert.equal(await page.getAttribute('[data-report-photo]', 'data-report-photo'), ids[1]); pass();
    await page.focus('[data-report-photo]'); await page.keyboard.press('Enter');
-   await page.waitForSelector('[data-member-dialog=report-photo] #report-category'); assert.equal(await page.locator('[data-person-photo-viewer]').count(), 0); pass();
+   await page.waitForSelector('[data-member-dialog=report-photo] [data-report-category]'); assert.equal(await page.locator('[data-person-photo-viewer]').count(), 0); pass();
    assert.equal(await page.locator('#report-photo-dialog-heading').innerText(), "Report Fictional Sam's photo"); pass();
    if (output) await page.screenshot({ path: `${output}/person-report-photo-1280.png` });
-   // PR 471 review: the report form's fields don't touch in the dialog.
-   const [select, textarea] = await page.evaluate(() => ['#report-category', '#report-text'].map(q => document.querySelector(q).getBoundingClientRect().toJSON()));
-   assert.ok(textarea.top - select.bottom >= 8, 'space between Reason and the note'); pass();
-   await page.selectOption('#report-category', { index: 1 }); await page.click('[data-report-form] button[type=submit]');
+   // PR 471 review: the report form's fields don't touch in the dialog (issue 819: the reasons are rows with space between).
+   const [first, second] = await page.evaluate(() => [...document.querySelectorAll('[data-member-dialog=report-photo] [data-report-category]')].slice(0, 2).map(b => b.getBoundingClientRect().toJSON()));
+   assert.ok(second.top - first.bottom >= 4, 'space between the reasons'); pass();
+   await fileReport(page, { scope: '[data-member-dialog=report-photo]', reason: 1 });
    await page.waitForSelector('[data-member-dialog=report-photo] [data-report=sent]'); pass();
    assert.equal(await sql(`SELECT subject_type || ':' || subject_ref FROM reports WHERE subject_ref = '${ids[1]}'`), `Photo:${ids[1]}`); pass();
    assert.equal(await sql(`SELECT count(*) FROM case_evidence e JOIN reports r ON r.case_id = e.case_id WHERE r.subject_ref = '${ids[1]}' AND '${ids[1]}' = ANY(e.media_ids)`), '1'); pass();
