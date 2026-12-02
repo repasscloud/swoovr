@@ -124,6 +124,43 @@ static class PlaceRecheckChecks
         place = Saved(); place.Postcode = "SW1A 1AA"; place.CountryCode = "GB";
         Check(!PlaceRechecks.Differs(place, PlaceRechecks.Current(place) with { Postcode = "sw1a 1aa" }, "address"), "a postcode differing only in case is the same");
 
+        // ---- PR 879 review round 2: the address parts compared are exactly the ones a check writes ----
+        {
+            var addressProps = typeof(SwoovrPlace).GetProperties().Where(pr => pr.PropertyType == typeof(string) && pr.CanWrite).ToList();
+            var other = PlaceRechecks.Current(Saved()) with { AddressLine1 = "9 Other Rd", AddressLine2 = "Level 2", DependentLocality = "Other Locality", Suburb = "Norwood",
+                State = "VIC", RegionName = "Victoria", Postcode = "3000", Country = "nz" };
+            // Every address part filled, so optional parts are compared too.
+            SwoovrPlace Full() { var f = Saved(); f.AddressLine2 = "Unit 1"; f.DependentLocality = "Fictional Locality"; f.RegionName = "South Australia"; return f; }
+            var unchanged = Full();
+            var after = Full();
+            PlaceRechecks.Apply(after, other, "address", null, phones);
+            var written = addressProps.Where(pr => !Equals(pr.GetValue(unchanged), pr.GetValue(after))).Select(pr => pr.Name)
+                // Derived, not compared: the suburb key, and the phone parts that follow the country (D528).
+                .Where(n => n != nameof(SwoovrPlace.SuburbKey) && !n.StartsWith("Phone", StringComparison.Ordinal)).ToHashSet();
+            // A string property is compared when changing only its saved value makes the address differ from the unchanged place.
+            var givenNow = PlaceRechecks.Current(Full());
+            var compared = addressProps.Where(pr => { var q = Full(); pr.SetValue(q, "ZZ Changed"); return PlaceRechecks.Differs(q, givenNow, "address"); }).Select(pr => pr.Name).ToHashSet();
+            Check(written.SetEquals(compared) && written.SetEquals(PlaceRechecks.AddressParts.Select(a => PropertyOf(a)))
+                && written.SetEquals(["AddressLine1", "AddressLine2", "DependentLocality", "Suburb", "State", "RegionName", "Postcode", "CountryCode"]),
+                $"every address part a check writes is compared, and only those (written: {string.Join(",", written.Order())}; compared: {string.Join(",", compared.Order())})");
+            foreach (var part in PlaceRechecks.AddressParts.Where(a => !a.Required))
+            {
+                var p0 = Saved();
+                var only = PlaceRechecks.Current(p0);
+                only = Set(only, part.Name, part.Name == "postcode" ? "5999" : "Given Value");
+                var differs = PlaceRechecks.Differs(p0, only, "address");
+                PlaceRechecks.Apply(p0, only, "address", null, phones);
+                Check(differs && !PlaceRechecks.Differs(p0, only, "address"), $"a supplied {part.Name} alone is a difference, and taking it leaves none");
+            }
+            string PropertyOf(PlaceRechecks.AddressPart a) { var q = Saved(); var marker = a.Name == "country" ? "ZZ" : "Marker"; a.Set(q, marker);
+                return addressProps.Single(pr => Equals(pr.GetValue(q), marker) || (a.Name == "country" && Equals(pr.GetValue(q), "ZZ"))).Name; }
+            static GooglePlacePrefill Set(GooglePlacePrefill g, string part, string value) => part switch
+            {
+                "address-line-2" => g with { AddressLine2 = value }, "dependent-locality" => g with { DependentLocality = value }, "state" => g with { State = value },
+                "region-name" => g with { RegionName = value }, "postcode" => g with { Postcode = value }, _ => throw new ArgumentException(part),
+            };
+        }
+
         // ---- Needs attention from the stored outcome ----
         PlaceAttentionFacts F(PlaceCheckOutcome? outcome) => new(Guid.NewGuid(), "fictional " + Guid.NewGuid().ToString("N"), "adelaide", "5000", "AU", -34.9, 138.6, true, true, SwoovrPlaceStatus.Listed, outcome);
         var facts = new[] { F(null), F(PlaceCheckOutcome.Unchanged), F(PlaceCheckOutcome.Found), F(PlaceCheckOutcome.Changed), F(PlaceCheckOutcome.Moved), F(PlaceCheckOutcome.Closed),

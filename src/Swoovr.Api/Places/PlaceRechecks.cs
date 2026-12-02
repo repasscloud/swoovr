@@ -47,9 +47,7 @@ public static class PlaceRechecks
         {
             PlaceProvenance.Name => Text(p.Name, v.Name),
             PlaceProvenance.Kind => SwoovrPlacePolicy.Wire(p.Kind) != v.Kind,
-            PlaceProvenance.Address => Text(p.AddressLine1, v.AddressLine1) || Text(p.Suburb, v.Suburb) || !string.Equals(p.CountryCode, v.Country, StringComparison.OrdinalIgnoreCase)
-                || (v.AddressLine2 is not null && Text(p.AddressLine2, v.AddressLine2)) || (v.State is not null && Text(p.State, v.State))
-                || (v.Postcode is not null && !string.Equals(SwoovrPlacePolicy.Clean(p.Postcode), SwoovrPlacePolicy.Clean(v.Postcode), StringComparison.OrdinalIgnoreCase)) || (v.DependentLocality is not null && Text(p.DependentLocality, v.DependentLocality)),
+            PlaceProvenance.Address => AddressParts.Any(a => a.Differs(p, v)),
             PlaceProvenance.MapPoint => Distance(p, v) is not { } metres || metres > MapPointMetres,
             PlaceProvenance.Phone => v.PhoneParts is { } parts && p.PhoneE164 is { } saved ? parts.E164 != saved || parts.Extension != p.PhoneExtension : Text(p.Phone, v.Phone),
             PlaceProvenance.Website => !SameWebsite(p.Website, v.Website),
@@ -58,6 +56,32 @@ public static class PlaceRechecks
             _ => false,
         };
     }
+
+    /// <summary>
+    /// One part of the address. The comparison and Apply both use this one list (PR 879 review), so every part a check can
+    /// write is also compared, and nothing is compared that a check can't write. Required parts are always given when the
+    /// address is (see <see cref="Has"/>); an optional part the provider left out keeps the saved value and is no difference.
+    /// </summary>
+    public sealed record AddressPart(string Name, Func<SwoovrPlace, string?> Saved, Func<GooglePlacePrefill, string?> Given, Action<SwoovrPlace, string?> Set,
+        bool Required = false, bool AnyCase = false)
+    {
+        public bool Differs(SwoovrPlace p, GooglePlacePrefill v) => (Required || Given(v) is not null)
+            && !string.Equals(SwoovrPlacePolicy.Clean(Saved(p)), SwoovrPlacePolicy.Clean(Given(v)), AnyCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        public void Apply(SwoovrPlace p, GooglePlacePrefill v) { if (Required || Given(v) is not null) Set(p, SwoovrPlacePolicy.Clean(Given(v))); }
+    }
+
+    /// <summary>The address parts a check compares and may write.</summary>
+    public static readonly IReadOnlyList<AddressPart> AddressParts =
+    [
+        new("address-line-1", p => p.AddressLine1, v => v.AddressLine1, (p, x) => p.AddressLine1 = x!, Required: true),
+        new("address-line-2", p => p.AddressLine2, v => v.AddressLine2, (p, x) => p.AddressLine2 = x),
+        new("dependent-locality", p => p.DependentLocality, v => v.DependentLocality, (p, x) => p.DependentLocality = x),
+        new("suburb", p => p.Suburb, v => v.Suburb, (p, x) => p.Suburb = x!, Required: true),
+        new("state", p => p.State, v => v.State, (p, x) => p.State = x),
+        new("region-name", p => p.RegionName, v => v.RegionName, (p, x) => p.RegionName = x),
+        new("postcode", p => p.Postcode, v => v.Postcode, (p, x) => p.Postcode = x, AnyCase: true),
+        new("country", p => p.CountryCode, v => v.Country, (p, x) => p.CountryCode = x!.ToUpperInvariant(), Required: true, AnyCase: true),
+    ];
 
     /// <summary>Metres between the saved and the provider's map point; null when either is missing.</summary>
     public static double? Distance(SwoovrPlace p, GooglePlacePrefill v) =>
@@ -142,15 +166,8 @@ public static class PlaceRechecks
                 p.Kind = SwoovrPlacePolicy.Kind(v.Kind) ?? p.Kind;
                 break;
             case PlaceProvenance.Address:
-                p.AddressLine1 = SwoovrPlacePolicy.Clean(v.AddressLine1)!;
-                p.Suburb = SwoovrPlacePolicy.Clean(v.Suburb)!;
+                foreach (var part in AddressParts) part.Apply(p, v);
                 p.SuburbKey = PlaceNames.Key(p.Suburb);
-                p.CountryCode = v.Country!.ToUpperInvariant();
-                if (v.AddressLine2 is not null) p.AddressLine2 = SwoovrPlacePolicy.Clean(v.AddressLine2);
-                if (v.State is not null) p.State = SwoovrPlacePolicy.Clean(v.State);
-                if (v.Postcode is not null) p.Postcode = SwoovrPlacePolicy.Clean(v.Postcode);
-                if (v.DependentLocality is not null) p.DependentLocality = SwoovrPlacePolicy.Clean(v.DependentLocality);
-                if (v.RegionName is not null) p.RegionName = SwoovrPlacePolicy.Clean(v.RegionName);
                 break;
             case PlaceProvenance.MapPoint:
                 (p.Latitude, p.Longitude) = (v.Latitude, v.Longitude);
