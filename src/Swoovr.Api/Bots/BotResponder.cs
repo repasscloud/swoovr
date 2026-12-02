@@ -15,17 +15,42 @@ namespace Swoovr.Api.Bots;
 public static class BotTurns
 {
     /// <summary>Adds a turn when the other person in the chat is an official bot and the message is something to answer.</summary>
+    /// <param name="conversation">D527 (PR 868 review): <c>Bots:Handoff:Conversation:Enabled</c>. A text sent while a request is
+    /// open is bound to that request here, in the send's own transaction under the conversation lock (the lock staff take before
+    /// they resolve or cancel), so a follow-up whose turn runs after a resolve, cancel or release still lands in the request.</param>
     public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken,
-        BotCard? card = null, string? optionId = null)
+        BotCard? card = null, string? optionId = null, bool conversation = false)
     {
         if (BotTurnPolicy.InputFor(message.Kind) is not { } input) return false;
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
+        if (conversation && input == BotInputKind.Text && card is null
+            && await db.BotHandoffs.Where(h => h.ConversationId == message.ConversationId && h.MemberAccountId == member
+                    && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned) && h.SharesFollowUps)
+                .Select(h => (Guid?)h.Id).SingleOrDefaultAsync(cancellationToken) is { } open
+            && BotHandoffPolicy.Route(true, true, BotInputKind.Text, message.Body, false) == BotHandoffRoute.Team
+            && !await CloseMayBeQueuedAsync(db, message.ConversationId, member, cancellationToken))
+            db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = open, MessageId = message.Id, FromTeam = false, Text = message.Body, SentAt = message.SentAt });
         db.BotTurns.Add(new BotTurn
         {
             Id = Guid.NewGuid(), ConversationId = message.ConversationId, BotAccountId = other, MemberAccountId = member, TriggerMessageId = message.Id,
             InputKind = input, Status = BotTurnStatus.Pending, CreatedAt = now, NextAttemptAt = now, CardMessageId = card?.MessageId, OptionId = optionId,
         });
         return true;
+    }
+
+    /// <summary>
+    /// D527 (PR 868 review, round 2): an earlier turn of this member's, not yet answered, that might close the request: a card
+    /// choice (any option, so Close request on any card) or a typed close word. Read under the send's conversation lock, which the
+    /// responder holds while it answers a turn, so the answer is exact for this send. While one waits, a new text isn't bound
+    /// (staff could read it before the close is answered); its own turn decides later, after the close, like any message.
+    /// </summary>
+    private static async Task<bool> CloseMayBeQueuedAsync(SwoovrDbContext db, Guid conversation, Guid member, CancellationToken cancellationToken)
+    {
+        var waiting = db.BotTurns.Where(t => t.ConversationId == conversation && t.MemberAccountId == member && t.Status == BotTurnStatus.Pending);
+        if (await waiting.AnyAsync(t => t.OptionId != null || t.InputKind == BotInputKind.Choice, cancellationToken)) return true;
+        var texts = await waiting.Where(t => t.InputKind == BotInputKind.Text)
+            .Join(db.Messages, t => t.TriggerMessageId, m => m.Id, (t, m) => m.Body).ToListAsync(cancellationToken);
+        return texts.Any(BotHandoffPolicy.CloseWords);
     }
 }
 
@@ -116,15 +141,44 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // D510: a question with the team, and the waiting card's own options (menu, cancel), which the flow doesn't know.
             var handoff = state.HandoffId is { } waiting ? await db.BotHandoffs.SingleOrDefaultAsync(h => h.Id == waiting, cancellationToken) : null;
             if (handoff is not null && !BotHandoffPolicy.Open(handoff.Status)) (handoff, state.HandoffId) = (null, null);
+            // D527 (#860): with the conversation switch on, the open request is a conversation with the team.
+            // PR 868 review: only for a request whose accepted consent said follow-ups are shared; while the switch is off, none are.
+            var conversationMode = handoff is { SharesFollowUps: true } && StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>());
             var waitingCard = turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenCard
                 && await db.BotCards.AnyAsync(c => c.MessageId == chosenCard && c.NodeId == BotCopy.PendingNodeId, cancellationToken);
             var waitingOption = waitingCard ? turn.OptionId : null;
             // PR 787 review: typing a number or label while the waiting card is open picks from that card, not the escalation step.
-            if (handoff is not null && text is not null && await db.BotCards.AnyAsync(c => c.ConversationId == turn.ConversationId && c.NodeId == BotCopy.PendingNodeId
+            // D527: not in a conversation with the team, where "2" or "Main menu" is a message for them (Close request has its words).
+            if (handoff is not null && !conversationMode && text is not null && await db.BotCards.AnyAsync(c => c.ConversationId == turn.ConversationId && c.NodeId == BotCopy.PendingNodeId
                     && c.SupersededAt == null && c.ChosenAt == null, cancellationToken) && BotCardPolicy.Typed(text, BotCopy.PendingCard().Options) is { } typedOption)
                 (waitingCard, waitingOption) = (true, typedOption.Id);
-            var cancel = waitingCard && waitingOption == "cancel-request"
-                || handoff is not null && text is not null && BotCardPolicy.Normalise(text) is "cancel" or "cancel request" or "cancel my request";
+            var route = BotHandoffPolicy.Route(handoff is not null, conversationMode, turn.InputKind, text, waitingCard && waitingOption == BotCopy.CloseRequestOption);
+            // D527 (PR 868 review): a text bound to a request when it was sent (BotTurns.EnqueueAsync) belongs to that request,
+            // even if staff resolved, cancelled or released it before this turn ran; the bot says nothing for it.
+            // Turns run in the order they were sent, so a bound text whose request the member has already closed was sent after
+            // their Close request: it isn't for the team after all, and the bot answers it.
+            var boundRow = turn.InputKind == BotInputKind.Text ? await db.BotHandoffMessages.SingleOrDefaultAsync(m => m.MessageId == trigger.Id, cancellationToken) : null;
+            if (boundRow is not null && await db.BotHandoffs.AnyAsync(h => h.Id == boundRow.HandoffId && h.Status == BotHandoffStatus.Cancelled
+                    && h.CancelReason == BotHandoffPolicy.CancelMember, cancellationToken))
+            {
+                db.BotHandoffMessages.Remove(boundRow);
+                boundRow = null;
+            }
+            var bound = boundRow is not null;
+            // PR 868 review, round 4: the send decides. A text goes to the team only if it was bound when it was sent, never
+            // afresh here: one sent unbound (switch off then, or a Close request was waiting) is told it wasn't passed on.
+            var notShared = route == BotHandoffRoute.Team && !bound;
+            route = bound ? BotHandoffRoute.Team : notShared ? BotHandoffRoute.Media : route;
+            var cancel = route == BotHandoffRoute.Close;
+            if (route == BotHandoffRoute.Team)
+            {
+                // D527: the member's message is already in the request's thread (bound when sent); the bot says nothing (no card per message).
+                (turn.Status, turn.CompletedAt, turn.Outcome, turn.FailureCode) = (BotTurnStatus.Done, now, BotOutcomes.ToTeam, null);
+                turn.Attempts++;
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return 0;
+            }
             if (waitingCard || cancel) input = new BotTurnInput(BotInputKind.Text, "menu");
             // D507: the newest open card, so typed text can pick one of its options.
             var open = await db.BotCards.Where(c => c.ConversationId == turn.ConversationId && c.SupersededAt == null && c.ChosenAt == null)
@@ -142,8 +196,15 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options), handoff is not null);
-            var result = await providers.Current.RespondAsync(context, cancellationToken);
-            result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken);
+            // D527: a photo, place or album while the request is a conversation isn't passed on; the bot says so and shows the
+            // request's card again (its answer closes the card that was open).
+            var result = route == BotHandoffRoute.Media
+                ? new BotTurnResult([new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared : BotCopy.HandoffMediaNotShared), BotCopy.PendingCard(true) with { NodeId = BotCopy.PendingNodeId }], BotOutcomes.Answered,
+                    state.FlowVersionId, state.NodeId)
+                : await providers.Current.RespondAsync(context, cancellationToken);
+            if (route != BotHandoffRoute.Media)
+                result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken,
+                    StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>()));
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
             var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);

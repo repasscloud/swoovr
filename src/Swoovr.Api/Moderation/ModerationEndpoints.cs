@@ -227,6 +227,25 @@ public static class ModerationEndpoints
                 }
             }
         }
+        else if (subjectType == ReportSubject.Voice && Guid.TryParse(request.SubjectId, out var voiceId))
+        {
+            // D525 (Q208): an approved voice introduction, only while its owner shows it in a mode (with the switch on), by
+            // someone who may report that member. Kept like a reported photo: its media id and SHA-256, and the written
+            // introduction the reporter saw; the clip itself stays in the store.
+            var clip = Media.VoiceIntroEndpoints.Enabled(configuration)
+                ? await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == voiceId && i.Purpose == VoiceIntroPolicy.Purpose && i.Status == MediaStatus.Passed && i.RemovedAt == null, cancellationToken)
+                : null;
+            if (clip is not null && await db.VoiceIntroModes.AnyAsync(m => m.AccountId == clip.AccountId, cancellationToken))
+            {
+                subject = await db.MemberProfiles.SingleOrDefaultAsync(p => p.AccountId == clip.AccountId, cancellationToken);
+                if (subject is not null && (subject.Bot || !await MayReportAsync(db, configuration, me, subject, cancellationToken))) subject = null;
+                if (subject is not null)
+                {
+                    retainedMedia.Add(clip.Id);
+                    snapshot = new { subject.DisplayName, Voice = clip.Id, VoiceSha256 = Convert.ToHexStringLower(clip.Sha256), Text = clip.Caption };
+                }
+            }
+        }
         else if (subjectType is ReportSubject.Message or ReportSubject.Conversation && Guid.TryParse(request.SubjectId, out var itemId))
         {
             // D143 rules 10, 18–21: the member's own conversation (even after a block, a disconnect or the other's

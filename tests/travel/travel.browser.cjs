@@ -130,7 +130,7 @@ const plus = (days, zone = 'Australia/Adelaide') => {
     assert.deepEqual(card(feed, 'trav').visiting, { tripId: (await call(tokens.trav, '/api/me/trips')).body.items.find(t => t.arrival === plus(-3)).id,
       city: 'Adelaide', country: 'Australia', arrival: plus(-3), departure: plus(1), upcoming: false }); pass(); // earliest visible trip, one card per traveller
     assert.equal(feed.body.people.filter(p => p.id === pid.trav).length, 1); pass();
-    assert.deepEqual(Object.keys(card(feed, 'trav')).sort(), ['badges', 'displayName', 'id', 'intentions', 'visiting']); pass(); // no area, home city or coordinates
+    assert.deepEqual(Object.keys(card(feed, 'trav')).sort(), ['badges', 'displayName', 'id', 'intentions', 'requestsUnavailable', 'visiting']); pass(); // no area, home city or coordinates; D534: whether requests are open, never why
     assert.ok(!JSON.stringify(feed.body).match(/latitude|longitude|radius|distance|homeCity|area/i)); pass();
     assert.equal(card(feed, 'tia').visiting.tripId, tiaAdelaide.id); pass(); // through the itinerary
     assert.ok(card(feed, 'rex')); pass();

@@ -8,6 +8,14 @@
     <p class="meetup-line"><Icon Name="clock" Size="14" /><span data-meetup-when>@MeetupText.When(Meetup)@(MeetupText.Duration(Meetup.DurationMinutes) is { } d ? $" · {d}" : "")</span></p>
     @* D491 (issue 712): a Swoovr place shows its address under its name, as it was when the invitation was sent. *@
     <p class="meetup-line"><Icon Name="pin" Size="14" /><span><span data-meetup-venue>@Meetup.Venue</span>@if (Meetup.Address is { } address) { <span class="meetup-address" data-meetup-address>@address</span> }</span></p>
+    @* D528 (issue 823): a listed Swoovr place opens its information card (Swoovr's own record, read when opened). *@
+    @if (Meetup.PlaceId is { } placeId && Meetup.Address is not null)
+    {
+        <p class="meetup-line meetup-place-more"><button type="button" class="link-button" @ref="placeButton" @onclick="() => placeOpen = true" aria-haspopup="dialog" data-meetup-place-details="@placeId">Place details</button></p>
+        <MemberDialog Kind="place" Title="@Meetup.Venue" Open="placeOpen" Closed="() => placeOpen = false" ReturnFocus="placeButton">
+            @if (placeOpen) { <PlaceInfoCard PlaceId="placeId" /> }
+        </MemberDialog>
+    }
     @if (Meetup.Note is { } note) { <p class="meetup-note" data-meetup-note>@note</p> }
     @if (Meetup.CanAccept || Meetup.CanSuggest || Meetup.CanDecline || Meetup.CanWithdraw || Meetup.CanCancel || Meetup.State == "accepted")
     {
@@ -33,4 +41,6 @@
     [Parameter] public EventCallback<string> Answer { get; set; }
     [Parameter] public EventCallback Suggest { get; set; }
     [Parameter] public EventCallback Calendar { get; set; }
+    private bool placeOpen;
+    private ElementReference placeButton;
 }

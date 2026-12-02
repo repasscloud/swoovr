@@ -51,6 +51,8 @@ public sealed class BotConversationState
     public Guid? PendingQuestionMessageId { get; set; }
     /// <summary>D510: the chat's open handoff, if any.</summary>
     public Guid? HandoffId { get; set; }
+    /// <summary>D527 (PR 868 review): the latest handoff offer shown here carried the follow-ups line, so accepting it shares them.</summary>
+    public bool FollowUpsOffered { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public long Revision { get; set; }
@@ -60,6 +62,8 @@ public static class BotOutcomes
 {
     public const string Answered = "answered", Fallback = "fallback", HandoffOffered = "handoff-offered", HandoffRequested = "handoff-requested", Deferred = "deferred";
     public static readonly IReadOnlyList<string> All = [Answered, Fallback, HandoffOffered, HandoffRequested, Deferred];
+    /// <summary>D527 (#860): a turn's record when the member's message went to the team and the bot said nothing (never a provider's outcome).</summary>
+    public const string ToTeam = "to-team";
 }
 
 public static class BotTurnCancel

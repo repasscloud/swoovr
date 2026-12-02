@@ -15,7 +15,8 @@ namespace Swoovr.Api.Bots;
 /// 1 December 2026).
 ///
 /// Access:
-/// - Staff see a handed-off question only, never the chat.
+/// - Staff see a handed-off question only, never the chat. D527 (#860): and the request's thread after it (the member's follow-ups,
+///   while <c>Bots:Handoff:Conversation:Enabled</c> is on, and the team's replies), read with the question under the same rules.
 /// - The list carries no question text. Reading one handoff is logged as sensitive access (<see cref="StaffAccessPolicy.Classify"/>).
 /// - Staff with a conflict of interest never see a handoff about that member or bot.
 /// - Changes need a recent sign-in and the revision the caller saw (409 on a race).
@@ -23,7 +24,7 @@ namespace Swoovr.Api.Bots;
 ///
 /// Actions:
 /// - Claim: an unassigned item, or any item for an Admin.
-/// - Release: the assignee or an Admin.
+/// - Release: the assignee or an Admin, for a claimed item only; it goes back to the queue unassigned (D527).
 /// - Reply: the assignee or an Admin, and only while the chat is open. It writes a "staffReply" message in the bot chat,
 ///   shown as "Swoovr team" (never as the bot), delivered and notified like any message, and can resolve the item at once.
 /// - Resolve or cancel: closes the item.
@@ -39,27 +40,29 @@ public static class BotHandoffEndpoints
         var admin = app.MapGroup("/api/admin").RequireAuthorization();
         admin.MapGet("/bot-handoffs", ListAsync);
         admin.MapGet("/bot-handoffs/{id:guid}", ReadAsync);
+        admin.MapGet("/bot-handoffs/{id:guid}/stamp", StampAsync);
         admin.MapPost("/bot-handoffs/{id:guid}/claim", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
-            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, false, (h, staff, admin, now) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, Act(false), (h, staff, admin, now) =>
             {
                 if (h.AssigneeId is not null && h.AssigneeId != staff && !admin) return Problem(StatusCodes.Status409Conflict, BotHandoffCodes.NotAssignee, "Someone else is already looking at this.");
                 (h.Status, h.AssigneeId, h.ClaimedAt) = (BotHandoffStatus.Assigned, staff, now);
                 return null;
             }, "bot.handoff-claimed"));
         admin.MapPost("/bot-handoffs/{id:guid}/release", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
-            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, true, (h, _, _, _) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, BotHandoffPolicy.CanRelease, (h, _, _, _) =>
             {
+                // D527 (#860): back to the queue, unassigned, for another staff member to pick up; the thread stays with it.
                 (h.Status, h.AssigneeId, h.ClaimedAt) = (BotHandoffStatus.Pending, null, null);
                 return null;
             }, "bot.handoff-released"));
         admin.MapPost("/bot-handoffs/{id:guid}/resolve", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
-            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, true, (h, _, _, now) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, Act(true), (h, _, _, now) =>
             {
                 (h.Status, h.ClosedAt) = (BotHandoffStatus.Resolved, now);
                 return null;
             }, "bot.handoff-resolved"));
         admin.MapPost("/bot-handoffs/{id:guid}/cancel", (Guid id, BotHandoffAction request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
-            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, false, (h, _, _, now) =>
+            ChangeAsync(id, request.ExpectedRevision, user, accounts, clock, token, Act(false), (h, _, _, now) =>
             {
                 (h.Status, h.ClosedAt, h.CancelReason) = (BotHandoffStatus.Cancelled, now, BotHandoffPolicy.CancelStaff);
                 return null;
@@ -98,7 +101,10 @@ public static class BotHandoffEndpoints
         return await db.BotHandoffs.CountAsync(h => h.Status == BotHandoffStatus.Pending && !excluded.Contains(h.MemberAccountId) && !excluded.Contains(h.BotAccountId), token);
     }
 
-    private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    private static Func<BotHandoff?, long, Guid, bool, BotHandoffRefusal> Act(bool needsAssignee) =>
+        (handoff, expected, staff, admin) => BotHandoffPolicy.CanAct(handoff, expected, staff, admin, needsAssignee);
+
+    private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, IConfiguration configuration, CancellationToken token)
     {
         // PR 787 review (P1): reading a question needs the same recent sign-in as changing it (D510).
         var (current, denied) = await GateAsync(user, accounts, clock, token);
@@ -108,11 +114,28 @@ public static class BotHandoffEndpoints
         var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
         if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
         var summary = (await SummariesAsync(db, [handoff], me, token))[0];
-        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null));
+        // D527 (#860): the rest of the request, in order, read with the question (one sensitive view of the whole thread).
+        var thread = await db.BotHandoffMessages.AsNoTracking().Where(m => m.HandoffId == handoff.Id).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
+            .Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt)).ToListAsync(token);
+        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, thread, handoff.SharesFollowUps && StructuredFlowProvider.ConversationEnabled(configuration)));
+    }
+
+    /// <summary>
+    /// D527 (#860): status, revision and how many messages the thread holds, so the open Admin page refreshes only when something
+    /// changed. No text, so it isn't logged as a sensitive view (StaffAccessPolicy.Classify); the same staff and conflict rules.
+    /// </summary>
+    private static async Task<IResult> StampAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token)
+    {
+        var (current, denied) = await StaffAsync(user, accounts, AccountRole.Support, token);
+        if (denied is not null) return denied;
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
+        if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
+        return Results.Ok(new BotHandoffStamp(Wire(handoff.Status), handoff.Revision, await db.BotHandoffMessages.CountAsync(m => m.HandoffId == id, token)));
     }
 
     private static async Task<IResult> ChangeAsync(Guid id, long expected, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token,
-        bool needsAssignee, Func<BotHandoff, Guid, bool, DateTimeOffset, IResult?> change, string action)
+        Func<BotHandoff?, long, Guid, bool, BotHandoffRefusal> can, Func<BotHandoff, Guid, bool, DateTimeOffset, IResult?> change, string action)
     {
         var (current, denied) = await GateAsync(user, accounts, clock, token);
         if (denied is not null) return denied;
@@ -125,7 +148,7 @@ public static class BotHandoffEndpoints
         // cancellation (answered under that lock) are serialized and neither overwrites the other.
         if (conversationId is { } chat) await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {chat} FOR UPDATE", token);
         var handoff = await LockAsync(db, id, me, token);
-        if (Refused(BotHandoffPolicy.CanAct(handoff, expected, me, isAdmin, needsAssignee)) is { } refused) return refused;
+        if (Refused(can(handoff, expected, me, isAdmin)) is { } refused) return refused;
         if (change(handoff!, me, isAdmin, now) is { } problem) return problem;
         var closedCard = !BotHandoffPolicy.Open(handoff!.Status) ? await ClearStateAsync(db, handoff, now, token) : null;
         handoff.Revision++;
@@ -168,6 +191,8 @@ public static class BotHandoffEndpoints
         var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation.Id, SenderAccountId = handoff.BotAccountId, Kind = MessageKind.StaffReply, Body = text,
             SentAt = BotTurnPolicy.SentAt(now, latest, 0) };
         db.Messages.Add(message);
+        // D527 (#860): the reply joins the request's thread, so whoever holds it next sees the whole conversation.
+        db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = handoff.Id, MessageId = message.Id, FromTeam = true, Text = text, SentAt = message.SentAt });
         conversation.LastMessageAt = message.SentAt;
         handoff.RepliedAt = now;
         Guid? closedCard = null;
@@ -219,6 +244,7 @@ public static class BotHandoffEndpoints
         BotHandoffRefusal.NotFound => NotFound(),
         BotHandoffRefusal.Closed => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.Closed, "This conversation is already resolved or cancelled."),
         BotHandoffRefusal.NotAssignee => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.NotAssignee, "Claim it first; someone else is looking at it."),
+        BotHandoffRefusal.NotClaimed => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.NotClaimed, "Nobody has claimed this, so there's nothing to release."),
         _ => Problem(StatusCodes.Status409Conflict, BotHandoffCodes.Changed, "Someone else changed this. Reload and try again."),
     };
 

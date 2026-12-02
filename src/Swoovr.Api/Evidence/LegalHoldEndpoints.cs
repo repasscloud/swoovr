@@ -218,7 +218,7 @@ public static class LegalHoldEndpoints
             Audit.Record(db, now, actor, "account", "media.evidence-viewed", "media", mediaId.ToString(), id.ToString());
             await evidence.CustodyAsync(id, actor, "photo-viewed", "media:" + mediaId, now, cancellationToken);
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(new MediaReviewLink(mediaId, link, now + MediaPolicy.LinkLifetime));
+            return Results.Ok(new MediaReviewLink(mediaId, link, now + MediaPolicy.LinkLifetime, MediaReviewLink.KindOf(item.Purpose)));
         });
 
         admin.MapPost("/holds/{id:guid}/retention-disposition", async (Guid id, HoldRetentionDispositionRequest request, ClaimsPrincipal user,
