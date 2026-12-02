@@ -127,6 +127,16 @@ public static class DeletionEndpoints
                     contentType = bytes is null ? null : item.ContentType, sha256 = bytes is null ? null : Convert.ToHexStringLower(item.Sha256),
                     dataBase64 = bytes is null ? null : Convert.ToBase64String(bytes) });
             }
+            // D525 (Q208): the member's voice introduction with its audio, listed with the photos (kept like profile photos).
+            var voiceModes = await db.VoiceIntroModes.Where(m => m.AccountId == account.Id).Select(m => m.ModeId).ToListAsync(cancellationToken);
+            foreach (var item in await db.MediaItems.Where(i => i.AccountId == account.Id && i.Purpose == VoiceIntroPolicy.Purpose && i.RemovedAt == null && i.Status != MediaStatus.Removed)
+                         .OrderBy(i => i.CreatedAt).ToListAsync(cancellationToken))
+            {
+                var bytes = await pipeline.ExportBytesAsync(item, cancellationToken);
+                photos.Add(new { id = item.Id, voiceIntroduction = true, state = MediaPolicy.MemberState(item.Status), item.CreatedAt, shownIn = voiceModes, text = item.Caption,
+                    contentType = bytes is null ? null : item.ContentType, sha256 = bytes is null ? null : Convert.ToHexStringLower(item.Sha256),
+                    dataBase64 = bytes is null ? null : Convert.ToBase64String(bytes) });
+            }
             var chatPhotos = new List<object>();
             foreach (var item in await db.MediaItems.Where(i => i.AccountId == account.Id && i.Purpose == AttachmentPolicy.Purpose && i.RemovedAt == null)
                          .OrderBy(i => i.CreatedAt).ToListAsync(cancellationToken))

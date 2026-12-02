@@ -28,7 +28,7 @@
             <div class="people-grid">
                 @foreach (var person in result.People)
                 {
-                    <ProfileTile Name="@person.DisplayName" Href="@($"/people/{person.Id}?mode={selected}")" Intentions="person.Intentions" Quote="@Quote(person.About)">
+                    <ProfileTile Name="@person.DisplayName" Href="@($"/people/{person.Id}?mode={selected}")" Intentions="person.Intentions" Quote="@Quote(person.About)" Available="@MemberText.Available(person.Available, DateTimeOffset.UtcNow)">
                         <Badges><BadgeRow Badges="person.Badges" /></Badges>
                     </ProfileTile>
                 }

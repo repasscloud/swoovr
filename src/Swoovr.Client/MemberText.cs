@@ -173,6 +173,22 @@ public static class MemberText
     };
 
     /// <summary>
+    /// D526 (Q210, #59): an "Available for…" status in the reader's own time: "Available until 9:30 pm" when it ends today,
+    /// "Available until midnight" when it ends at the coming midnight, otherwise "Available until Sun 11:59 pm". Null when
+    /// there is none or it has ended (a list left open past the end stops showing it on the next render).
+    /// </summary>
+    public static string? Available(AvailableView? available, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        if (available is null || available.Until <= now) return null;
+        zone ??= TimeZoneInfo.Local;
+        var (end, today) = (TimeZoneInfo.ConvertTime(available.Until, zone), TimeZoneInfo.ConvertTime(now, zone).Date);
+        static string Clock(DateTimeOffset at) => at.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
+        if (end.TimeOfDay == TimeSpan.Zero && end.Date == today.AddDays(1)) return "Available until midnight";
+        return end.Date == today ? $"Available until {Clock(end)}"
+            : $"Available until {end.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture)} {Clock(end)}";
+    }
+
+    /// <summary>
     /// D348: the text for a distance band, or null when there is nothing to show (hidden, unknown or absent). A home-city
     /// band says so, because it is never a current position.
     /// </summary>

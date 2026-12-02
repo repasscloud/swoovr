@@ -12,6 +12,8 @@ var builder = WebApplication.CreateBuilder(args);
 HostRuntime.Configure(builder,HostKind.Api);
 if(builder.Configuration["Ticketing:ConfigurationFile"] is {Length:>0} ticketingConfiguration) builder.Configuration.AddJsonFile(ticketingConfiguration,optional:false,reloadOnChange:false);
 builder.Services.AddSingleton(TimeProvider.System);
+// D528 (issue 823): a place's phone parts (D524, libphonenumber) when staff save it.
+builder.Services.AddSingleton<Swoovr.Domain.IPlacePhoneNormalizer, Swoovr.Infrastructure.Places.LibPhonePlacePhoneNormalizer>();
 builder.Services.AddKeycloakAuthentication(builder.Configuration, builder.Environment);
 var persistence = builder.Services.AddSwoovrPersistence(builder.Configuration.GetConnectionString("Swoovr"));
 builder.Services.AddScoped<AccountResolver>();
@@ -69,6 +71,8 @@ if (persistence) builder.Services.AddScoped<Swoovr.Api.Bots.BotResponder>();
 if (persistence && builder.Configuration.GetValue("Bots:Responder:Worker", true)) builder.Services.AddHostedService<Swoovr.Api.Bots.BotResponderWorker>();
 // D348, #278: Near me readings are deleted within five minutes of their two-hour use.
 if (persistence && builder.Configuration.GetValue("Location:PurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Travel.NearMePurgeWorker>();
+// D526 (Q210, #59): ended "Available for…" statuses are deleted every 15 minutes (readers already ignore them).
+if (persistence && builder.Configuration.GetValue("Explore:AvailabilityPurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Profiles.AvailabilityPurgeWorker>();
 // D349, #281: the scheduled Home City check (hourly in hosted runs; `location home-city-check` on demand).
 if (persistence && builder.Configuration.GetValue("Location:HomeCityCheck:Worker", !builder.Environment.IsDevelopment()))
     builder.Services.AddHostedService<Swoovr.Api.Travel.HomeCityCheckWorker>();
@@ -166,6 +170,7 @@ Swoovr.Api.Connections.RequestEndpoints.Map(app);
 Swoovr.Api.Travel.TravelEndpoints.Map(app);
 Swoovr.Api.Travel.ArrivalEndpoints.Map(app);
 Swoovr.Api.Travel.NearMeEndpoints.Map(app);
+Swoovr.Api.Profiles.AvailabilityEndpoints.Map(app);
 Swoovr.Api.Travel.HomeCityCheckEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapMeetups(app);
@@ -188,6 +193,7 @@ if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfilePrivacy.Map(app);
 Swoovr.Api.Media.MediaEndpoints.Map(app);
+Swoovr.Api.Media.VoiceIntroEndpoints.Map(app);
 Swoovr.Api.Safety.SafetyEndpoints.Map(app);
 if(persistence) Swoovr.Api.Safety.MeetingSafetyEndpoints.Map(app);
 Swoovr.Api.Notifications.NotificationEndpoints.Map(app);

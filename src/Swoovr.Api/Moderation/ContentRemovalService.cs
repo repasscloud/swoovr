@@ -86,7 +86,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
         else
         {
             // D463 (PR 662 review): a reported photo's caption can be removed from that photo report too.
-            var reportedPhoto=report.SubjectType==ReportSubject.Photo&&request.Field=="photo-caption"&&Guid.TryParse(report.SubjectRef,out var reportedId)&&reportedId.ToString("D")==request.Target;
+            var reportedPhoto=report.SubjectType is ReportSubject.Photo or ReportSubject.Voice&&request.Field=="photo-caption"&&Guid.TryParse(report.SubjectRef,out var reportedId)&&reportedId.ToString("D")==request.Target;
             if(report.SubjectType is not(ReportSubject.Profile or ReportSubject.Bot)&&!reportedPhoto||profile is null)throw Refuse(409,"profile-not-in-report");
             await db.Entry(profile).ReloadAsync(token);
             if(request.Field=="mode-about")
@@ -196,8 +196,10 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
                     Add("photo-caption",null,null,c.Caption,c.Id.ToString("D"),"Photo caption");
             }
             // D463 (PR 662 review): a photo report offers that photo's caption.
-            else if(report.SubjectType==ReportSubject.Photo&&Guid.TryParse(report.SubjectRef,out var photoRef))
-                Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),"Photo caption");
+            // D525: a voice report offers that clip's written introduction the same way.
+            else if(report.SubjectType is ReportSubject.Photo or ReportSubject.Voice&&Guid.TryParse(report.SubjectRef,out var photoRef))
+                Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),
+                    report.SubjectType==ReportSubject.Voice?"Voice introduction text":"Photo caption");
             else if(report.SubjectType is ReportSubject.Message or ReportSubject.Conversation)
             {
                 var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")),token);

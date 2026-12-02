@@ -136,7 +136,7 @@
                     @* Issue 443 (D398): one card shape for photo and quote cards; issue 476 fills its overlay and detail slots. *@
                     <MemberCard Name="@person.DisplayName" Age="@person.Age" Identity="@MemberText.CardIdentity(person)" Online="@(person.Online && !onlineExpired)" Href="@($"/people/{person.Id}?mode={selected}")" Detail="@(person.Visiting is { } where ? $"Visiting {where}" : MemberText.Distance(person.Distance) ?? "")"
                                 Quote="@(person.PictureText ?? Quote(person.About))" Bot="@BotAvatar.IsBot(person.Badges)" Photo="@(person.Photo is { } photo ? TilePhoto(photo, person.DisplayName) : null)" Overlays="@Overlays(person)" Status="@MemberText.CardStatus(person)"
-                                Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)">
+                                Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)" Available="@MemberText.Available(person.Available, DateTimeOffset.UtcNow)">
                         <Badges><CardBadges Badges="person.Badges" Opened="b => OpenBadges(person, b)" /></Badges>
                     </MemberCard>
                 }

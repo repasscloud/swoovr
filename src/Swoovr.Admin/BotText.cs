@@ -73,7 +73,11 @@ public static class BotText
 /// <summary>D510 (#768): wording for Admin → Bot conversations.</summary>
 public static class BotHandoffText
 {
-    public const string Explainer = "Questions members chose to pass on when an official bot couldn't answer. You see only the question, the member's display name and which bot, never the rest of the chat. Replies appear in the chat as “Swoovr team”. No reply time is promised.";
+    public const string Explainer = "Questions members chose to pass on when an official bot couldn't answer. You see the question and the conversation about it, the member's display name and which bot, never the rest of the chat. Replies appear in the chat as “Swoovr team”. No reply time is promised.";
+    /// <summary>D527 (#860): what the thread holds while the request is open, depending on <c>Bots:Handoff:Conversation:Enabled</c>.</summary>
+    public const string ConversationOn = "Messages the member types in the bot chat while this request is open appear here, and the bot stays quiet. It ends when you resolve or cancel it, or the member closes it.";
+    public const string ConversationOff = "Only the question is shared here. Messages the member sends after it stay in their chat with the bot.";
+    public const string ReleaseHelp = "Put it back in the queue, unassigned, for someone else to pick up.";
     public const string Safety = "If a question is about someone's safety, reply with how to use Report or Safety in the app, or open the member's account to start a case. Nothing here is forwarded automatically.";
 
     public static string Status(string status) => status switch
@@ -83,7 +87,7 @@ public static class BotHandoffText
 
     public static string Cancel(string? reason) => reason switch
     {
-        "member" => "The member cancelled it", "staff" => "Cancelled by staff", "closed" => "The chat closed", "deleted" => "The account was deleted", _ => "",
+        "member" => "The member closed it", "staff" => "Cancelled by staff", "closed" => "The chat closed", "deleted" => "The account was deleted", _ => "",
     };
 
     public static string Refusal(int status, string? code) => code switch
@@ -92,6 +96,7 @@ public static class BotHandoffText
         "bot-handoff-closed" => "This conversation is already resolved or cancelled.",
         "bot-handoff-not-assignee" => "Someone else is looking at this. Claim it first (Admins can take it over).",
         "bot-handoff-chat-closed" => "The chat is closed, so a reply can't be sent. Resolve or cancel it.",
+        "bot-handoff-not-claimed" => "Nobody has claimed this, so there's nothing to release.",
         "invalid-message" => "Write 1 to 2,000 characters.",
         _ => AdminText.Refusal(status, code),
     };

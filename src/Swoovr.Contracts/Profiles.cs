@@ -54,10 +54,24 @@ public sealed record ModeRequestsUpdate(bool Paused);
 /// <param name="Distance">D348: a band, never a distance or coordinates.</param>
 /// <param name="PictureText">Issue 389 (D382): the person's text picture, only while the tile has no approved photo.</param>
 /// <param name="Favourite">D449 (Q195): the viewer's own private favourite of this person; never anyone else's.</param>
+/// <param name="Available">D526 (Q210, #59): the person's "Available for…" status, only while it is active and only when they
+/// picked this card's mode; null otherwise.</param>
 public sealed record ProfileCard(Guid Id, string DisplayName, string? About, IReadOnlyList<string> Intentions, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, DistanceView? Distance = null, PhotoView? Photo = null, string? Visiting = null,
     string? PictureText = null, int PhotoCount = 0, string? Connection = null, bool NewMember = false,
-    string? Orientation = null, bool Online = false, bool Favourite = false);
+    string? Orientation = null, bool Online = false, bool Favourite = false, AvailableView? Available = null);
+
+/// <summary>
+/// D526 (Q210, #59): an "Available for…" status as others see it. Choice is "two-hours", "until-midnight" or "this-weekend";
+/// Label is its wording ("Available until midnight"); Until is when it ends (UTC), worked out on the server in the member's
+/// time zone. Never which modes it was set for, or the time zone.
+/// </summary>
+public sealed record AvailableView(string Choice, string Label, DateTimeOffset Until);
+/// <summary>D526: the member's own status. Active is false (and the rest empty) when there is none or it has ended.</summary>
+/// <param name="TimeZone">The time zone "until midnight" and "this weekend" were worked out in (active trip, else Home city, else UTC).</param>
+public sealed record AvailabilityView(bool Active, string? Choice, string? Label, DateTimeOffset? Until, IReadOnlyList<string> Modes, string? TimeZone);
+/// <summary>D526: set (or replace) the status: a choice and at least one of the member's enabled modes.</summary>
+public sealed record AvailabilityUpdate(string? Choice, IReadOnlyList<string>? Modes);
 
 /// <summary>
 /// D348: what another member may learn about distance. Band is hidden, nearby (0–2 km), within10Km, km10To20, km20To30,
@@ -92,11 +106,12 @@ public sealed record ExploreResult(string Mode, IReadOnlyList<ProfileCard> Peopl
 /// <param name="About">The person's about in this mode (their mode about, else their core about if they agreed to show it here, #91).</param>
 /// <param name="ConnectionId">The accepted connection in this mode, for disconnecting (D176); null otherwise.</param>
 /// <param name="Orientation">Issue 447, D175: Dating only, and only when the person chose to show it; null everywhere else.</param>
+/// <param name="Voice">D525 (Q208): their approved voice introduction, only in a mode they chose for it.</param>
 /// <param name="RequestsUnavailable">D534 (issue 833): new requests can't be sent in this mode right now. Neutral: it never
 /// says why. CanRequest is false with it.</param>
 public sealed record SharedModeView(string Id, string Label, IReadOnlyList<string> Intentions, string Connection, Guid? RequestId, bool CanRequest = true,
     bool ArrivalRequired = false, string? About = null, Guid? ConnectionId = null, IReadOnlyList<PhotoView>? Photos = null, string? DisplayName = null, PhotoView? MainPhoto = null, string? Orientation = null,
-    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, bool RequestsUnavailable = false);
+    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, VoiceIntroView? Voice = null, bool RequestsUnavailable = false);
 
 /// <summary>Issue 448 (D457): one published profile detail as a viewer reads it in a mode: its labels, never option ids or unpublished values.</summary>
 public sealed record ProfileDetailView(string Id, string Category, string Label, IReadOnlyList<string> Values, string CategoryLabel = "");
@@ -161,7 +176,8 @@ public sealed record MarketInterestUpdate(bool Interested);
 public sealed record PersonProfile(Guid Id, string DisplayName, string? About, IReadOnlyList<SharedModeView> Modes, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, PhotoView? Photo = null, DistanceView? Distance = null, string? PictureText = null,
     bool Online = false, DateOnly? LastUpdated = null, bool Favourite = false, ProfileTravelView? Travel = null,
-    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null);
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null, AvailableView? Available = null);
+// D526 (Q210, #59): Available is the person's active "Available for…" status when they picked one of the modes shown here.
 /// <summary>
 /// Issue 763 (D505): an official bot's public details, present only on a bot's profile (null for every person). Plain text;
 /// Languages are short codes and Capabilities machine ids (clients label both). A bot's profile carries none of the human-only

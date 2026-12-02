@@ -13,6 +13,8 @@
     <!-- D203: decoding and re-encoding photos (MIT). The Linux native library for the containers; macOS and Windows come with SkiaSharp. -->
     <PackageReference Include="SkiaSharp" Version="3.119.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.1" />
+    <!-- D524 (issue 822): parsing and splitting place phone numbers (Apache-2.0, a port of Google's libphonenumber with its metadata). Pinned. -->
+    <PackageReference Include="libphonenumber-csharp" Version="9.0.44" />
   </ItemGroup>
 
   <PropertyGroup>

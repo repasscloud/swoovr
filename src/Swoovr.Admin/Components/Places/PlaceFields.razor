@@ -1,0 +1,30 @@
+@* D529 (issue 824): a place's editable fields, shared by Admin › Places › Add a place and each place's own page. Values come
+   from the saved place, or from the posted form (Draft) so nothing typed is lost when a save or a Google Maps retrieval
+   fails. D528's PlaceDetailsFields holds the optional details. A future partner portal reuses the same pattern. *@
+<div class="banner-form place-fields" data-place-fields>
+    <label class="ui-field banner-text"><span>Name</span><input name="name" maxlength="120" required value="@V("name", Place?.Name)" autocomplete="off" /></label>
+    <label class="ui-field"><span>Kind</span><select name="kind" required>
+        @if (Place is null) { <option value="" selected="@(string.IsNullOrEmpty(V("kind", null)))">Choose a kind</option> }
+        @foreach (var (value, label) in PlaceDetailsText.Kinds) { <option value="@value" selected="@(V("kind", Place?.Kind) == value)">@label</option> }
+    </select></label>
+    <label class="ui-field"><span>Country (two letters)</span><input name="country" maxlength="2" minlength="2" required value="@V("country", Place?.Country)" placeholder="AU" autocomplete="off" /></label>
+    <label class="ui-field banner-text"><span>Street address</span><input name="line1" maxlength="120" required value="@V("line1", Place?.AddressLine1)" autocomplete="off" /></label>
+    <label class="ui-field banner-text"><span>Address line 2 (optional)</span><input name="line2" maxlength="120" value="@V("line2", Place?.AddressLine2)" autocomplete="off" /></label>
+    <label class="ui-field"><span>Suburb or town</span><input name="suburb" maxlength="80" required value="@V("suburb", Place?.Suburb)" autocomplete="off" /></label>
+    <label class="ui-field"><span>State (optional)</span><input name="state" maxlength="80" value="@V("state", Place?.State)" autocomplete="off" /></label>
+    <label class="ui-field"><span>Postcode (optional)</span><input name="postcode" maxlength="16" value="@V("postcode", Place?.Postcode)" autocomplete="off" /></label>
+    <label class="ui-field"><span>Latitude (optional)</span><input name="latitude" inputmode="decimal" value="@V("latitude", Number(Place?.Latitude))" autocomplete="off" /></label>
+    <label class="ui-field"><span>Longitude (optional)</span><input name="longitude" inputmode="decimal" value="@V("longitude", Number(Place?.Longitude))" autocomplete="off" /></label>
+    <label class="ui-field"><span>Phone (optional)</span><input name="phone" type="tel" maxlength="32" value="@V("phone", Place?.Phone)" autocomplete="off" /></label>
+    <label class="ui-field"><span>Website (optional)</span><input name="website" type="url" maxlength="200" value="@V("website", Place?.Website)" placeholder="https://" autocomplete="off" /></label>
+    <PlaceDetailsFields Place="Place" FormKey="@FormKey" Draft="Draft" />
+</div>
+@code {
+    [Parameter] public SwoovrPlaceAdminView? Place { get; set; }
+    /// <summary>The posted form, when this render follows a post; it wins over the saved place.</summary>
+    [Parameter] public Func<string, string?>? Draft { get; set; }
+    [Parameter, EditorRequired] public string FormKey { get; set; } = "";
+
+    private string? V(string key, string? saved) => Draft is null ? saved : Draft(key) ?? "";
+    public static string? Number(double? value) => value?.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+}

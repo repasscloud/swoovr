@@ -187,6 +187,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<List<BotHandoffSummary>>(HttpMethod.Get, "api/admin/bot-handoffs" + (status is null ? "" : "?status=" + Uri.EscapeDataString(status)), null, cancellationToken);
     public Task<ApiResult<BotHandoffDetail>> BotHandoffAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffDetail>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}", null, cancellationToken);
+    /// <summary>D527 (#860): status, revision and message count only (no text), for the open page's light refresh.</summary>
+    public Task<ApiResult<BotHandoffStamp>> BotHandoffStampAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffStamp>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}/stamp", null, cancellationToken);
     /// <summary>claim, release, resolve or cancel, at the revision the caller saw.</summary>
     public Task<ApiResult<BotHandoffSummary>> BotHandoffActionAsync(Guid id, string action, long expectedRevision, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/{action}", new BotHandoffAction(expectedRevision), cancellationToken);
@@ -290,14 +293,77 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<SiteBannerView>> UpdateSiteBannerAsync(Guid id, SiteBannerRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Put, $"api/admin/site-banners/{id}", request, cancellationToken);
     // D491 (issue 712): Swoovr places for meet-ups (Admin › Places).
-    public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, CancellationToken cancellationToken = default) =>
-        SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? ""), null, cancellationToken);
+    // D529 (issue 824): kind filter, the Needs attention view and pages (offset, limit).
+    // D531 (issue 826): the ownership filter (claimed, unclaimed, pending).
+    public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, string? kind = null, string? view = null, int offset = 0, int? limit = null,
+        CancellationToken cancellationToken = default, string? ownership = null) =>
+        SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? "")
+            + "&kind=" + Uri.EscapeDataString(kind ?? "") + "&view=" + Uri.EscapeDataString(view ?? "") + "&offset=" + offset + (limit is { } l ? "&limit=" + l : "")
+            + (string.IsNullOrEmpty(ownership) ? "" : "&ownership=" + Uri.EscapeDataString(ownership)), null, cancellationToken);
+    /// <summary>D531: a place's owner and claims (Support reads; Admin also sees who decided and the reference).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> SwoovrPlaceOwnershipAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Get, $"api/admin/swoovr-places/{id}/ownership", null, cancellationToken);
+    /// <summary>D531: Admin assigns or transfers ownership (MFA elevation).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> SetSwoovrPlaceOwnerAsync(Guid id, SwoovrPlaceOwnerRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Put, $"api/admin/swoovr-places/{id}/owner", request, cancellationToken);
+    /// <summary>D531: Admin ends ownership (MFA elevation).</summary>
+    public Task<ApiResult<SwoovrPlaceOwnership>> RevokeSwoovrPlaceOwnerAsync(Guid id, Guid expectedOwnerId, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceOwnership>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/owner/revoke", new SwoovrPlaceOwnerRevokeRequest(expectedOwnerId), cancellationToken);
+    /// <summary>D531: organisations that can own places, for the ownership form.</summary>
+    public Task<ApiResult<List<VenueOrganisationView>>> VenueOrganisationsAsync(string? query = null, CancellationToken cancellationToken = default) =>
+        SendAsync<List<VenueOrganisationView>>(HttpMethod.Get, "api/admin/venue-organisations?q=" + Uri.EscapeDataString(query ?? ""), null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> SwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Get, $"api/admin/swoovr-places/{id}", null, cancellationToken);
+    public Task<ApiResult<GooglePlaceAvailability>> GooglePlaceAvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<GooglePlaceAvailability>(HttpMethod.Get, "api/admin/swoovr-places/google-preview", null, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> AddSwoovrPlaceAsync(SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, "api/admin/swoovr-places", request, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> UpdateSwoovrPlaceAsync(Guid id, SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Put, $"api/admin/swoovr-places/{id}", request, cancellationToken);
+    /// <summary>D523 (issue 821): a transient Google Maps preview (Support or Admin). Saves nothing.</summary>
+    public Task<ApiResult<GooglePlacePreview>> PreviewGooglePlaceAsync(string url, CancellationToken cancellationToken = default) =>
+        SendAsync<GooglePlacePreview>(HttpMethod.Post, "api/admin/swoovr-places/google-preview", new GooglePlacePreviewRequest(url), cancellationToken);
+    // D530 (issue 825): provider linkage and the manual re-run check.
+    public Task<ApiResult<SwoovrPlaceCheck>> CheckSwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCheck>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/check", null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceCheckApplied>> ApplySwoovrPlaceCheckAsync(Guid id, SwoovrPlaceCheckApply request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCheckApplied>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/check/apply", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceLinkReview>> ReviewSwoovrPlaceLinkAsync(Guid id, string url, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceLinkReview>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/link/review", new GooglePlacePreviewRequest(url), cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> LinkSwoovrPlaceAsync(Guid id, SwoovrPlaceLinkRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/link", request, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> UnlinkSwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/unlink", null, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> RetireSwoovrPlaceAsync(Guid id, bool retire, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/{(retire ? "retire" : "restore")}", null, cancellationToken);
+    // D532 (issue 828): a place's cover photo (Support and Admin).
+    public Task<ApiResult<SwoovrPlaceCoverView>> PlaceCoverAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Get, $"api/admin/swoovr-places/{id}/cover", null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceCoverView>> RemovePlaceCoverAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Delete, $"api/admin/swoovr-places/{id}/cover", null, cancellationToken);
+    /// <summary>D532: imports a previewed Google photo (server-side fetch, then the media pipeline). Use a client that allows long transfers.</summary>
+    public Task<ApiResult<SwoovrPlaceCoverView>> ImportGooglePlaceCoverAsync(Guid id, string token, string? altText, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/cover/google", new GooglePlacePhotoImport(token, altText), cancellationToken);
+    /// <summary>D532: an authorised staff upload (multipart: file, alt, credit). Use a client that allows long transfers.</summary>
+    public async Task<ApiResult<SwoovrPlaceCoverView>> SetPlaceCoverAsync(Guid id, byte[] data, string filename, string? altText, string? credit, CancellationToken cancellationToken = default)
+    {
+        var content = new ByteArrayContent(data);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var form = new MultipartFormDataContent { { content, "file", string.IsNullOrWhiteSpace(filename) ? "photo" : filename } };
+        if (!string.IsNullOrWhiteSpace(altText)) form.Add(new StringContent(altText), "alt");
+        if (!string.IsNullOrWhiteSpace(credit)) form.Add(new StringContent(credit), "credit");
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"api/admin/swoovr-places/{id}/cover") { Content = form };
+        using var response = await http.SendAsync(request, cancellationToken);
+        return await ReadAsync<SwoovrPlaceCoverView>(response, cancellationToken);
+    }
+    /// <summary>D532: a previewed Google photo's bytes and type (thumb or large), or null with the API's status. Never cached.</summary>
+    public async Task<(int Status, byte[]? Body, string? ContentType)> GooglePlacePhotoAsync(string token, string size, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync($"api/admin/swoovr-places/google-photos/{Uri.EscapeDataString(token)}?size={Uri.EscapeDataString(size)}", cancellationToken);
+        return response.IsSuccessStatusCode
+            ? ((int)response.StatusCode, await response.Content.ReadAsByteArrayAsync(cancellationToken), response.Content.Headers.ContentType?.MediaType)
+            : ((int)response.StatusCode, null, null);
+    }
     public Task<ApiResult<SiteBannerView>> SwitchSiteBannerAsync(Guid id, bool on, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Post, $"api/admin/site-banners/{id}/{(on ? "enable" : "disable")}", null, cancellationToken);
 
@@ -503,6 +569,15 @@ public sealed partial class AdminClient(HttpClient transport)
 
     public Task<ApiResult<MediaDecisionResult>> DecideMediaAsync(Guid id,MediaDecision request,CancellationToken token=default) =>
         SendAsync<MediaDecisionResult>(HttpMethod.Post,$"api/admin/media/{id}/decision",request,token);
+
+    /// <summary>D525: the media behind a review link with the type the API served (image/jpeg, or audio/mp4 for a voice clip), or null.</summary>
+    public async Task<(byte[] Data, string ContentType)?> MediaFileAsync(string link, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync(link, cancellationToken);
+        if (!response.IsSuccessStatusCode) return null;
+        var type = response.Content.Headers.ContentType?.MediaType == "audio/mp4" ? "audio/mp4" : "image/jpeg";
+        return (await response.Content.ReadAsByteArrayAsync(cancellationToken), type);
+    }
 
     /// <summary>The image behind a review link, or null.</summary>
     public async Task<byte[]?> MediaAsync(string link, CancellationToken cancellationToken = default)
