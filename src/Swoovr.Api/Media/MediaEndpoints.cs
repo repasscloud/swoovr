@@ -239,7 +239,9 @@ public static class MediaEndpoints
             var named = await db.CaseEvidence.AnyAsync(e => e.CaseId == caseId && e.MediaIds != null && e.MediaIds.Contains(id), cancellationToken)
                 || (await db.CaseEvidence.Where(e => e.CaseId == caseId && e.Snapshot != null).Select(e => e.Snapshot!).ToListAsync(cancellationToken)).Any(s => s.Contains(id.ToString()));
             // Issue 467 (Codex, PR 471): a profile photo (no purpose) only when this case holds a photo report naming exactly it.
-            var reportedProfilePhoto = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Photo && r.SubjectRef == id.ToString(), cancellationToken);
+            var reportedProfilePhoto = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Photo && r.SubjectRef == id.ToString(), cancellationToken)
+                // Issue 840 (D537): or a profile photo an impersonation report on this case pointed to (its sealed claimed-photos reference names it).
+                || named && await db.CaseEvidence.AnyAsync(e => e.CaseId == caseId && e.Kind == Swoovr.Api.Moderation.ImpersonationReports.EvidenceKind && e.MediaIds != null && e.MediaIds.Contains(id), cancellationToken);
             // D499 (#86): a reporter's image only on the case its report belongs to (the evidence names it and the link row agrees).
             var reportImage = named && await db.ReportAttachments.AnyAsync(a => a.MediaId == id && db.Reports.Any(r => r.Id == a.ReportId && r.CaseId == caseId), cancellationToken);
             var item = named ? await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && (i.Purpose == AttachmentPolicy.Purpose || reportedProfilePhoto && i.Purpose == null

@@ -867,6 +867,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .safety-hint:empty { display: none; }
 .safety-report p { margin: 0 0 16px; color: var(--muted); font: 400 .9375rem/1.5 var(--font); }
 .safety-report .safety-hint { margin: 12px 0 0; }
+/* Issue 840 (D537): the impersonation lines under Report to Swoovr, one sentence each. */
+.safety-impersonation { display: grid; gap: 2px; margin-top: 12px; }
+.safety-report .safety-impersonation .safety-hint { margin: 0; }
 .safety-report .primary-button { min-height: 48px; }
 .safety-links { list-style: none; margin: 0; padding: 0; }
 .safety-links a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-top: 1px solid var(--border); text-decoration: none; font: 600 .9375rem/1.3 var(--font); }
@@ -1014,6 +1017,24 @@ body:has(.public-layout) { padding-bottom: 0; }
 .report-image-chip[data-report-image-state=unusable] .report-image-state { color: var(--text); }
 .report-image-remove { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: none; color: var(--text); cursor: pointer; }
 .report-image-remove:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
+/* Issue 840 (D537): on an impersonation reason, the profile's photos as square tiles to tick (optional), then the no-ID lines.
+   The real checkbox covers each tile, so a click or Space anywhere on it toggles, and its focus outlines the tile. */
+.report-impersonation { gap: 10px; }
+.report-photo-claims { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.report-photo-claims legend { padding: 0; margin-bottom: 8px; font: 600 .9375rem/1.3 var(--font); }
+.report-photo-claims p, .report-no-id p { margin: 0; max-width: none; }
+.report-no-id { display: grid; gap: 2px; }
+.report-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.report-photo-claim { position: relative; display: block; aspect-ratio: 1; border: 2px solid var(--border); border-radius: var(--radius); overflow: hidden; cursor: pointer; background: var(--surface); }
+.report-photo-claim img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.report-photo-claim input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.report-photo-claim:has(input:focus-visible) { outline: 3px solid var(--text); outline-offset: 2px; }
+.report-photo-tick { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 24px; height: 24px; border: 1.5px solid var(--control-border);
+  border-radius: 7px; background: var(--surface); color: var(--onPrimary); }
+.report-photo-tick .icon { opacity: 0; }
+.report-photo-claim[data-chosen=true] { border-color: var(--primary); }
+.report-photo-claim[data-chosen=true] .report-photo-tick { background: var(--primary); border-color: var(--primary); }
+.report-photo-claim[data-chosen=true] .report-photo-tick .icon { opacity: 1; }
 /* In a dialog the grid gap is the spacing: no paragraph margins on top of it, and the actions sit a little further down. */
 .member-dialog .stack > p { margin: 0; }
 .member-dialog .stack > .dialog-actions { margin-top: 8px; }

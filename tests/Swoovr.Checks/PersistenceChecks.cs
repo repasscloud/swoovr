@@ -146,6 +146,7 @@ static class PersistenceChecks
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
             await ReportEvidencePersistenceChecks.Run(options, Check);
+            await ImpersonationReportPersistenceChecks.Run(options, Check);
             await CaseSignOffPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);
             await UncoveredRoutePersistenceChecks.Run(options, Check);

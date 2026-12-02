@@ -32,7 +32,7 @@ public static class ModerationEndpoints
             var serious = kind == "serious";
             var attachments = ReportAttachmentEndpoints.Enabled(configuration);
             return denied ?? Results.Ok(await accounts.Db!.ReportCategories.Where(c => c.Available && c.Serious == serious).OrderBy(c => c.SortOrder)
-                .Select(c => new ReportCategoryView(c.Id, c.Label, attachments)).ToListAsync(cancellationToken));
+                .Select(c => new ReportCategoryView(c.Id, c.Label, attachments, ReportPolicy.PhotoClaimCategories.Contains(c.Id))).ToListAsync(cancellationToken));
         });
         api.MapPost("/reports", ReportAsync);
         // D499 (#86): images a reporter uploads first, then names in the report.
@@ -166,6 +166,9 @@ public static class ModerationEndpoints
             return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidReport, "Check the police details and the messages you chose (up to 20).");
         var category = await db.ReportCategories.SingleOrDefaultAsync(c => c.Id == request.Category && c.Available, cancellationToken);
         if (category is null) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.UnknownCategory, "Pick a reason from the list.");
+        // Issue 840 (D537): photos may be named only on a dedicated impersonation reason (up to 20, no repeats).
+        if (!ReportPolicy.ClaimedPhotosAllowed(category.Id, request.PhotoIds))
+            return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidReport, "Choose photos from this profile.");
 
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
         await using var barrier = await Retention.PreservationLease.ExclusiveAsync(db, cancellationToken);
@@ -292,6 +295,9 @@ public static class ModerationEndpoints
             || !await db.Accounts.AnyAsync(a => a.Id == subjectAccount && a.Realm == AccountRealm.Members, cancellationToken))
             return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That isn't available.");
 
+        // Issue 840 (D537): the photos named must be ones shown on the reported member's own profile; anything else is one neutral refusal.
+        var claimed = await ImpersonationReports.ClaimedPhotosAsync(db, subjectAccount, request.PhotoIds, cancellationToken);
+        if (claimed is null) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidReport, "Choose photos from this profile.");
         var recent = await db.Reports.CountAsync(r => r.ReporterAccountId == me && r.Priority != ReportPriority.Urgent && r.CreatedAt > now - ReportPolicy.BurstWindow, cancellationToken);
         if (ReportPolicy.RateLimited(category.Priority, recent))
         {
@@ -316,6 +322,11 @@ public static class ModerationEndpoints
         // Q206 (D521, #742): every snapshot this report captures is sealed into evidence_items; the case keeps references only.
         Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, Wire(subjectType), JsonSerializer.Serialize(snapshot, SnapshotJson), retainedMedia.Distinct().ToArray(), now);
         ReportAttachmentEndpoints.Link(db, evidenceKeys, report, item.Id, attachments!, now, SnapshotJson);
+        // Issue 840 (D537): the photos the reporter pointed to, sealed by id and SHA-256 with their media ids on the reference, so
+        // staff open them with a purpose and retention keeps them with the case content (never shown to the reported member).
+        if (claimed.Count > 0)
+            Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, ImpersonationReports.EvidenceKind,
+                JsonSerializer.Serialize(ImpersonationReports.Snapshot(category.Id, claimed), SnapshotJson), [.. claimed.Select(p => p.Id)], now);
         foreach (var plan in meetupPlans)
             Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, "meetup-plan", JsonSerializer.Serialize(plan, SnapshotJson), [], now);
         foreach (var (media, album) in albumShares)
@@ -1127,9 +1138,12 @@ public static class ModerationEndpoints
         var counts = await db.Reports.Where(r => ids.Contains(r.CaseId)).GroupBy(r => r.CaseId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
         var names = await db.MemberProfiles.Where(p => subjects.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName, cancellationToken);
         var waiting = (await db.CaseSignOffs.Where(o => ids.Contains(o.CaseId) && o.State == CaseSignOffState.Proposed).Select(o => o.CaseId).ToListAsync(cancellationToken)).ToHashSet();
+        // Issue 840 (D537): cases with an impersonation or fake-profile report, for the queue's filter and label.
+        var impersonation = ReportPolicy.ImpersonationCategories.ToList();
+        var posing = (await db.Reports.Where(r => ids.Contains(r.CaseId) && impersonation.Contains(r.CategoryId)).Select(r => r.CaseId).Distinct().ToListAsync(cancellationToken)).ToHashSet();
         return cases.Select(c => new CaseSummaryView(c.Id, c.SubjectAccountId, names.GetValueOrDefault(c.SubjectAccountId), Wire(c.Status), Wire(c.Queue), Wire(c.Priority),
             counts.GetValueOrDefault(c.Id), c.CreatedAt, c.UpdatedAt, c.EscalatedAt is not null && c.AcknowledgedAt is null, c.SystemFlag, c.MatchSignals,
-            waiting.Contains(c.Id), c.AssignedTo)).ToList();
+            waiting.Contains(c.Id), c.AssignedTo, posing.Contains(c.Id))).ToList();
     }
 
     /// <summary>The case page. Q206 (D521): sealed evidence is opened here, behind the case access rules the callers apply, and

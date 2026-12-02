@@ -405,6 +405,28 @@ public static class ReportPolicy
     public static CaseQueue QueueFor(bool staffAffiliatedSubject) => staffAffiliatedSubject ? CaseQueue.Admin : CaseQueue.Support;
 
     public static ReportPriority Max(ReportPriority a, ReportPriority b) => a > b ? a : b;
+
+    /// <summary>
+    /// Issue 840 (D537, DEFAULT): the dedicated impersonation reasons, appended as data with stable ids: someone pretending to be
+    /// the reporter, using the reporter's photos, or pretending to be someone else (a public figure included). On these the
+    /// reporter may point to photos on the reported profile that aren't the reported member's (<see cref="ClaimedPhotosMax"/>).
+    /// </summary>
+    public static readonly IReadOnlyList<string> PhotoClaimCategories = ["impersonating-me", "my-photos", "impersonating-other"];
+
+    /// <summary>D537: the reasons staff find under the queue's Impersonation filter: the dedicated ones and the older "fake".</summary>
+    public static readonly IReadOnlyList<string> ImpersonationCategories = [.. PhotoClaimCategories, "fake"];
+
+    /// <summary>D537: photos a reporter may point to in one report (a profile's main and mode photos together stay under this).</summary>
+    public const int ClaimedPhotosMax = 20;
+
+    public static bool Impersonation(string? category) => category is not null && ImpersonationCategories.Contains(category);
+
+    /// <summary>
+    /// D537: whether a report may point to photos: only on a dedicated impersonation reason, at most <see cref="ClaimedPhotosMax"/>,
+    /// no repeats. None at all is always fine (the photos are optional). Which photos are the subject's is the API's check.
+    /// </summary>
+    public static bool ClaimedPhotosAllowed(string category, IReadOnlyCollection<Guid>? photos) =>
+        photos is not { Count: > 0 } || PhotoClaimCategories.Contains(category) && photos.Count <= ClaimedPhotosMax && photos.Distinct().Count() == photos.Count && !photos.Contains(Guid.Empty);
 }
 
 public enum PlanTier { Free, Plus, Premium }
