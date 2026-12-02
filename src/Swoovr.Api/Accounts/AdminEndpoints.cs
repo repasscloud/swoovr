@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Swoovr.Api.Bots;
 using Swoovr.Api.Verification;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -18,7 +19,7 @@ public static class AdminEndpoints
         var admin = app.MapGroup("/api/admin").RequireAuthorization();
 
         // A landing projection is not a general staff permission. Every resource keeps its own existing gate.
-        admin.MapGet("/workspace", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        admin.MapGet("/workspace", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
             var current = await accounts.ResolveAsync(user, token);
             if (current is null) return Results.Unauthorized();
@@ -34,9 +35,11 @@ public static class AdminEndpoints
             var photoVerified = administration || support ? (await PhotoVerificationEndpoints.SummaryAsync(accounts.Db!, current.Account.Id, token)).Waiting : (int?)null;
             // Issue 689: the open name reviews an Admin can decide (the Name changes queue), like the date of birth count.
             var nameReviews = administration ? await accounts.Db!.NameChangeReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
+            // Issue 813: bot handoffs waiting to be claimed, for Support and Admin (the Bot conversations queue, D510).
+            var botHandoffs = administration || support ? await BotHandoffEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, clock.GetUtcNow(), token) : (int?)null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified, nameReviews)) : Results.Forbid();
+                    photoVerified, nameReviews, botHandoffs)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>

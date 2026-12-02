@@ -69,6 +69,13 @@ const ADELAIDE = 2078025;
     // Support: the queue lists it without the question; opening it shows the question.
     const page = await signIn(sup);
     await page.goto(admin + '/'); await page.locator('#sidebar-home [data-nav-bot-conversations]').waitFor();
+    // Issue 813: Waiting items show as a count on Bot conversations and as an Overview tile, so Support notices them.
+    const waiting = Number(await sql(`SELECT count(*) FROM bot_handoffs WHERE status='Pending'`));
+    assert.ok(waiting >= 1); pass();
+    assert.equal(Number(await page.locator('#sidebar-home [data-nav-bot-conversations-count]').getAttribute('data-nav-bot-conversations-count')), waiting, 'the navigation count'); pass();
+    assert.equal(Number(await page.locator('[data-bot-handoffs-waiting]').getAttribute('data-bot-handoffs-waiting')), waiting, 'the Overview tile'); pass();
+    assert.ok(!(await page.textContent('#sidebar-home')).includes(question) && !(await page.textContent('main')).includes(question), 'a count only, never the question'); pass();
+    if (output) await page.screenshot({ path: `${output}/bot-handoff-waiting-count-1440.png` });
     await page.click('#sidebar-home [data-nav-bot-conversations]'); await page.locator(`tr[data-handoff="${first}"]`).waitFor(); pass();
     assert.equal(await page.locator(`tr[data-handoff="${first}"]`).getAttribute('data-handoff-status'), 'pending'); pass();
     assert.ok(!(await page.textContent('main')).includes(question), 'the list never shows the question'); pass();
@@ -85,7 +92,13 @@ const ADELAIDE = 2078025;
     await submit(page, '[data-op="handoff-claim"]');
     assert.equal(await page.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
     assert.equal(await page.locator('[data-handoff-detail-status]').getAttribute('data-handoff-detail-status'), 'assigned'); pass();
-    const reply = 'Hi, this is the fictional Swoovr team. You can change your email in Me → Account.';
+    // Issue 813: a claimed item is no longer Waiting, so the count drops (and disappears at zero).
+    const handoffPage = page.url();
+    await page.goto(admin + '/'); await page.locator('[data-bot-handoffs-tile]').waitFor();
+    assert.equal(Number(await page.getAttribute('[data-bot-handoffs-waiting]', 'data-bot-handoffs-waiting')), waiting - 1, 'the tile drops after a claim'); pass();
+    assert.equal(await page.locator('#sidebar-home [data-nav-bot-conversations-count]').count(), waiting - 1 > 0 ? 1 : 0, 'no count at zero'); pass();
+    await page.goto(handoffPage); await page.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    const reply ='Hi, this is the fictional Swoovr team. You can change your email in Me → Account.';
     await page.fill('[data-handoff-reply]', reply);
     await page.check('[data-handoff-reply-form] input[name=resolve]');
     const sentFrom = await sql('SELECT now()');

@@ -3187,17 +3187,17 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q214 — Bot handoff: Privacy Notice wording and retention
 
-- Issue: [#775](https://github.com/repasscloud/swoovr/issues/775) (for #768, D510, D511; D288, D310). Status: OPEN.
+- Issue: [#775](https://github.com/repasscloud/swoovr/issues/775) (for #768, D510, D511; D288, D310). Status: **ANSWERED** (owner, 2 December 2026, legal approved): 214.1 A, 214.2 A; Privacy Notice 0.25 effective 2 December 2026. Recorded as **D512**.
 - **Why:** staff see a question a member chose to share with a bot's team. This is a new staff view of member-written text (evidence policy §15).
 - **214.1** **A (recommended):** add one sentence at the next notice revision. Handoff stays on for local and UAT, and off in production until then. **B:** the current wording covers it. **C:** hold handoff for legal review.
 - **214.2** **A (recommended):** question text deleted 90 days after resolution or cancellation; counts kept 13 months. **B:** another period.
 
 ### Q215 — Scripted replies for members marked as bots
 
-- Issue: [#776](https://github.com/repasscloud/swoovr/issues/776) (for #764, D494, D506). Status: OPEN.
+- Issue: [#776](https://github.com/repasscloud/swoovr/issues/776) (for #764, D494, D506). Status: **ANSWERED** (owner, 2 December 2026): 215.1 A. Recorded as **D513**.
 - **215.1** **A (recommended):** the responder answers for every bot; Admin warns when marking an account a person still uses. **B:** only bot profiles with no sign-in. The build uses A until answered.
 
 ### Q216 — Approval gate before any AI provider for bots
 
-- Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: OPEN (not blocking).
+- Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: **ANSWERED** (owner, 2 December 2026): 216.1 A; this batch is approved for the design and mock-only tests. Recorded as **D514**.
 - **216.1** **A (recommended):** a design and threat model (#770) reviewed by the owner, then a separate approval for each step: building against mocks, any credentials or network calls, UAT, and production. Privacy Notice wording first, and "AI" returns to bot copy only then. **B:** another gate.

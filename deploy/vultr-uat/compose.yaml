@@ -246,7 +246,7 @@ services:
       MeetingSafety__PublicBaseUrl: https://uat.swoovr.app/
       TextHarm__Enabled: "true"
       TextHarm__Worker: "true"
-      # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321); production waits for Q214.
+      # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321). D512: production needs notice 0.25 in force (HostingPolicy).
       Bots__Handoff__Enabled: "true"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav

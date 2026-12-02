@@ -33,6 +33,6 @@ static class PrivacyNotice023Checks
         var missing = Approved.Where(a => !Swoovr.Client.PrivacyNotice.Sections.Single(s => s.Id == a.Section).Paragraphs.Contains(a.Text)).ToList();
         if (missing.Count > 0) throw new Exception("Privacy notice 0.23 wording not word for word: " + missing[0].Text);
         // From 0.24 (D485) the version, status and acknowledgement key are checked in PrivacyNotice024Checks; 0.23's wording stays.
-        Console.WriteLine($"PASS: privacy notice 0.23 wording ({Approved.Length} approved paragraphs, still word for word in 0.24).");
+        Console.WriteLine($"PASS: privacy notice 0.23 wording ({Approved.Length} approved paragraphs, still word for word in 0.25).");
     }
 }

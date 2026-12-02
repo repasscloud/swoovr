@@ -1527,7 +1527,8 @@ body:has(.public-layout) { padding-bottom: 0; }
 .library-choice.is-off { cursor: not-allowed; opacity: 0.45; }
 /* D507 (Issue 765): an official bot's card of choices in a chat. Content-width buttons that wrap; the chosen one stays filled. */
 .bot-card { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; flex: 1 1 100%; }
-.bot-card-prompt { padding: 0; font: var(--type-body); white-space: pre-line; overflow-wrap: anywhere; max-width: none; }
+/* Issue 814: a legend sits outside the fieldset grid, so the grid gap never separates it from the options; the margin does. */
+.bot-card-prompt { margin: 0 0 12px; padding: 0; font: var(--type-body); white-space: pre-line; overflow-wrap: anywhere; max-width: none; }
 .bot-card-options { display: flex; flex-wrap: wrap; gap: 8px; }
 .bot-card-options .bot-card-option { width: auto; min-height: 40px; padding: 0 14px; font-size: .875rem; text-decoration: none; text-align: start; }
 .bot-card-options .bot-card-option:disabled { opacity: .6; }
