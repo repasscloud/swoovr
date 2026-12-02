@@ -2,7 +2,7 @@
    ranks by population and never returns coordinates. Every screen with this search shows the GeoNames credit. *@
 @inject MemberClient Members
 <div class="@(HideLabel ? "field city-search city-search-bare" : "field city-search")" data-city-search="@InputId">
-    <label for="@InputId" class="@(HideLabel ? "visually-hidden" : null)">@Label</label>
+    <label for="@(Selected is null ? InputId : null)" class="@(HideLabel ? "visually-hidden" : null)">@Label</label>
     @if (Selected is not null)
     {
         <p class="city-picked" data-city-picked="@Selected.Id"><span>@Selected.Label</span>
