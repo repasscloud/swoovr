@@ -68,8 +68,8 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             plan=await db.Meetups.SingleOrDefaultAsync(m=>m.Id==carrier.MeetupId&&m.MessageId==carrier.Id&&m.ProposerAccountId==subject.Value,token);
             if(plan is null||plan.Venue.Length==0)throw Refuse(404,"content-not-available");
             await db.Entry(plan).ReloadAsync(token);
-            var snapshots=await db.CaseEvidence.AsNoTracking().Where(e=>e.CaseId==caseId&&e.ReportId==request.ReportId).ToListAsync(token);
-            if(!snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot,carrier.Id)))throw Refuse(409,"message-not-in-report");
+            var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==caseId&&e.ReportId==request.ReportId),token);
+            if(!snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot??"",carrier.Id)))throw Refuse(409,"message-not-in-report");
             text=plan.Venue;
         }
         else if(request.Field=="message")
@@ -79,8 +79,8 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
             message=await db.Messages.SingleOrDefaultAsync(m=>m.Id==request.MessageId&&m.SenderAccountId==subject.Value&&(m.Kind==MessageKind.Text||m.Kind==MessageKind.StaffReply||m.Kind==MessageKind.Location||m.Kind==MessageKind.Meetup&&m.Body!=""),token);
             if(message is null||message.DeletedAt!=null||message.ModerationRemovedAt!=null)throw Refuse(404,"content-not-available");
             await db.Entry(message).ReloadAsync(token);
-            var snapshots=await db.CaseEvidence.AsNoTracking().Where(e=>e.CaseId==caseId&&e.ReportId==request.ReportId).ToListAsync(token);
-            if(!snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot,message.Id)))throw Refuse(409,"message-not-in-report");
+            var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==caseId&&e.ReportId==request.ReportId),token);
+            if(!snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot??"",message.Id)))throw Refuse(409,"message-not-in-report");
             text=message.Body;
         }
         else
@@ -200,19 +200,19 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
                 Add("photo-caption",null,null,await db.MediaItems.Where(i=>i.Id==photoRef&&i.AccountId==subject&&i.RemovedAt==null).Select(i=>i.Caption).SingleOrDefaultAsync(token),photoRef.ToString("D"),"Photo caption");
             else if(report.SubjectType is ReportSubject.Message or ReportSubject.Conversation)
             {
-                var snapshots=await db.CaseEvidence.AsNoTracking().Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")).ToListAsync(token);
+                var snapshots=await ReportEvidence.OpenAsync(db,keys,db.CaseEvidence.Where(e=>e.CaseId==id&&e.ReportId==report.Id&&(e.Kind=="message"||e.Kind=="conversation")),token);
                 var reportedIds=new HashSet<Guid>();
                 foreach(var snapshot in snapshots)
                     try
                     {
-                        using var parsed=JsonDocument.Parse(snapshot.Snapshot);
+                        using var parsed=JsonDocument.Parse(snapshot.Snapshot??"{}");
                         if(parsed.RootElement.ValueKind==JsonValueKind.Object&&parsed.RootElement.TryGetProperty("messages",out var rows)&&rows.ValueKind==JsonValueKind.Array)
                             foreach(var row in rows.EnumerateArray().Take(100))
                                 if(row.ValueKind==JsonValueKind.Object&&row.TryGetProperty("id",out var value)&&value.ValueKind==JsonValueKind.String&&value.TryGetGuid(out var messageId))reportedIds.Add(messageId);
                     }
                     catch(JsonException){ }
                 foreach(var message in await db.Messages.AsNoTracking().Where(m=>m.SenderAccountId==subject&&reportedIds.Contains(m.Id)&&(m.Kind==MessageKind.Text||m.Kind==MessageKind.StaffReply||m.Kind==MessageKind.Location||m.Kind==MessageKind.Meetup&&m.Body!="")&&m.DeletedAt==null&&m.ModerationRemovedAt==null).OrderByDescending(m=>m.SentAt).ToListAsync(token))
-                    if(snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot,message.Id)))Add("message",null,message.Id,message.Body);
+                    if(snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot??"",message.Id)))Add("message",null,message.Id,message.Body);
                 // Issue 586 (D444): the place of each of their meet-ups whose card is in the report.
                 var places=await (from m in db.Messages.AsNoTracking()
                                   join p in db.Meetups.AsNoTracking() on m.MeetupId equals p.Id
@@ -220,7 +220,7 @@ public sealed class ContentRemovalService(SwoovrDbContext db,EvidenceKeys keys,E
                                   orderby m.SentAt descending
                                   select new{m.Id,p.Venue}).ToListAsync(token);
                 foreach(var place in places)
-                    if(snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot,place.Id)))Add("meetup-venue",null,place.Id,place.Venue);
+                    if(snapshots.Any(e=>ContentRemovalPolicy.ReportContainsMessage(e.Kind,e.Snapshot??"",place.Id)))Add("meetup-venue",null,place.Id,place.Venue);
             }
         }
         return result;

@@ -235,7 +235,9 @@ public static class MediaEndpoints
             if (request.Purpose?.Trim() is not { Length: > 0 and <= MediaPolicy.PurposeMax } purpose || request.CaseId is not { } caseId)
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PurposeRequired, "Say which case and why you need to look at this photo.");
             await using var barrier = await Retention.PreservationLease.SharedAsync(db, cancellationToken);
-            var named = (await db.CaseEvidence.Where(e => e.CaseId == caseId).Select(e => e.Snapshot).ToListAsync(cancellationToken)).Any(s => s.Contains(id.ToString()));
+            // Q206 (D521): sealed rows name their media in media_ids; legacy plain rows are still searched.
+            var named = await db.CaseEvidence.AnyAsync(e => e.CaseId == caseId && e.MediaIds != null && e.MediaIds.Contains(id), cancellationToken)
+                || (await db.CaseEvidence.Where(e => e.CaseId == caseId && e.Snapshot != null).Select(e => e.Snapshot!).ToListAsync(cancellationToken)).Any(s => s.Contains(id.ToString()));
             // Issue 467 (Codex, PR 471): a profile photo (no purpose) only when this case holds a photo report naming exactly it.
             var reportedProfilePhoto = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Photo && r.SubjectRef == id.ToString(), cancellationToken);
             // D499 (#86): a reporter's image only on the case its report belongs to (the evidence names it and the link row agrees).

@@ -2659,3 +2659,15 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Browser suites:** `mobile-app-parity` and `mobile-appearance` leave the registry, and the meeting runner's positions are renumbered 1–48 with no gap. The meeting runner loses its Android emulator branch and its fixed API port 5400.
 - **`Swoovr.sln` and `Swoovr.Local.sln`** now hold the same projects; both stay so existing commands keep working. Neither needs a .NET workload.
 - History (`DECISIONS.md`, `QUESTIONS.md`, `VALIDATION.md`, dated reports and slice documents) keeps its MAUI text; links to the removed guides became plain text so the link check passes.
+
+### D521 — Every report's evidence is sealed (Q206 A, #742, 2 December 2026)
+
+**CONFIRMED (owner, Q206 / #742, 30 November 2026):** 206.1 A. Every report seals its reported messages, and its report images (D499), into `evidence_items`; the case keeps references only.
+
+**DEFAULT (builder):**
+- **What is sealed:** every snapshot `ReportAsync` writes: the reported subject (message, conversation, profile, photo, album, bot), `meetup-plan`, `album-share`, `meeting-safety` and `report-attachments` (the images' ids, hashes and sizes). The image bytes stay in their private store under D499's rules. Content-removal markers (ids only, no content) stay plain.
+- **How:** in the report's own transaction, one `evidence_items` row per snapshot with no hold, `case_id` and `report_id` set and no `account_id`, sealed with the evidence key (D189). `case_evidence` keeps a reference: `evidence_item_id`, `sha256`, `media_ids`, `captured_at`, and no snapshot. Database constraints refuse a reference with neither, and an evidence item with neither a hold nor a case and report. Without an evidence key a report is refused (503) rather than kept in plain text. Hosted environments always have one.
+- **Staff reading:** the case page opens sealed items after the existing case access checks (role, queue, conflicts). It checks each item's SHA-256 against the reference and audits each opening as `case.evidence-opened` (case id and item count only). The photo case view and MFA evidence access find media through `media_ids` instead of searching snapshot text. Content removal reads the opened snapshots.
+- **Holds:** a hold capturing a case-evidence reference also captures its opened content, so the hold's copy stands on its own.
+- **Retention:** a report's sealed copies are deleted in the same transaction as the case content (`SafetyRetention`), and by cascade if the case or report record goes. A hold's copies follow the hold, as before. Jobs that treat any evidence item as a reason to keep records (beta enrolment expiry, account records) look only at hold copies; report items carry no account.
+- **Existing reports:** `evidence seal-reports [--dry-run]` (an `api-command`) seals legacy plain rows in place, keeping their ids, times and media. A legacy row whose media references can't be read stays plain and is counted for review (exit 1). It is audited per case with ids only, and safe to run twice. **Owner action:** run it once on UAT after deploying, first with `--dry-run`.

@@ -236,6 +236,11 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             item.Property(i => i.Source).HasMaxLength(64);
             item.Property(i => i.RecordId).HasMaxLength(64);
             item.HasIndex(i => new { i.HoldId, i.Kind, i.RecordId });
+            // Q206 (D521): a report's sealed evidence has no hold; it belongs to its case and report and goes with them.
+            item.HasOne<ModerationCase>().WithMany().HasForeignKey(i => i.CaseId).OnDelete(DeleteBehavior.Cascade);
+            item.HasOne<Report>().WithMany().HasForeignKey(i => i.ReportId).OnDelete(DeleteBehavior.Cascade);
+            item.HasIndex(i => i.CaseId);
+            item.ToTable(t => t.HasCheckConstraint("ck_evidence_items_owner", "hold_id IS NOT NULL OR (case_id IS NOT NULL AND report_id IS NOT NULL)"));
         });
         model.Entity<CustodyEvent>(custody =>
         {
@@ -1265,6 +1270,9 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             evidence.Property(e => e.Kind).HasMaxLength(32);
             evidence.Property(e => e.Snapshot).HasMaxLength(8192);
             evidence.HasIndex(e => e.MediaIds).HasMethod("gin");
+            // Q206 (D521): either a plain snapshot (legacy, content-removal markers) or a reference to its sealed copy.
+            evidence.HasOne<EvidenceItem>().WithMany().HasForeignKey(e => e.EvidenceItemId).OnDelete(DeleteBehavior.Cascade);
+            evidence.ToTable(t => t.HasCheckConstraint("ck_case_evidence_content", "snapshot IS NOT NULL OR evidence_item_id IS NOT NULL"));
         });
         model.Entity<Sanction>(sanction =>
         {

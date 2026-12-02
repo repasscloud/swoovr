@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises'), path = require('node:path'), crypto = require('node:crypto');
 if (!process.env.SWOOVR_TEST_APP_DATABASE || !process.env.Media__Local__Path || !process.env.SWOOVR_OWNED_RUN_MANIFEST) throw Error('Chat album photos require the owned runner.');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, memberToken, cli, sql, call, claims, matchReady } = require('../auth/local-tokens.cjs');
+const { web, createMember, memberToken, rootAdminToken, caseEvidence, cli, sql, call, claims, matchReady } = require('../auth/local-tokens.cjs');
 const { synthetic } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 
@@ -190,7 +190,8 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // reporter could see, and the photos among the case's retained media.
     const reported = await call(tk.yes, '/api/reports', { method: 'POST', body: { subjectType: 'message', subjectId: yesShareMessage, category: 'harassment', text: null, block: false } });
     assert.equal(reported.status, 201); pass();
-    const kept = JSON.parse(await sql(`SELECT snapshot FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'album-share'`));
+    // Q206 (D521): sealed, so it's read the way staff read it.
+    const kept = JSON.parse((await caseEvidence(await rootAdminToken(browser), reported.body.id, 'album-share'))[0]);
     assert.deepEqual([kept.share, kept.messageId, kept.albumName, kept.photos.length, kept.photos.filter(p => p.seen).length, kept.photos.filter(p => p.explicit && !p.seen).length],
       [yesShare, yesShareMessage, 'Weekend', 2, 1, 1], 'album kept: ' + JSON.stringify(kept)); pass();
     assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE report_id = '${reported.body.id}' AND kind = 'album-share'

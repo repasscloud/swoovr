@@ -2083,3 +2083,15 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Gaps:**
   - The meeting isolated runner was not run end to end. It needs the legacy native MAIN hosts and the root-admin fixture under the worktree's `.local` (it stopped at `ENOENT .local/swoovr-root-admin.json` before starting anything), and the managed Docker platform owns ports 5081/5082. Its list and order are checked by the comparison above.
   - No machine without the MAUI workload was used; the workload-resolver-off build stands in for it.
+
+## D521 Every report's evidence is sealed (Q206) — 2 December 2026
+
+- **Change:** reports seal their snapshots into `evidence_items` (no hold, case and report set); `case_evidence` keeps references (migration `SealedReportEvidence`). The case page opens them and audits each opening. Hold capture includes the opened content. Retention deletes them with the case content. `evidence seal-reports [--dry-run]` seals legacy rows.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1607 persistence cases. The new `ReportEvidencePersistenceChecks` (21 checks) covers: references only, no plain text in any row, opening and the integrity refusal, both database constraints, other retention jobs ignoring report items, the backfill (dry run, real run with ids, times and media kept, content-removal and unreadable rows left plain, audited, rerun), hold capture with content, and retention disposal at content expiry (18 months after closing) while a live case keeps its items. The existing `ReportAttachmentPersistenceChecks` and `ContentRemovalPersistenceChecks` were updated to read through the sealed path.
+  - Owned runner (Release): `chat-albums` PASS 169, `report-dialog` PASS 65, `chat-location` PASS 40, `meetups-web` PASS 108. Each reads the opened evidence through the admin case page (`caseEvidence` in `tests/auth/local-tokens.cjs`).
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - The meeting-harness suites changed here (`messaging-messaging`, `messaging-attachments`, `moderation-moderation`) were not run: the isolated runner needs the legacy native hosts. Their SQL snapshot reads now go through `caseEvidence`, and `moderation-moderation` also asserts no plain snapshot, two sealed items and the audit entry.
+  - `evidence-holds` and `media-reporting` were not run, for the same reason.
+  - The backfill hasn't been run on UAT data.

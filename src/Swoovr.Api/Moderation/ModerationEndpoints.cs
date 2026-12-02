@@ -304,22 +304,22 @@ public static class ModerationEndpoints
         // D190: a police reference is kept only sealed with the evidence key, and only for serious incidents.
         if (category.Serious && Clean(request.PoliceReference) is { } reference && evidenceKeys.CurrentVersion is { } version)
             report.PoliceReference = EvidenceSeal.Seal(version, evidenceKeys.Encryption[version], reference);
+        // Q206 (D521): a report is sealed or not sent; never kept in plain text.
+        if (evidenceKeys.CurrentVersion is null) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.InvalidReport, "Reports can't be sent right now. Try again soon.");
         var item = await AttachAsync(db, report, subjectAccount, subject?.Employee == true, category.Serious, now, cancellationToken);
         await using var reportCase = await Retention.PreservationLease.CaseAsync(db,item.Id,cancellationToken);
         await using var reportTransaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = Wire(subjectType),
-            Snapshot = JsonSerializer.Serialize(snapshot, SnapshotJson), MediaIds = retainedMedia.Distinct().ToArray(), CapturedAt = now });
-        ReportAttachmentEndpoints.Link(db, report, item.Id, attachments!, now, SnapshotJson);
+        // Q206 (D521, #742): every snapshot this report captures is sealed into evidence_items; the case keeps references only.
+        Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, Wire(subjectType), JsonSerializer.Serialize(snapshot, SnapshotJson), retainedMedia.Distinct().ToArray(), now);
+        ReportAttachmentEndpoints.Link(db, evidenceKeys, report, item.Id, attachments!, now, SnapshotJson);
         foreach (var plan in meetupPlans)
-            db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = "meetup-plan", MediaIds = [], CapturedAt = now,
-                Snapshot = JsonSerializer.Serialize(plan, SnapshotJson) });
+            Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, "meetup-plan", JsonSerializer.Serialize(plan, SnapshotJson), [], now);
         foreach (var (media, album) in albumShares)
-            db.CaseEvidence.Add(new CaseEvidence { Id = Guid.NewGuid(), CaseId = item.Id, ReportId = report.Id, Kind = "album-share", MediaIds = media, CapturedAt = now,
-                Snapshot = JsonSerializer.Serialize(album, SnapshotJson) });
+            Evidence.ReportEvidence.SealReport(db, evidenceKeys, item.Id, report.Id, "album-share", JsonSerializer.Serialize(album, SnapshotJson), media, now);
         if(meetingContext is{}meeting)
         {
             var checkIns=await db.MeetingSafetyCheckIns.AsNoTracking().Where(c=>c.SessionId==meeting.Id).OrderBy(c=>c.DueAt).Select(c=>new{c.DueAt,c.GraceEndsAt,c.RespondedAt,c.Response,c.EscalatedAt}).ToListAsync(cancellationToken);
-            db.CaseEvidence.Add(new CaseEvidence{Id=Guid.NewGuid(),CaseId=item.Id,ReportId=report.Id,Kind="meeting-safety",MediaIds=[],CapturedAt=now,Snapshot=JsonSerializer.Serialize(new{meetingSafetySessionId=meeting.Id,meeting.StartsAt,meeting.FinalCheckInAt,meeting.TimeZoneId,meeting.VenueOrArea,status=MeetingSafetyPolicy.State(meeting.Status),meeting.ClosedAt,checkIns},SnapshotJson)});
+            Evidence.ReportEvidence.SealReport(db,evidenceKeys,item.Id,report.Id,"meeting-safety",JsonSerializer.Serialize(new{meetingSafetySessionId=meeting.Id,meeting.StartsAt,meeting.FinalCheckInAt,meeting.TimeZoneId,meeting.VenueOrArea,status=MeetingSafetyPolicy.State(meeting.Status),meeting.ClosedAt,checkIns},SnapshotJson),[],now);
         }
         // Issue 188 (D411, D420): a sensitive report also gets an item in the helpdesk's Trust & Safety group. Queued here, in the
         // report's own transaction, and raised by SafetyHandoffJob, so the helpdesk being down never loses or delays the report.
@@ -578,7 +578,7 @@ public static class ModerationEndpoints
         admin.MapGet("/cases/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
             var (current, item, denied) = await CaseAsync(user, accounts, id, cancellationToken, read: true);
-            return denied ?? Results.Ok(await DetailAsync(accounts.Db!, item!, clock.GetUtcNow(), cancellationToken));
+            return denied ?? Results.Ok(await DetailAsync(accounts.Db!, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item!, clock.GetUtcNow(), cancellationToken));
         });
         admin.MapPost("/cases/{id:guid}/{step:regex(^(review|acknowledge|close)$)}", async (Guid id, string step, ClaimsPrincipal user, AccountResolver accounts,
             TimeProvider clock, CancellationToken cancellationToken) =>
@@ -620,7 +620,7 @@ public static class ModerationEndpoints
                 await outcomeTransaction.CommitAsync(cancellationToken);
                 await outcomeTransaction.DisposeAsync();
             }
-            return Results.Ok(await DetailAsync(db, item, now, cancellationToken));
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item, now, cancellationToken));
         });
         admin.MapPost("/cases/{id:guid}/actions", async (Guid id, ModerationActionRequest request, ClaimsPrincipal user, AccountResolver accounts, IEmailSender email,
             TimeProvider clock, HttpContext context, CancellationToken cancellationToken) =>
@@ -631,7 +631,7 @@ public static class ModerationEndpoints
             if (item!.Status == CaseStatus.Closed) return Problem(StatusCodes.Status409Conflict, ProblemCodes.InvalidRequest, "This case is closed.");
             var result = await ActAsync(db, email, EmailBranding.Read(key => accounts.Services.GetRequiredService<IConfiguration>()[key]), current!, item.SubjectAccountId, item, request, now, cancellationToken, Retention.ModerationLifecycleFilter.Current(context), accounts.Services.GetRequiredService<RegistryPopulation>(),accounts.Services.GetRequiredService<ModerationTransparencyRecorder>());
             if (result is not null) return result;
-            return Results.Ok(await DetailAsync(db, item, now, cancellationToken));
+            return Results.Ok(await DetailAsync(db, accounts.Services.GetRequiredService<Evidence.EvidenceKeys>(), current!.Account!.Id, item, now, cancellationToken));
         });
         // Actions on an account without a report (for example after a support contact) follow the same rules.
         admin.MapPost("/accounts/{id:guid}/sanctions", async (Guid id, ModerationActionRequest request, ClaimsPrincipal user, AccountResolver accounts, IEmailSender email,
@@ -959,10 +959,17 @@ public static class ModerationEndpoints
             counts.GetValueOrDefault(c.Id), c.CreatedAt, c.UpdatedAt, c.EscalatedAt is not null && c.AcknowledgedAt is null, c.SystemFlag, c.MatchSignals)).ToList();
     }
 
-    private static async Task<CaseDetailView> DetailAsync(SwoovrDbContext db, ModerationCase item, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The case page. Q206 (D521): sealed evidence is opened here, behind the case access rules the callers apply, and
+    /// each opening is audited (who, which case, how many items; ids only).</summary>
+    private static async Task<CaseDetailView> DetailAsync(SwoovrDbContext db, Evidence.EvidenceKeys keys, Guid reader, ModerationCase item, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var reports = await db.Reports.Where(r => r.CaseId == item.Id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken);
-        var evidence = await db.CaseEvidence.Where(e => e.CaseId == item.Id).OrderBy(e => e.CapturedAt).ToListAsync(cancellationToken);
+        var evidence = (await Evidence.ReportEvidence.OpenAsync(db, keys, db.CaseEvidence.Where(e => e.CaseId == item.Id), cancellationToken)).OrderBy(e => e.CapturedAt).ToList();
+        if (evidence.Count(e => e.EvidenceItemId is not null) is > 0 and var opened)
+        {
+            Audit.Record(db, now, reader, "account", "case.evidence-opened", "moderation-case", item.Id.ToString(), $"items:{opened}");
+            await db.SaveChangesAsync(cancellationToken);
+        }
         var sanctions = await db.Sanctions.Where(s => s.AccountId == item.SubjectAccountId && s.CaseId == item.Id).OrderByDescending(s => s.StartsAt).ToListAsync(cancellationToken);
         var subject = await db.MemberProfiles.FindAsync([item.SubjectAccountId], cancellationToken);
         // D499 (#86): each report's images with their state now (an image is opened only through the case view, with a purpose).
@@ -970,7 +977,7 @@ public static class ModerationEndpoints
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
             reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference,
                 attachments.TryGetValue(r.Id, out var images) ? images : [])).ToList(),
-            evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot, e.CapturedAt)).ToList(),
+            evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot ?? "", e.CapturedAt)).ToList(),
             sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt);
     }
 

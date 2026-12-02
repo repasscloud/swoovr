@@ -41,7 +41,7 @@ public static class LegalHoldEndpoints
             var ids = holds.Select(h => h.Id).ToList();
             var scopes = await db.LegalHoldScopes.Where(s => ids.Contains(s.HoldId) && s.Kind == HoldScopeKind.Account).GroupBy(s => s.HoldId)
                 .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-            var items = await db.EvidenceItems.Where(i => ids.Contains(i.HoldId)).GroupBy(i => i.HoldId)
+            var items = await db.EvidenceItems.Where(i => i.HoldId != null && ids.Contains(i.HoldId.Value)).GroupBy(i => i.HoldId!.Value)
                 .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
             return Results.Ok(holds.Select(h => new LegalHoldSummary(h.Id, Wire(h.Status), h.Source, h.CaseId, h.PlacedAt, h.ReviewDue, LegalHoldPolicy.Overdue(h, now),
                 scopes.GetValueOrDefault(h.Id), items.GetValueOrDefault(h.Id))).ToList());

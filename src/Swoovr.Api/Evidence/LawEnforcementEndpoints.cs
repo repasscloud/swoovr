@@ -435,7 +435,7 @@ public static class LawEnforcementEndpoints
         var holdIds = holds.Select(h => h.Id).ToList();
         var scopes = await db.LegalHoldScopes.Where(s => holdIds.Contains(s.HoldId) && s.Kind == HoldScopeKind.Account).GroupBy(s => s.HoldId)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
-        var items = await db.EvidenceItems.Where(i => holdIds.Contains(i.HoldId)).GroupBy(i => i.HoldId)
+        var items = await db.EvidenceItems.Where(i => i.HoldId != null && holdIds.Contains(i.HoldId.Value)).GroupBy(i => i.HoldId!.Value)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, cancellationToken);
         var disclosures = await db.Disclosures.Where(d => holdIds.Contains(d.HoldId)).OrderBy(d => d.DisclosedAt).ToListAsync(cancellationToken);
         var (due, state) = LawEnforcementPolicy.Timer(c, now);
