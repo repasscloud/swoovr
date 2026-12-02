@@ -98,10 +98,18 @@ BotTurnResult    Outputs = [Text | Card], NextNodeId, FlowVersionId,
   Staff never see chat history.
 - **Who.** Support and Admin, with a recent sign-in, the conflict-of-interest exclusion, the sensitive-access log, the MFA content-read gate and id-only audit.
 - **Staff replies.** These are `StaffReply` messages, shown as "Swoovr team".
-- **Production.** `Bots:Handoff:Enabled` stays off in production until Q214 is answered.
+- **Production.** `Bots:Handoff:Enabled` may be on in production only while Privacy Notice 0.25 or later is in force (D512).
 
 ## Insights and retention (D511, #769)
 
 - **Counts.** `bot_insight_days` holds counts only and is written in the turn transaction, so each turn is counted once. Small numbers are suppressed.
-- **Retention.** Handoff text is purged 90 days after the item closes (Q214 A). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
+- **Retention.** Handoff text is purged 90 days after the item closes (D512, Q214 A). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
 - **Deletion and holds.** Account deletion, data export and evidence preservation cover the new tables.
+
+## Phases (D514)
+
+The platform has two phases.
+- **Phase one (#763–#771, done).** Scripted flows, cards, handoff and insights, with the `structured` provider only.
+- **Phase two (#770).** Other providers behind the same contract: external AI, a local model, a human operator or a mix. Each step needs its own owner approval: design and mock-only tests (approved 2 December 2026), then credentials and network calls, then UAT, then production. The design will be in `BOT-PROVIDERS.md` once #770 lands.
+
+Phase-two follow-ups that are not provider work: the Bot conversations waiting count (#813), card spacing (#814), Privacy Notice 0.25 (#775) and the mark-as-bot warning (D513).

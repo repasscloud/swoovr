@@ -2568,7 +2568,7 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - A block, a closed chat or a deleted account cancels the item.
 - Staff point the member to the existing report and safety routes. Nothing is forwarded automatically, and no reply time is promised.
 
-**Production gate:** `Bots:Handoff:Enabled` is on locally and in UAT (D321) and stays off in production until Q214 (Privacy Notice and retention) is answered.
+**Production gate:** `Bots:Handoff:Enabled` is on locally and in UAT (D321). In production it may be on only while Privacy Notice 0.25 or later is in force (D512, Q214 A).
 - **DEFAULT (builder, PR #787):**
   - Reading a question needs the same recent sign-in as changing it.
   - A staff reply's notification and push read "New message from Swoovr team", never the bot's name.
@@ -2582,5 +2582,26 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - **What is counted:** answered, fallback, handoff offered/accepted/declined/cancelled/resolved, and topic chosen. Counts are kept by day, bot, mode, flow version and step, and are written in the same transaction as the turn, so each turn counts once.
 - **What is never stored:** the text of an unanswered question that wasn't passed on. Small counts are suppressed (the beta scorecard rule).
 - **Draft improvement:** from a resolved handoff, an Admin can start a new draft step marked `[REVIEW]` that links to the question in Bot conversations. The member's words are never copied into the draft (PR 812 review), because any Admin can read drafts in the flow editor, while the question stays behind the handoff's access rules: conflict exclusion, recent sign-in, sensitive-access log and MFA. The Admin writes a general answer and removes the marker; a flow can't publish while a marker remains, and nothing publishes automatically. Members are never scored, and discovery is unaffected.
-- **Retention (Q214 A until answered):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
+- **Retention (CONFIRMED, D512, Q214 A):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
 - **Deletion and holds:** bot rows are included in account deletion, data export (a member's own handoffs) and legal holds.
+
+### D512 — Bot handoff: Privacy Notice 0.25 and retention (Q214 A/A, #775, 2 December 2026)
+
+**CONFIRMED** (owner, 2 December 2026; legal approved on #775): 214.1 A and 214.2 A.
+- Privacy Notice **0.25**, effective **2 December 2026**, adds the owner's handoff sentence: the question, display name and bot are shared with support staff so they can reply, and the question is kept 90 days after it's resolved. The supplementary wording discloses the mode, limited staff visibility, cancellation and count-only retention. Members acknowledge 0.25 through the existing re-acknowledgement machinery. 0.24 text and hash stay as history.
+- **Retention:** handoff question text is deleted 90 days after the item is resolved or cancelled; counts without text are kept 13 months (D511, now CONFIRMED). Evidence-preservation holds still apply.
+- **Production gate:** `Bots:Handoff:Enabled` may be on in production only while notice 0.25 or later is in force. Local and UAT stay on (D321). This changes the gate in D510.
+
+### D513 — The responder answers for every bot (Q215 A, #776, 2 December 2026)
+
+**CONFIRMED** (owner, 2 December 2026): 215.1 A. Scripted replies, the welcome and the menu apply to every official bot, including a member account an Admin marked as a bot (D494 stands). Admin warns, when marking an account, that the responder will answer for it and that an account a person still uses shouldn't be marked.
+
+### D514 — Gate before any non-scripted bot provider (Q216 A, #777, 2 December 2026)
+
+**CONFIRMED** (owner, 2 December 2026): 216.1 A. The bot platform has **two phases**: phase one (#763–#771, scripted, done) and phase two (#770, other providers). Phase two moves through separate owner approvals:
+1. A written design and threat model (#770), reviewed by the owner. Building against mock providers only, in tests. **Approved for this batch.**
+2. Any credentials or network calls to a provider. **Not approved.**
+3. UAT. **Not approved.**
+4. Production. **Not approved.**
+
+Before generated replies reach members, the Privacy Notice gains wording for them, and only then may "AI" return to bot copy (D503). Until step 2 is approved, the API registers only the `structured` provider and refuses any other at startup.
