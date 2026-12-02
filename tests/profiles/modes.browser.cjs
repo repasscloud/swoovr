@@ -52,7 +52,7 @@ const { web, createMember, memberToken, rootAdminToken, elevatedRootToken, cli, 
     mine = await call(tokens.ana, '/api/me/modes/friends', { method: 'PUT', body: { enabled: true, visible: false } });
     assert.deepEqual(mine.body.modes.map(m => [m.id, m.enabled, m.visible]), [['dating', true, true], ['friends', true, false], ['activities', false, false], ['business', false, false]]); pass();
     mine = await call(tokens.ana, '/api/me/modes/friends', { method: 'PUT', body: { enabled: false, visible: false } });
-    assert.deepEqual(mine.body.modes.find(m => m.id === 'dating'), { id: 'dating', enabled: true, visible: true, intentions: [], about: null, shareCoreAbout: false, displayName: null, requestsPaused: false }); pass(); // D534: requests open by default // turning one off leaves the other (D301: per-mode name, unset)
+    assert.deepEqual(mine.body.modes.find(m => m.id === 'dating'), { id: 'dating', enabled: true, visible: true, intentions: [], about: null, shareCoreAbout: false, displayName: null, requestsPaused: false, pausedAt: null }); pass(); // D534: requests open by default; D535: not paused // turning one off leaves the other (D301: per-mode name, unset)
     for (const id of ['travel', 'connect', 'DATING']) {
       const bad = await call(tokens.ana, `/api/me/modes/${id}`, { method: 'PUT', body: { enabled: true, visible: true } });
       assert.deepEqual([bad.status, bad.body?.code], [404, 'unknown-mode'], id); pass();
