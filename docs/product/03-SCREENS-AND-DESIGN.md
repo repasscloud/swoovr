@@ -64,4 +64,4 @@ D277 DEFAULT prepares member account appearance persistence/transport under the 
 
 ## Account appearance implementation (D278)
 
-CONFIRMED: the same eight personal schemes and System/Light/Dark modes are available to signed-in web and MAUI members. A choice changes only their own interface. DEFAULT: separate guest/account device caches support immediate offline edits, exact retry identities and an explicit choice for conflicts. Confirmed logout/account switch restores the guest choice. Device storage failure is visible. See [client scope](../delivery/APPEARANCE-ACCOUNT-CLIENTS.md); design sources remain read-only.
+CONFIRMED: the same eight personal schemes and System/Light/Dark modes are available to signed-in web members, and will be in the Flutter apps (the MAUI app was removed, D520). A choice changes only their own interface. DEFAULT: separate guest/account device caches support immediate offline edits, exact retry identities and an explicit choice for conflicts. Confirmed logout/account switch restores the guest choice. Device storage failure is visible. See [client scope](../delivery/APPEARANCE-ACCOUNT-CLIENTS.md); design sources remain read-only.

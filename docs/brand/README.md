@@ -33,4 +33,4 @@ The site's content security policy allows fonts only from the app's own origin, 
 
 Logo rules (owner, 4 November 2026): keep the exact shapes, spacing and aspect ratio; scale with `height: auto`; don't use `SwoovrWordmark-Regular.ttf` (it holds the whole logo as one glyph).
 
-The mobile app (MAUI) still shows its own text label. It is out of scope while the web app comes first (owner, 7 November 2026).
+The MAUI app, which showed its own text label, was removed (Q211, D520); the Flutter app, built after the web, should use the official logo.

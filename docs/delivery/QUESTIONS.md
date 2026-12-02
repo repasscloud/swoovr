@@ -3171,7 +3171,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q211 — Remove the MAUI apps now
 
-- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: **ANSWERED** (owner, 30 November 2026): 211.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#747](https://github.com/repasscloud/swoovr/issues/747). Status: **ANSWERED** (owner, 30 November 2026): 211.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Recorded as **D520**.
 - **211.1** **A (recommended):** remove `src/Swoovr.Mobile`, `tests/mobile`, the solution entry, mobile build scripts and steps, and the docs that describe them, in one PR. Shared `Swoovr.Client` and `Swoovr.Contracts` stay. **B:** leave them until the Flutter work starts.
 
 ### Q212 — Privacy Notice wording for images attached to a report

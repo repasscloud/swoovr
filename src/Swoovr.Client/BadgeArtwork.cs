@@ -10,9 +10,9 @@ public sealed record BadgeStroke(string Part, string Data, double TranslateX = 0
 public sealed record BadgeShape(double MinX, double MinY, double Width, double Height, IReadOnlyList<BadgeStroke> Strokes);
 
 /// <summary>
-/// The badge artwork shared by the web (Badge.razor) and the app (D141: same shapes, colours and meanings everywhere,
-/// UI-STYLE.md Badges). Colours stay in the generated tokens (--badge-* on the web, Badge* in Colors.xaml); this holds
-/// only the shapes, as path data both SVG and MAUI's path markup read. Photo: portrait frame; ID: card; both carry a
+/// The badge artwork shared by the web (Badge.razor) and any future app (D141: same shapes, colours and meanings
+/// everywhere, UI-STYLE.md Badges). Colours stay in the generated tokens (--badge-* on the web); this holds only the
+/// shapes, as absolute path data that SVG and native path markup both read. Photo: portrait frame; ID: card; both carry a
 /// filled check disc. Founding, staff and bot reuse the Swoovr bird.
 /// </summary>
 public static class BadgeArtwork
@@ -47,7 +47,7 @@ public static class BadgeArtwork
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown badge"),
     };
 
-    /// <summary>The colour token's suffix for a kind: --badge-{token} on the web, Badge{Token} in Colors.xaml.</summary>
+    /// <summary>The colour token's suffix for a kind: --badge-{token} on the web.</summary>
     public static string ColourToken(string kind) => kind switch
     {
         "photo" => "photoVerified", "id" => "idVerified", "founding" => "founding", "staff" => "staff", "bot" => "bot",
@@ -63,8 +63,8 @@ public static class BadgeArtwork
     };
 
     /// <summary>
-    /// The path data mapped by x' = k·x + dx, y' = k·y + dy, for clients that draw untransformed paths (the app: MAUI clips
-    /// a transformed path to its untransformed bounds). Reads only the absolute commands the artwork uses (M L H V C A Z).
+    /// The path data mapped by x' = k·x + dx, y' = k·y + dy, for clients that draw untransformed paths (some native
+    /// toolkits clip a transformed path to its untransformed bounds). Reads only the absolute commands the artwork uses (M L H V C A Z).
     /// </summary>
     public static string Transform(string data, double k, double dx, double dy)
     {
