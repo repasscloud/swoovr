@@ -13,7 +13,7 @@ using Swoovr.Infrastructure.Persistence;
 namespace Swoovr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(SwoovrDbContext))]
-    [Migration("20261202151755_PlaceProviderLinks")]
+    [Migration("20261202223231_PlaceProviderLinks")]
     partial class PlaceProviderLinks
     {
         /// <inheritdoc />

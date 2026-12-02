@@ -9,9 +9,12 @@
 @inject UnreadNotifications Unread
 @inject NavigationManager Navigation
 <div class="page-heading" data-chats="@(loaded ? (refused is null ? "ready" : "refused") : "loading")" data-chats-view="@(archived ? "archived" : "main")">
-    <h1>@(archived ? "Archived chats" : "Chats")</h1>
-    @if (archived) { <p class="chats-switch"><a class="link" href="/chats" data-chats-main><Icon Name="chevron-left" Size="14" />Back to Chats</a></p> }
-    else { <p class="chats-switch"><a class="link" href="/chats?archived=1" data-chats-archived><Icon Name="archive" Size="14" />Archived chats</a></p> }
+    @* Issue 772: the switch between the lists is a small button on the right of the title row, not a link under it. *@
+    <div class="chats-title-row">
+        <h1>@(archived ? "Archived chats" : "Chats")</h1>
+        @if (archived) { <a class="button button-secondary chats-switch" href="/chats" data-chats-main><Icon Name="chevron-left" Size="16" />Back to Chats</a> }
+        else { <a class="button button-secondary chats-switch" href="/chats?archived=1" data-chats-archived><Icon Name="archive" Size="16" />Archived chats</a> }
+    </div>
     @if (!loaded) { <p role="status">Loading…</p> }
     else if (refused is not null) { <p role="status" data-chats-refused="@refused">@(MemberText.Barred(refused) ?? "We couldn't load your chats.")</p> }
 </div>
