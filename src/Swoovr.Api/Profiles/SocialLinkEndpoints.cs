@@ -35,7 +35,8 @@ public sealed record SocialLinkStaff(Guid Id, AccountRole Role)
 public static class SocialLinkEndpoints
 {
     public static bool Enabled(IConfiguration configuration) => configuration.GetValue<bool>(SocialLinkWire.Switch);
-    public static int ReviewDays(IConfiguration configuration) => Math.Max(0, configuration.GetValue<int?>(SocialLinkWire.ReviewDays) ?? 0);
+    /// <summary>The re-review interval in days (Q222.2 A: 365 when not configured); 0 or a negative value turns periodic re-review off.</summary>
+    public static int ReviewDays(IConfiguration configuration) => Math.Max(0, configuration.GetValue<int?>(SocialLinkWire.ReviewDays) ?? SocialLinkWire.DefaultReviewDays);
 
     public static void Map(WebApplication app)
     {

@@ -252,6 +252,8 @@ services:
       Reports__Attachments__Enabled: "true"
       # D539 (#818, Q222): social links and websites are on locally and in UAT (D321). Production needs the notice revision that describes them (HostingPolicy).
       Profiles__SocialLinks__Enabled: "true"
+      # Q222.2 A (owner, 3 December 2026): approved links are re-reviewed every 12 months (Admin, Social links, Re-review due). 0 turns it off.
+      Profiles__SocialLinks__ReviewDays: "365"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

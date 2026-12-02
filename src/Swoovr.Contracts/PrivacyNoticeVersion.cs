@@ -37,8 +37,8 @@ public static class PrivacyNoticeVersion
     /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
     public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
 
-    /// <summary>Issue 818 (D539, Q222 OPEN): the notice revision that must describe social links and websites on profiles. DEFAULT
-    /// the next revision (0.26), as report images; PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
+    /// <summary>Issue 818 (D539, Q222.1 A CONFIRMED 3 December 2026): the notice revision that must describe social links and websites
+    /// on profiles: the next revision (0.26), as report images; PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
     public static readonly Version SocialLinksFrom = new(0, 26);
 
     /// <summary>Issue 818 (D539): members' social links and websites only once the notice that describes them is in force.</summary>

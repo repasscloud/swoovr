@@ -19,6 +19,8 @@ services:
       Didit__Callbacks__Web: http://localhost:5081/me/verification/return
       # D136: fictional local password support/admin users (Development only; hosted staff use Entra SSO).
       Staff__LocalPasswords: "true"
+      # Q222.2 A (D539): approved social links are re-reviewed every 12 months. 0 turns it off.
+      Profiles__SocialLinks__ReviewDays: "365"
       # D135, D159: urgent-report escalation contacts, from .local/docker.env only (Mailpit catches them locally).
       Moderation__EscalationEmail: ${SWOOVR_ESCALATION_EMAIL:-}
       Moderation__EscalationBackupEmail: ${SWOOVR_ESCALATION_BACKUP_EMAIL:-}

@@ -162,7 +162,11 @@ static class SocialLinkChecks
         Expect(!Sees(badMode, "business"), "the matrix applies at read time too (a stored No cell never shows)");
         Expect(SocialLinkPolicy.DueForReview(new SocialLink { Status = SocialLinkStatus.Approved, Revision = 1, ApprovedRevision = 1, ReviewedAt = DateTimeOffset.UtcNow.AddDays(-91) }, 90, DateTimeOffset.UtcNow)
             && !SocialLinkPolicy.DueForReview(new SocialLink { Status = SocialLinkStatus.Approved, Revision = 1, ApprovedRevision = 1, ReviewedAt = DateTimeOffset.UtcNow.AddDays(-91) }, 0, DateTimeOffset.UtcNow),
-            "periodic re-review only with a configured cadence (OPEN)");
+            "periodic re-review after the interval; 0 turns it off");
+        Expect(Swoovr.Contracts.SocialLinkWire.DefaultReviewDays == 365, "Q222.2 A: every 12 months by default");
+        foreach (var config in new[] { "compose.yaml", "compose.local.yaml", "deploy/vultr-uat/compose.yaml" })
+            Expect(File.ReadAllText(Path.Combine(Root(), config)).Contains("Profiles__SocialLinks__ReviewDays: \"365\"", StringComparison.Ordinal), config + " ships 365");
+        Expect(File.ReadAllText(Path.Combine(Root(), "deploy/vultr-uat/env/api.env.example")).Contains("Profiles__SocialLinks__ReviewDays=365", StringComparison.Ordinal), "the UAT example ships 365");
         Expect(SocialLinkPolicy.MayDecide(admin: false, escalated: false) && !SocialLinkPolicy.MayDecide(admin: false, escalated: true) && SocialLinkPolicy.MayDecide(admin: true, escalated: true), "escalated links need an admin");
         Expect(SocialLinkPolicy.Reasons.All(r => r.Member.Length > 0 && !r.Member.Contains("note", StringComparison.OrdinalIgnoreCase)), "every reason has member-safe wording");
         // Codex P1 on PR 885: the Admin decision and appeal forms post the revision the reviewer saw, never a freshly loaded one,

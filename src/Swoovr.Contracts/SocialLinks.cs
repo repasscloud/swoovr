@@ -9,6 +9,8 @@ public static class SocialLinkWire
 {
     public const string Switch = "Profiles:SocialLinks:Enabled";
     public const string ReviewDays = "Profiles:SocialLinks:ReviewDays";
+    /// <summary>Q222.2 A (owner, 3 December 2026): approved links are re-reviewed every 12 months. 0 turns periodic re-review off.</summary>
+    public const int DefaultReviewDays = 365;
     /// <summary>Shown wherever a member adds a link (issue 818).</summary>
     public const string Disclosure = "External profiles and websites can show more about you than Swoovr does. Anyone who can see a link can open it. Swoovr staff check each link before it shows, but linking doesn't prove you own the account and doesn't give you a verification badge.";
 

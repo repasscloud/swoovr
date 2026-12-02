@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Swoovr.Api.Profiles;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -201,6 +202,30 @@ static class SocialLinkPersistenceChecks
         check("D539 admin authority: Support's detail offers no appeal decision", (await SocialLinkEndpoints.DetailAsync(db, B, byAdmin.Id, 0, now, default))?.MayDecideAppeal == false);
         check("D539 admin authority: another admin decides it", await SocialLinkEndpoints.DecideAppealAsync(db, Admin2, byAdmin.Id, new("uphold", byAdmin.Revision, "Upheld."), now, default) is null);
         check("D539 a Support decision is recorded without admin authority", await db.SocialLinkDecisions.AnyAsync(d => d.ActorAccountId == supportA && !d.ByAdmin));
+
+        // Q222.2 A (owner, 3 December 2026): approved links are due for re-review after 365 days by default; 0 turns it off; approving
+        // again records a fresh review and clears it.
+        static IConfiguration Config(string? days) => new ConfigurationBuilder().AddInMemoryCollection(
+            days is null ? [] : new Dictionary<string, string?> { [SocialLinkWire.ReviewDays] = days }).Build();
+        check("Q222.2 re-review every 365 days unless configured; 0 or less is off",
+            SocialLinkEndpoints.ReviewDays(Config(null)) == 365 && SocialLinkEndpoints.ReviewDays(Config("365")) == 365
+            && SocialLinkEndpoints.ReviewDays(Config("0")) == 0 && SocialLinkEndpoints.ReviewDays(Config("-3")) == 0 && SocialLinkEndpoints.ReviewDays(Config("30")) == 30);
+        var saveDue = await SocialLinkEndpoints.SaveAsync(db, businessContact, "x", U("@fict_review", ("friends", "everyone")), true, now, default);
+        check("Q222.2 a link to re-review (" + saveDue?.Code + ")", saveDue is null);
+        var due = await Link(businessContact, "x");
+        check("Q222.2 approved", await SocialLinkEndpoints.DecideAsync(db, A, due.Id, new("approve", due.Revision, null, null), now, default) is null);
+        async Task<bool> Due(int days) => (await SocialLinkEndpoints.QueueAsync(db, supportA, "due", null, null, null, days, now, default)).Any(r => r.Id == due.Id && r.DueForReview);
+        await db.SocialLinks.Where(l => l.Id == due.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.ReviewedAt, now.AddDays(-364)));
+        db.ChangeTracker.Clear();
+        check("Q222.2 not due before 12 months", !await Due(SocialLinkEndpoints.ReviewDays(Config(null))));
+        await db.SocialLinks.Where(l => l.Id == due.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.ReviewedAt, now.AddDays(-366)));
+        db.ChangeTracker.Clear(); // the raw update bypassed the tracked copy, as a fresh request would
+        check("Q222.2 due after 12 months (the default)", await Due(SocialLinkEndpoints.ReviewDays(Config(null))));
+        check("Q222.2 nothing is due when it's off", !await Due(SocialLinkEndpoints.ReviewDays(Config("0"))));
+        check("Q222.2 the detail marks it due too", (await SocialLinkEndpoints.DetailAsync(db, A, due.Id, 365, now, default))?.Link.DueForReview == true);
+        var reapproved = await SocialLinkEndpoints.DecideAsync(db, B, due.Id, new("approve", due.Revision, null, null), now, default);
+        check("Q222.2 approving again records a fresh review and clears it (" + reapproved?.Code + ")", reapproved is null
+            && !await Due(365) && (await Link(businessContact, "x")).Status == SocialLinkStatus.Approved);
 
         // Codex P2 on PR 885 (round 4): the columns use the policy's own limits, so an accepted value always fits; a 253-character
         // Bluesky handle saves; a platform disabled after the member removed the link is still listed and can be reinstated.

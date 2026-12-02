@@ -2,8 +2,8 @@
 @inject AdminClient Admin
 @inject NavigationManager Navigation
 @* Issue 818 (D539): every member social link and website waits here for a person (Support or higher) before anyone else sees
-   it. Waiting (new or changed), Appeals (a second review by someone else), Reported, Due for re-review (only when a
-   cadence is configured), Escalated (an admin decides) and the decided ones. The destination is shown as text with an
+   it. Waiting (new or changed), Appeals (a second review by someone else), Reported, Due for re-review (12 months after
+   the last review, Q222.2 A; 0 turns it off), Escalated (an admin decides) and the decided ones. The destination is shown as text with an
    "Open" link that sends no referrer; staff open it in an isolated browser profile (SOP). Staff notes never reach the member;
    the member sees the reason's member-safe wording. Disabling a platform hides it in every mode until Trust & Safety or an
    admin reinstates it, and reinstating republishes nothing. *@
