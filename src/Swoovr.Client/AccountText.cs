@@ -2,8 +2,8 @@ using Swoovr.Contracts;
 namespace Swoovr.Client;
 
 /// <summary>
-/// Wording for the signed-in account screen, shared by the web page (Web.Client) and the app (Mobile) so both say
-/// the same thing about the same API answer. Labels only: the API decides badges, beta and access (D55).
+/// Wording for the signed-in account screen, shared by the web page (Web.Client) and any future app so every client
+/// says the same thing about the same API answer. Labels only: the API decides badges, beta and access (D55).
 /// </summary>
 public static class AccountText
 {

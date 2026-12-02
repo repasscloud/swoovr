@@ -20,10 +20,10 @@ Updated 22 October 2026. CONFIRMED by the owner; [D30](../delivery/DECISIONS.md#
 | Swoovr token claims | `swoovr_idp`, `swoovr_adult_attested_at` | Realm protocol mappers |
 | Member web session cookie | `swoovr.member` | `src/Swoovr.Web/Auth/MemberSignIn.cs` |
 | Investigation cookie / resource markers | Lowercase `swoovr` prefix | `scripts/auth/` |
-| Mobile application ID | iOS and production Android `com.swoovr.app`; Android UAT and local builds `com.swoovr.app.uat` (D306). The sign-in URL scheme stays `com.swoovr.app` | `src/Swoovr.Mobile/Swoovr.Mobile.csproj` |
+| Mobile application ID | iOS and production Android `com.swoovr.app`; Android UAT and local builds `com.swoovr.app.uat` (D306). The sign-in URL scheme stays `com.swoovr.app`. The MAUI project that set them was removed (D520); the Flutter app (after the web) keeps these IDs | `scripts/keycloak_realms.py` (redirect scheme) |
 | Colour studio / exports | `swoovr-colour-studio.html`, `swoovr-…-tokens.css` | `docs/design/` |
 
-Use PascalCase `Swoovr` in C#/XAML types and product prose, lowercase `swoovr` in machine identifiers and filenames, and uppercase `SWOOVR_` for shell environment variables. Preserve existing suffixes and casing required by the platform. Do not rename third-party technologies such as Keycloak.
+Use PascalCase `Swoovr` in C# types and product prose, lowercase `swoovr` in machine identifiers and filenames, and uppercase `SWOOVR_` for shell environment variables. Preserve existing suffixes and casing required by the platform. Do not rename third-party technologies such as Keycloak.
 
 ## Why and compatibility
 
@@ -33,4 +33,4 @@ Guest preferences start under the new storage key; old browser data is not migra
 
 Real GitHub repository/PR URLs and recorded absolute filesystem paths retain their actual spelling. Git history, old binary screenshots and original artwork are historical evidence, not current UI. Do not fabricate renamed URLs, edit Git internals or rewrite private fixtures to make a text search empty.
 
-MAUI metadata follows the official [project configuration](https://learn.microsoft.com/dotnet/maui/deployment/visual-studio-properties?view=net-maui-10.0#maui-shared) and [app information](https://learn.microsoft.com/dotnet/maui/macios/info-plist?view=net-maui-10.0#provide-app-info) documentation: `ApplicationTitle` supplies the display name and `ApplicationId` supplies app identity. This source review does not verify signing or store registration.
+App metadata (display name and application ID) will follow the Flutter platform documentation when that app is built (D520). Nothing here verifies signing or store registration.

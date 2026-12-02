@@ -119,7 +119,6 @@ SWOOVR_REAUTH_SECONDS=45 SWOOVR_SCREENSHOTS=$PWD/.local/suite-shots SWOOVR_PLAYW
 | identity store | `tests/verification/identity.browser.cjs` | 38 |
 | Didit | `tests/verification/didit.browser.cjs` | 138 |
 | mobile client | `tests/auth/mobile-client.browser.cjs` | 31 |
-| app parity | `tests/mobile/app-parity.browser.cjs` | 104 |
 | messaging | `tests/messaging/messaging.browser.cjs` | 111 |
 | deletion and export | `tests/accounts/deletion.browser.cjs` | 115 |
 | lifecycle and privacy | `tests/connections/lifecycle-privacy.browser.cjs` | 60 |
@@ -178,7 +177,7 @@ Run them one at a time (they share rate limits and the database). Never rebuild 
 ## Code rules that bite
 
 - Web checkboxes inside `label.check` need the `<span class="box">…</span>` after the input or they're invisible; radios there use their own visible style.
-- Don't rebuild while the regression loop runs: the hosts load from the same `bin/Debug`. Mobile builds are safe (they write only the mobile and shared-library outputs).
+- Don't rebuild while the regression loop runs: the hosts load from the same `bin/Debug`.
 
 - Services resolved by DI get `SwoovrDbContext` lazily through `IServiceProvider` (the smoke test runs the API without a database). Middleware that writes to the database needs its own scope.
 - Migrations add new tables or nullable columns only (the owner's hosts share the database). Recorded exceptions: `RemoveProfileArea` drops `member_profiles.area` (D350, owner-approved; current data is fictional, and a clean recreation is acceptable). `HomeCityCheck` drops `home_location_checks` and `member_profiles.home_review_flagged_at` (D349 retires them; existing values are fictional test data). Hosts running older code against the same database need rebuilding after it is applied; `dotnet ef migrations add <Name> --project src/Swoovr.Infrastructure --startup-project src/Swoovr.Infrastructure`.
@@ -188,12 +187,7 @@ Run them one at a time (they share rate limits and the database). Never rebuild 
 
 ## Apps
 
-```sh
-cd ~/Developer/wanderconnect-brief/.claude/worktrees/<name> && JAVA_HOME=$HOME/Library/Developer/Java/jdk ANDROID_HOME=$HOME/Library/Android/sdk dotnet build src/Swoovr.Mobile -f net10.0-android -c Debug -t:SignAndroidPackage -p:EmbedAssembliesIntoApk=true
-cd ~/Developer/wanderconnect-brief/.claude/worktrees/<name> && dotnet build src/Swoovr.Mobile -f net10.0-ios -c Debug
-```
-
-(In the worktree sandbox, set `JAVA_HOME`/`ANDROID_HOME` inside a script file.) Emulator `swoovr-pixel`; signing in through Chrome's custom tab under uiautomator is unreliable: record it as not run rather than looping. The owner taps through iOS: `dotnet build src/Swoovr.Mobile -f net10.0-ios && dotnet build src/Swoovr.Mobile -f net10.0-ios -t:Run` (a plain build first; `-t:Run` stays attached).
+The MAUI apps were removed (Q211, D520). The mobile apps will be built in Flutter, after the web; their build and device steps will be written then. The `swoovr-mobile` Keycloak client, `/api/me/devices` and its typed client stay for them, and `tests/auth/mobile-client.browser.cjs` still checks the Keycloak client.
 
 ## Meeting safety (owned database and Web callback)
 
@@ -225,7 +219,7 @@ D224: `notifications sweep` also resumes committed closure notifications with no
 
 After a Debug API build: `node --test tests/notifications/startup.test.cjs` verifies seven unsafe/incomplete Production configurations (including public-only keys) fail before serving. `./scripts/check.sh` includes generated-key/fake-HTTP APNs/FCM and encryption checks; no live provider request is made. `tests/notifications/notifications.browser.cjs` covers encrypted registration/rotation/ownership/limits and muted retries against the local API; `tests/messaging/endings.browser.cjs` covers interrupted per-device dispatch.
 
-Opt-in native compilation: Android with `-p:EnableFcmPush=true`; iOS with `-p:EnableApnsPush=true -p:EnableCodeSigning=false` verifies simulator code only. Signed APNs requires the owner's provisioning profile; FCM Release requires external `-p:SwoovrGoogleServicesJson=/absolute/private/path/google-services.json`. Use [provider setup and acceptance gates](../architecture/PUSH-NOTIFICATIONS.md). Run native builds sequentially because restores share mobile assets. No native compilation or Mailpit result proves delivery.
+The MAUI app and its opt-in native push builds were removed (D520); the Flutter app will bring its own. Use [provider setup and acceptance gates](../architecture/PUSH-NOTIFICATIONS.md). No Mailpit result proves delivery.
 
 
 ### Blocked-photo recovery (D229 / issue126)
@@ -278,7 +272,7 @@ Coverage includes blocked first application registration with no mapping/profile
 
 `SWOOVR_PLAYWRIGHT_PATH=... SWOOVR_SCREENSHOTS=<existing-directory> node tests/enforcement/recovery.browser.cjs` needs the normal phone-off/45-second hosts and Debug operator DLL. It creates a real authenticated fictional termination, deletes that fictional provider user with the targeted account command, then changes a different fictional member's verified provider email to the restricted value. It tests actual API/BFF/account/standing warnings and approved support links at desktop/390px, followed by corrected provider email and the normal web reauthentication flow. No token/session is minted by the API. Contact ownership is admin-provisioned; email delivery, native UI and hosted authentication are not established. Use `X-Swoovr-Bff: 1` for direct cookie-authenticated BFF probes, as the actual client does.
 
-For session/contact changes run root-admin and members auth, accounts, identity, deletion, mobile parity and the default-host phone suite, plus the isolated registry/workflow suites. Keep root-MFA suites serial. Back up the private root fixture if a suite may enroll/write it, and use a fresh private temporary `SWOOVR_BROWSER_OUTPUT` instead of overwriting `.local/auth-browser` files. Build Android and unsigned iOS simulator separately before browser suites. The acceptance-clock migration test starts its throwaway DB at the previous schema, inserts fictional legacy email/null rows, upgrades and checks the clock/null/idempotent results; it never rolls back the owner database.
+For session/contact changes run root-admin and members auth, accounts, identity, deletion, mobile client and the default-host phone suite, plus the isolated registry/workflow suites. Keep root-MFA suites serial. Back up the private root fixture if a suite may enroll/write it, and use a fresh private temporary `SWOOVR_BROWSER_OUTPUT` instead of overwriting `.local/auth-browser` files. Build Android and unsigned iOS simulator separately before browser suites. The acceptance-clock migration test starts its throwaway DB at the previous schema, inserts fictional legacy email/null rows, upgrades and checks the clock/null/idempotent results; it never rolls back the owner database.
 
 
 `tests/enforcement/workflows.browser.cjs` also covers D246: linked staff cannot open associated case detail/queue, a201-case conflicted prefix does not hide a later allowed case, the detail request actually waits for exclusive membership authority, content-free refusal auditing, continued refusal after source deletion/relinking, and reporter conflicts cannot leak a source sanction through a different case for the same subject. The synthetic bulk cases/report and advisory reader are fixture SQL in the throwaway DB, not live report/evidence verification. `tests/moderation/moderation.browser.cjs` adds retained reporter/subject read checks, mixed/encoded routes and filtered appeal text. Re-run moderation and staff access after changes; do not rebuild while either runs.
@@ -370,7 +364,7 @@ After the coordinated Debug build, run `tests/moderation/content.browser.cjs` th
 SWOOVR_PLAYWRIGHT_PATH=/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules/playwright SWOOVR_MEETING_ONLY_REGRESSIONS=1 SWOOVR_MEETING_REGRESSIONS=1 SWOOVR_MEETING_REGRESSION_START=tests/moderation/content.browser.cjs SWOOVR_MEETING_REGRESSION_END=tests/moderation/content.browser.cjs SWOOVR_SCREENSHOTS=docs/delivery/evidence node tests/meeting/isolated.browser.cjs
 ```
 
-This proves actual API/Admin/Web and automatic Web reconnect behaviour with fictional people in an owned database. It restores main Web/Admin in its finally block. Run the affected privacy, safety, serious-report, deletion, notifications, app-parity, accessibility, retention schedule and owned retention-worker suites as well; no rebuild may overlap browser execution. The schedule concurrency writer must use the same validated database override as its fixture/purge operations. Native compilation does not prove OS UI or physical delivery.
+This proves actual API/Admin/Web and automatic Web reconnect behaviour with fictional people in an owned database. It restores main Web/Admin in its finally block. Run the affected privacy, safety, serious-report, deletion, notifications, accessibility, retention schedule and owned retention-worker suites as well; no rebuild may overlap browser execution. The schedule concurrency writer must use the same validated database override as its fixture/purge operations. Native compilation does not prove OS UI or physical delivery.
 
 
 ### Text-harm candidates (D266)
@@ -381,7 +375,7 @@ Use the owned runner with the explicit feature flag after the coordinated Debug 
 SWOOVR_PLAYWRIGHT_PATH=/Applications/ChatGPT.app/Contents/Resources/cua_node/lib/node_modules/playwright TextHarm__Enabled=true SWOOVR_MEETING_ONLY_REGRESSIONS=1 SWOOVR_MEETING_REGRESSIONS=1 SWOOVR_MEETING_REGRESSION_START=tests/moderation/text-harm.browser.cjs SWOOVR_MEETING_REGRESSION_END=tests/moderation/text-harm.browser.cjs SWOOVR_SCREENSHOTS=docs/delivery/evidence node tests/meeting/isolated.browser.cjs
 ```
 
-The feature remains off in the default product configuration. The finite runner includes this suite only when explicitly enabled, and restores main hosts/removes its owned API/database in finally. This journey uses actual profile/mode/message writes, background processing, restricted evidence and confirmed Admin human review. It does not establish detection accuracy, real email receipt or native OS UI. Run the affected moderation, privacy, deletion, notification, app-parity, accessibility and retention suites with detection off to protect existing default behaviour. No build may overlap browser execution.
+The feature remains off in the default product configuration. The finite runner includes this suite only when explicitly enabled, and restores main hosts/removes its owned API/database in finally. This journey uses actual profile/mode/message writes, background processing, restricted evidence and confirmed Admin human review. It does not establish detection accuracy, real email receipt or native OS UI. Run the affected moderation, privacy, deletion, notification, accessibility and retention suites with detection off to protect existing default behaviour. No build may overlap browser execution.
 
 
 ### Report outcomes and complaint guidance (D267)
@@ -455,9 +449,9 @@ Run `node --test tests/appearance/account-cache.test.cjs` and `dotnet run --proj
 
 `dotnet run --project tests/Swoovr.Checks -- --hosting-checks` exercises pure configuration, actual forwarded-header middleware with fictional request contexts and SMS DI selection without outbound requests. The required gate runs `tests/hosting/startup.test.cjs` against all three compiled Release hosts (unsafe/missing hosted configuration must exit before listening). The owned browser selector `tests/hosting/ready.browser.cjs` checks real local database/schema/fence and portal readiness plus security headers. Retain account appearance/logout, guest, messaging, meeting-safety and staff regressions under CSP. Real Azure/Cloudflare ingress and provider health remain separate deployment acceptance.
 
-### Native UAT endpoint and SMS transport checks (D280)
+### SMS transport checks (D280)
 
-See [NATIVE-UAT.md](NATIVE-UAT.md) for explicit build environments and the bounded agent-driven owned Android fixture. `node --test tests/mobile/build-config.test.cjs` evaluates real MSBuild guards (installed MAUI workloads required, separate from the portable gate). `dotnet run --project tests/Swoovr.Checks -- --sms-checks` exercises Twilio through fake HTTP only: exact201 acknowledgement, bounded/invalid bodies, unsuccessful statuses, no automatic replay and private logging. The full repository gate also calls these transport checks. Provider acceptance is not delivery. Never run actual Twilio against the local fixture. Build native and local hosts before starting browser/Android integration runners; never rebuild while they are active.
+The native UAT build checks went with the MAUI app (D520). `dotnet run --project tests/Swoovr.Checks -- --sms-checks` exercises Twilio through fake HTTP only: exact201 acknowledgement, bounded/invalid bodies, unsuccessful statuses, no automatic replay and private logging. The full repository gate also calls these transport checks. Provider acceptance is not delivery. Never run actual Twilio against the local fixture. Build the local hosts before starting browser integration runners; never rebuild while they are active.
 
 Owned-runner phone selection requires explicit `Accounts__ReauthSeconds=300` (the default host window); the runner otherwise retains45 seconds for existing stale-session suites and omits phone from its default cohort. Example: `Accounts__ReauthSeconds=300 SWOOVR_MEETING_REGRESSIONS=1 SWOOVR_MEETING_ONLY_REGRESSIONS=1 SWOOVR_MEETING_REGRESSION_SUITES=tests/accounts/phone.browser.cjs node tests/meeting/isolated.browser.cjs` with the Playwright path above. The owned phone run has PhoneRequired=false; report the gate-on gap separately.
 

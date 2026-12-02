@@ -14,14 +14,7 @@ ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/Swoovr.Web --no-laun
 
 Run API/web in separate terminals. `/health/live` is liveness only and does not certify database/provider readiness. `/api/status` returns foundation metadata. Web is a static Blazor shell; there are no sign-in buttons claiming working authentication. Local HTTP is for loopback development; real authentication requires configured HTTPS callbacks and secure cookies.
 
-`Swoovr.Local.sln` includes all non-mobile projects and executable checks. `Swoovr.sln` also includes MAUI. Do not run full-solution restore on a server-only environment and assume missing MAUI workloads are code defects. For mobile, install the supported MAUI Android/iOS workloads plus Android SDK/JDK and compatible Xcode; pin/record their versions before phase 1. Then:
-
-```sh
-dotnet build src/Swoovr.Mobile -f net10.0-android
-dotnet build src/Swoovr.Mobile -f net10.0-ios
-```
-
-Simulator runtime/signing arguments depend on the local platform. Do not claim these builds passed unless actually run. No automatic heavyweight workload installation is part of local checks.
+`Swoovr.sln` and `Swoovr.Local.sln` hold the same projects: the server, shared libraries, web, admin and executable checks. Neither needs a .NET workload (no MAUI, Android or iOS). The MAUI app was removed (Q211, D520); the mobile apps will be built in Flutter, after the web, with their own tooling and setup guide.
 
 `./scripts/check.sh` also starts the built hosts briefly on loopback ports 5187/5188, verifies API JSON and web HTML, and stops them. Keep these ports free.
 

@@ -6,8 +6,8 @@ using Swoovr.Infrastructure.Media;
 
 /// <summary>
 /// D499 (#86): images a reporter attaches to a report. The limits (3 per report, 10 a day, 24 hours to use one, purged an
-/// hour later), who may attach which upload, what the reporter and staff read about each image, its private store place,
-/// and the words the report forms show.
+/// hour later), who may attach which upload (D518: a blocked one too; the reporter's other unusable ones are left out), what
+/// the reporter and staff read about each image, its private store place, and the words the report forms show.
 /// </summary>
 static class ReportAttachmentChecks
 {
@@ -45,8 +45,29 @@ static class ReportAttachmentChecks
         Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.Purpose = AttachmentPolicy.Purpose), reporter, now), "never a chat photo");
         Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.RemovedAt = now), reporter, now), "never a removed one");
         Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.ObjectKey = null), reporter, now), "never one whose image is gone");
-        foreach (var refused in new[] { MediaStatus.Blocked, MediaStatus.Rejected, MediaStatus.Removed })
-            Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.Status = refused), reporter, now), $"never a {refused} one (read the same as a missing one)");
+        foreach (var refused in new[] { MediaStatus.Rejected, MediaStatus.Removed })
+            Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.Status = refused), reporter, now), $"never a {refused} one (silently left out, D518)");
+        // D518 (Q213): a blocked one goes with the report (its case and hold are then about the reported member), with or without
+        // an object key, since its bytes are sealed; never someone else's, a removed one or one past the window.
+        Expect(ReportEvidencePolicy.Linkable(Upload(i => i.Status = MediaStatus.Blocked), reporter, now)
+            && ReportEvidencePolicy.Linkable(Upload(i => (i.Status, i.ObjectKey) = (MediaStatus.Blocked, MediaKeys.Evidence(i.Id))), reporter, now)
+            && ReportEvidencePolicy.Linkable(Upload(i => (i.Status, i.ObjectKey) = (MediaStatus.Blocked, null)), reporter, now), "D518: a blocked one, sealed or not");
+        Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.Status = MediaStatus.Blocked), other, now)
+            && !ReportEvidencePolicy.Linkable(Upload(i => (i.Status, i.RemovedAt) = (MediaStatus.Blocked, now)), reporter, now)
+            && !ReportEvidencePolicy.Linkable(Upload(i => (i.Status, i.CreatedAt) = (MediaStatus.Blocked, now.AddHours(-24).AddSeconds(-1))), reporter, now),
+            "D518: never someone else's blocked one, a removed one or one past the window");
+        // Own: whether naming it fails the whole report (not the reporter's own report image) or only leaves it out.
+        Expect(ReportEvidencePolicy.Own(Upload(i => i.Status = MediaStatus.Rejected), reporter) && !ReportEvidencePolicy.Own(Upload(), other)
+            && !ReportEvidencePolicy.Own(Upload(i => i.Purpose = null), reporter) && !ReportEvidencePolicy.Own(Upload(i => i.Purpose = AttachmentPolicy.Purpose), reporter),
+            "D518: only the reporter's own report images can be named at all");
+        // Never linked (DEFAULT): escalated with ids only once no report can name it.
+        Expect(!ReportEvidencePolicy.NeverLinked(Upload(i => i.Status = MediaStatus.Blocked), now), "D518: a fresh blocked one waits for its report");
+        Expect(!ReportEvidencePolicy.NeverLinked(Upload(i => (i.Status, i.CreatedAt) = (MediaStatus.Blocked, now - ReportEvidencePolicy.PurgeAfter)), now)
+            && ReportEvidencePolicy.NeverLinked(Upload(i => (i.Status, i.CreatedAt) = (MediaStatus.Blocked, now - ReportEvidencePolicy.PurgeAfter - TimeSpan.FromSeconds(1))), now),
+            "D518: never linked once the window and its purge margin have passed");
+        Expect(ReportEvidencePolicy.NeverLinked(Upload(i => (i.Status, i.RemovedAt) = (MediaStatus.Blocked, now)), now), "D518: or at once when the reporter removed it");
+        Expect(!ReportEvidencePolicy.NeverLinked(Upload(i => (i.Status, i.CreatedAt) = (MediaStatus.Passed, now.AddDays(-3))), now)
+            && !ReportEvidencePolicy.NeverLinked(Upload(i => (i.Status, i.Purpose, i.RemovedAt) = (MediaStatus.Blocked, null, now)), now), "D518: only blocked report images");
         Expect(ReportEvidencePolicy.Linkable(Upload(i => i.CreatedAt = now.AddHours(-24)), reporter, now), "up to 24 hours after upload");
         Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.CreatedAt = now.AddHours(-24).AddSeconds(-1)), reporter, now), "not after 24 hours");
         Expect(!ReportEvidencePolicy.Linkable(Upload(i => i.CreatedAt = now.AddHours(1)), reporter, now), "not with a creation time in the future");
@@ -101,6 +122,9 @@ static class ReportAttachmentChecks
         var picker = File.ReadAllText(Path.Combine(root, "src/Swoovr.Web.Client/Moderation/ReportImages.razor"));
         var calls = System.Text.RegularExpressions.Regex.Matches(picker, @"GetMultipleFiles\(([^)]*\)?)\)").Select(m => m.Groups[1].Value).ToList();
         Expect(calls.Count == 1 && calls[0].Contains("e.FileCount") && picker.Contains(".Take(Math.Max(0, room))"), "the picker asks for exactly the files picked, then keeps the room left");
+        // D518 (Q213): the picker sends every uploaded image the reporter kept, unusable ones included; the API leaves out the rest.
+        var ids = System.Text.RegularExpressions.Regex.Match(picker, @"public List<Guid>\? Ids => ([^;]*);").Groups[1].Value;
+        Expect(ids.Contains("i.Id is not null") && !ids.Contains("State"), "D518: the ids sent never depend on the image's state");
         Console.WriteLine($"PASS report attachments: {checks} limit, state and wording checks.");
     }
 }

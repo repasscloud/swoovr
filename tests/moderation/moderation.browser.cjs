@@ -63,7 +63,11 @@ const ADELAIDE = 2078025, MELBOURNE = 2158177;
     assert.equal((await report('oth', 'profile', pid.sub, 'fake')).status, 201); pass();
     assert.equal(await sql(`SELECT count(*) FROM reports WHERE case_id = '${subCase}'`), '2'); pass();
     assert.equal(await sql(`SELECT count(*) FROM moderation_cases WHERE subject_account_id = '${ids.sub}'`), '1'); pass(); // duplicates consolidated
-    assert.match(await sql(`SELECT snapshot FROM case_evidence WHERE case_id = '${subCase}' LIMIT 1`), /Fictional Sub/); pass();
+    // Q206 (D521): sealed in the evidence store, referenced from the case, opened for staff on the case page (and audited).
+    assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE case_id = '${subCase}' AND (snapshot IS NOT NULL OR evidence_item_id IS NULL)`), '0'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM evidence_items WHERE case_id = '${subCase}' AND hold_id IS NULL AND account_id IS NULL`), '2'); pass();
+    assert.match((await call(root, `/api/admin/cases/${subCase}`)).body.evidence[0].snapshot, /Fictional Sub/); pass();
+    assert.equal(await sql(`SELECT count(*) > 0 FROM audit_entries WHERE action = 'case.evidence-opened' AND target_id = '${subCase}'`), 't'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'report.%' AND detail LIKE '%rude%'`), '0'); pass();
 
     // Negative cases: self, unknown ids, other markets, another pair's request, unsupported or tampered input.

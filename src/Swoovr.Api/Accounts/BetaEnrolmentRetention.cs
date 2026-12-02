@@ -18,7 +18,7 @@ public sealed class BetaEnrolmentRetention(SwoovrDbContext db,EvidencePreservati
         foreach(var related in await db.LegalHolds.Where(h=>h.Status!=LegalHoldStatus.Released).Select(h=>h.RelatedAccountIds!).ToListAsync(token))held.UnionWith(related);
         var copies=await db.EvidenceItems.Where(e=>e.AccountId!=null).Select(e=>e.AccountId!.Value).Distinct().ToListAsync(token);held.UnionWith(copies);
         // An unlinked address cannot safely establish historical account identity. Conservative hold/copy deferral.
-        var deferUnlinked=held.Count!=0||await db.EvidenceItems.AnyAsync(token);
+        var deferUnlinked=held.Count!=0||await db.EvidenceItems.AnyAsync(e=>e.HoldId!=null,token); // D521: a report's sealed evidence holds no enrolments
         await db.BetaEnrolments.Where(e=>(e.RevokedAt<=cutoff||e.RevokedAt==null&&e.AccountId==null&&e.ActivatedAt==null&&e.CreatedAt<=cutoff)
             &&(e.AccountId!=null&&!held.Contains(e.AccountId.Value)||e.AccountId==null&&!deferUnlinked)).ExecuteDeleteAsync(token);
         return true;

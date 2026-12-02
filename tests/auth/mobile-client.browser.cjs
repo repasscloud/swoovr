@@ -1,5 +1,5 @@
-// Local acceptance for the app's Keycloak client (swoovr-mobile, public, code + PKCE): the same requests the MAUI app
-// makes, from actual Edge against the local members realm and the API. Needs the local stack, the API on
+// Local acceptance for the app's Keycloak client (swoovr-mobile, public, code + PKCE): the same requests a mobile app
+// makes (D520: the MAUI app was removed; the Flutter app reuses this client), from actual Edge against the local members realm and the API. Needs the local stack, the API on
 // 127.0.0.1:5080 with its database, `./scripts/docker-local.sh realms` (creates the client) and a Debug API build.
 // Negative tests from AUTHENTICATION.md: wrong redirect, missing PKCE, implicit and password grants, wrong verifier,
 // code replay (which also drops the session's app tokens), refresh-token reuse, revoked session, wrong audience for privileged areas.

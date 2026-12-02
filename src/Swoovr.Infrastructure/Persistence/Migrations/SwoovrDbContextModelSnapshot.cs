@@ -221,6 +221,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("subject");
 
+                    b.Property<bool>("TrustSafetyLeader")
+                        .HasColumnType("boolean")
+                        .HasColumnName("trust_safety_leader");
+
                     b.HasKey("Id")
                         .HasName("pk_accounts");
 
@@ -1932,6 +1936,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("case_id");
 
+                    b.Property<Guid?>("EvidenceItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evidence_item_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1946,8 +1954,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("report_id");
 
+                    b.Property<byte[]>("Sha256")
+                        .HasColumnType("bytea")
+                        .HasColumnName("sha256");
+
                     b.Property<string>("Snapshot")
-                        .IsRequired()
                         .HasMaxLength(8192)
                         .HasColumnType("character varying(8192)")
                         .HasColumnName("snapshot");
@@ -1958,6 +1969,9 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasIndex("CaseId")
                         .HasDatabaseName("ix_case_evidence_case_id");
 
+                    b.HasIndex("EvidenceItemId")
+                        .HasDatabaseName("ix_case_evidence_evidence_item_id");
+
                     b.HasIndex("MediaIds")
                         .HasDatabaseName("ix_case_evidence_media_ids");
 
@@ -1966,7 +1980,88 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasIndex("ReportId")
                         .HasDatabaseName("ix_case_evidence_report_id");
 
-                    b.ToTable("case_evidence");
+                    b.ToTable("case_evidence", t =>
+                        {
+                            t.HasCheckConstraint("ck_case_evidence_content", "snapshot IS NOT NULL OR evidence_item_id IS NOT NULL");
+                        });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.CaseSignOff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset?>("AdminApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("admin_approved_at");
+
+                    b.Property<Guid?>("AdminApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admin_approved_by");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<DateTimeOffset?>("LeaderApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("leader_approved_at");
+
+                    b.Property<Guid?>("LeaderApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("leader_approved_by");
+
+                    b.Property<DateTimeOffset>("ProposedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposed_at");
+
+                    b.Property<Guid>("ProposedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposed_by");
+
+                    b.Property<Guid?>("RejectedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rejected_by");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("request");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("SubjectAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_case_sign_offs");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_case_sign_offs_state");
+
+                    b.HasIndex(new[] { "CaseId" }, "ix_case_sign_offs_one_proposed")
+                        .IsUnique()
+                        .HasDatabaseName("ix_case_sign_offs_one_proposed")
+                        .HasFilter("state = 'Proposed'");
+
+                    b.ToTable("case_sign_offs");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ConnectionMode", b =>
@@ -3053,7 +3148,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("captured_by");
 
-                    b.Property<Guid>("HoldId")
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<Guid?>("HoldId")
                         .HasColumnType("uuid")
                         .HasColumnName("hold_id");
 
@@ -3068,6 +3167,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("record_id");
+
+                    b.Property<Guid?>("ReportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("report_id");
 
                     b.Property<byte[]>("Sealed")
                         .IsRequired()
@@ -3088,10 +3191,19 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_evidence_items");
 
+                    b.HasIndex("CaseId")
+                        .HasDatabaseName("ix_evidence_items_case_id");
+
+                    b.HasIndex("ReportId")
+                        .HasDatabaseName("ix_evidence_items_report_id");
+
                     b.HasIndex("HoldId", "Kind", "RecordId")
                         .HasDatabaseName("ix_evidence_items_hold_id_kind_record_id");
 
-                    b.ToTable("evidence_items");
+                    b.ToTable("evidence_items", t =>
+                        {
+                            t.HasCheckConstraint("ck_evidence_items_owner", "hold_id IS NOT NULL OR (case_id IS NOT NULL AND report_id IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Swoovr.Domain.EvidenceRedaction", b =>
@@ -6760,6 +6872,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("AcknowledgedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("acknowledged_by");
+
+                    b.Property<DateTimeOffset?>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid?>("AssignedTo")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to");
 
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
@@ -11120,12 +11240,28 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_case_evidence_moderation_cases_case_id");
 
+                    b.HasOne("Swoovr.Domain.EvidenceItem", null)
+                        .WithMany()
+                        .HasForeignKey("EvidenceItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_case_evidence_evidence_items_evidence_item_id");
+
                     b.HasOne("Swoovr.Domain.Report", null)
                         .WithMany()
                         .HasForeignKey("ReportId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_case_evidence_reports_report_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.CaseSignOff", b =>
+                {
+                    b.HasOne("Swoovr.Domain.ModerationCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_sign_offs_moderation_cases_case_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ConnectionRequest", b =>
@@ -11349,12 +11485,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Swoovr.Domain.EvidenceItem", b =>
                 {
+                    b.HasOne("Swoovr.Domain.ModerationCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_evidence_items_moderation_cases_case_id");
+
                     b.HasOne("Swoovr.Domain.LegalHold", null)
                         .WithMany()
                         .HasForeignKey("HoldId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("fk_evidence_items_legal_holds_hold_id");
+
+                    b.HasOne("Swoovr.Domain.Report", null)
+                        .WithMany()
+                        .HasForeignKey("ReportId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_evidence_items_reports_report_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.EvidenceRedaction", b =>

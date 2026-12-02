@@ -32,7 +32,7 @@ public static class MfaEvidenceAccess
         if(variant=="case")
         {
             var key=media.ToString();
-            var cases=await db.CaseEvidence.Where(e=>e.Snapshot.Contains(key)).Select(e=>e.CaseId).Distinct().ToListAsync(ct);
+            var cases=await db.CaseEvidence.Where(e=>e.MediaIds!=null&&e.MediaIds.Contains(media)||e.Snapshot!=null&&e.Snapshot.Contains(key)).Select(e=>e.CaseId).Distinct().ToListAsync(ct);
             foreach(var caseId in cases)
                 if(await StaffAccessEndpoints.ExcludedAsync(db,actor,await Swoovr.Api.Retention.SafetyRetention.CaseAccountsAsync(db,caseId,ct),ct))return StaffAccessEndpoints.Conflict();
         }

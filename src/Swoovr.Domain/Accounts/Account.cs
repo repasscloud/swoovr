@@ -41,6 +41,9 @@ public sealed class Account
     public string? StatusReason { get; set; }
     /// <summary>The single staff-realm break-glass account (D36). Granted only from the CLI.</summary>
     public bool IsRootAdmin { get; set; }
+    /// <summary>Q207 (D522): the Trust and Safety Leader, who signs off decisions on cases about staff. Granted only from
+    /// the CLI, and only to a staff account holding the Admin role.</summary>
+    public bool TrustSafetyLeader { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset LastSeenAt { get; set; }
     /// <summary>Deletion (D170): when it was asked for, when final deletion runs, and the status a cancel restores.</summary>

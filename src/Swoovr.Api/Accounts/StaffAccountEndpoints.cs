@@ -71,6 +71,7 @@ public static class StaffAccountEndpoints
         staff.MapPost("", CreateAsync);
         staff.MapPut("/{id:guid}", UpdateAsync);
         staff.MapPost("/{id:guid}/security", SecurityAsync);
+        staff.MapPost("/{id:guid}/ts-leader", LeaderAsync);
     }
 
     public static async Task<(CurrentAccount? Actor, IResult? Denied)> AuthorizeAsync(ClaimsPrincipal user, AccountResolver resolver, bool mutation, CancellationToken ct)
@@ -185,6 +186,35 @@ public static class StaffAccountEndpoints
         return Results.Ok(Summary(target, await db.RoleGrants.AsNoTracking().Where(g => g.AccountId == id).ToListAsync(ct)));
     }
 
+    /// <summary>
+    /// Q207 (D522): an admin who can manage this account (staff management rules: not themselves, not the root account), or the
+    /// root admin, grants or removes the Trust and Safety Leader. Only an active account with the Admin role can hold it.
+    /// </summary>
+    public static async Task<IResult> LeaderAsync(Guid id, StaffLeaderChange request, ClaimsPrincipal user, AccountResolver resolver, TimeProvider clock, CancellationToken ct)
+    {
+        var (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
+        if (!request.Confirm || !ValidReason(request.Reason)) return Invalid();
+        var db = resolver.Db!;
+        await using var authority = await AccountLifecycleLease.AcquireManyAsync(db, [actor!.Account!.Id, id], ct);
+        (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
+        var target = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ct);
+        if (target is null) return Results.NotFound(); await db.Entry(target).ReloadAsync(ct);
+        var grants = await db.RoleGrants.Where(g => g.AccountId == id).ToListAsync(ct);
+        var roles = grants.Select(g => g.Role).ToList();
+        if (!StaffManagementPolicy.CanManage(actor!.Account!.Id, actor.IsRootAdmin, target, roles, roles)) return Results.Forbid();
+        if (request.ExpectedRevision != target.StaffRevision) return Changed();
+        if (request.Leader && (target.Status != AccountStatus.Active || !roles.Contains(AccountRole.Admin)))
+            return Problem(400, ProblemCodes.InvalidRequest, "The Trust and Safety Leader must be an active account with the Admin role.");
+        var now = clock.GetUtcNow();
+        if (target.TrustSafetyLeader != request.Leader)
+        {
+            target.TrustSafetyLeader = request.Leader; target.StaffRevision++;
+            Audit.Record(db, now, actor.Account.Id, "account", request.Leader ? "staff.ts-leader-granted" : "staff.ts-leader-removed", "account", id.ToString(), Reason(request.Reason));
+            await db.SaveChangesAsync(ct);
+        }
+        return Results.Ok(Summary(target, grants));
+    }
+
     public static async Task<IResult> SecurityAsync(Guid id, StaffSecurityAction request, ClaimsPrincipal user, AccountResolver resolver, IStaffIdentityAdmin identity,
         TimeProvider clock, Ticketing.TicketingStaffSignal helpdesk, CancellationToken ct)
     {
@@ -220,8 +250,8 @@ public static class StaffAccountEndpoints
         await db.SaveChangesAsync(ct); return ok ? Results.Ok(Summary(target, roles)) : ProviderUnavailable();
     }
 
-    public static StaffAccountSummary Summary(Account a, IEnumerable<AccountRole> roles) => new(a.Id, a.RegisteredFirstName, a.RegisteredLastName, a.Email, Wire(a.Status),
-        roles.Where(StaffManagementPolicy.InternalRole).Select(Wire).Order().ToArray(), a.LastSeenAt, a.IsRootAdmin, a.StaffRevision, a.StaffLastSignInAt);
+    public static StaffAccountSummary Summary(Account a, IEnumerable<AccountRole> roles) => new StaffAccountSummary(a.Id, a.RegisteredFirstName, a.RegisteredLastName, a.Email, Wire(a.Status),
+        roles.Where(StaffManagementPolicy.InternalRole).Select(Wire).Order().ToArray(), a.LastSeenAt, a.IsRootAdmin, a.StaffRevision, a.StaffLastSignInAt) with { TrustSafetyLeader = a.TrustSafetyLeader };
     /// <summary>With the D363 source: <c>EntraRoles</c> lists the roles managed by Entra app roles (read-only in Admin).</summary>
     public static StaffAccountSummary Summary(Account a, IReadOnlyCollection<RoleGrant> grants) => Summary(a, grants.Select(g => g.Role)) with
     {

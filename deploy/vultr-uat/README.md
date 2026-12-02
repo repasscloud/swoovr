@@ -154,10 +154,10 @@ Reuse the existing app registration **Swoovr UAT staff** (single tenant). Nothin
 | Entra | Setting |
 | --- | --- |
 | App registration → App roles | `Support`, `TrustSafety`, `Admin`, `Legal` (Value exactly as written; allowed member types Users/Groups; enabled) |
-| Security groups | one per role, e.g. "Swoovr UAT Support", members added directly (nested groups don't pass roles) |
+| Security groups | one per role: "Swoovr UAT Support", "Swoovr UAT Trust & Safety", "Swoovr UAT Admin", "Swoovr UAT Legal"; members added directly (nested groups don't pass roles) |
 | Enterprise app → Users and groups | "Swoovr UAT" → Default Access (may sign in); each role group → its role |
 
-At every Microsoft sign-in Keycloak copies the `roles` claim into `swoovr_entra_roles`, and the API adds or removes the person's **Entra-managed** roles to match. Roles granted in Swoovr Admin, by invitation or the CLI are never changed by Entra; Admin shows Entra roles as "managed in Entra". A change in Entra applies at the person's next Microsoft sign-in. After Microsoft, staff also enter a Keycloak one-time code (authenticator app, set up at the first sign-in) and verify their email once by link.
+At every Microsoft sign-in Keycloak copies the `roles` claim into `swoovr_entra_roles`, and the API adds or removes the person's **Entra-managed** roles to match. Roles granted in Swoovr Admin, by invitation or the CLI are never changed by Entra; Admin shows Entra roles as "managed in Entra". A change in Entra applies at the person's next Microsoft sign-in. Step by step (with the staff-versus-member account and conflict-of-interest notes): [UAT operations SOP, section 5](../../docs/delivery/UAT-OPERATIONS-SOP.md#giving-someone-a-role-through-entra-step-by-step-example-trust--safety). After Microsoft, staff also enter a Keycloak one-time code (authenticator app, set up at the first sign-in) and verify their email once by link.
 
 GitHub: `UAT_ENTRA_TENANT_ID` (Directory ID), `UAT_ENTRA_CLIENT_ID` (Application ID, not the Object ID), secret `UAT_ENTRA_CLIENT_SECRET`. Each deployment generates the realm templates from these and the tagged commit. `keycloak-reconcile` corrects the broker's tenant/client/secret if they differ, and verifies the Keycloak client callbacks: `https://uat.swoovr.app/signin-oidc`, `https://admin-uat.swoovr.app/signin-oidc` (and `/signout-callback-oidc`), and the helpdesk `https://helpdesk-uat.swoovr.app/auth/openid_connect/callback`. Those are Keycloak callbacks and are not registered in Entra.
 

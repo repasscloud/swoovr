@@ -18,5 +18,6 @@ public sealed partial class AdminClient
     public Task<ApiResult<StaffAccountDetail>> StaffAccountAsync(Guid id, CancellationToken token = default) => SendAsync<StaffAccountDetail>(HttpMethod.Get, $"api/admin/staff/accounts/{id}", null, token);
     public Task<ApiResult<StaffAccountSummary>> CreateStaffAsync(StaffAccountCreate request, CancellationToken token = default) => SendAsync<StaffAccountSummary>(HttpMethod.Post, "api/admin/staff/accounts", request, token);
     public Task<ApiResult<StaffAccountSummary>> UpdateStaffAsync(Guid id, StaffAccountUpdate request, CancellationToken token = default) => SendAsync<StaffAccountSummary>(HttpMethod.Put, $"api/admin/staff/accounts/{id}", request, token);
+    public Task<ApiResult<StaffAccountSummary>> StaffLeaderAsync(Guid id, StaffLeaderChange request, CancellationToken token = default) => SendAsync<StaffAccountSummary>(HttpMethod.Post, $"api/admin/staff/accounts/{id}/ts-leader", request, token);
     public Task<ApiResult<StaffAccountSummary>> StaffSecurityAsync(Guid id, StaffSecurityAction request, CancellationToken token = default) => SendAsync<StaffAccountSummary>(HttpMethod.Post, $"api/admin/staff/accounts/{id}/security", request, token);
 }
