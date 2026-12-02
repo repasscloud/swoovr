@@ -75,7 +75,7 @@ The branches are independent of each other except where marked "on". Every migra
 2. **Places chain:** #864 → #866 → #869 → #872. After that, #879, #882 and #884 in any order. Each is built on #872, but they have not been tested combined; run check.sh and the `swoovr-places` suite after the second and third.
 3. **Discovery and member slices** (independent, any order): #868, #870, #871, #874, #875 → #876, #877, #878, #880, #885.
    - #871, #874 and #880 all touch `ModeFilters.razor` and the Explore people query. Merge them one at a time and re-run the `matching` suite.
-4. After merging, run `./scripts/compose.sh up --fresh --yes` locally. #868's migration was regenerated in place (same id, new columns), so a database that applied the old version needs a fresh start. #885's `SocialLinks` migration was also regenerated in place.
+4. After merging, run `./scripts/local-platform.sh up --fresh --yes` locally. #868's migration was regenerated in place (same id, new columns), so a database that applied the old version needs a fresh start. #885's `SocialLinks` migration was also regenerated in place.
 
 ## Owner questions raised tonight
 
