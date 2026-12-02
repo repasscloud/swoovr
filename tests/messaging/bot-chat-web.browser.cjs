@@ -137,6 +137,9 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
       assert.deepEqual(await card.locator('[data-bot-option]').evaluateAll(b => b.map(x => [x.tagName, x.textContent.trim(), x.getAttribute('aria-pressed'), x.disabled])),
         visibleOptions(menu).map(o => ['BUTTON', o.label, 'false', false])); pass();
       assert.equal(await page.getByRole('group', { name: menu.text }).count(), 1, 'the card is a group named by its prompt'); pass();
+      // Issue 814: the prompt and the first row of options never touch (a legend sits outside the fieldset's grid gap).
+      assert.ok(await card.evaluate(e => e.querySelector('.bot-card-options').getBoundingClientRect().top - e.querySelector('legend').getBoundingClientRect().bottom) >= 12,
+        'at least 12px between the card prompt and its options'); pass();
       assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor at 1280'); pass();
 
       const newest = () => page.locator('[data-bot-card]').last();
