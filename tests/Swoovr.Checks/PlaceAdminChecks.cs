@@ -46,6 +46,13 @@ static class PlaceAdminChecks
         Check(PlaceAttention.Wire(PlaceAttentionReason.PossibleDuplicate) == "possible-duplicate" && PlaceAttention.Wire(PlaceAttentionReason.IncompleteAddress) == "incomplete-address", "wire values");
         Check(Math.Abs(PlaceAttention.Metres(-34.9285, 138.6007, -34.9285, 138.6007)) < 0.001 && PlaceAttention.Metres(-34.9210, 138.6300, -34.9215, 138.6305) < 200, "distance");
         Check(!PlaceAttention.SamePlace("", null, null, null, "", null, null, null), "an empty name never matches");
+        // PR 872 review: a chain with 60 same-name branches; only the 55th is in the same suburb as a new one. Every same-name
+        // place is compared (no cut-off before the suburb and distance rule).
+        var chain = Enumerable.Range(1, 60).Select(i => F("Fictional Chain", i == 55 ? "Prospect" : $"Fictional Town {i}", lat: -30 - i * 0.1, lon: 140 + i * 0.1)).ToList();
+        var newcomer = F("Fictional Chain", "Prospect", lat: -20, lon: 120);
+        var chainFound = PlaceAttention.Find([.. chain, newcomer]);
+        Check(chainFound[newcomer.Id].DuplicateOf.SequenceEqual([chain[54].Id]) && chainFound.Count(kv => kv.Value.Reasons.Contains(PlaceAttentionReason.PossibleDuplicate)) == 2,
+            "Needs attention finds the 55th of 60 same-name places");
 
         // ---- Google preview -> form values ----
         // 2KW-shaped: Sun–Thu 12:00–midnight, Fri–Sat 12:00–02:00 the next day (day 0 = Sunday).

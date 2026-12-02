@@ -92,6 +92,31 @@ public static class GooglePlacePrefills
     /// ignored) and the same suburb, or map points within 200 m. Retired places are included so staff can restore one
     /// instead of adding it again.
     /// </summary>
+    /// <summary>At most this many possible duplicates are listed for one preview.</summary>
+    public const int DuplicateLimit = 50;
+
+    /// <summary>
+    /// The query side of the duplicate rule (PR 872 review): the same name key and either the same suburb key or a map point
+    /// inside a box around the preview's point a little wider than 200 m. <see cref="Duplicates"/> then applies the exact
+    /// distance. The database narrows by suburb and place before any limit, so a chain's matching branch is always found.
+    /// </summary>
+    public static IQueryable<SwoovrPlace> Candidates(IQueryable<SwoovrPlace> places, GooglePlacePrefill prefill)
+    {
+        if (prefill.Name is not { } name || PlaceNames.Key(name) is not { Length: > 0 } nameKey) return places.Where(_ => false);
+        var suburbKey = prefill.Suburb is { } s ? PlaceNames.Key(s) : null;
+        var sameName = places.Where(p => p.NameKey == nameKey);
+        if (prefill is { Latitude: { } lat, Longitude: { } lon })
+        {
+            var dLat = PlaceAttention.NearbyMetres * 1.1 / 111_320;
+            var dLon = Math.Min(180, dLat / Math.Max(0.01, Math.Cos(lat * Math.PI / 180)));
+            var (minLat, maxLat, minLon, maxLon) = (lat - dLat, lat + dLat, lon - dLon, lon + dLon);
+            return sameName.Where(p => (suburbKey != null && p.SuburbKey == suburbKey)
+                || (p.Latitude != null && p.Longitude != null && p.Latitude >= minLat && p.Latitude <= maxLat && p.Longitude >= minLon && p.Longitude <= maxLon))
+                .OrderBy(p => p.Id);
+        }
+        return suburbKey is null ? places.Where(_ => false) : sameName.Where(p => p.SuburbKey == suburbKey).OrderBy(p => p.Id);
+    }
+
     public static IEnumerable<SwoovrPlace> Duplicates(IEnumerable<SwoovrPlace> sameName, GooglePlacePrefill prefill) =>
         prefill.Name is not { } name ? [] : sameName.Where(p => PlaceAttention.SamePlace(PlaceNames.Key(name), prefill.Suburb is { } s ? PlaceNames.Key(s) : null,
             prefill.Latitude, prefill.Longitude, p.NameKey, p.SuburbKey, p.Latitude, p.Longitude));
