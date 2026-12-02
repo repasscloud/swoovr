@@ -240,6 +240,38 @@ static class GooglePlaceProviderChecks
         var limited = Service(counted, perCaller: 2, global: 3);
         var statuses = new List<string>();
         foreach (var caller in new[] { "staff:a", "staff:a", "staff:a", "staff:b", "staff:c" }) statuses.Add((await limited.PreviewAsync(Link, caller, default)).Status);
+        // D529 (PR 872 review): one overall deadline for the whole lookup; a slow provider gives a typed timeout, never a hang.
+        var sluggish = new SlowProvider();
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        var late = await new GooglePlacePreviewService(sluggish, new GooglePlaceLimits(deadline: TimeSpan.FromMilliseconds(150)), clock).PreviewAsync(Link, "staff:slow", default);
+        Check("preview: past the overall deadline is a typed timeout", late is { Status: "timeout", Place: null } && late.Message.Contains("in time") && waited.Elapsed < TimeSpan.FromSeconds(5) && sluggish.Cancelled);
+        Check("preview: the default deadline is 20 s and bounded", new GooglePlaceLimits().Deadline == TimeSpan.FromSeconds(20)
+            && Throws(() => new GooglePlaceLimits(deadline: TimeSpan.FromSeconds(26))) && Throws(() => new GooglePlaceLimits(deadline: TimeSpan.Zero)));
+        using (var gone = new CancellationTokenSource())
+        {
+            gone.CancelAfter(50);
+            var abandoned = false;
+            try { await new GooglePlacePreviewService(new SlowProvider(), new GooglePlaceLimits(), clock).PreviewAsync(Link, "staff:gone", gone.Token); }
+            catch (OperationCanceledException) { abandoned = true; }
+            Check("preview: a caller that went away is not reported as a Google timeout", abandoned);
+        }
+        // D530 (issue 825): a re-run check, apply or link by Place ID has the same overall deadline.
+        var slowDetails = new SlowProvider();
+        waited.Restart();
+        var lateDetails = await new GooglePlacePreviewService(slowDetails, new GooglePlaceLimits(deadline: TimeSpan.FromMilliseconds(150)), clock).DetailsAsync(PlaceId, default);
+        Check("details by id: past the overall deadline is a typed timeout", lateDetails.Status == PlaceLookupStatus.Timeout && waited.Elapsed < TimeSpan.FromSeconds(5) && slowDetails.Cancelled);
+        using (var gone = new CancellationTokenSource())
+        {
+            gone.CancelAfter(50);
+            var abandoned = false;
+            try { await new GooglePlacePreviewService(new SlowProvider(), new GooglePlaceLimits(), clock).DetailsAsync(PlaceId, gone.Token); }
+            catch (OperationCanceledException) { abandoned = true; }
+            Check("details by id: a caller that went away is not a timeout", abandoned);
+        }
+        Check("details by id: off asks nothing", (await Service(new StubProvider(new PlaceLookup(PlaceLookupStatus.Found, place)) { Off = PlaceLookupStatus.Disabled }).DetailsAsync(PlaceId, default)).Status
+            == PlaceLookupStatus.Disabled);
+        Check("details by id: a timeout is recorded as an error", PlaceRechecks.Failure(PlaceLookupStatus.Timeout) == PlaceCheckOutcome.Error);
+        static bool Throws(Action action) { try { action(); return false; } catch (ArgumentOutOfRangeException) { return true; } }
         Check("preview: per-caller then global rate limits", statuses.SequenceEqual(["found", "found", "rate-limited", "found", "rate-limited"]) && counted.Calls == 3);
 
         // ---- Configuration: off by default, registered with the API's providers ----
@@ -295,6 +327,19 @@ static class GooglePlaceProviderChecks
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    sealed class SlowProvider : IPlaceDetailsProvider
+    {
+        public bool Cancelled { get; private set; }
+        public PlaceLookupStatus? Unavailable => null;
+        public async Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken)
+        {
+            try { await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken); }
+            catch (OperationCanceledException) { Cancelled = true; throw; }
+            return new(PlaceLookupStatus.NotFound);
+        }
+        public Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken) => LookupAsync(new Uri("https://maps.app.goo.gl/x"), cancellationToken);
     }
 
     sealed class StubProvider(PlaceLookup answer) : IPlaceDetailsProvider

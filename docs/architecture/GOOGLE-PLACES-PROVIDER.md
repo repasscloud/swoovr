@@ -22,7 +22,7 @@ The key goes only in the `X-Goog-Api-Key` header, on both calls.
 | Api `Places/GooglePlacePreviews.cs` | `GooglePlacePreviewService` (preview DTO, missing fields, warnings), `GooglePlaceLimits` (rate limits), `AddSwoovrGooglePlaces` |
 | Api `Places/SwoovrPlaceEndpoints.cs` | `POST /api/admin/swoovr-places/google-preview`: Support or Admin (`AdminEndpoints.StaffAsync(…, Support)`), `Cache-Control: no-store` |
 | Contracts `SwoovrPlaces.cs` | `GooglePlacePreviewRequest`, `GooglePlacePreview`, `GooglePlaceDetails` and parts |
-| Client `AdminClient.PreviewGooglePlaceAsync`, `GooglePlaceAvailabilityAsync` | Admin portal transport. Admin › Places › Add a place (D529, #824) shows the preview, its suggested form values (`prefill`, D524 normaliser) and possible duplicates; `GET …/google-preview` says whether previews can run without calling Google |
+| Client `AdminClient.PreviewGooglePlaceAsync`, `GooglePlaceAvailabilityAsync` (D529: Admin calls the preview with its own 30-second client; the service's overall deadline is 20 s, `GoogleMaps__PreviewDeadlineSeconds`, after which the status is `timeout`) | Admin portal transport. Admin › Places › Add a place (D529, #824) shows the preview, its suggested form values (`prefill`, D524 normaliser) and possible duplicates; `GET …/google-preview` says whether previews can run without calling Google |
 
 No project or table is added. D530 (#825) adds nullable `swoovr_places` columns (migration `PlaceProviderLinks`; see below).
 

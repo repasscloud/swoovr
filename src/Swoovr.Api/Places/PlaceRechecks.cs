@@ -103,7 +103,7 @@ public static class PlaceRechecks
     {
         PlaceLookupStatus.NotFound or PlaceLookupStatus.InvalidUrl or PlaceLookupStatus.Ambiguous => PlaceCheckOutcome.NotFound,
         PlaceLookupStatus.Quota => PlaceCheckOutcome.Quota,
-        PlaceLookupStatus.UpstreamError => PlaceCheckOutcome.Error,
+        PlaceLookupStatus.UpstreamError or PlaceLookupStatus.Timeout => PlaceCheckOutcome.Error,
         _ => null,
     };
 

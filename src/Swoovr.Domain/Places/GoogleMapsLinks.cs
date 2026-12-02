@@ -6,7 +6,8 @@ namespace Swoovr.Domain;
 /// D523 (issue 821): the outcome of a Google Maps place lookup. Wire values (PlaceLookupStatuses.Wire) are stable:
 /// found, disabled, missing-key, invalid-url, ambiguous, not-found, quota, rate-limited, upstream-error.
 /// </summary>
-public enum PlaceLookupStatus { Found, Disabled, MissingKey, InvalidUrl, Ambiguous, NotFound, Quota, RateLimited, UpstreamError }
+/// <summary>D529 (PR 872 review) appends Timeout: the whole preview ran past its overall deadline.</summary>
+public enum PlaceLookupStatus { Found, Disabled, MissingKey, InvalidUrl, Ambiguous, NotFound, Quota, RateLimited, UpstreamError, Timeout }
 
 public static class PlaceLookupStatuses
 {
@@ -20,6 +21,7 @@ public static class PlaceLookupStatuses
         PlaceLookupStatus.NotFound => "not-found",
         PlaceLookupStatus.Quota => "quota",
         PlaceLookupStatus.RateLimited => "rate-limited",
+        PlaceLookupStatus.Timeout => "timeout",
         _ => "upstream-error",
     };
 
@@ -34,6 +36,7 @@ public static class PlaceLookupStatuses
         PlaceLookupStatus.NotFound => "Google Maps couldn't match this link to one place.",
         PlaceLookupStatus.Quota => "Google Maps' usage limit has been reached. Try again later or add the place by hand.",
         PlaceLookupStatus.RateLimited => "Too many Google Maps lookups just now. Wait a minute and try again.",
+        PlaceLookupStatus.Timeout => "Google Maps didn't answer in time. Try again in a moment, or add the place by hand.",
         _ => "Google Maps didn't answer properly. Try again later or add the place by hand.",
     };
 }

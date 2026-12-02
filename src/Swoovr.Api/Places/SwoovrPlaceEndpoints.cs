@@ -191,7 +191,7 @@ public static class SwoovrPlaceEndpoints
         // Re-run check (Support and Admin): asks the provider about the stored Place ID, records only the outcome and time
         // (audited with the outcome word), and returns a transient comparison. Never retires, replaces or changes a field.
         admin.MapPost("/{id:guid}/check", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, IPlaceDetailsProvider provider,
-            GooglePlaceLimits limits, PlaceDetailsNormalizer normalizer, HttpContext context, CancellationToken token) =>
+            GooglePlaceLimits limits, GooglePlacePreviewService previews, PlaceDetailsNormalizer normalizer, HttpContext context, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
@@ -205,12 +205,15 @@ public static class SwoovrPlaceEndpoints
             if (place.GooglePlaceId is not { } placeId) return Results.Ok(Quiet("not-linked", "This place isn't linked to Google Maps. Link it first."));
             if (provider.Unavailable is { } off) return Results.Ok(Quiet(PlaceLookupStatuses.Wire(off), CheckOff(off)));
             if (!limits.TryTake("staff:" + actor)) return Results.Ok(Quiet("rate-limited", PlaceLookupStatuses.Message(PlaceLookupStatus.RateLimited)));
-            var result = await provider.DetailsAsync(placeId, token);
+            var result = await previews.DetailsAsync(placeId, token);
             if (result is not { Status: PlaceLookupStatus.Found, Place: { } found })
             {
                 if (PlaceRechecks.Failure(result.Status) is not { } failed) return Results.Ok(Quiet(PlaceLookupStatuses.Wire(result.Status), PlaceLookupStatuses.Message(result.Status)));
                 if (await RecordAsync(db, place, failed, now, actor, token) is { } stale) return stale;
-                return Results.Ok(Quiet(PlaceProvenance.Wire(failed), PlaceRechecks.Message(failed)));
+                // The overall deadline (PR 872) is recorded as an error, and said as a timeout.
+                return Results.Ok(result.Status == PlaceLookupStatus.Timeout
+                    ? Quiet("timeout", "Google Maps didn't answer in time. Try the check again in a moment; nothing was changed.")
+                    : Quiet(PlaceProvenance.Wire(failed), PlaceRechecks.Message(failed)));
             }
             var details = GooglePlacePreviewService.Details(found);
             var proposed = GooglePlacePrefills.From(details, normalizer);
@@ -226,7 +229,8 @@ public static class SwoovrPlaceEndpoints
         // changed since the check (Revision) or the provider now answers differently (Fingerprint). Applied values are stored
         // with the source provider-prefill-approved, only under the epic 820 approval (the provider is off until then).
         admin.MapPost("/{id:guid}/check/apply", async (Guid id, SwoovrPlaceCheckApply? request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
-            IPlaceDetailsProvider provider, GooglePlaceLimits limits, PlaceDetailsNormalizer normalizer, IPlacePhoneNormalizer phones, HttpContext context, CancellationToken token) =>
+            IPlaceDetailsProvider provider, GooglePlaceLimits limits, GooglePlacePreviewService previews, PlaceDetailsNormalizer normalizer, IPlacePhoneNormalizer phones,
+            HttpContext context, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
             if (denied is not null) return denied;
@@ -242,7 +246,8 @@ public static class SwoovrPlaceEndpoints
             if (place.GooglePlaceId is not { } placeId) return Problem(StatusCodes.Status409Conflict, "not-linked", "This place isn't linked to Google Maps any more.");
             if (provider.Unavailable is { } off) return Problem(StatusCodes.Status409Conflict, PlaceLookupStatuses.Wire(off), CheckOff(off));
             if (!limits.TryTake("staff:" + actor)) return Problem(StatusCodes.Status429TooManyRequests, "rate-limited", PlaceLookupStatuses.Message(PlaceLookupStatus.RateLimited));
-            var result = await provider.DetailsAsync(placeId, token);
+            var result = await previews.DetailsAsync(placeId, token);
+            if (result.Status == PlaceLookupStatus.Timeout) return TimedOut();
             if (result is not { Status: PlaceLookupStatus.Found, Place: { } found })
                 return Problem(StatusCodes.Status409Conflict, "provider-changed", "Google Maps didn't give the same answer this time. Run the check again; nothing was changed.");
             var details = GooglePlacePreviewService.Details(found);
@@ -296,7 +301,7 @@ public static class SwoovrPlaceEndpoints
 
         // Link (Admin): stores the reviewed Place ID after asking the provider for it again. Nothing else on the place changes.
         admin.MapPost("/{id:guid}/link", async (Guid id, SwoovrPlaceLinkRequest? request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
-            IPlaceDetailsProvider provider, GooglePlaceLimits limits, CancellationToken token) =>
+            IPlaceDetailsProvider provider, GooglePlaceLimits limits, GooglePlacePreviewService previews, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
             if (denied is not null) return denied;
@@ -309,7 +314,8 @@ public static class SwoovrPlaceEndpoints
             if (await LinkedElsewhereAsync(db, placeId, place.Id, token) is { } other) return Linked(other);
             if (provider.Unavailable is { } off) return Problem(StatusCodes.Status409Conflict, PlaceLookupStatuses.Wire(off), CheckOff(off));
             if (!limits.TryTake("staff:" + actor)) return Problem(StatusCodes.Status429TooManyRequests, "rate-limited", PlaceLookupStatuses.Message(PlaceLookupStatus.RateLimited));
-            var result = await provider.DetailsAsync(placeId, token);
+            var result = await previews.DetailsAsync(placeId, token);
+            if (result.Status == PlaceLookupStatus.Timeout) return TimedOut();
             if (result is not { Status: PlaceLookupStatus.Found, Place: { } found })
                 return Problem(StatusCodes.Status409Conflict, PlaceLookupStatuses.Wire(result.Status), PlaceLookupStatuses.Message(result.Status) + " Nothing was linked.");
             // Google can give a newer ID for the same place; that one is stored, and must be free too.
@@ -342,6 +348,10 @@ public static class SwoovrPlaceEndpoints
     private static string CheckOff(PlaceLookupStatus off) => off == PlaceLookupStatus.MissingKey
         ? "Google Maps isn't set up on this server, so places can't be checked with it. Their details stay as staff entered them."
         : "Google Maps is turned off, so places can't be checked with it. Their details stay as staff entered them.";
+
+    /// <summary>D530: the overall provider deadline (PR 872) passed; nothing was changed.</summary>
+    private static IResult TimedOut() =>
+        Problem(StatusCodes.Status504GatewayTimeout, "timeout", "Google Maps didn't answer in time. Try again in a moment; nothing was changed.");
 
     private static IResult Stale() =>
         Problem(StatusCodes.Status409Conflict, "stale", "This place changed since you loaded it. Reload it and run the check again; nothing was changed.");

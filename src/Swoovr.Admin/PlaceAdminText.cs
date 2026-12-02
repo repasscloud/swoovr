@@ -14,6 +14,40 @@ public static class PlaceAdminText
 {
     public const int PageSize = 25;
 
+    /// <summary>
+    /// D529 (PR 872 review): Retrieve details uses its own API client that waits 30 seconds, longer than the API's overall
+    /// preview deadline (20 seconds by default, 25 at most), so the API's typed "timeout" answer arrives before this gives up.
+    /// </summary>
+    public const string PreviewClient = "admin-place-preview";
+    public static readonly TimeSpan PreviewTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Runs a preview call. A timeout or transport failure (the API unreachable, or slower than PreviewTimeout) becomes a
+    /// typed "timeout" outcome, never an unhandled form error, so the page keeps everything typed.
+    /// </summary>
+    public static async Task<(ApiResult<GooglePlacePreview>? Result, GooglePlacePreview? Failed)> PreviewAsync(Func<CancellationToken, Task<ApiResult<GooglePlacePreview>>> call,
+        CancellationToken aborted, TimeProvider? clock = null)
+    {
+        try { return (await call(aborted), null); }
+        catch (Exception error) when (error is HttpRequestException or IOException || (error is OperationCanceledException && !aborted.IsCancellationRequested))
+        {
+            return (null, new GooglePlacePreview("timeout", "Google Maps didn't answer in time. Try again in a moment, or add the place by hand.", null, [], [],
+                (clock ?? TimeProvider.System).GetUtcNow()));
+        }
+    }
+
+    /// <summary>
+    /// D530 (issue 825): runs a place check, apply, link review or link on the preview client. A timeout or transport failure
+    /// is a typed "timeout" (null result), never an unhandled form error.
+    /// </summary>
+    public static async Task<ApiResult<T>?> ProviderCallAsync<T>(Func<CancellationToken, Task<ApiResult<T>>> call, CancellationToken aborted)
+    {
+        try { return await call(aborted); }
+        catch (Exception error) when (error is HttpRequestException or IOException || (error is OperationCanceledException && !aborted.IsCancellationRequested)) { return null; }
+    }
+
+    public const string ProviderTimeout = "Google Maps didn't answer in time. Try again in a moment; nothing was changed.";
+
     public static readonly (string Value, string Label)[] Statuses = [("", "Any status"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     public static readonly (string Value, string Label)[] Tabs = [("all", "All places"), ("add", "Add a place"), ("attention", "Needs attention")];
 

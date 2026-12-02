@@ -1,6 +1,7 @@
 @page "/places/{Id:guid}"
 @inject AdminClient Admin
 @inject NavigationManager Navigation
+@inject IHttpClientFactory Clients
 @* D529 (issue 824): one Swoovr place on its own page, instead of the long inline form under each list row. Support reads it;
    Admin edits it (the shared PlaceFields and D528's PlaceDetailsFields) and retires or restores it. "← Places" goes back to
    the list as it was (its search, filters, tab and page). *@
@@ -204,10 +205,15 @@ else
 
     // ---- D530 (issue 825): link, check and apply ----
 
+    /// <summary>Provider calls use the longer-waiting preview client (PR 872), so the API's typed timeout arrives first.</summary>
+    private AdminClient Provider => new(Clients.CreateClient(PlaceAdminText.PreviewClient));
+    private Task<ApiResult<T>?> Slow<T>(Func<CancellationToken, Task<ApiResult<T>>> call) => PlaceAdminText.ProviderCallAsync(call, Context?.RequestAborted ?? default);
+
     private async Task CheckAsync()
     {
-        var result = await Admin.CheckSwoovrPlaceAsync(Id);
-        if (result.Ok) { check = result.Value; resultCode = check?.Status; }
+        var result = await Slow(token => Provider.CheckSwoovrPlaceAsync(Id, token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) { check = result.Value; resultCode = check?.Status; }
         else Refused(result.Status, result.Code);
         await LoadAsync();
     }
@@ -217,10 +223,11 @@ else
         var take = Context?.Request.HasFormContentType == true ? Context.Request.Form["take"].Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList() : [];
         if (take.Count == 0) { (resultCode, message) = ("invalid-request", "Tick at least one field to take from Google Maps, or leave the place as it is."); return; }
         if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Run the check again."); return; }
-        var result = await Admin.ApplySwoovrPlaceCheckAsync(Id, new SwoovrPlaceCheckApply(revision, Posted("fingerprint"), take));
-        if (result.Ok && result.Value is { } applied)
+        var result = await Slow(token => Provider.ApplySwoovrPlaceCheckAsync(Id, new SwoovrPlaceCheckApply(revision, Posted("fingerprint"), take), token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok && result.Value is { } applied)
             (resultCode, message) = ("applied", $"Took {applied.Applied.Count} {(applied.Applied.Count == 1 ? "field" : "fields")} from Google Maps: {string.Join(", ", applied.Applied.Select(PlaceAdminText.FieldLabel))}.");
-        else if (result.Status is 400 or 409 or 429) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Run the check again.");
+        else if (result.Status is 400 or 409 or 429 or 504) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Run the check again.");
         else Refused(result.Status, result.Code);
         await LoadAsync();
     }
@@ -229,17 +236,19 @@ else
     {
         reviewUrl = Posted("google-url")?.Trim();
         if (string.IsNullOrEmpty(reviewUrl)) { (resultCode, message) = ("invalid-url", "Paste a Google Maps place link first."); return; }
-        var result = await Admin.ReviewSwoovrPlaceLinkAsync(Id, reviewUrl);
-        if (result.Ok) review = result.Value;
+        var result = await Slow(token => Provider.ReviewSwoovrPlaceLinkAsync(Id, reviewUrl, token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) review = result.Value;
         else Refused(result.Status, result.Code);
     }
 
     private async Task LinkAsync()
     {
         if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Compare the link again."); return; }
-        var result = await Admin.LinkSwoovrPlaceAsync(Id, new SwoovrPlaceLinkRequest(Posted("place-id"), revision));
-        if (result.Ok) (resultCode, message) = ("linked", "Linked to Google Maps. Re-run check compares it whenever you choose.");
-        else if (result.Status is 400 or 409 or 429) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Compare the link again.");
+        var result = await Slow(token => Provider.LinkSwoovrPlaceAsync(Id, new SwoovrPlaceLinkRequest(Posted("place-id"), revision), token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) (resultCode, message) = ("linked", "Linked to Google Maps. Re-run check compares it whenever you choose.");
+        else if (result.Status is 400 or 409 or 429 or 504) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Compare the link again.");
         else Refused(result.Status, result.Code);
         await LoadAsync();
     }
