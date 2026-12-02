@@ -148,6 +148,10 @@ static class ReportEvidencePersistenceChecks
         var hold = await LegalHoldEndpoints.PlaceAsync(db, evidence, AccountRole.Legal, staff, "Fictional hold over a reported member", [subject], [], null, null, null, null, null, "staff", now, token);
         var copies = await db.EvidenceItems.AsNoTracking().Where(i => i.HoldId == hold.Id && i.Kind == "case-evidence" && i.RecordId == row.Id.ToString()).ToListAsync();
         check("D521 a hold captures the sealed reference with its content", copies.Count == 1 && evidence.Open(copies[0]).Contains(secret));
+        using (var copy = System.Text.Json.JsonDocument.Parse(evidence.Open(copies[0])))
+            check("D521 the hold's copy keeps caseId and reportId at the top level (its provenance resolves)",
+                copy.RootElement.GetProperty("caseId").GetGuid() == live.Id && copy.RootElement.GetProperty("reportId").GetGuid() == liveReport.Id
+                && copy.RootElement.GetProperty("snapshot").GetString() == json);
         check("D521 the hold's copies are its own; the report's sealed items stay without a hold", !await db.EvidenceItems.AnyAsync(i => i.HoldId == hold.Id && i.CaseId != null)
             && await db.EvidenceItems.AnyAsync(i => i.Id == sealedItem.Id && i.HoldId == null));
         await evidence.ReleaseAsync(hold, staff, "Fictional release", now, token);
