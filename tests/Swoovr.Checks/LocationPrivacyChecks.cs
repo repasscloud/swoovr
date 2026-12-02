@@ -49,7 +49,9 @@ static class LocationPrivacyChecks
             // contracts. Members' type-ahead result (SwoovrPlaceMatch) carries no coordinates.
             "SwoovrPlaceRequest.Latitude", "SwoovrPlaceRequest.Longitude", "SwoovrPlaceAdminView.Latitude", "SwoovrPlaceAdminView.Longitude",
             // D523: the staff-only Google Maps preview of a business (never a member's location).
-            "GooglePlaceDetails.Latitude", "GooglePlaceDetails.Longitude" };
+            "GooglePlaceDetails.Latitude", "GooglePlaceDetails.Longitude",
+            // D529 (#824): the same business map point as the staff-only preview's suggested form values.
+            "GooglePlacePrefill.Latitude", "GooglePlacePrefill.Longitude" };
         var leaks = typeof(Swoovr.Contracts.ProfileCard).Assembly.GetTypes().Where(t => t.IsPublic)
             .SelectMany(t => t.GetProperties().Select(p => (Name: $"{t.Name}.{p.Name}", p.PropertyType)))
             .Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Name.Split('.')[1], "Latitude|Longitude|Coordinate|Km$|Metres|Radius|Distance", System.Text.RegularExpressions.RegexOptions.IgnoreCase)

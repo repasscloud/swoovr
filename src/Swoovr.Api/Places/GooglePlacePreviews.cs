@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Threading.RateLimiting;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -110,6 +111,9 @@ public static class GooglePlaceSetup
         services.AddSingleton(new GooglePlaceLimits(configuration.GetValue("GoogleMaps:RateLimit:PerCallerPerMinute", 10),
             configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60)));
         services.AddScoped<GooglePlacePreviewService>();
+        // D529 (issue 824): a found preview's suggested form values use D524's normaliser (the phone port is registered by the API).
+        services.TryAddSingleton<IPlacePhoneNormalizer, LibPhonePlacePhoneNormalizer>();
+        services.AddSingleton<PlaceDetailsNormalizer>();
         return services;
     }
 }

@@ -262,7 +262,7 @@ static class UncoveredRoutePersistenceChecks
         check("routes: Google preview needs Admin MFA elevation like other admin posts", (await Send(HttpMethod.Post, preview, "root-unelevated", link)).Status != HttpStatusCode.OK);
         var mapsPreview = await Send(HttpMethod.Post, preview, "support", link);
         check("routes: Support gets a typed, uncached preview", mapsPreview.Status == HttpStatusCode.OK && mapsPreview.NoStore && mapsPreview.Body.GetProperty("status").GetString() == "found"
-            && Same(Keys(mapsPreview.Body), "status", "message", "place", "missingFields", "warnings", "retrievedAt")
+            && Same(Keys(mapsPreview.Body), "status", "message", "place", "missingFields", "warnings", "retrievedAt", "prefill", "duplicates")
             && mapsPreview.Body.GetProperty("place").GetProperty("attribution").GetString() == "Google Maps" && !mapsPreview.Raw.Contains("rating", StringComparison.OrdinalIgnoreCase));
         check("routes: Admin gets the preview too", (await Send(HttpMethod.Post, preview, "admin", link)).Body.GetProperty("status").GetString() == "found");
         check("routes: Google preview refuses an unsupported link before the provider", (await Send(HttpMethod.Post, preview, "support", new { url = "https://169.254.169.254/latest" })) is { Status: HttpStatusCode.OK } bad
@@ -271,6 +271,64 @@ static class UncoveredRoutePersistenceChecks
         check("routes: there is no member Google preview route", (await Send(HttpMethod.Post, "/api/swoovr-places/google-preview", "memberA", link)).Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
         check("routes: previews save nothing", AuditCount() == previewAuditsBefore && await new SwoovrDbContext(options).SwoovrPlaces.CountAsync(p => p.Name == RoutePlaces.Name) == 0);
         check("routes: the configured provider is off by default", host.App.Services.GetRequiredService<Swoovr.Infrastructure.Places.GoogleMapsOptions>().Enabled == false);
+
+        // ---- D529 (issue 824): Admin › Places tabs, the place page and Add a place's Google Maps preview ----
+        check("routes: a found preview suggests form values (D524) and lists no duplicates yet", mapsPreview.Body.GetProperty("prefill") is var pre && pre.GetProperty("name").GetString() == RoutePlaces.Name
+            && pre.GetProperty("kind").GetString() == "cafe" && pre.GetProperty("kindSource").GetString() == "primary-type" && pre.GetProperty("latitude").GetDouble() == -34.9
+            && pre.GetProperty("priceLevel").GetString() == "unknown" && mapsPreview.Body.GetProperty("duplicates").GetArrayLength() == 0);
+        check("routes: a refused link has no suggestion", (await Send(HttpMethod.Post, preview, "support", new { url = "https://example.test/x" })).Body.GetProperty("prefill").ValueKind == JsonValueKind.Null);
+        var availability = await Send(HttpMethod.Get, preview, "support");
+        check("routes: Support reads whether previews can run, uncached, without calling Google", availability.Status == HttpStatusCode.OK && availability.NoStore
+            && availability.Body.GetProperty("available").GetBoolean() && availability.Body.GetProperty("status").GetString() == "ready" && Same(Keys(availability.Body), "available", "status", "message"));
+        check("routes: members and Business staff can't read preview availability", (await Send(HttpMethod.Get, preview, "memberA")).Status == HttpStatusCode.Forbidden
+            && (await Send(HttpMethod.Get, preview, "business")).Status == HttpStatusCode.Forbidden && (await Send(HttpMethod.Get, preview, null)).Status == HttpStatusCode.Unauthorized);
+        // A saved place with the same name (accents aside) at the same map point: the preview warns and links to it, and Needs
+        // attention lists it (no postcode, hours or time zone). The place is removed at the end, so reruns start clean.
+        var twin = new SwoovrPlace { Id = Guid.NewGuid(), Name = "Fictional Route Cafe", NameKey = PlaceNames.Key("Fictional Route Cafe"), Kind = SwoovrPlaceKind.Cafe,
+            AddressLine1 = "1 Fictional Rd", Suburb = "Adelaide", SuburbKey = PlaceNames.Key("Adelaide"), CountryCode = "AU", Latitude = -34.9, Longitude = 138.6,
+            Status = SwoovrPlaceStatus.Listed, AddedBy = admin.Id, AddedAt = now, UpdatedBy = admin.Id, UpdatedAt = now };
+        await using (var seed = new SwoovrDbContext(options)) { seed.SwoovrPlaces.Add(twin); await seed.SaveChangesAsync(); }
+        try
+        {
+            var again = await Send(HttpMethod.Post, preview, "support", link);
+            check("routes: a preview of a place Swoovr has warns with a link to it", again.Body.GetProperty("duplicates").EnumerateArray().Any(d => d.GetProperty("id").GetGuid() == twin.Id
+                && d.GetProperty("status").GetString() == "listed" && d.GetProperty("address").GetString() == "1 Fictional Rd, Adelaide, Australia"));
+            check("routes: the twin preview still saved nothing", await new SwoovrDbContext(options).SwoovrPlaces.CountAsync(p => p.Name == RoutePlaces.Name) == 0);
+            const string places = "/api/admin/swoovr-places";
+            var needs = await Send(HttpMethod.Get, places + "?view=attention&q=fictional+route+cafe", "support");
+            check("routes: Needs attention lists the place with its reasons", needs.Status == HttpStatusCode.OK && needs.Body.EnumerateArray().Any(p => p.GetProperty("id").GetGuid() == twin.Id
+                && p.GetProperty("attention").EnumerateArray().Select(a => a.GetString()).SequenceEqual(["incomplete-address", "no-hours", "no-time-zone"])));
+            check("routes: the list filters by kind", (await Send(HttpMethod.Get, places + "?q=fictional+route+cafe&kind=cafe", "support")).Body.GetArrayLength() == 1
+                && (await Send(HttpMethod.Get, places + "?q=fictional+route+cafe&kind=bar", "support")).Body.GetArrayLength() == 0);
+            check("routes: the list pages with offset and limit", (await Send(HttpMethod.Get, places + "?q=fictional+route+cafe&offset=1&limit=1", "support")).Body.GetArrayLength() == 0
+                && (await Send(HttpMethod.Get, places + "?q=fictional+route+cafe&offset=0&limit=1", "support")).Body.GetArrayLength() == 1);
+            check("routes: the list refuses an unknown kind, view or page size", (await Send(HttpMethod.Get, places + "?kind=nightclub", "support")).Status == HttpStatusCode.BadRequest
+                && (await Send(HttpMethod.Get, places + "?view=closed", "support")).Status == HttpStatusCode.BadRequest
+                && (await Send(HttpMethod.Get, places + "?limit=0", "support")).Status == HttpStatusCode.BadRequest
+                && (await Send(HttpMethod.Get, places + "?limit=201", "support")).Status == HttpStatusCode.BadRequest
+                && (await Send(HttpMethod.Get, places + "?offset=-1", "support")).Status == HttpStatusCode.BadRequest);
+            var one = await Send(HttpMethod.Get, $"{places}/{twin.Id}", "support");
+            check("routes: Support opens one place, read only, with what it needs", one.Status == HttpStatusCode.OK && !one.Body.GetProperty("canEdit").GetBoolean()
+                && one.Body.GetProperty("attention").GetArrayLength() == 3);
+            check("routes: Admin opens it editable", (await Send(HttpMethod.Get, $"{places}/{twin.Id}", "admin")).Body.GetProperty("canEdit").GetBoolean());
+            check("routes: members and Business staff can't open a place in Admin", (await Send(HttpMethod.Get, $"{places}/{twin.Id}", "memberA")).Status == HttpStatusCode.Forbidden
+                && (await Send(HttpMethod.Get, $"{places}/{twin.Id}", "business")).Status == HttpStatusCode.Forbidden);
+            check("routes: an unknown place is 404", (await Send(HttpMethod.Get, $"{places}/{Guid.NewGuid()}", "support")).Status == HttpStatusCode.NotFound);
+            // Provenance: a save from a Google Maps prefill says so in its audit entry (no place content); anything else is refused.
+            object Edit(string? source) => new SwoovrPlaceRequest("Fictional Route Cafe", "cafe", "1 Fictional Rd", null, "Adelaide", "SA", "5000", "AU", -34.9, 138.6, null, null, Source: source);
+            check("routes: an unknown source is refused", (await Send(HttpMethod.Put, $"{places}/{twin.Id}", "admin", Edit("scraped"))).Status == HttpStatusCode.BadRequest);
+            check("routes: a prefilled save is audited as such", (await Send(HttpMethod.Put, $"{places}/{twin.Id}", "admin", Edit(SwoovrPlaceSources.GoogleMapsPrefill))).Status == HttpStatusCode.OK
+                && await new SwoovrDbContext(options).AuditEntries.AnyAsync(e => e.Action == "swoovr-place.updated" && e.TargetId == twin.Id.ToString() && e.Detail == "source=google-maps-prefill"));
+            check("routes: a manual save records no source", (await Send(HttpMethod.Put, $"{places}/{twin.Id}", "admin", Edit(SwoovrPlaceSources.Manual))).Status == HttpStatusCode.OK
+                && await new SwoovrDbContext(options).AuditEntries.CountAsync(e => e.Action == "swoovr-place.updated" && e.TargetId == twin.Id.ToString() && e.Detail == null) == 1);
+            check("routes: with its postcode the place needs only hours and a time zone", (await Send(HttpMethod.Get, $"{places}/{twin.Id}", "support")).Body.GetProperty("attention")
+                .EnumerateArray().Select(a => a.GetString()).SequenceEqual(["no-hours", "no-time-zone"]));
+        }
+        finally
+        {
+            await using var clean = new SwoovrDbContext(options);
+            await clean.SwoovrPlaces.Where(p => p.Id == twin.Id).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>D523: a fictional ready provider for the preview route (the configured one is off without a key).</summary>

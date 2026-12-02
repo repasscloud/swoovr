@@ -1,0 +1,123 @@
+@page "/places/{Id:guid}"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* D529 (issue 824): one Swoovr place on its own page, instead of the long inline form under each list row. Support reads it;
+   Admin edits it (the shared PlaceFields and D528's PlaceDetailsFields) and retires or restores it. "← Places" goes back to
+   the list as it was (its search, filters, tab and page). *@
+<PageTitle>@(place?.Name ?? "Place") — Swoovr admin</PageTitle>
+<a class="breadcrumb" href="@PlaceAdminText.Back(Back)" data-place-back>← Places</a>
+@if (place is not { } p)
+{
+    <header class="ui-page-head"><h1>Place</h1></header>
+    <p class="notice@(reauth ? " notice-action" : "")" role="status" data-result="@resultCode"><span>@(message ?? "Not found, or not available to your role.")</span>@if (reauth) { <a href="@AdminText.SignInAgain(Here)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p>
+}
+else
+{
+    <header class="ui-page-head place-head" data-place-page="@p.Id" data-place-state="@p.Status">
+        <h1>@p.Name</h1>
+        <p class="place-head-meta">
+            <span class="ui-pill" data-tone="@PlaceAdminText.StatusTone(p.Status)">@PlaceAdminText.StatusLabel(p.Status)</span>
+            <span>@PlaceDetailsText.KindLabel(p.Kind)</span>
+            <span class="ui-sub">@p.Address</span>
+        </p>
+    </header>
+    @if (Added == "1" && message is null) { <p class="notice" role="status" data-result="added">Place added. Members can pick it now.</p> }
+    @if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(Here)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+    @if (p.Attention is { Count: > 0 } needs)
+    {
+        <div class="notice place-needs-notice" data-place-attention="@string.Join(" ", needs)">
+            <strong>Needs attention:</strong> @string.Join(" · ", needs.Select(PlaceAdminText.Attention)).
+            @foreach (var twin in p.DuplicateOf ?? []) { <a href="/places/@twin" data-place-twin="@twin">Open the other place</a> }
+        </div>
+    }
+    <section class="ui-card" aria-labelledby="place-facts-heading">
+        <h2 id="place-facts-heading">Details</h2>
+        <dl class="ad-dl" data-place-facts>
+            @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
+            <div><dt>Address</dt><dd>@p.Address</dd><dd></dd></div>
+            <div><dt>Map point</dt><dd>@(p.Latitude is { } lat && p.Longitude is { } lon ? $"{PlaceFields.Number(lat)}, {PlaceFields.Number(lon)}" : "Not set")</dd><dd></dd></div>
+            <div><dt>Phone</dt><dd>@(PlaceDetailsText.Phone(p.Phone, p.PhoneParts) ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Website</dt><dd>@(p.Website ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Time zone</dt><dd>@(p.TimeZone ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Price level</dt><dd>@(PlaceDetailsText.PriceLevels.FirstOrDefault(l => l.Value == p.PriceLevel).Label ?? "Not known")</dd><dd></dd></div>
+            <div><dt>Opening hours</dt><dd>@if (PlaceDetailsText.WeekLines(p.Hours, Culture) is { } lines) { <ul class="place-hours-lines" data-place-hours-lines>@foreach (var line in lines) { <li><span>@line.Name</span> @line.Hours</li> }</ul> } else { <span>Not known</span> }</dd><dd></dd></div>
+            <div><dt>Added</dt><dd>@p.AddedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.AddedBy ?? "Staff")</dd><dd></dd></div>
+            <div><dt>Changed</dt><dd>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.UpdatedBy ?? "Staff")</dd><dd></dd></div>
+        </dl>
+    </section>
+    @if (p.CanEdit)
+    {
+        <PlaceTimeZones />
+        <section class="ui-card" aria-labelledby="place-edit-heading">
+            <h2 id="place-edit-heading">Edit place</h2>
+            <form method="post" @formname="place-edit" @onsubmit="SaveAsync" data-enhance="true" data-place-form="@p.Id">
+                <AntiforgeryToken />
+                <PlaceFields Place="p" FormKey="@($"place-{p.Id:N}")" Draft="@(draft is null ? null : (Func<string, string?>)Draft)" />
+                <div class="beta-filter-actions place-save"><button type="submit" data-place-save>Save changes</button></div>
+            </form>
+        </section>
+        <section class="ui-card" aria-labelledby="place-retire-heading">
+            <h2 id="place-retire-heading">@(Retired ? "Restore" : "Retire")</h2>
+            <p class="ui-help">@(Retired ? "Restoring lists it again: members can pick it for a meet-up." : "Retiring hides it from members' place search. Meet-ups that used it keep their own copy of its name and address.")</p>
+            <form method="post" @formname="place-retire" @onsubmit="RetireAsync" data-enhance="true">
+                <AntiforgeryToken />
+                <button type="submit" class="ui-button-ghost" data-place-retire="@(Retired ? "restore" : "retire")">@(Retired ? "Restore place" : "Retire place")</button>
+            </form>
+        </section>
+    }
+}
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Back { get; set; }
+    [SupplyParameterFromQuery(Name = "added")] public string? Added { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private SwoovrPlaceAdminView? place;
+    private Dictionary<string, string>? draft;
+    private string? message, resultCode;
+    private bool reauth;
+    private bool Retired => place?.Status == "retired";
+    private string Here => "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+    private static System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo("en-AU");
+    private string? Draft(string key) => draft?.GetValueOrDefault(key);
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var result = await Admin.SwoovrPlaceAsync(Id);
+        place = result.Value;
+        if (!result.Ok && message is null) Refused(result.Status, result.Code);
+    }
+
+    private void Refused(int status, string? code)
+    {
+        (resultCode, message) = (code ?? status.ToString(), AdminText.Refusal(status, code));
+        reauth = AdminText.NeedsSignIn(status, code);
+    }
+
+    private async Task SaveAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        draft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k != "_handler").ToDictionary(k => k, k => form[k].ToString());
+        var (request, problem) = PlaceAdminText.Read(Draft, SwoovrPlaceSources.Manual);
+        if (request is null) { (resultCode, message) = ("invalid-request", problem); return; }
+        var result = await Admin.UpdateSwoovrPlaceAsync(Id, request);
+        if (result.Ok)
+        {
+            (resultCode, message, draft) = ("ok", "Changes saved.", null);
+            await LoadAsync();
+        }
+        else if (result.Status == 400) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
+        else Refused(result.Status, result.Code);
+    }
+
+    private async Task RetireAsync()
+    {
+        var retire = !Retired;
+        var result = await Admin.RetireSwoovrPlaceAsync(Id, retire);
+        if (result.Ok) (resultCode, message) = ("ok", retire ? "Retired. Members no longer see it; meet-ups that used it keep its address." : "Restored. Members can pick it again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+}

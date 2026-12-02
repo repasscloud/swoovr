@@ -945,6 +945,8 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 /* Issue 588 (D445): the banner form on Announcements. */
 .banner-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; margin-top: 12px; }
 .banner-form .banner-text { grid-column: 1 / -1; }
+/* Issue 815: the Places search form stands on its own (not inside a card), so it needs room before the card below. */
+.banner-form[data-places-search] { margin-bottom: 24px; }
 .banner-places { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; border: 0; }
 .banner-places legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .banner-edit-row td { padding-top: 0; }
@@ -1025,4 +1027,61 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
   .place-hours-row { grid-template-columns: 1fr 1fr; }
   .place-hours-day { grid-column: 1 / -1; }
   .place-hours-row:not(:has(option[value="open"]:checked)) .place-hours-times { display: none; }
+}
+
+/* D529 (issue 824): Admin › Places tabs (the shared .ui-tabs), the compact filter row, the place page and Add a place with its
+   Google Maps preview. Issue 815: the filter row keeps 24px before whatever follows it. */
+.place-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin: 0 0 24px; }
+.place-attention-help { margin: -8px 0 16px; }
+.place-name { color: inherit; text-decoration: none; }
+.place-name:hover strong, .place-name:focus-visible strong { text-decoration: underline; }
+.place-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.place-actions form { margin: 0; }
+.place-actions .ui-button-ghost { min-height: 36px; white-space: nowrap; }
+.place-needs { max-width: 32ch; }
+.place-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.place-head-meta .ui-sub { display: inline; margin: 0; font-size: .8125rem; }
+.place-needs-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
+.place-hours-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.place-hours-lines span { display: inline-block; min-width: 96px; color: var(--muted); }
+.place-fields { margin-top: 0; }
+.place-save { justify-content: flex-end; margin-top: 16px; }
+.place-save > button { flex: 0 1 220px; }
+.place-add .ui-card > .ui-help { margin: 0 0 12px; }
+.place-google-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.place-google-row > button { height: 40px; min-height: 40px; padding: 0 16px; white-space: nowrap; }
+.place-google-row > button[aria-busy="true"] { opacity: .7; cursor: progress; }
+.place-google-status { margin: 8px 0 0; }
+.place-google-status:empty { display: none; }
+.place-google .notice { margin: 12px 0 0; }
+.place-preview { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.place-preview .notice { margin: 0; }
+.place-preview-facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: .8125rem; }
+.place-preview-facts > div { display: contents; }
+.place-preview-facts dt { color: var(--muted); }
+.place-preview-facts dd { margin: 0; overflow-wrap: anywhere; }
+.place-preview-facts .ui-sub { display: inline; margin-left: 6px; }
+.place-preview-hours, .place-preview-warnings, .place-duplicate-list { margin: 0; padding-left: 18px; }
+.place-preview-hours { padding-left: 0; list-style: none; }
+.place-duplicate-list { margin: 8px 0; }
+.place-duplicate-list .ui-sub { display: inline; }
+.place-preview > .ui-help { margin: 0; }
+.place-conflicts { display: grid; gap: 10px; }
+.place-conflicts p { margin: 0; }
+.place-conflicts .ui-button-ghost { min-height: 36px; white-space: nowrap; }
+.place-use-all { justify-self: start; }
+.place-attribution { margin: 0; color: var(--muted); font-size: .75rem; }
+@media (max-width: 900px) {
+  .place-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .place-filters .beta-search, .place-filters .beta-filter-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .place-filters { grid-template-columns: minmax(0, 1fr); }
+  .place-google-row { grid-template-columns: minmax(0, 1fr); }
+  .place-preview-facts { grid-template-columns: minmax(0, 1fr); }
+  .place-preview-facts dd { margin-bottom: 6px; }
+  .place-save > button { flex: 1 1 auto; }
+  /* Phones: the place, its status and the actions; kind and last change are on the place page. */
+  table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4) { display: none; }
+  table[data-places] .place-actions { flex-direction: column; align-items: stretch; }
 }

@@ -1,0 +1,194 @@
+using System.Globalization;
+using Swoovr.Admin.Components.Places;
+using Swoovr.Client;
+using Swoovr.Contracts;
+
+namespace Swoovr.Admin;
+
+/// <summary>
+/// D529 (issue 824): Admin › Places wording and form handling shared by the list (its tabs and Add a place) and each place's
+/// page: reading the posted form into a request, the Needs attention labels, and filling the form from a Google Maps preview
+/// without overwriting what staff typed.
+/// </summary>
+public static class PlaceAdminText
+{
+    public const int PageSize = 25;
+
+    public static readonly (string Value, string Label)[] Statuses = [("", "Any status"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
+    public static readonly (string Value, string Label)[] Tabs = [("all", "All places"), ("add", "Add a place"), ("attention", "Needs attention")];
+
+    public static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };
+    public static string StatusTone(string status) => status == "retired" ? "quiet" : "approve";
+
+    public static string Attention(string reason) => reason switch
+    {
+        "incomplete-address" => "No postcode",
+        "no-map-point" => "No map point",
+        "no-hours" => "No opening hours",
+        "no-time-zone" => "No time zone",
+        "possible-duplicate" => "Possible duplicate",
+        _ => reason,
+    };
+
+    /// <summary>A list URL that is safe to come back to from a place's page (a local /places address only).</summary>
+    public static string Back(string? back) =>
+        back is { Length: > 0 and <= 400 } b && (b == "/places" || b.StartsWith("/places?", StringComparison.Ordinal)) && !b.Contains("//", StringComparison.Ordinal) && !b.Contains('\\') ? b : "/places";
+
+    /// <summary>
+    /// Reads a posted place form (PlaceFields) into a request. A map point that isn't a number (PR 739 review) and hours the
+    /// editor can't read (D528) are refused with the reason, never dropped.
+    /// </summary>
+    public static (SwoovrPlaceRequest? Request, string? Problem) Read(Func<string, string?> f, string? source)
+    {
+        var bad = false;
+        double? D(string key)
+        {
+            if (string.IsNullOrWhiteSpace(f(key))) return null;
+            if (double.TryParse(f(key), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)) return v;
+            bad = true;
+            return null;
+        }
+        var (latitude, longitude) = (D("latitude"), D("longitude"));
+        if (bad) return (null, "Give the latitude and longitude as decimal numbers with a dot, for example -34.9285 and 138.6007, or leave both blank.");
+        var (hours, hoursProblem) = PlaceDetailsText.ReadEditor(f);
+        if (hoursProblem is not null) return (null, hoursProblem);
+        return (new SwoovrPlaceRequest(f("name"), f("kind"), f("line1"), f("line2"), f("suburb"), f("state"), f("postcode"), f("country"), latitude, longitude, f("phone"), f("website"),
+            hours, f("time-zone") ?? "", f("price-level") ?? "unknown", f("dependent") ?? "", f("region-name") ?? "",
+            source == SwoovrPlaceSources.GoogleMapsPrefill ? SwoovrPlaceSources.GoogleMapsPrefill : SwoovrPlaceSources.Manual), null);
+    }
+
+    // ---- Google Maps previews (D523, D529) ----
+
+    public static string MissingField(string field) => field switch
+    {
+        "displayName" => "Name",
+        "primaryType" or "types" => "Kind of place",
+        "formattedAddress" or "addressComponents" or "postalAddress" => "Parts of the address",
+        "location" => "Map point",
+        "internationalPhoneNumber" or "nationalPhoneNumber" => "Phone",
+        "websiteUri" => "Website",
+        "regularOpeningHours" => "Opening hours",
+        "businessStatus" => "Whether it's open",
+        "priceLevel" => "Price level",
+        "googleMapsUri" => "Google Maps link",
+        "utcOffsetMinutes" => "Time offset",
+        _ => field,
+    };
+
+    public static string Warning(string warning) => warning switch
+    {
+        "closed-permanently" => "Google Maps says this place has closed permanently.",
+        "closed-temporarily" => "Google Maps says this place is closed for now.",
+        "no-opening-hours" => "Google Maps has no opening hours for it.",
+        "website-not-https" => "Its website isn't https, so it isn't filled in.",
+        _ => warning,
+    };
+
+    public static string KindSource(string source) => source switch
+    {
+        "primary-type" => "from its main Google Maps type",
+        "secondary-type" => "from another of its Google Maps types",
+        _ => "no Google Maps type matched; Venue is the fallback",
+    };
+
+    /// <summary>The form fields a preview can fill, in form order, with their labels.</summary>
+    public static readonly (string Key, string Label)[] PrefillFields =
+    [
+        ("name", "Name"), ("kind", "Kind"), ("country", "Country"), ("line1", "Street address"), ("line2", "Address line 2"), ("suburb", "Suburb or town"),
+        ("state", "State"), ("postcode", "Postcode"), ("latitude", "Latitude"), ("longitude", "Longitude"), ("phone", "Phone"), ("website", "Website"),
+        ("dependent", "Locality within the town"), ("region-name", "State or region, full name"), ("price-level", "Price level"), (HoursKey, "Opening hours"),
+    ];
+
+    public const string HoursKey = "hours";
+
+    /// <summary>A preview's suggestion for one field ("hours" stands for the whole weekly editor), as the form would hold it.</summary>
+    public static string? Suggested(GooglePlacePrefill p, string key) => key switch
+    {
+        "name" => p.Name,
+        "kind" => p.Kind,
+        "country" => p.Country,
+        "line1" => p.AddressLine1,
+        "line2" => p.AddressLine2,
+        "suburb" => p.Suburb,
+        "state" => p.State,
+        "postcode" => p.Postcode,
+        "latitude" => PlaceFields.Number(p.Latitude),
+        "longitude" => PlaceFields.Number(p.Longitude),
+        "phone" => p.Phone,
+        "website" => p.Website,
+        "dependent" => p.DependentLocality,
+        "region-name" => p.RegionName,
+        "price-level" => p.PriceLevel == "unknown" ? null : p.PriceLevel,
+        HoursKey => p.Hours is { Days.Count: > 0 } h ? HoursText(day => Day(h, day)) : null,
+        _ => null,
+    };
+
+    /// <summary>What the posted form holds for one field; null when it is empty (an unknown price level and unknown hours are empty).</summary>
+    public static string? Current(IReadOnlyDictionary<string, string> draft, string key)
+    {
+        if (key == HoursKey)
+        {
+            if (PlaceDetailsText.EditorWeek.All(d => string.IsNullOrWhiteSpace(draft.GetValueOrDefault($"hours-{PlaceDetailsText.Wire(d)}-state")))) return null;
+            return HoursText(day => (draft.GetValueOrDefault($"hours-{day}-state")?.Trim() ?? "", draft.GetValueOrDefault($"hours-{day}-times")?.Trim() ?? ""));
+        }
+        var value = draft.GetValueOrDefault(key)?.Trim();
+        return string.IsNullOrEmpty(value) || (key == "price-level" && value == "unknown") ? null : value;
+    }
+
+    public static bool Same(string key, string? a, string? b) => key switch
+    {
+        "latitude" or "longitude" => double.TryParse(a, NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && double.TryParse(b, NumberStyles.Float, CultureInfo.InvariantCulture, out var y)
+            ? Math.Abs(x - y) < 0.000001 : a == b,
+        "country" or "website" => string.Equals(a, b, StringComparison.OrdinalIgnoreCase),
+        _ => string.Equals(a?.Trim(), b?.Trim(), StringComparison.Ordinal),
+    };
+
+    /// <summary>
+    /// Fills empty fields from the preview and lists the fields staff already filled differently (asked before overwriting).
+    /// With <paramref name="use"/> ("*" for all, or one field key) those fields take the preview's value too.
+    /// </summary>
+    public static (List<string> Filled, List<(string Key, string Label, string Yours, string Google)> Conflicts) Apply(Dictionary<string, string> draft, GooglePlacePrefill p, string? use = null)
+    {
+        var filled = new List<string>();
+        var conflicts = new List<(string, string, string, string)>();
+        foreach (var (key, label) in PrefillFields)
+        {
+            if (Suggested(p, key) is not { } suggestion) continue;
+            var current = Current(draft, key);
+            if (current is not null && Same(key, current, suggestion)) continue;
+            if (current is null || use == "*" || use == key)
+            {
+                Set(draft, p, key, suggestion);
+                filled.Add(key);
+            }
+            else conflicts.Add((key, label, Display(key, current), Display(key, suggestion)));
+        }
+        return (filled, conflicts);
+    }
+
+    private static void Set(Dictionary<string, string> draft, GooglePlacePrefill p, string key, string value)
+    {
+        if (key != HoursKey) { draft[key] = value; return; }
+        foreach (var day in PlaceDetailsText.EditorWeek)
+        {
+            var (state, times) = Day(p.Hours!, PlaceDetailsText.Wire(day));
+            draft[$"hours-{PlaceDetailsText.Wire(day)}-state"] = state;
+            draft[$"hours-{PlaceDetailsText.Wire(day)}-times"] = times;
+        }
+    }
+
+    private static (string State, string Times) Day(SwoovrPlaceHours hours, string day) =>
+        hours.Days.FirstOrDefault(d => d.Day == day) is { } d ? (d.State, d.State == "open" ? PlaceDetailsText.FormatIntervals(d.Intervals) : "") : ("", "");
+
+    /// <summary>The week as one comparable line: "Mon open 12:00-00:00 · Tue closed · …".</summary>
+    private static string HoursText(Func<string, (string State, string Times)> day) =>
+        string.Join(" · ", PlaceDetailsText.EditorWeek.Select(d => (Name: d.ToString()[..3], Hours: day(PlaceDetailsText.Wire(d))))
+            .Select(x => $"{x.Name} {(x.Hours.State switch { "" => "not known", "open" => x.Hours.Times, "open-24h" => "24 hours", var s => s })}"));
+
+    private static string Display(string key, string value) => key switch
+    {
+        "kind" => PlaceDetailsText.KindLabel(value),
+        "price-level" => PlaceDetailsText.PriceLevels.FirstOrDefault(l => l.Value == value).Label ?? value,
+        _ => value,
+    };
+}

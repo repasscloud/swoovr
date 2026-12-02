@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Admin › Places tabs and Add a place — 3 December 2026
+
+D529 (#824, epic #820, also #815): Admin › Places has underline tabs (All places, Add a place, Needs attention), search with status and kind filters, pages, and a page for each place (`/places/{id}`) to edit, retire or restore it, with back navigation to the list as it was. Needs attention lists places missing a postcode, map point, hours or time zone, and possible duplicates, from saved data only. Add a place can retrieve a Google Maps preview into the form (never published on its own; typed values kept and asked before overwriting; duplicates linked); with Google Maps off by default it is manual only. Saving prefilled values waits for the #820 legal gate.
+
 ## Google Maps place provider — 3 December 2026
 
 D523 (#821, epic #820): Support and Admin can preview a place from a Google Maps link (`POST /api/admin/swoovr-places/google-preview`). The preview is typed and transient: nothing is stored, and there is no member route. It is off by default (`GoogleMaps__Enabled=false`, `GoogleMaps__ApiKey` empty), with a strict link allow-list, timeouts, bounded retry and rate limits. Production use waits for owner/legal approval (#820). The admin page is #824. See [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md).

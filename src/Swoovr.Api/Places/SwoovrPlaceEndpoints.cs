@@ -41,7 +41,11 @@ public static class SwoovrPlaceEndpoints
         }).RequireAuthorization();
 
         var admin = app.MapGroup("/api/admin/swoovr-places").RequireAuthorization();
-        admin.MapGet("", async (string? q, string? status, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        // D529 (issue 824): Admin › Places lists by page (offset and limit, up to AdminLimit), filters by kind, and shows the
+        // Needs attention view (view=attention). What each place needs comes from saved data only (PlaceAttention), never a
+        // provider call.
+        admin.MapGet("", async (string? q, string? status, string? kind, string? view, int? offset, int? limit, ClaimsPrincipal user, AccountResolver accounts,
+            CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
@@ -53,6 +57,21 @@ public static class SwoovrPlaceEndpoints
                     return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Status is listed, claimed or retired.");
                 rows = rows.Where(p => p.Status == wanted);
             }
+            if (kind is { Length: > 0 })
+            {
+                if (SwoovrPlacePolicy.Kind(kind) is not { } wantedKind) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Choose a listed kind of place.");
+                rows = rows.Where(p => p.Kind == wantedKind);
+            }
+            if (view is { Length: > 0 } and not ("all" or "attention"))
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "View is all or attention.");
+            if (offset is < 0 or > 1_000_000 || limit is < 1 or > SwoovrPlacePolicy.AdminLimit)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, $"Ask for 1 to {SwoovrPlacePolicy.AdminLimit} places from a position of 0 or more.");
+            var attention = await AttentionAsync(db, token);
+            if (view == "attention")
+            {
+                var needing = attention.Keys.ToList();
+                rows = rows.Where(p => needing.Contains(p.Id));
+            }
             if (PlaceNames.Key(q ?? "") is { Length: > 0 } key)
             {
                 if (key.Length > SwoovrPlacePolicy.SearchMax || key.Any(char.IsControl))
@@ -60,8 +79,18 @@ public static class SwoovrPlaceEndpoints
                 rows = Search(rows, key);
             }
             else rows = rows.OrderBy(p => p.NameKey).ThenBy(p => p.Id);
-            var list = await rows.Take(SwoovrPlacePolicy.AdminLimit).ToListAsync(token);
-            return Results.Ok(await ViewsAsync(db, list, current!.Allows(AccountRole.Admin), token));
+            var list = await rows.Skip(offset ?? 0).Take(limit ?? SwoovrPlacePolicy.AdminLimit).ToListAsync(token);
+            return Results.Ok(await ViewsAsync(db, list, current!.Allows(AccountRole.Admin), token, attention));
+        });
+        // D529: one place, for its own page in Admin (Support reads it; Admin edits it).
+        admin.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, CancellationToken token) =>
+        {
+            var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            var db = accounts.Db!;
+            var place = await db.SwoovrPlaces.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id, token);
+            if (place is null) return Results.NotFound();
+            return Results.Ok((await ViewsAsync(db, [place], current!.Allows(AccountRole.Admin), token, await AttentionAsync(db, token))).Single());
         });
         admin.MapPost("", async (SwoovrPlaceRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, IPlacePhoneNormalizer phones, CancellationToken token) =>
         {
@@ -72,7 +101,7 @@ public static class SwoovrPlaceEndpoints
             var place = new SwoovrPlace { Id = Guid.NewGuid(), Status = SwoovrPlaceStatus.Listed, AddedBy = actor, AddedAt = now };
             Apply(place, request, actor, now, phones);
             db.SwoovrPlaces.Add(place);
-            Audit.Record(db, now, actor, "account", "swoovr-place.added", "swoovr-place", place.Id.ToString());
+            Audit.Record(db, now, actor, "account", "swoovr-place.added", "swoovr-place", place.Id.ToString(), SourceDetail(request));
             await db.SaveChangesAsync(token);
             return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
         });
@@ -86,19 +115,39 @@ public static class SwoovrPlaceEndpoints
             var place = await db.SwoovrPlaces.SingleOrDefaultAsync(p => p.Id == id, token);
             if (place is null) return Results.NotFound();
             Apply(place, request, actor, now, phones);
-            Audit.Record(db, now, actor, "account", "swoovr-place.updated", "swoovr-place", place.Id.ToString());
+            Audit.Record(db, now, actor, "account", "swoovr-place.updated", "swoovr-place", place.Id.ToString(), SourceDetail(request));
             await db.SaveChangesAsync(token);
             return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
         });
         // D523 (issue 821): a transient Google Maps preview for Support and Admin. No member route exists; it saves nothing
         // and the answer is never cached. Admins need MFA elevation like every other POST under /api/admin (D366).
+        // D529 (issue 824): a found preview also carries the suggested form values (D524 normaliser) and the saved places it
+        // may repeat, so Admin can warn and link to them. Still nothing is saved or audited.
         admin.MapPost("/google-preview", async (GooglePlacePreviewRequest? request, ClaimsPrincipal user, AccountResolver accounts,
-            GooglePlacePreviewService previews, HttpContext context, CancellationToken token) =>
+            GooglePlacePreviewService previews, PlaceDetailsNormalizer normalizer, HttpContext context, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
             context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(await previews.PreviewAsync(request?.Url, "staff:" + current!.Account!.Id, token));
+            var preview = await previews.PreviewAsync(request?.Url, "staff:" + current!.Account!.Id, token);
+            if (preview.Place is not { } found) return Results.Ok(preview);
+            var prefill = GooglePlacePrefills.From(found, normalizer);
+            var db = accounts.Db!;
+            var nameKey = prefill.Name is { } name ? PlaceNames.Key(name) : "";
+            var sameName = nameKey.Length == 0 ? [] : await db.SwoovrPlaces.AsNoTracking().Where(p => p.NameKey == nameKey).Take(50).ToListAsync(token);
+            var duplicates = GooglePlacePrefills.Duplicates(sameName, prefill)
+                .Select(p => new SwoovrPlaceDuplicate(p.Id, p.Name, SwoovrPlacePolicy.Address(p), SwoovrPlacePolicy.Wire(p.Status))).ToList();
+            return Results.Ok(preview with { Prefill = prefill, Duplicates = duplicates });
+        });
+        // D529: whether previews can run here, without calling Google, so Admin › Add a place can say so before anyone pastes a link.
+        admin.MapGet("/google-preview", async (ClaimsPrincipal user, AccountResolver accounts, IPlaceDetailsProvider provider, HttpContext context, CancellationToken token) =>
+        {
+            var (_, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
+            if (denied is not null) return denied;
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(provider.Unavailable is { } why
+                ? new GooglePlaceAvailability(false, PlaceLookupStatuses.Wire(why), PlaceLookupStatuses.Message(why))
+                : new GooglePlaceAvailability(true, "ready", "Paste a Google Maps place link to retrieve its details."));
         });
         // Retire hides it from members (meet-ups keep their own copy of its name and address); restore lists it again, as
         // claimed when a business holds it.
@@ -140,10 +189,14 @@ public static class SwoovrPlaceEndpoints
             ?? DetailsProblem(r)) is { } problem
             ? Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, problem) : null;
 
+    /// <summary>D529: the audit entry's detail says where the saved values came from (no place content, ids only otherwise).</summary>
+    private static string? SourceDetail(SwoovrPlaceRequest r) => r.Source == SwoovrPlaceSources.GoogleMapsPrefill ? "source=" + SwoovrPlaceSources.GoogleMapsPrefill : null;
+
     /// <summary>D528: the optional details. Null means "keep"; an empty string clears.</summary>
     private static string? DetailsProblem(SwoovrPlaceRequest r)
     {
         static bool Bad(string? value, int max) => SwoovrPlacePolicy.Clean(value) is { } text && (text.Length > max || text.Any(char.IsControl));
+        if (r.Source is not (null or SwoovrPlaceSources.Manual or SwoovrPlaceSources.GoogleMapsPrefill)) return "Source is manual or google-maps-prefill.";
         if (SwoovrPlaceDetailsMapping.Hours(r.Hours).Problem is { } hours) return hours;
         if (SwoovrPlacePolicy.Clean(r.TimeZone) is not null && !PlaceDetailsPolicy.ValidTimeZone(r.TimeZone?.Trim()))
             return "Choose the venue's time zone by its IANA name, for example Australia/Adelaide.";
@@ -183,7 +236,14 @@ public static class SwoovrPlaceEndpoints
     public static SwoovrPlaceMatch Match(SwoovrPlace p) =>
         new(p.Id, p.Name, SwoovrPlacePolicy.Wire(p.Kind), SwoovrPlacePolicy.Address(p), p.Status == SwoovrPlaceStatus.Claimed);
 
-    private static async Task<List<SwoovrPlaceAdminView>> ViewsAsync(SwoovrDbContext db, IReadOnlyList<SwoovrPlace> rows, bool admin, CancellationToken token)
+    /// <summary>D529: what each listed or claimed place needs, from saved data only (a light projection of every such place).</summary>
+    private static async Task<IReadOnlyDictionary<Guid, (IReadOnlyList<PlaceAttentionReason> Reasons, IReadOnlyList<Guid> DuplicateOf)>> AttentionAsync(SwoovrDbContext db, CancellationToken token) =>
+        PlaceAttention.Find(await db.SwoovrPlaces.AsNoTracking().Where(p => p.Status != SwoovrPlaceStatus.Retired)
+            .Select(p => new PlaceAttentionFacts(p.Id, p.NameKey, p.SuburbKey, p.Postcode, p.CountryCode, p.Latitude, p.Longitude, p.OpeningHours != null, p.TimeZone != null, p.Status))
+            .ToListAsync(token));
+
+    private static async Task<List<SwoovrPlaceAdminView>> ViewsAsync(SwoovrDbContext db, IReadOnlyList<SwoovrPlace> rows, bool admin, CancellationToken token,
+        IReadOnlyDictionary<Guid, (IReadOnlyList<PlaceAttentionReason> Reasons, IReadOnlyList<Guid> DuplicateOf)>? attention = null)
     {
         var ids = rows.SelectMany(p => new[] { p.AddedBy, p.UpdatedBy }).Distinct().ToList();
         var staff = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id,
@@ -192,6 +252,8 @@ public static class SwoovrPlaceEndpoints
             p.CountryCode, p.Latitude, p.Longitude, p.Phone, p.Website, SwoovrPlacePolicy.Wire(p.Status), SwoovrPlacePolicy.Address(p),
             staff.GetValueOrDefault(p.AddedBy), p.AddedAt, staff.GetValueOrDefault(p.UpdatedBy), p.UpdatedAt, admin,
             SwoovrPlaceDetailsMapping.Wire(p.OpeningHours), p.TimeZone, PlaceDetailsPolicy.Wire(p.PriceLevel), p.DependentLocality, p.RegionName,
-            SwoovrPlaceDetailsMapping.Phone(p))).ToList();
+            SwoovrPlaceDetailsMapping.Phone(p),
+            attention is null ? null : attention.TryGetValue(p.Id, out var needs) ? needs.Reasons.Select(PlaceAttention.Wire).ToList() : [],
+            attention is null ? null : attention.TryGetValue(p.Id, out var twins) ? twins.DuplicateOf : [])).ToList();
     }
 }
