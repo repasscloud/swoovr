@@ -6,20 +6,19 @@
     <Deterministic>true</Deterministic>
     <!--
       Q129 / D320: the one canonical Swoovr product version, Major.Minor.Build (X.Y.Z), for every project: API, web,
-      admin, mobile (iOS/Android) and the Keycloak theme. Swoovr.Contracts.AppVersion reads it back from the compiled
+      admin and the Keycloak theme. Swoovr.Contracts.AppVersion reads it back from the compiled
       assembly; nothing else may hard-code a product version (scripts/check_version.py).
       - Major and Minor change only by an intentional release decision: scripts/release_version.py bump major|minor
         (which resets the lower parts).
       - Build is allocated per production release from git tags (vX.Y.Z) by scripts/release_version.py and passed as
         -p:SwoovrVersionBuild=Z; untagged development/UAT builds use the committed default below and never advance it.
-      - SwoovrNativeBuild is the separate, monotonically increasing Apple/Google store build number, never shown as the
-        product version. CI passes -p:SwoovrNativeBuild=N.
+      - D520 (Q211): the MAUI app and its separate store build number (SwoovrNativeBuild) were removed; the Flutter
+        mobile app, built after the web, will bring its own store build number.
       The commit (SourceRevisionId) is embedded for diagnostics only and is never shown in public footers.
     -->
     <SwoovrVersionMajor>1</SwoovrVersionMajor>
     <SwoovrVersionMinor>3</SwoovrVersionMinor>
     <SwoovrVersionBuild Condition="'$(SwoovrVersionBuild)' == ''">21</SwoovrVersionBuild>
-    <SwoovrNativeBuild Condition="'$(SwoovrNativeBuild)' == ''">1</SwoovrNativeBuild>
     <SwoovrVersion>$(SwoovrVersionMajor).$(SwoovrVersionMinor).$(SwoovrVersionBuild)</SwoovrVersion>
     <Version>$(SwoovrVersion)</Version>
   </PropertyGroup>

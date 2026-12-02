@@ -154,7 +154,6 @@ await AppearanceClientChecks.Run();
 await AppearanceCoordinatorChecks.Run();
 await PrototypeClientChecks.Run();
 await PrototypeConversationClientChecks.Run();
-await NativeSignInChecks.Run();
 WebKeycloakActionChecks.Run();
 await RegistryClientChecks.Run();
 await StaffSessionRenewalChecks.Run();

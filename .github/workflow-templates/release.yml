@@ -27,5 +27,5 @@
 #           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 #       - name: Build with the embedded version and commit
 #         run: dotnet publish src/Swoovr.Api -c Release $(python3 scripts/release_version.py msbuild-args "$VERSION")
-#       # Mobile: add -p:SwoovrNativeBuild=${{ github.run_number }} (monotonic store build) to the MAUI publish.
+#       # Mobile (D520): the MAUI app was removed; the Flutter app (after the web) will add its own store build step.
 #       # Keycloak: docker build --build-arg SWOOVR_VERSION="$VERSION" -f containers/uat/Keycloak.Dockerfile .

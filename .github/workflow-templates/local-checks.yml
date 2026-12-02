@@ -18,4 +18,4 @@
 #         with:
 #           python-version: '3.x'
 #       - run: ./scripts/check.sh
-# Mobile device/build checks are a separate future workflow requiring toolchain pinning.
+# Mobile (D520): the MAUI app was removed; Flutter app checks (after the web) will be a separate future workflow.

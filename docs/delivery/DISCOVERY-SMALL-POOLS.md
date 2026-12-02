@@ -1,6 +1,6 @@
 # Discovery with small result sets
 
-D270 DEFAULT implements issue43 under the owner’s finite Phase0 queue. A short list is not evidence of population, online availability or market density. Web and MAUI explain only the actual successful eligible result: home market, current mode, filters and reciprocal preferences. Members can review filters, select another enabled mode or deliberately plan Travel; guidance makes no writes. Existing eligibility and privacy rules remain authoritative.
+D270 DEFAULT implements issue43 under the owner’s finite Phase0 queue. A short list is not evidence of population, online availability or market density. Web (and the MAUI app until D520 removed it) explains only the actual successful eligible result: home market, current mode, filters and reciprocal preferences. Members can review filters, select another enabled mode or deliberately plan Travel; guidance makes no writes. Existing eligibility and privacy rules remain authoritative.
 
 Empty results say “No profiles match this view right now.” Failed or malformed responses say the profiles could not load. Stale responses from an older mode selection are discarded; native page disappearance also invalidates pending responses.
 

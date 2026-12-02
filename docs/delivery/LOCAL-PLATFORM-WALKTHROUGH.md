@@ -246,8 +246,8 @@ suite's prerequisites, overrides and cleanup.
   These mutate local data and may delete eligible expired data; run only the
   job needed for your scenario. Keep the same database, keys, mail and provider
   settings as API. Starting containers does not install hosted cron schedules.
-- **Native apps:** Docker cannot run the MAUI iOS/Android UI. Follow
-  [mobile tooling](MOBILE-TOOLING-SETUP.md) and [native UAT](NATIVE-UAT.md).
+- **Native apps:** none today. The MAUI apps were removed (D520); the mobile
+  apps will be built in Flutter, after the web.
 - **Venue bookings/payments/subscriptions:** consult [status](STATUS.md) and
   [commerce requirements](../product/05-VENUES-VOUCHERS-AND-COMMERCE.md) for
   delivered versus planned functionality. Local startup does not supply venues,

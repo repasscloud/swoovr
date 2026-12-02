@@ -180,8 +180,10 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         var account = await db.Accounts.SingleAsync(a => a.Id == id, cancellationToken);
         await db.Entry(account).ReloadAsync(cancellationToken);
         if (!AccountDeletionPolicy.Due(account, now)) return false;
-        // Blocked preservation must establish its account hold before ordinary profile/history can be erased.
-        if (await db.MediaItems.AnyAsync(i => i.AccountId == id && i.Status == MediaStatus.Blocked && i.ObjectKey != null
+        // Blocked preservation must establish its account hold before ordinary profile/history can be erased. D518 (Q213): not for
+        // an image the member attached to a report: its case and hold are about the reported member, never the reporter, and its
+        // sealed copy stays (MediaPolicy.MayDeleteObject) whatever happens to the reporter's account.
+        if (await db.MediaItems.AnyAsync(i => i.AccountId == id && i.Status == MediaStatus.Blocked && i.ObjectKey != null && i.Purpose != ReportEvidencePolicy.Purpose
             && i.PreservationCompletedAt == null && i.HoldId == null
             && !db.LegalHoldScopes.Any(s => s.Kind == HoldScopeKind.Account && s.TargetId == id
                 && db.LegalHolds.Any(h => h.Id == s.HoldId && h.Status != LegalHoldStatus.Released)), cancellationToken))
