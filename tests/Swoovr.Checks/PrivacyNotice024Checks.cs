@@ -12,16 +12,11 @@ static class PrivacyNotice024Checks
         var at = identity.IndexOf(NameReview);
         if (at < 1 || !identity[at - 1].StartsWith("If the date of birth on your Swoovr account doesn't match your ID", StringComparison.Ordinal))
             throw new Exception("Privacy notice 0.24: the name-review sentence must follow the date of birth review paragraph, word for word");
-        if (Swoovr.Client.PrivacyNotice.Version != "0.24, 30 November 2026" || Swoovr.Client.PrivacyNotice.StatusLabel != "Privacy notice — approved 30 November 2026.")
-            throw new Exception("Privacy notice 0.24: version or status");
-        if (Swoovr.Contracts.PrivacyNoticeVersion.ContentSha256 != Swoovr.Client.PrivacyNoticeText.Hash())
-            throw new Exception("Privacy notice 0.24: PrivacyNoticeVersion.ContentSha256 must be " + Swoovr.Client.PrivacyNoticeText.Hash());
-        if (Swoovr.Contracts.PrivacyNoticeVersion.AcknowledgementKey != "privacy-0.24")
-            throw new Exception("Privacy notice 0.24: acknowledgement key");
+        // From 0.25 (D512) the version, status, acknowledgement key and hash are checked in PrivacyNotice025Checks; 0.24's wording stays.
         if (Swoovr.Contracts.PrivacyNoticeVersion.CoversNameReview("0.23, 29 November 2026", new(2027, 1, 1))
             || Swoovr.Contracts.PrivacyNoticeVersion.CoversNameReview("0.24, 30 November 2026", new(2026, 11, 29))
-            || !Swoovr.Contracts.PrivacyNoticeVersion.CoversNameReview(Swoovr.Contracts.PrivacyNoticeVersion.Current, new(2026, 11, 30)))
+            || !Swoovr.Contracts.PrivacyNoticeVersion.CoversNameReview(Swoovr.Contracts.PrivacyNoticeVersion.Current, new(2026, 12, 2)))
             throw new Exception("Privacy notice 0.24: name review gate");
-        Console.WriteLine("PASS: privacy notice 0.24 (name review sentence word for word; version, status, key, hash and gate).");
+        Console.WriteLine("PASS: privacy notice 0.24 (name review sentence still word for word in 0.25; gate).");
     }
 }
