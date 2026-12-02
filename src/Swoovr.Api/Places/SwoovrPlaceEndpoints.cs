@@ -145,9 +145,11 @@ public static class SwoovrPlaceEndpoints
             if (preview.Place is not { } found) return Results.Ok(preview);
             var prefill = GooglePlacePrefills.From(found, normalizer);
             var db = accounts.Db!;
-            var nameKey = prefill.Name is { } name ? PlaceNames.Key(name) : "";
-            var sameName = nameKey.Length == 0 ? [] : await db.SwoovrPlaces.AsNoTracking().Where(p => p.NameKey == nameKey).Take(50).ToListAsync(token);
-            var duplicates = GooglePlacePrefills.Duplicates(sameName, prefill).Select(Duplicate).ToList();
+            // PR 872 review: the suburb and map-point rule narrows the query before any limit, so a matching branch of a chain
+            // is never cut off by other same-name places.
+            var candidates = await GooglePlacePrefills.Candidates(db.SwoovrPlaces.AsNoTracking(), prefill).Take(GooglePlacePrefills.DuplicateLimit).ToListAsync(token);
+            var duplicates = GooglePlacePrefills.Duplicates(candidates, prefill)
+                .Select(Duplicate).ToList();
             // D530: the Swoovr place already linked to this Google Place ID, if any.
             var linked = await db.SwoovrPlaces.AsNoTracking().SingleOrDefaultAsync(p => p.GooglePlaceId == found.PlaceId, token);
             return Results.Ok(preview with { Prefill = prefill, Duplicates = duplicates, LinkedTo = linked is null ? null : Duplicate(linked) });
