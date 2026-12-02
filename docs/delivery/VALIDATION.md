@@ -2273,6 +2273,7 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Evidence:** new check: a text sent with the switch off whose turn runs after it is on again is not in the thread or the staff read, the bot says it wasn't passed on, and the outcome is not `to-team`. The rounds 1-3 checks still pass.
   - **check.sh:** the first full run exited 1 on `tests/deploy/test_cli_container.py` ("history records both releases"), which this change doesn't touch. The re-run was exit 0 with 1692 persistence cases.
   - **Owned runner (Release):** `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.
+
 ## D528 Place details and the member place card (issue 823) — 3 December 2026
 
 - **Change:** migration `PlaceDetails` adds nullable `swoovr_places` columns (dependent locality, region name, phone parts, `opening_hours` jsonb, `time_zone`, `price_level`); Admin › Places weekly hours editor, time zone and price level (`Components/Places/PlaceDetailsFields`); member route `GET /api/swoovr-places/{id}` (allowed through the Web BFF) and the place card from a meet-up (dialog from the invitation, in place in the form). Search, invitation snapshots, calendar files and free text unchanged.
