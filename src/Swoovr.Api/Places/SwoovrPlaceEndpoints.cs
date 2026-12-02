@@ -452,9 +452,8 @@ public static class SwoovrPlaceEndpoints
         (place.Phone, place.Website) = (SwoovrPlacePolicy.Clean(r.Phone), SwoovrPlacePolicy.Clean(r.Website));
         // D528: the phone's parts follow the number as saved (the place's country reads a national form); one libphonenumber
         // can't read leaves them empty, and the card shows the number as entered.
-        var phone = phones.Normalize(place.Phone, place.CountryCode);
-        (place.PhoneE164, place.PhoneCountryCode, place.PhoneAreaCode, place.PhoneSubscriber, place.PhoneExtension) =
-            (phone?.E164, phone?.CountryCallingCode, phone?.AreaCode, phone?.Subscriber, phone?.Extension);
+        // D530 (PR 879 review): an extension already known for the same number (from an applied check) is kept.
+        PlaceRechecks.SetPhone(place, phones, place.PhoneE164, place.PhoneExtension);
         // D528: optional details; left out they keep what is saved (older clients), blank clears.
         if (r.Hours is not null) place.OpeningHours = SwoovrPlaceDetailsMapping.Hours(r.Hours).Hours is { Days.Count: > 0 } hours ? hours : null;
         if (r.TimeZone is not null) place.TimeZone = SwoovrPlacePolicy.Clean(r.TimeZone);

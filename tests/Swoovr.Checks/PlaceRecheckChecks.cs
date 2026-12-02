@@ -98,6 +98,32 @@ static class PlaceRecheckChecks
         Check(PlaceRechecks.Changed(before, edited).SequenceEqual(["map-point", "website"]), "changed fields between snapshots");
         Check(PlaceRechecks.Present(Saved()).SequenceEqual(["name", "kind", "address", "map-point", "phone", "website", "price-level"]), "a new place's fields with values");
 
+        // ---- PR 879 review: phone extensions and website case ----
+        place = Saved();
+        var withExt = PlaceRechecks.Current(place) with { Phone = "+61882125599", PhoneParts = new SwoovrPlacePhone("+61882125599", "+61", "8", "8212 5599", "42") };
+        PlaceRechecks.Apply(place, withExt, "phone", null, phones);
+        Check(place is { Phone: "+61882125599", PhoneE164: "+61882125599", PhoneExtension: "42" }, "a taken phone keeps the provider's structured extension");
+        Check(!PlaceRechecks.Differs(place, withExt, "phone") && PlaceRechecks.Outcome(place, withExt, null, place.GooglePlaceId) == PlaceCheckOutcome.Unchanged,
+            "the next check sees no phone difference");
+        PlaceRechecks.Apply(place, withExt with { Name = "Fictional Grounds Tea" }, "name", null, phones);
+        Check(place.PhoneExtension == "42", "taking another field keeps the extension");
+        PlaceRechecks.SetPhone(place, phones, place.PhoneE164, place.PhoneExtension);
+        Check(place.PhoneExtension == "42", "a staff save of the same number keeps the extension");
+        place.Phone = "+61 8 8212 5511";
+        PlaceRechecks.SetPhone(place, phones, place.PhoneE164, place.PhoneExtension);
+        Check(place is { PhoneE164: "+61882125511", PhoneExtension: null }, "a different number drops the old extension");
+        Check(PlaceRechecks.Differs(place, PlaceRechecks.Current(place) with { PhoneParts = new SwoovrPlacePhone("+61882125511", "+61", "8", "8212 5511", "7") }, "phone"),
+            "a new extension alone is a difference");
+        Check(PlaceRechecks.SameWebsite("https://Grounds.Example.Test/Menu", "HTTPS://grounds.example.test/Menu/") && PlaceRechecks.SameWebsite("https://grounds.example.test", "https://grounds.example.test/"),
+            "website scheme and host in any case, a trailing slash ignored");
+        Check(!PlaceRechecks.SameWebsite("https://grounds.example.test/Menu", "https://grounds.example.test/menu") && !PlaceRechecks.SameWebsite("https://grounds.example.test/?a=B", "https://grounds.example.test/?a=b")
+            && !PlaceRechecks.SameWebsite("https://grounds.example.test:8443/", "https://grounds.example.test/") && !PlaceRechecks.SameWebsite("https://grounds.example.test", null),
+            "website path, query and port are exact");
+        place = Saved(); place.Website = "https://grounds.example.test/Menu";
+        Check(PlaceRechecks.Differs(place, PlaceRechecks.Current(place) with { Website = "https://grounds.example.test/menu" }, "website"), "a website path changing case is a difference");
+        place = Saved(); place.Postcode = "SW1A 1AA"; place.CountryCode = "GB";
+        Check(!PlaceRechecks.Differs(place, PlaceRechecks.Current(place) with { Postcode = "sw1a 1aa" }, "address"), "a postcode differing only in case is the same");
+
         // ---- Needs attention from the stored outcome ----
         PlaceAttentionFacts F(PlaceCheckOutcome? outcome) => new(Guid.NewGuid(), "fictional " + Guid.NewGuid().ToString("N"), "adelaide", "5000", "AU", -34.9, 138.6, true, true, SwoovrPlaceStatus.Listed, outcome);
         var facts = new[] { F(null), F(PlaceCheckOutcome.Unchanged), F(PlaceCheckOutcome.Found), F(PlaceCheckOutcome.Changed), F(PlaceCheckOutcome.Moved), F(PlaceCheckOutcome.Closed),

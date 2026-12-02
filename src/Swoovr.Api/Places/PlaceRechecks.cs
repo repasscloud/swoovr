@@ -49,10 +49,10 @@ public static class PlaceRechecks
             PlaceProvenance.Kind => SwoovrPlacePolicy.Wire(p.Kind) != v.Kind,
             PlaceProvenance.Address => Text(p.AddressLine1, v.AddressLine1) || Text(p.Suburb, v.Suburb) || !string.Equals(p.CountryCode, v.Country, StringComparison.OrdinalIgnoreCase)
                 || (v.AddressLine2 is not null && Text(p.AddressLine2, v.AddressLine2)) || (v.State is not null && Text(p.State, v.State))
-                || (v.Postcode is not null && Text(p.Postcode, v.Postcode)) || (v.DependentLocality is not null && Text(p.DependentLocality, v.DependentLocality)),
+                || (v.Postcode is not null && !string.Equals(SwoovrPlacePolicy.Clean(p.Postcode), SwoovrPlacePolicy.Clean(v.Postcode), StringComparison.OrdinalIgnoreCase)) || (v.DependentLocality is not null && Text(p.DependentLocality, v.DependentLocality)),
             PlaceProvenance.MapPoint => Distance(p, v) is not { } metres || metres > MapPointMetres,
             PlaceProvenance.Phone => v.PhoneParts is { } parts && p.PhoneE164 is { } saved ? parts.E164 != saved || parts.Extension != p.PhoneExtension : Text(p.Phone, v.Phone),
-            PlaceProvenance.Website => !string.Equals(p.Website?.TrimEnd('/'), v.Website?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase),
+            PlaceProvenance.Website => !SameWebsite(p.Website, v.Website),
             PlaceProvenance.Hours => HoursText(SwoovrPlaceDetailsMapping.Wire(p.OpeningHours)) != HoursText(SwoovrPlaceDetailsMapping.Wire(SwoovrPlaceDetailsMapping.Hours(v.Hours).Hours)),
             PlaceProvenance.PriceLevel => PlaceDetailsPolicy.Wire(p.PriceLevel) != v.PriceLevel,
             _ => false,
@@ -171,9 +171,37 @@ public static class PlaceRechecks
                 p.GooglePlaceId = providerPlaceId;
                 break;
         }
-        // The phone's parts always follow the saved number and country (D528).
+        // The phone's parts always follow the saved number and country (D528). The phone field has no room for an extension
+        // (PR 879 review): a taken phone keeps the provider's structured extension, and any other change keeps the saved one
+        // while the number itself is the same.
+        var extension = field == PlaceProvenance.Phone ? v.PhoneParts?.Extension : p.PhoneExtension;
+        var number = field == PlaceProvenance.Phone ? v.PhoneParts?.E164 : p.PhoneE164;
+        SetPhone(p, phones, number, extension);
+    }
+
+    /// <summary>
+    /// Sets a place's phone parts from its saved number and country. libphonenumber reads no extension from the phone field
+    /// (it allows digits, spaces, + ( ) and - only), so an extension already known for the same number is kept.
+    /// </summary>
+    public static void SetPhone(SwoovrPlace p, IPlacePhoneNormalizer phones, string? knownE164, string? knownExtension)
+    {
         var phone = phones.Normalize(p.Phone, p.CountryCode);
-        (p.PhoneE164, p.PhoneCountryCode, p.PhoneAreaCode, p.PhoneSubscriber, p.PhoneExtension) = (phone?.E164, phone?.CountryCallingCode, phone?.AreaCode, phone?.Subscriber, phone?.Extension);
+        var extension = phone?.Extension ?? (phone is not null && phone.E164 == knownE164 ? knownExtension : null);
+        (p.PhoneE164, p.PhoneCountryCode, p.PhoneAreaCode, p.PhoneSubscriber, p.PhoneExtension) = (phone?.E164, phone?.CountryCallingCode, phone?.AreaCode, phone?.Subscriber, extension);
+    }
+
+    /// <summary>
+    /// Two website addresses are the same when their scheme and host match in any case (both are case-insensitive) and the
+    /// rest (port, path, query, fragment) matches exactly, apart from a trailing slash (PR 879 review: paths are case-sensitive).
+    /// </summary>
+    public static bool SameWebsite(string? a, string? b)
+    {
+        if (a is null || b is null) return a == b;
+        if (!Uri.TryCreate(a.Trim(), UriKind.Absolute, out var x) || !Uri.TryCreate(b.Trim(), UriKind.Absolute, out var y))
+            return string.Equals(a.Trim(), b.Trim(), StringComparison.Ordinal);
+        static string Rest(Uri u) => u.GetComponents(UriComponents.Path | UriComponents.Query | UriComponents.Fragment, UriFormat.UriEscaped).TrimEnd('/');
+        return string.Equals(x.Scheme, y.Scheme, StringComparison.OrdinalIgnoreCase) && string.Equals(x.IdnHost, y.IdnHost, StringComparison.OrdinalIgnoreCase)
+            && x.Port == y.Port && string.Equals(Rest(x), Rest(y), StringComparison.Ordinal);
     }
 
     /// <summary>The canonical fields whose saved value differs between two snapshots of a place (for per-field sources on a staff save).</summary>
@@ -186,7 +214,7 @@ public static class PlaceRechecks
                 || before.State != after.State || before.Postcode != after.Postcode || before.Country != after.CountryCode
                 || before.DependentLocality != after.DependentLocality || before.RegionName != after.RegionName,
             PlaceProvenance.MapPoint => before.Latitude != after.Latitude || before.Longitude != after.Longitude,
-            PlaceProvenance.Phone => before.Phone != after.Phone,
+            PlaceProvenance.Phone => before.Phone != after.Phone || before.PhoneParts?.Extension != after.PhoneExtension,
             PlaceProvenance.Website => before.Website != after.Website,
             PlaceProvenance.Hours => HoursText(before.Hours) != HoursText(SwoovrPlaceDetailsMapping.Wire(after.OpeningHours)),
             PlaceProvenance.PriceLevel => before.PriceLevel != PlaceDetailsPolicy.Wire(after.PriceLevel),
