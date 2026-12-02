@@ -21,7 +21,8 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const db='swoovr_admin_design_'+crypto.randomBytes(8).toString('hex'),clientId='swoovr-admin-design-'+crypto.randomBytes(5).toString('hex'),secret=crypto.randomBytes(32).toString('hex');
  const email=clientId+'@example.test',password=crypto.randomBytes(24).toString('hex');
  // Registration changes are Root-only: this owned fixture signs in with actual password + seeded TOTP evidence.
- const otpSecret=process.env.SWOOVR_ADMIN_TEST_SCENARIO==='registration'?Array.from(crypto.randomBytes(32),n=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[n&31]).join(''):null;
+ // Staff sign-in now asks for a one-time code in every scenario (staff realm), so every fixture gets a seeded TOTP credential.
+ const otpSecret=Array.from(crypto.randomBytes(32),n=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[n&31]).join('');
  let lastOtpStep=-1;
  const sql=q=>run('docker',['exec','swoovr-platform-postgres-1','psql','-p','5433','-U','swoovr','-d',db,'-v','ON_ERROR_STOP=1','-tAc',q]);
  let userId,clientUuid,token,edge,ownedMedia;const children=[];
@@ -29,7 +30,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  token=(await response.json()).access_token;if(!token)throw Error('Local management authentication failed');};
  await authenticate();
  const kc=async(path,method='GET',body)=>{const r=await fetch('http://localhost:8180/admin/realms/swoovr-staff-dev'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});if(!r.ok)throw Error('Owned identity setup '+r.status+' '+path);return r.status===204||r.status===201?null:r.json()};
- const env={DOTNET_ENVIRONMENT:'Development',ASPNETCORE_ENVIRONMENT:'Development',ConnectionStrings__Swoovr:`Host=127.0.0.1;Port=5433;Database=${db};Username=swoovr;Password=${config.SWOOVR_DB_PASSWORD}`,Keycloak__BaseUrl:'http://localhost:8180',Keycloak__RequireHttpsMetadata:'false',Staff__LocalPasswords:'true',Beta__Enabled:'false',Phone__Required:'false',Retention__Worker:'false',Media__Screening__Worker:'false',Founders__Secrets__1:crypto.randomBytes(32).toString('hex')};
+ const env={DOTNET_ENVIRONMENT:'Development',ASPNETCORE_ENVIRONMENT:'Development',ConnectionStrings__Swoovr:`Host=127.0.0.1;Port=5433;Database=${db};Username=swoovr;Password=${config.SWOOVR_DB_PASSWORD}`,Keycloak__BaseUrl:'http://localhost:8180',Keycloak__RequireHttpsMetadata:'false',Staff__LocalPasswords:'true',Beta__Enabled:'false',Phone__Required:'false',Retention__Worker:'false',Media__Screening__Worker:'false',Founders__Secrets__1:crypto.randomBytes(32).toString('hex'),
+  // The temporary Admin client's sign-ins carry the one-time-code evidence that reveal and other MFA-gated steps check.
+  Mfa__StaffClientId:clientId};
  const start=async(dll,cwd,port,extra={})=>{const log=await fs.open('/tmp/'+clientId+'-'+port+'.log','w',0o600);const c=spawn('dotnet',[dll],{cwd,env:{...process.env,...env,...extra,ASPNETCORE_URLS:'http://localhost:'+port},stdio:['ignore',log.fd,log.fd]});await log.close();children.push(c);for(let i=0;i<150;i++){try{if((await fetch('http://localhost:'+port+(port===15880?'/health/live':'/signed-out'))).ok)return;}catch{}await sleep(100)}throw Error('host readiness '+port)};
  try{
  if(process.env.SWOOVR_ADMIN_TEST_SCENARIO==='media'){

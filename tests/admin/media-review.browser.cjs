@@ -9,7 +9,6 @@ module.exports=async({page,base,sql})=>{
  await page.locator('input[name=confirmed]').check();await page.getByRole('button',{name:'Acknowledge for four hours'}).click();
  await page.getByText(/^Acknowledged until .* UTC\.$/).waitFor();
  assert.equal(await page.locator('input[name=confirmed]').count(),0,'the server accepted the current four-hour acknowledgement before review navigation');
- await page.goto(base+'/media?kind=profile');await page.getByRole('heading',{name:'Media review',exact:true}).waitFor();
  let row=page.locator('[data-media-item]').first(),id=await row.getAttribute('data-media-item');
  await row.locator('[data-review-open]').click();await page.waitForSelector('[data-photo-dialog]');
  await page.locator('[data-reveal]').click();await page.waitForSelector('[data-media-image]');

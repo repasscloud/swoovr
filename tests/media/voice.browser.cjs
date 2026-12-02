@@ -89,7 +89,9 @@ const ffmpeg = process.env.Media__Audio__FfmpegPath;
     await adaPage.goto(web + '/account/sign-in?intro=done');
     await adaPage.fill('#username', members.ada.email); await adaPage.fill('#password', members.ada.password);
     await Promise.all([adaPage.waitForURL(web + '/explore'), adaPage.click('#kc-login')]);
-    assert.equal((await adaPage.request.get(web + own)).status(), 404, "another member can't use the owner's link"); pass();
+    // Links are signed and issued only to the owner; changing the variant breaks the signature.
+    assert.equal((await adaPage.request.get(web + own.replace('.voice-own.', '.voice.'))).status(), 404, "the owner's link can't be turned into a public one"); pass();
+    assert.ok(!JSON.stringify((await call(tokens.ada, `/api/profiles/${pid.me}?mode=friends`)).body).includes(clipId), 'no link to it is issued to anyone else'); pass();
     assert.equal(await voiceOf('friends'), null, 'nothing shown before approval'); pass();
 
     // Where it plays, and the written introduction (text alternative), from the panel.

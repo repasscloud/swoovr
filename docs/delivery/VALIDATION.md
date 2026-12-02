@@ -2146,3 +2146,57 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Round 2 (P1 + two P2 at 08742475):** root admins count as another admin; `CaseDetailView.CanReject` shows Reject apart from Approve; `case_sign_offs.request` is `text` (migration `StaffCaseSignOff` changed in place: unmerged and never deployed), and only the unique index maps to the "already waiting" conflict. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1648 persistence cases (new: a root admin without a grant counts; a conflicted one doesn't; a 12,000+ character escaped request is stored whole). `admin-staff-signoff` PASS 42 (new: after approving, the admin's case view has `canApprove` false and `canReject` true).
   - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
   - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
+
+## D525 Voice introductions (Q208, part of #449) — 3 December 2026
+
+- **Change:**
+  - **The clip:** one clip per member (30 s, 2 MB; m4a, mp3, webm or ogg), malware-scanned and re-encoded by the pinned ffmpeg in the API image (`FfmpegAudioProcessor`).
+  - **Approval:** staff approve it in the photo review queue (type *Voice introduction*). It then plays only in the modes the member chose.
+  - **Reporting:** a member can report it (*Report voice introduction*, subject `voice`), and it is kept like profile photos.
+  - **Switch:** `Profiles:Voice:Enabled` with a `HostingPolicy` notice gate (0.26, Q219 #867). Migration `VoiceIntroduction` adds `voice_intro_modes`.
+- **Evidence:**
+  - **`./scripts/check.sh` with `SWOOVR_TEST_DATABASE`:** exit 0, Release build with 0 warnings and 0 errors, 1668 persistence cases. A first run stopped on a dropped PostgreSQL connection while opening the final `DROP DATABASE`; the rerun passed.
+    - `VoiceIntroChecks`: 35 checks with this machine's ffmpeg 9.1:
+      - m4a, mp3, webm and ogg re-encoded to AAC in MP4;
+      - title, comment and encoder tags removed;
+      - 40 s refused as too long, 29.5 s accepted;
+      - a broken file refused, and a video track dropped;
+      - stopped and refused at the time limit and at the memory limit;
+      - no ffmpeg answers `Unavailable`;
+      - empty, too big and wrong type refused before ffmpeg runs;
+      - the argument list: local files only, one demuxer, audio decoders only, metadata removed, `loudnorm`.
+    - `VoiceIntroPersistenceChecks` (new database, real pipeline, fake re-encoder):
+      - nothing is stored without ffmpeg or when the clip is too long;
+      - a clip waits in quarantine in the review queue, and only its owner and staff can hear it;
+      - approval publishes it under `voice/`;
+      - it shows only in chosen modes, and nothing shows with the switch off;
+      - the profile version records it in its mode only;
+      - a replacement keeps the approved clip until it is approved itself;
+      - removing the profile removes the clip and its modes.
+    - Also `HostingPolicyChecks`, `PrivacyNoticeChecks`, `ModerationChecks`, `ModePrivacyChecks`, `SafetyRetentionChecks` and `ReportDialogChecks`.
+  - **Owned runner (Release):**
+    - New `media-voice`: PASS, 44 checks:
+      - wrong type 415, too long 400 and over 2 MB 413, with nothing stored;
+      - upload from Photos lands in review, and the owner's copy is MP4 with no tags and serves ranges (206);
+      - no link is issued to anyone else, and a changed variant is refused;
+      - modes and text save from the panel;
+      - Support approves it from the queue, and it moves under `voice/`;
+      - the person page plays it only in Friends, with an accessible player and its text;
+      - *Report voice introduction* opens the dialog, and the API report records subject `voice`; a self-report is refused;
+      - Remove takes it off the profile and its link stops working.
+    - `report-dialog` PASS 72. `person-profile` PASS 188.
+  - **`admin-media-review`** (`tests/admin/run-isolated.cjs`, scenario `media`): PASS, including a seeded voice clip:
+    - the type filter separates it from photos;
+    - it plays (not an image), as `audio/mp4` through the Admin proxy;
+    - listening is audited once;
+    - approving it moves it under `voice/`.
+
+    The isolated runner needed two fixes that predate this change, because staff sign-in now asks for a one-time code:
+    - every scenario's fixture gets a seeded TOTP credential;
+    - the temporary API trusts the temporary Admin client's MFA evidence (`Mfa__StaffClientId`).
+- **Gaps:**
+  - The API image wasn't rebuilt or run here. The Dockerfile pin and checksum were verified by pulling the image and hashing `/ffmpeg` per platform, not by `docker build`.
+  - In-browser recording (MediaRecorder) has no automated run; headless Edge has no microphone. Upload is covered.
+  - No human screen-reader pass of the players.
+  - The case page's voice player (`data-case-voice`) isn't exercised in a browser.
+  - The Privacy Notice sentence is for the owner (Q219, #867).
