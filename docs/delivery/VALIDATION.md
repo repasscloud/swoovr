@@ -2214,3 +2214,19 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
       - upholding it records `upheld`.
     - `media-voice`: PASS 44.
   - **Gap:** the hold and case-slot audio branches are covered by the source check only, not a browser run.
+- **PR 870 review round 2 (Codex, P2: a voice clip restored on reconsideration or appeal wasn't recorded in the profile version):**
+  - **Change:**
+    - `ReconsiderAsync`, used by reconsideration and by an approved appeal, captures the profile version in the same transaction. A restored photo only returns to the library, so its capture records no change; photos had no visible gap here.
+    - `BlockCoreAsync` now captures too. Before, an approved photo or voice clip that was later blocked left the profile without a new version; photos had the same gap, fixed together.
+    - Voice is in the profile version only while `Profiles:Voice:Enabled` is on, read from the context's application services (`VoiceIntroEndpoints.Enabled(db)`; unreadable reads as off).
+    - Other transitions already captured: approve and replace (`PassCoreAsync`), reject, remove (`RemoveCoreAsync`), modes, text, and content removal of the written introduction.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1675 persistence cases. Seven new `VoiceIntroPersistenceChecks` look at the latest Friends version after each step:
+    - replacement;
+    - rejection removes it;
+    - reconsideration by another Admin brings it back;
+    - no modes, then Friends again;
+    - the switch read from application services;
+    - a capture with the switch off records no voice.
+  - **Gaps:**
+    - Turning the switch off doesn't by itself write new versions. The next capture for each member does.
+    - The block path's capture is not exercised in a persistence check (it starts the known-content workflow).

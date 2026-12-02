@@ -53,28 +53,22 @@ static class VoiceIntroPersistenceChecks
             [VoiceIntroEndpoints.Switch] = "true",
         };
         var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        var environment = new DevelopmentEnvironment();
         var audio = new FakeAudio();
-        var services = new ServiceCollection();
-        services.AddLogging(); services.AddSingleton<IConfiguration>(config); services.AddSingleton<IHostEnvironment>(environment);
-        services.AddSingleton(TimeProvider.System); services.AddScoped<Founders>(); services.AddSwoovrProviders(config);
-        services.AddSwoovrPersistence(config.GetConnectionString("Swoovr")); services.AddSwoovrEmail(null, 0, "fictional@example.test");
-        services.AddSwoovrMedia(config, environment, true);
-        services.AddSingleton<IAttachmentMalwareScanner>(new CleanScanner());
-        services.AddSingleton<IAudioProcessor>(audio);
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = Provider(settings, audio);
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
         var links = scope.ServiceProvider.GetRequiredService<MediaLinks>();
         var pipeline = new MediaPipeline(scope.ServiceProvider, new PhotoProcessor(), new NoImages(), new MediaSettings(true, null, true), new MediaQueue(), NullLogger<MediaPipeline>.Instance);
         var now = DateTimeOffset.UtcNow; var token = CancellationToken.None;
 
-        Guid member = Guid.NewGuid(), staff = Guid.NewGuid();
+        Guid member = Guid.NewGuid(), staff = Guid.NewGuid(), other = Guid.NewGuid();
         db.Accounts.Add(new Account { Id = member, Issuer = "https://issuer.example.test/realms/members", Subject = "voice-" + member, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
         db.MemberProfiles.Add(new MemberProfile { AccountId = member, PublicId = Guid.NewGuid(), DisplayName = "Fictional voice person", AgeStatus = AgeStatus.Attested, DateOfBirth = new DateOnly(1990, 1, 1) });
         foreach (var mode in new[] { "friends", "dating" }) db.MemberModes.Add(new MemberMode { AccountId = member, ModeId = mode, Enabled = true, Visible = true });
         db.Accounts.Add(new Account { Id = staff, Issuer = "https://issuer.example.test/realms/staff", Subject = "voice-staff-" + staff, Realm = AccountRealm.Staff, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
         db.Add(new MediaSafetyAcknowledgement { StaffAccountId = staff, Version = PhotoReviewPolicy.NoticeVersion, AcknowledgedAt = now });
+        db.Accounts.Add(new Account { Id = other, Issuer = "https://issuer.example.test/realms/staff", Subject = "voice-staff-" + other, Realm = AccountRealm.Staff, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+        db.Add(new MediaSafetyAcknowledgement { StaffAccountId = other, Version = PhotoReviewPolicy.NoticeVersion, AcknowledgedAt = now });
         await db.SaveChangesAsync();
         var upload = new byte[] { 0x4F, 0x67, 0x67, 0x53, 1, 2, 3, 4 };
 
@@ -125,11 +119,51 @@ static class VoiceIntroPersistenceChecks
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == approved.Id && i.Status == MediaStatus.Removed, token)
             && (await VoiceIntroEndpoints.ShownAsync(db, config, links, member, ["friends"], now, token))["friends"].Id == second!.Id);
 
+        // PR 870 review: every change to what plays is recorded in the profile version (profile-at-report reads it).
+        async Task<string> Friends() => (await db.ProfileVersions.AsNoTracking().Where(v => v.AccountId == member && v.ModeId == "friends")
+            .OrderByDescending(v => v.CapturedAt).ThenByDescending(v => v.Id).FirstAsync(token)).ContentJson;
+        check("PR 870 the approved replacement is in the Friends version", (await Friends()).Contains(second!.Id.ToString()) && !(await Friends()).Contains(approved.Id.ToString()));
+        var current = await db.MediaItems.SingleAsync(i => i.Id == second.Id, token);
+        check("PR 870 a rejected clip leaves the Friends version", await pipeline.RejectAsync(current, staff, "Fictional refusal", now, token) && !(await Friends()).Contains(second.Id.ToString()));
+        db.ChangeTracker.Clear(); current = await db.MediaItems.SingleAsync(i => i.Id == second.Id, token);
+        check("PR 870 restoring it on reconsideration (another Admin) records it in the Friends version again",
+            await pipeline.ReconsiderAsync(current, other, "Fictional independent reconsideration", now, token)
+            && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == second.Id && i.Status == MediaStatus.Passed, token) && (await Friends()).Contains(second.Id.ToString()));
+        await db.VoiceIntroModes.Where(m => m.AccountId == member).ExecuteDeleteAsync(token);
+        await ProfilePrivacy.CaptureAsync(db, member, DateTimeOffset.UtcNow, token);
+        check("PR 870 choosing no mode takes it out of the version", !(await Friends()).Contains(second.Id.ToString()));
+        db.VoiceIntroModes.Add(new VoiceIntroMode { AccountId = member, ModeId = "friends" }); await db.SaveChangesAsync(token);
+        await ProfilePrivacy.CaptureAsync(db, member, DateTimeOffset.UtcNow, token);
+        check("PR 870 choosing Friends again puts it back", (await Friends()).Contains(second.Id.ToString()));
+        // With the switch off nobody hears it, so a capture made then doesn't claim it was shown.
+        await using (var offProvider = Provider(settings.Where(s => s.Key != VoiceIntroEndpoints.Switch).ToDictionary(), audio))
+        await using (var offScope = offProvider.CreateAsyncScope())
+        {
+            var offDb = offScope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+            check("PR 870 the switch is read from the context's application services", VoiceIntroEndpoints.Enabled(db) && !VoiceIntroEndpoints.Enabled(offDb));
+            await ProfilePrivacy.CaptureAsync(offDb, member, DateTimeOffset.UtcNow, token);
+        }
+        check("PR 870 a capture with the switch off records no voice introduction", !(await Friends()).Contains(second.Id.ToString()));
+
         // Deleting the profile's media removes the clip and where it played.
         await MediaPipeline.RemoveAllAsync(db, member, now.AddMinutes(3), token);
         check("D525 removing the profile removes the clip and its modes", !await db.VoiceIntroModes.AnyAsync(m => m.AccountId == member, token)
             && await db.MediaItems.AsNoTracking().Where(i => i.AccountId == member && i.Purpose == VoiceIntroPolicy.Purpose).AllAsync(i => i.RemovedAt != null, token)
             && (await VoiceIntroEndpoints.ShownAsync(db, config, links, member, ["friends"], now, token)).Count == 0);
+    }
+
+    private static ServiceProvider Provider(Dictionary<string, string?> settings, IAudioProcessor audio)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var environment = new DevelopmentEnvironment();
+        var services = new ServiceCollection();
+        services.AddLogging(); services.AddSingleton<IConfiguration>(config); services.AddSingleton<IHostEnvironment>(environment);
+        services.AddSingleton(TimeProvider.System); services.AddScoped<Founders>(); services.AddSwoovrProviders(config);
+        services.AddSwoovrPersistence(config.GetConnectionString("Swoovr")); services.AddSwoovrEmail(null, 0, "fictional@example.test");
+        services.AddSwoovrMedia(config, environment, true);
+        services.AddSingleton<IAttachmentMalwareScanner>(new CleanScanner());
+        services.AddSingleton(audio);
+        return services.BuildServiceProvider();
     }
 
     private sealed class FakeAudio : IAudioProcessor

@@ -487,6 +487,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             Audit.Record(db, now, actor, actor is null ? "system" : "account", "media.blocked", "media", item.Id.ToString(), reason);
             await Swoovr.Api.Verification.PhotoVerificationEndpoints.ClosedByScreeningAsync(db, item, now, cancellationToken);
             await SaveModerationAsync(item,inspectionCompleted,false,true,now,cancellationToken); // Source, fact and inspection total precede effects.
+            // PR 870 review: an approved photo or voice clip that is blocked leaves the profile at once; record that, as a rejection does.
+            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
         }
         await RecoverBlockedAsync(item.Id, now, cancellationToken);
     }
@@ -714,6 +716,9 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         RecordReview(item, actor, new MediaReviewMetadata("APPROVED_AFTER_REVIEW", null), now);
         if (notifyOutcome) PhotoReviewWorkflows.Stage(db, item, actor, "reconsider-approved", "APPROVED_AFTER_REVIEW", null, now);
         await SaveModerationAsync(item, false, false, false, now, token);
+        // PR 870 review: a restored voice clip plays again in its chosen modes (and retires any other), so the profile version
+        // is captured in the same transaction. A restored photo returns to the library only, so its capture records no change.
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, token);
         if (transaction is not null) await transaction.CommitAsync(token);
         await AttachmentChangedAsync(item, now, token); return true;
     }

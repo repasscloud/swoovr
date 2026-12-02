@@ -64,7 +64,8 @@ public static class ProfilePrivacy
         var details = await db.ProfileAttributeValues.Where(v => v.AccountId == account).OrderBy(v => v.AttributeId).ToListAsync(cancellationToken);
         // D525 (Q208): the voice introduction heard in each mode the member chose for it (id, SHA-256 and written introduction),
         // only when there is one, so earlier snapshots keep their hash.
-        var voiceModes = await db.VoiceIntroModes.Where(v => v.AccountId == account).Select(v => v.ModeId).ToListAsync(cancellationToken);
+        // PR 870 review: only while the switch is on, because only then does anyone hear it.
+        var voiceModes = Media.VoiceIntroEndpoints.Enabled(db) ? await db.VoiceIntroModes.Where(v => v.AccountId == account).Select(v => v.ModeId).ToListAsync(cancellationToken) : [];
         var voice = voiceModes.Count == 0 ? null : await db.MediaItems.Where(i => i.AccountId == account && i.Purpose == VoiceIntroPolicy.Purpose && i.Status == MediaStatus.Passed && i.RemovedAt == null)
             .OrderByDescending(i => i.CreatedAt).Select(i => new { i.Id, i.Sha256, i.Caption }).FirstOrDefaultAsync(cancellationToken);
         object ModeSnapshot(MemberMode m)

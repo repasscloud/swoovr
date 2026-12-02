@@ -23,6 +23,14 @@ public static class VoiceIntroEndpoints
 
     public static bool Enabled(IConfiguration configuration) => configuration.GetValue(Switch, false);
 
+    /// <summary>
+    /// PR 870 review: the switch as seen from a context's application services (profile versions are captured from many places
+    /// that only hold the context). No application services or configuration reads as off, like the switch's default.
+    /// </summary>
+    public static bool Enabled(SwoovrDbContext db) =>
+        Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions.GetService<Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptions>(db).FindExtension<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
+            ?.ApplicationServiceProvider?.GetService<IConfiguration>() is { } configuration && Enabled(configuration);
+
     public static void Map(WebApplication app)
     {
         var api = app.MapGroup("/api/me/voice").RequireAuthorization().AddEndpointFilter(async (context, next) =>
