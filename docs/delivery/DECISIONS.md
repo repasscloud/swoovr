@@ -2584,3 +2584,15 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - **Draft improvement:** from a resolved handoff, an Admin can start a new draft step marked `[REVIEW]` that links to the question in Bot conversations. The member's words are never copied into the draft (PR 812 review), because any Admin can read drafts in the flow editor, while the question stays behind the handoff's access rules: conflict exclusion, recent sign-in, sensitive-access log and MFA. The Admin writes a general answer and removes the marker; a flow can't publish while a marker remains, and nothing publishes automatically. Members are never scored, and discovery is unaffected.
 - **Retention (Q214 A until answered):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
 - **Deletion and holds:** bot rows are included in account deletion, data export (a member's own handoffs) and legal holds.
+
+### D516 — No chat notifications while online; the latest ten notifications (#817, 2 December 2026)
+
+**CONFIRMED (owner, #817 and in session, 2 December 2026):**
+- **Online:** while a member is online, a chat message makes no notification and no push. They see it in the chat and in the Chats unread count. While they are offline, messages notify as before: unread messages from one chat and sender collapse into one item with one push (D207).
+- **The list:** the Notifications page shows the latest 10 and a "Show more" row that opens a dedicated page.
+
+**DEFAULT (builder):**
+- **"Online"** means the member has a live messaging connection to the API. Any signed-in Swoovr web page holds one. A background tab left open therefore keeps chat notifications off until it closes.
+- **More than one API instance:** presence is held in memory on each instance. With several API instances, a member connected to another instance still gets notified. A shared presence store is needed before running more than one API instance. UAT runs one.
+- **Only chat messages are affected.** Requests, connections, travel, account, support and report notices are unchanged. A notification already waiting for a push retry that finds the member online is recorded as suppressed.
+- **`/me/notifications/all`** ("All notifications") lists everything the centre returns, ten per page with Previous/Next, as in D329. That is up to the existing 50 most recent items (`NotificationPolicy.PageSize`); older items aren't reachable, as before. The settings stay on `/me/notifications`. The unread count and badges are unchanged.

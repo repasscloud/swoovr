@@ -178,7 +178,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         var decision = NotificationPolicy.Decide(new NotificationFacts(kind,
             await ActiveAsync(db, recipient, cancellationToken), await BarredAsync(db, recipient, now, cancellationToken),
             participant is not null, participant is not { } a || await AllowedAsync(db, recipient, a, now, cancellationToken),
-            NotificationPolicy.KindOn(settings, kind), modeMuted, NotificationPolicy.InQuietHours(settings, now), settings.Push, settings.Email));
+            NotificationPolicy.KindOn(settings, kind), modeMuted, NotificationPolicy.InQuietHours(settings, now), settings.Push, settings.Email,
+            // D516 (issue 817): online means a live messaging connection on this API instance (none is registered in the worker).
+            kind == NotificationKind.Message && services.GetService<Swoovr.Api.Connections.MessagesConnections>()?.IsOnline(recipient) == true));
         if (!decision.Centre)
         {
             if (prepared is not null)

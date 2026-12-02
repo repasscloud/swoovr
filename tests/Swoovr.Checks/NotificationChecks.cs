@@ -14,7 +14,7 @@ static class NotificationChecks
         var checks = 0;
         void Expect(bool condition, string what) { if (!condition) throw new Exception("Notification check failed: " + what); checks++; }
         NotificationFacts Facts(NotificationKind kind = NotificationKind.Request, bool active = true, bool barred = false, bool actor = true, bool allowed = true,
-            bool on = true, bool muted = false, bool quiet = false, bool push = true, bool email = true) => new(kind, active, barred, actor, allowed, on, muted, quiet, push, email);
+            bool on = true, bool muted = false, bool quiet = false, bool push = true, bool email = true, bool online = false) => new(kind, active, barred, actor, allowed, on, muted, quiet, push, email, online);
         var send = NotificationPolicy.Send;
 
         // Who may cause or receive one.
@@ -31,6 +31,16 @@ static class NotificationChecks
         Expect(NotificationPolicy.Decide(Facts(quiet: true)) == new NotificationDecision(true, NotificationPolicy.Quiet, NotificationPolicy.Quiet), "quiet hours hold pushes and emails");
         Expect(NotificationPolicy.Decide(Facts(push: false)).Push == NotificationPolicy.Off && NotificationPolicy.Decide(Facts(push: false)).Email == send, "push and email are separate");
         Expect(NotificationPolicy.Decide(Facts(NotificationKind.Account, actor: false, on: false, muted: true)).Push == send, "account notices can't be switched off");
+        // D516 (#817, owner): a chat message to someone online makes nothing (no centre item, no push); anything else still does.
+        Expect(NotificationPolicy.Decide(Facts(NotificationKind.Message, online: true)) == NotificationDecision.None, "no message notification while the recipient is online");
+        Expect(NotificationPolicy.Decide(Facts(NotificationKind.Message)).Centre, "an offline recipient still gets it");
+        Expect(NotificationPolicy.Decide(Facts(online: true)) == new NotificationDecision(true, send, send), "online changes nothing for requests");
+        var sessions = new Swoovr.Api.Connections.MessagesConnections();
+        var someone = Guid.NewGuid();
+        sessions.Add("c1", new(someone, DateTimeOffset.UtcNow, null, () => { }));
+        Expect(sessions.IsOnline(someone) && !sessions.IsOnline(Guid.NewGuid()), "online means a live messaging connection");
+        sessions.Remove("c1");
+        Expect(!sessions.IsOnline(someone), "and stops when it closes");
         Expect(NotificationPolicy.Decide(Facts(NotificationKind.Message)).Email == NotificationPolicy.NotForKind, "messages are never emailed");
         Expect(NotificationPolicy.Decide(Facts(NotificationKind.Account, actor: false)).Email == NotificationPolicy.NotForKind, "account notices keep D135's own email");
         // D454 (#530): a Photo Verified decision is a centre item only (no push or email), like a photo decision.

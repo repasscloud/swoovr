@@ -187,6 +187,27 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     assert.equal(c.items.find(i => i.kind === 'message').read, true); pass();
     assert.equal(c.unread, 0); pass();
 
+    // ---- D516 (#817): while ana is online (a signed-in page holds a live connection), bob's message makes no notification
+    // and no push; the chat list's unread count still shows it. Once she's gone, messages notify again (next section).
+    const anaContext = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const anaPage = await anaContext.newPage();
+    await anaPage.goto(web + '/account/sign-in?intro=done');
+    await anaPage.fill('#username', members.ana.email); await anaPage.fill('#password', members.ana.password);
+    await Promise.all([anaPage.waitForURL(web + '/explore'), anaPage.click('#kc-login')]);
+    await anaPage.goto(web + '/me/notifications');
+    await anaPage.waitForSelector('[data-notifications="ready"]', { timeout: 20000 });
+    await sleep(2000); // the live connection opens after the page renders
+    const messageNotes = `SELECT count(*) || ':' || coalesce(sum(count), 0) FROM notifications WHERE account_id = '${ids.ana}' AND kind = 'Message'`;
+    const notesBefore = await sql(messageNotes);
+    assert.equal((await say('bob', 'Fictional while online')).status, 201);
+    await sleep(1000);
+    assert.equal(await sql(messageNotes), notesBefore, 'no notification while online'); pass();
+    assert.equal((await mail(pushBox(anaDevice))).length, 2, 'no push while online'); pass();
+    assert.ok((await call(tokens.ana, '/api/me/notifications')).body.unreadChats >= 1, 'the chat still counts as unread'); pass();
+    await anaContext.close();
+    await sleep(1500); // the live connection closes with the page
+    await call(tokens.ana, `/api/conversations/${chat}/messages`);
+
     // ---- Private previews off: the lock screen names the person and shows the start of the message.
     assert.equal((await settings('ana', { privatePreviews: false })).status, 200);
     assert.equal((await say('bob', 'Fictional full preview')).status, 201);
@@ -436,6 +457,30 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     releaseHeld(); await olderAnswer; await sleep(1000);
     assert.equal(await shown() ?? '0', after, 'the older poll does not restore the old count'); pass();
     await page.unroute(centrePoll);
+
+    // ---- D516 (#817): the centre shows the latest ten and a Show more row; All notifications shows ten per page.
+    await sql(`INSERT INTO notifications (id, account_id, kind, count, created_at, updated_at, read_at)
+      SELECT gen_random_uuid(), '${ids.bob}', 'Account', 1, now() - (n || ' minutes')::interval, now() - (n || ' minutes')::interval, now() FROM generate_series(1, 12) n`);
+    const total = (await centre('bob')).items.length;
+    assert.ok(total > 10, `bob has ${total} notifications`); pass();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(web + '/me/notifications');
+    await page.waitForSelector('[data-notifications="ready"]', { timeout: 20000 });
+    assert.equal(await page.getAttribute('[data-notification-list]', 'data-notification-shown'), '10', 'the latest ten'); pass();
+    assert.equal(await page.locator('[data-notification-list] > li').count(), 10); pass();
+    assert.equal(await page.getAttribute('[data-notifications-more]', 'href'), '/me/notifications/all'); pass();
+    if (output) await page.screenshot({ path: output + '/notifications-latest-1280.png', fullPage: true });
+    await page.click('[data-notifications-more]');
+    await page.waitForURL(web + '/me/notifications/all');
+    await page.waitForSelector('[data-notifications="ready"] h1:text-is("All notifications")', { timeout: 20000 }); pass();
+    await page.waitForSelector('[data-notifications-pager]', { timeout: 20000 });
+    const pages = Math.ceil(total / 10);
+    assert.equal(await page.getAttribute('[data-notifications-pager]', 'data-notifications-pager'), `1/${pages}`); pass();
+    assert.equal(await page.locator('[data-notification-settings]').count(), 0, 'settings stay on the centre'); pass();
+    await page.click('[data-notifications-pager] button:has-text("Next")');
+    await page.waitForSelector(`[data-notifications-pager="2/${pages}"]`); pass();
+    assert.equal(await page.getAttribute('[data-notification-list]', 'data-notification-shown'), String(Math.min(10, total - 10))); pass();
+    if (output) await page.screenshot({ path: output + '/notifications-all-1280.png', fullPage: true });
     await context.close();
 
     console.log(`PASS: notifications (${passed} checks).`);

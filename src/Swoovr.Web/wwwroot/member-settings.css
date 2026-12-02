@@ -690,6 +690,9 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-note[data-read=yes] .rd-note-ico { color: var(--muted); }
 .rd-note-text { flex: 1; display: grid; gap: 2px; min-width: 0; }
 .rd-note-title { font: 400 .9375rem/1.35 var(--font); overflow-wrap: anywhere; }
+/* D516 (issue 817): the Show more row under the latest ten, styled as one more row. */
+.rd-note-more { align-items: center; border-top: 1px solid var(--border); }
+.rd-note-more .rd-note-title { font-weight: 600; }
 .rd-note[data-read=no] .rd-note-title { font-weight: 700; }
 .rd-dot { flex: none; width: 8px; height: 8px; margin-top: 14px; border-radius: 50%; background: var(--text); }
 .rd-age .field.rd-fill { flex: 1 1 0; width: auto; min-width: 0; }
