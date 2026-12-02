@@ -65,6 +65,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<SiteBanner> SiteBanners => Set<SiteBanner>();
     public DbSet<SwoovrPlace> SwoovrPlaces => Set<SwoovrPlace>();
     public DbSet<SwoovrPlacePhoto> SwoovrPlacePhotos => Set<SwoovrPlacePhoto>();
+    public DbSet<VenueOrganisation> VenueOrganisations => Set<VenueOrganisation>();
+    public DbSet<PlaceClaim> PlaceClaims => Set<PlaceClaim>();
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
     public DbSet<Broadcast> Broadcasts => Set<Broadcast>();
     public DbSet<NameChangeReview> NameChangeReviews => Set<NameChangeReview>();
@@ -958,6 +960,34 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
+            // D530 (issue 825): the Google Place ID is unique where set (one Swoovr place per provider place); the check outcome
+            // and per-field sources are small metadata (source words only, never values); the row version is PostgreSQL's
+            // xmin system column, so a stale re-run apply or link is refused without a new column.
+            place.Property(p => p.GooglePlaceId).HasMaxLength(PlaceProvenance.PlaceIdMax);
+            place.HasIndex(p => p.GooglePlaceId, "ix_swoovr_places_google_place_id").IsUnique().HasFilter("google_place_id IS NOT NULL");
+            place.Property(p => p.FieldSources).HasColumnType("jsonb").HasConversion(PlaceFieldSourcesJson.Converter, PlaceFieldSourcesJson.Comparer);
+            place.Property(p => p.Revision).IsRowVersion().HasColumnName("xmin");
+            // D531 (issue 826): the owner must be a real organisation (the migration clears any stray hook first).
+            place.HasOne<VenueOrganisation>().WithMany().HasForeignKey(p => p.ClaimedByVenueId).OnDelete(DeleteBehavior.Restrict);
+        });
+        // D531 (issue 826): organisations that can own places, and their claims. One approved claim per place (the partial
+        // unique index makes a concurrent second approval fail), and one open pending claim per organisation and place.
+        model.Entity<VenueOrganisation>(organisation =>
+        {
+            organisation.Property(o => o.Name).HasMaxLength(PlaceOwnershipPolicy.OrganisationNameMax);
+            organisation.Property(o => o.NameKey).HasMaxLength(PlaceOwnershipPolicy.OrganisationNameMax);
+            organisation.HasIndex(o => o.NameKey).IsUnique();
+        });
+        model.Entity<PlaceClaim>(claim =>
+        {
+            claim.HasOne<SwoovrPlace>().WithMany().HasForeignKey(c => c.PlaceId).OnDelete(DeleteBehavior.Restrict);
+            claim.HasOne<VenueOrganisation>().WithMany().HasForeignKey(c => c.OrganisationId).OnDelete(DeleteBehavior.Restrict);
+            claim.Property(c => c.Status).HasConversion<string>(); // varchar(32) by the enum convention below
+            claim.Property(c => c.Reference).HasMaxLength(PlaceOwnershipPolicy.ReferenceMax);
+            claim.Property(c => c.EndReason).HasMaxLength(16);
+            claim.HasIndex(c => c.PlaceId, "ix_place_claims_one_owner").IsUnique().HasFilter("status = 'Approved'");
+            claim.HasIndex(c => new { c.PlaceId, c.OrganisationId }, "ix_place_claims_one_pending").IsUnique().HasFilter("status = 'Pending'");
+            claim.HasIndex(c => new { c.OrganisationId, c.Status });
         });
         // D532 (issue 828): place photos. The image and its moderation live in media_items (purpose place-cover); this row holds
         // the place, source, credit, alt text and state. At most one cover per place. No provider name or address is stored.
@@ -1582,7 +1612,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             entity.SetTableName(Snake(entity.GetTableName()!));
             foreach (var property in entity.GetProperties())
             {
-                property.SetColumnName(Snake(property.Name));
+                // D530: PostgreSQL's xmin row version keeps its system column name.
+                if (property.GetColumnName() != "xmin") property.SetColumnName(Snake(property.Name));
                 var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                 if (type.IsEnum) property.SetProviderClrType(typeof(string));
                 if (type.IsEnum) property.SetMaxLength(32);

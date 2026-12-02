@@ -183,6 +183,7 @@ static class GooglePlacePhotoChecks
     {
         public PlaceLookupStatus? Unavailable => null;
         public Task<PlaceLookup> LookupAsync(Uri mapsLink, CancellationToken cancellationToken) => Task.FromResult(answer);
+        public Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken) => Task.FromResult(answer);
     }
 
     sealed class ListLogger(List<string> sink) : ILogger<GoogleMapsPlaceClient>

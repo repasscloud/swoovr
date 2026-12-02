@@ -98,7 +98,8 @@
         }
         else
         {
-            <nav class="segmented" aria-label="Connection mode">
+            @* Issue 774: a compact pill switcher (like Explore's "Where"), not a full-width bar; the chosen mode is highlighted. *@
+            <nav class="segmented travel-modes" aria-label="Connection mode">
                 @foreach (var mode in modes.Where(m => enabled.Contains(m.Id)))
                 {
                     <button type="button" class="segment" aria-pressed="@(mode.Id == visitorMode ? "true" : "false")" data-mode="@mode.Id" @onclick="() => VisitorsAsync(mode.Id)">@mode.Label</button>

@@ -24,7 +24,7 @@ The key goes only in the `X-Goog-Api-Key` header, on both calls.
 | Contracts `SwoovrPlaces.cs` | `GooglePlacePreviewRequest`, `GooglePlacePreview`, `GooglePlaceDetails` and parts |
 | Client `AdminClient.PreviewGooglePlaceAsync`, `GooglePlaceAvailabilityAsync` (D529: Admin calls the preview with its own 30-second client; the service's overall deadline is 20 s, `GoogleMaps__PreviewDeadlineSeconds`, after which the status is `timeout`) | Admin portal transport. Admin › Places › Add a place (D529, #824) shows the preview, its suggested form values (`prefill`, D524 normaliser) and possible duplicates; `GET …/google-preview` says whether previews can run without calling Google |
 
-No project, table or migration is added.
+No project or table is added. D530 (#825) adds nullable `swoovr_places` columns (migration `PlaceProviderLinks`; see below).
 
 **No member endpoint.** Members still search only Swoovr places (`/api/swoovr-places`). Admins need MFA elevation for this POST, like every other admin POST (D366). Support does not.
 
@@ -139,3 +139,23 @@ Staff review does not lift these restrictions. Any persistence beyond the Place 
 `UncoveredRoutePersistenceChecks` (PostgreSQL, `--route-checks`) covers the route's authorisation (anonymous, member, Business, Legal, unelevated Admin refused; Support and Admin allowed), the `no-store` header, the body shape and that nothing is saved.
 
 Not run: any real Google request.
+
+## Linkage and the manual Re-run check (D530, #825)
+
+| Layer | Owns |
+| --- | --- |
+| Domain `Places/PlaceChecks.cs` | `PlaceCheckOutcome`, `PlaceFieldSource`, `PlaceProvenance` (canonical field keys, wire values, Place ID rule, sources after a save); `SwoovrPlace.GooglePlaceId`, `LastCheckedAt`, `LastCheckOutcome`, `FieldSources`, `Revision` (xmin) |
+| Domain `GoogleMapsLinks.cs` | `IPlaceDetailsProvider.DetailsAsync(placeId)` |
+| Infrastructure `GoogleMapsPlaceClient.DetailsAsync` | Place Details by a stored ID (one `GET places/<id>`, same field mask, caps, retries and log rules; invalid ids never sent) |
+| Infrastructure `Persistence/PlaceHoursJson.cs` (`PlaceFieldSourcesJson`) | `field_sources` jsonb: source words only |
+| Api `Places/PlaceRechecks.cs` | The comparison, outcomes, fingerprint and selective apply (transient) |
+| Api `Places/SwoovrPlaceEndpoints.cs` | `POST …/{id}/check` (Support, Admin), `…/{id}/check/apply`, `…/{id}/link/review`, `…/{id}/link`, `…/{id}/unlink` (Admin) |
+| Admin `Pages/Place.razor` | The Google Maps card on the place page |
+
+**Stored:** the Place ID (Google's Place ID exemption; unique where set), the last check's time and outcome word, and one source word per canonical field. **Never stored:** the provider's response, types, ratings, URLs, hours, the comparison or any history of differences. A field taken through **Apply** (or kept from an Add a place preview) is provider-derived content in the Swoovr directory: allowed only once the #820 approval covers it. With `GoogleMaps__Enabled=false` no provider call is made, so nothing provider-derived can reach a save.
+
+**Who triggers a request:** staff only (Support checks; Admin links, applies). Members never trigger a Google request, and there is no background or bulk refresh. Each check, link or apply takes one token from the D523 rate limits (`staff:<account>`).
+
+**Outcomes** (recorded): `found` (linked), `unchanged`, `changed`, `closed`, `moved`, `not-found`, `quota`, `error`. Not recorded (nothing asked): `not-linked`, `disabled`, `missing-key`, `rate-limited`. Needs attention lists `changed`, `moved`, `closed` and `not-found`.
+
+**Stale answers and concurrency:** a check returns the place's `revision` (PostgreSQL `xmin`) and a `fingerprint` of the provider's answer. Apply re-asks the provider and refuses with 409 `stale` (the place changed) or 409 `provider-changed` (the answer changed); the save itself also uses `xmin` as a concurrency token. Linking quotes the revision too.

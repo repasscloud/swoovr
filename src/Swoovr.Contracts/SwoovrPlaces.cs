@@ -7,7 +7,11 @@ namespace Swoovr.Contracts;
 public sealed record SwoovrPlaceRequest(string? Name, string? Kind, string? AddressLine1, string? AddressLine2, string? Suburb, string? State,
     string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website,
     SwoovrPlaceHours? Hours = null, string? TimeZone = null, string? PriceLevel = null, string? DependentLocality = null, string? RegionName = null,
-    string? Source = null);
+    string? Source = null, string? GooglePlaceId = null, IReadOnlyList<string>? ProviderFields = null);
+// D530 (issue 825): with Source google-maps-prefill, GooglePlaceId links the new place to the previewed Google place (unique;
+// a Place ID already linked elsewhere is 409 place-linked) and ProviderFields names the canonical fields (name, kind, address,
+// map-point, phone, website, hours, price-level) whose saved value is still the preview's suggestion: they are recorded as
+// provider-prefill-approved, every other changed field as manual. Both are ignored for a manual save.
 
 /// <summary>D529 (issue 824): where a saved form's values came from, recorded in the audit entry (never stored on the place).</summary>
 public static class SwoovrPlaceSources
@@ -23,7 +27,46 @@ public sealed record SwoovrPlaceAdminView(Guid Id, string Name, string Kind, str
     string? Postcode, string Country, double? Latitude, double? Longitude, string? Phone, string? Website, string Status, string Address,
     string? AddedBy, DateTimeOffset AddedAt, string? UpdatedBy, DateTimeOffset UpdatedAt, bool CanEdit,
     SwoovrPlaceHours? Hours = null, string? TimeZone = null, string PriceLevel = "unknown", string? DependentLocality = null, string? RegionName = null,
-    SwoovrPlacePhone? PhoneParts = null, IReadOnlyList<string>? Attention = null, IReadOnlyList<Guid>? DuplicateOf = null);
+    SwoovrPlacePhone? PhoneParts = null, IReadOnlyList<string>? Attention = null, IReadOnlyList<Guid>? DuplicateOf = null,
+    string? GooglePlaceId = null, DateTimeOffset? LastCheckedAt = null, string? LastCheckOutcome = null, IReadOnlyDictionary<string, string>? FieldSources = null,
+    uint Revision = 0, SwoovrPlaceOwner? Owner = null, int PendingClaims = 0);
+// D530 (issue 825): GooglePlaceId when linked; LastCheckOutcome found, unchanged, changed, closed, moved, not-found, quota or
+// error; FieldSources maps a canonical field to manual, partner or provider-prefill-approved; Revision is the row version a
+// re-run apply or a link must quote. D531 (issue 826): Owner and PendingClaims.
+
+/// <summary>D531 (issue 826): the organisation that owns a place through an approved claim, and since when. Staff only (never members).</summary>
+public sealed record SwoovrPlaceOwner(Guid OrganisationId, string Organisation, DateTimeOffset Since);
+
+/// <summary>
+/// D531: a place's ownership on its Admin page. Claims: newest first, every status (pending, approved, rejected, revoked).
+/// CanChange: the caller may assign, transfer or revoke (Admin). PartnerAccounts (venue partner accounts linked to the
+/// owner) and OwnerPlaces (how many places the owner holds) are for Admin only, null for Support.
+/// </summary>
+public sealed record SwoovrPlaceOwnership(Guid PlaceId, SwoovrPlaceOwner? Owner, IReadOnlyList<SwoovrPlaceClaimView> Claims, bool CanChange,
+    int? PartnerAccounts = null, int? OwnerPlaces = null);
+
+/// <summary>
+/// D531: one claim. Status: pending, approved, rejected or revoked; EndReason: revoked or transferred. Who decided or ended
+/// it and the verification reference are for Admin only (null for Support).
+/// </summary>
+public sealed record SwoovrPlaceClaimView(Guid Id, Guid OrganisationId, string Organisation, string Status, DateTimeOffset RequestedAt, DateTimeOffset? DecidedAt,
+    string? DecidedBy, string? Reference, DateTimeOffset? EndedAt, string? EndedBy, string? EndReason);
+
+/// <summary>
+/// D531: Admin assigns or transfers ownership. Give OrganisationId (an existing organisation) or NewOrganisation (its name,
+/// created now), the verification Reference (required), and ExpectedOwnerId: the owner the page showed (null when
+/// unclaimed), so a change made meanwhile is refused with 409 instead of overwritten.
+/// </summary>
+public sealed record SwoovrPlaceOwnerRequest(Guid? OrganisationId, string? NewOrganisation, string? Reference, Guid? ExpectedOwnerId);
+
+/// <summary>D531: Admin ends ownership. ExpectedOwnerId is the owner the page showed.</summary>
+public sealed record SwoovrPlaceOwnerRevokeRequest(Guid? ExpectedOwnerId);
+
+/// <summary>D531: Admin approves a pending claim (Reference required) or rejects it.</summary>
+public sealed record SwoovrPlaceClaimDecision(string? Reference);
+
+/// <summary>D531: an organisation that can own places, for the ownership form. Places: how many it owns now.</summary>
+public sealed record VenueOrganisationView(Guid Id, string Name, int Places);
 
 /// <summary>D491: a Swoovr place offered in the meet-up place type-ahead. Claimed: a business runs it (violet mark), else teal.</summary>
 public sealed record SwoovrPlaceMatch(Guid Id, string Name, string Kind, string Address, bool Claimed);
@@ -64,7 +107,9 @@ public sealed record GooglePlacePreviewRequest(string? Url);
 /// no-opening-hours, website-not-https. Nothing in it is saved: staff copy what they check into the place form.
 /// </summary>
 public sealed record GooglePlacePreview(string Status, string Message, GooglePlaceDetails? Place, IReadOnlyList<string> MissingFields,
-    IReadOnlyList<string> Warnings, DateTimeOffset RetrievedAt, GooglePlacePrefill? Prefill = null, IReadOnlyList<SwoovrPlaceDuplicate>? Duplicates = null);
+    IReadOnlyList<string> Warnings, DateTimeOffset RetrievedAt, GooglePlacePrefill? Prefill = null, IReadOnlyList<SwoovrPlaceDuplicate>? Duplicates = null,
+    SwoovrPlaceDuplicate? LinkedTo = null);
+// D530 (issue 825): LinkedTo is the Swoovr place already linked to this Google Place ID, if any (adding it again is refused).
 
 /// <summary>
 /// D529 (issue 824): a found preview turned into Swoovr's own form values by D524's normaliser (country-aware address, phone
@@ -96,3 +141,39 @@ public sealed record GooglePlacePostalAddress(string? RegionCode, string? Postal
 
 /// <summary>Day 0 is Sunday. No close: open around the clock.</summary>
 public sealed record GooglePlaceOpeningPeriod(int OpenDay, int OpenHour, int OpenMinute, int? CloseDay, int? CloseHour, int? CloseMinute);
+
+/// <summary>
+/// D530 (issue 825): a manual re-run check of a linked place, for staff to compare (transient; only the outcome and time are
+/// kept). Status: unchanged, changed, closed, moved, not-found, quota, error (all recorded on the place), or not-linked,
+/// disabled, missing-key, rate-limited (nothing asked, nothing recorded). Current and Proposed are the canonical fields as
+/// form values; Proposed only when the provider answered. Fingerprint identifies this answer: an apply quotes it with
+/// Revision, and is refused when either has moved on. ProposedPlaceId: the provider now gives the place a different ID.
+/// </summary>
+public sealed record SwoovrPlaceCheck(string Status, string Message, uint Revision, DateTimeOffset? CheckedAt, GooglePlacePrefill? Current,
+    GooglePlacePrefill? Proposed, IReadOnlyList<SwoovrPlaceCheckField> Fields, IReadOnlyList<string> Warnings, string? Fingerprint,
+    string? ProposedPlaceId, string? GoogleMapsUri, string Attribution);
+
+/// <summary>
+/// D530: one canonical field in a check. Source: manual, partner, provider-prefill-approved or null (not known). Differs: the
+/// provider's value is different. Selectable: staff may tick it to take the provider's value. Note: same, no-value (the
+/// provider gave none, so the saved value stays), partner (partner-supplied values are kept) or null.
+/// </summary>
+public sealed record SwoovrPlaceCheckField(string Key, string? Source, bool Differs, bool Selectable, string? Note);
+
+/// <summary>D530: take the provider's value for the fields named (each opted in), for the check quoted by Revision and Fingerprint.</summary>
+public sealed record SwoovrPlaceCheckApply(uint Revision, string? Fingerprint, IReadOnlyList<string>? Fields);
+
+/// <summary>D530: an applied check: the place as saved, the fields taken and the place's new check outcome.</summary>
+public sealed record SwoovrPlaceCheckApplied(SwoovrPlaceAdminView Place, IReadOnlyList<string> Applied, string Outcome);
+
+/// <summary>
+/// D530: a duplicate review before linking an existing place to a Google Maps place. Status as a preview (found, disabled,
+/// invalid-url, …). The comparisons use the place's own, independently sourced name, suburb, postcode and map point.
+/// LinkedTo: another Swoovr place already linked to this Place ID (linking is then refused). Nothing is saved.
+/// </summary>
+public sealed record SwoovrPlaceLinkReview(string Status, string Message, uint Revision, string? PlaceId, string? Name, string? FormattedAddress,
+    bool? SameName, bool? SameSuburb, bool? SamePostcode, double? DistanceMetres, SwoovrPlaceDuplicate? LinkedTo, bool AlreadyLinked,
+    IReadOnlyList<string> Warnings, string? GoogleMapsUri, string Attribution);
+
+/// <summary>D530: link the place to the reviewed Place ID (Revision as reviewed). The provider is asked again; nothing else changes.</summary>
+public sealed record SwoovrPlaceLinkRequest(string? PlaceId, uint Revision);

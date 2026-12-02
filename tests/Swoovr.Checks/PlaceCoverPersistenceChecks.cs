@@ -421,6 +421,8 @@ static class PlaceCoverPersistenceChecks
                 "OPERATIONAL", null, null, 630,
                 [new ProviderPlacePhoto($"places/{PlaceId}/photos/{PhotoRef}1", 1200, 800, [new ProviderPhotoAuthor("Fictional Photographer", "https://maps.google.com/maps/contrib/1")]),
                  new ProviderPlacePhoto($"places/{PlaceId}/photos/{PhotoRef}2", 1200, 800, [new ProviderPhotoAuthor("Second Fictional Photographer", null)])])));
+        // D530's re-run check (merged with the chain, 3 December 2026): the same fictional place by its ID.
+        public Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken) => LookupAsync(new Uri("https://maps.app.goo.gl/x"), cancellationToken);
         public Task<PlacePhotoMedia> MediaAsync(string photoName, int maxSide, CancellationToken cancellationToken)
         {
             Names.Add(photoName); Sides.Add(maxSide);
