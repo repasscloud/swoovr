@@ -2584,3 +2584,17 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - **Draft improvement:** from a resolved handoff, an Admin can start a new draft step marked `[REVIEW]` that links to the question in Bot conversations. The member's words are never copied into the draft (PR 812 review), because any Admin can read drafts in the flow editor, while the question stays behind the handoff's access rules: conflict exclusion, recent sign-in, sensitive-access log and MFA. The Admin writes a general answer and removes the marker; a flow can't publish while a marker remains, and nothing publishes automatically. Members are never scored, and discovery is unaffected.
 - **Retention (Q214 A until answered):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
 - **Deletion and holds:** bot rows are included in account deletion, data export (a member's own handoffs) and legal holds.
+
+### D515 — The report dialog in three steps (#819, 2 December 2026)
+
+**CONFIRMED (owner, #819 and in session, 2 December 2026):** the report dialog changes step by step, with no reason drop-down. This amends D487's single step. Everything else in D487 is unchanged: one dialog everywhere, context attached automatically, the emergency line, the reference and the "report received" notification.
+1. **Reason:** one full-width row per configured reason. Choosing a row moves straight on. The emergency, Safety & Support and serious-incident help shows on this step.
+2. **Details (optional):** the note (up to 2,000 characters) and images (D499), with Back and Next.
+3. **Send:** the chosen reason (with Change), "Also block", Back and Send report. Send waits while an image is still uploading.
+
+**DEFAULT (builder):**
+- A step count ("Step 1 of 3") and a heading per step; the heading takes focus when the step changes (D502 focus rules otherwise).
+- The reasons are buttons, not radios, so arrow keys never move a member on by accident.
+- All three steps stay rendered and only the current one shows, so images keep uploading while the member moves between steps.
+- Pressing Enter on an earlier step moves on; only step 3 sends.
+- The serious-incident page (`/me/safety/report`) is a separate form and is unchanged.

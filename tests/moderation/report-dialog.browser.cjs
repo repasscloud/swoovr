@@ -54,12 +54,22 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.click('[data-report-conversation]');
     const dialog = '[data-member-dialog=chat-report]';
     await page.waitForSelector(`${dialog} [data-report-form]`); pass();
-    await page.waitForFunction(() => document.querySelectorAll('#report-category option').length > 1, null, { timeout: 10000 }); pass();
+    await page.waitForFunction(() => document.querySelectorAll('[data-report-category]').length > 1, null, { timeout: 10000 }); pass();
+    // Issue 819: step 1 of 3 is the reason, one row each, with the help underneath.
+    assert.equal(await page.getAttribute(`${dialog} [data-report-form]`, 'data-report-step'), '1'); pass();
+    assert.equal((await page.textContent(`${dialog} [data-report-step-count]`)).trim(), 'Step 1 of 3'); pass();
+    assert.equal(await page.isVisible(`${dialog} #report-text`), false, 'the note waits for step 2'); pass();
+    assert.equal(await page.locator(`${dialog} select`).count(), 0, 'no drop-down'); pass();
     assert.equal(await page.getAttribute(`${dialog} [data-report-emergency]`, 'data-report-emergency'), 'none', 'still waiting on the safety lookup'); pass();
     assert.equal(await page.textContent(`${dialog} [data-report-emergency]`), "If you're in immediate danger, contact your local emergency services now."); pass();
-    await page.selectOption('#report-category', 'spam');
-    assert.equal(await page.isEnabled(`${dialog} [data-report-form] button[type=submit]`), true, 'reporting is ready before the lookup'); pass();
-    await page.selectOption('#report-category', '');
+    // Choosing a reason moves straight on (before the lookup answers), its heading takes focus, and Back keeps the choice.
+    await page.click(`${dialog} [data-report-category=spam]`);
+    await page.waitForSelector(`${dialog} [data-report-form][data-report-step="2"]`); pass();
+    await page.waitForFunction(d => document.activeElement?.matches(`${d} [data-report-step-details] .report-step-title`), dialog); pass();
+    assert.equal(await page.isVisible(`${dialog} #report-text`), true, 'reporting is ready before the lookup'); pass();
+    await page.click(`${dialog} [data-report-step-details] [data-report-back]`);
+    await page.waitForSelector(`${dialog} [data-report-form][data-report-step="1"]`); pass();
+    assert.equal(await page.getAttribute(`${dialog} [data-report-category=spam]`, 'aria-pressed'), 'true', 'the chosen reason stays marked'); pass();
     releaseSafety(); // later lookups pass straight through
     assert.equal(await page.locator('[data-chat-scroll] [data-report-form], [data-report-open]').count(), 0, 'no panel in the thread and no extra Report step'); pass();
     assert.match(await page.textContent(`${dialog} h2`), /^Report your chat with Fictional RPD ada$/); pass();
@@ -90,8 +100,8 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.waitForSelector(`${dialog} [data-report-form]`);
     assert.equal(await page.textContent(`${dialog} h2`), 'Report a message from Fictional RPD ada'); pass();
     assert.equal(await page.getAttribute(`${dialog} [data-report-serious]`, 'href'), `/me/safety/report?type=message&id=${sent.body.id}`); pass();
-    await page.selectOption('#report-category', 'spam');
-    await page.fill('#report-text', 'Fictional report note');
+    await page.click(`${dialog} [data-report-category=spam]`);
+    await page.fill(`${dialog} #report-text`, 'Fictional report note');
     // D499 (#86): optional images. Two are picked (uploaded at once, each with its own state), one is removed with the
     // keyboard, and the other goes with the report. Synthetic images only.
     assert.equal(await page.textContent(`${dialog} [data-report-images-privacy]`), "Only Swoovr's safety team sees these images, never the person you're reporting."); pass();
@@ -109,7 +119,12 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.waitForSelector(`${dialog} [data-report-image][data-report-image-state=ready]`, { timeout: 90000 }); pass();
     assert.equal((await page.textContent(`${dialog} [data-report-image] .report-image-state`)).trim(), 'Ready'); pass();
     if (output) await page.screenshot({ path: output + '/report-dialog-images-1440.png' });
-    await page.click(`${dialog} [data-report-form] button[type=submit]`);
+    // Step 3: the chosen reason, the block offer and Send.
+    await page.click(`${dialog} [data-report-next]`);
+    await page.waitForSelector(`${dialog} [data-report-form][data-report-step="3"]`); pass();
+    assert.equal((await page.textContent(`${dialog} [data-report-summary] strong`)).trim(), 'Spam'); pass();
+    if (output) await page.screenshot({ path: output + '/report-dialog-send-1440.png' });
+    await page.click(`${dialog} [data-report-send]`);
     await page.waitForSelector(`${dialog} [data-report=sent]`); pass();
     const reference = await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference');
     assert.match(reference, REFERENCE, 'the API returned the reference'); pass();
@@ -173,6 +188,7 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await page.waitForSelector('[data-person=ready]', { timeout: 20000 });
     await page.click('[data-safety-menu]'); await page.click('[data-report-open]');
     await page.waitForSelector('[data-member-dialog=report] [data-report-form] [data-report-help]'); pass();
+    await page.click('[data-member-dialog=report] [data-report-category=spam]'); // images are on step 2
     assert.equal(await page.getAttribute('[data-member-dialog=report] [data-report-serious]', 'href'), `/me/safety/report?type=profile&id=${pid.ada}`); pass();
     // PR 757 review: picking 11 files at once never breaks the picker: it says "up to 3" and adds 3.
     const many = await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 88, width: 320, height: 240, label: 'SWOOVR MANY' });
