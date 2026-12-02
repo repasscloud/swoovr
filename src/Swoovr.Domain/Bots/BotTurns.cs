@@ -60,6 +60,8 @@ public static class BotOutcomes
 {
     public const string Answered = "answered", Fallback = "fallback", HandoffOffered = "handoff-offered", HandoffRequested = "handoff-requested", Deferred = "deferred";
     public static readonly IReadOnlyList<string> All = [Answered, Fallback, HandoffOffered, HandoffRequested, Deferred];
+    /// <summary>D527 (#860): a turn's record when the member's message went to the team and the bot said nothing (never a provider's outcome).</summary>
+    public const string ToTeam = "to-team";
 }
 
 public static class BotTurnCancel

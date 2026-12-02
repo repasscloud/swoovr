@@ -37,6 +37,13 @@ public static class PrivacyNoticeVersion
     /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
     public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
 
+    /// <summary>Q220 (D527, #860): the notice revision proposed to say that messages a member sends while a bot request is open also
+    /// go to the team (Q220 A: 0.26, with Q217). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version BotHandoffConversationFrom = new(0, 26);
+
+    /// <summary>Q220 (D527, #860): a bot request as a conversation (follow-ups shared with staff) only once the notice that says so is in force.</summary>
+    public static bool CoversBotHandoffConversation(string version, DateOnly today) => InForce(version, today, BotHandoffConversationFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

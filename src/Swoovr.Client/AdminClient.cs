@@ -187,6 +187,9 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<List<BotHandoffSummary>>(HttpMethod.Get, "api/admin/bot-handoffs" + (status is null ? "" : "?status=" + Uri.EscapeDataString(status)), null, cancellationToken);
     public Task<ApiResult<BotHandoffDetail>> BotHandoffAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffDetail>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}", null, cancellationToken);
+    /// <summary>D527 (#860): status, revision and message count only (no text), for the open page's light refresh.</summary>
+    public Task<ApiResult<BotHandoffStamp>> BotHandoffStampAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffStamp>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}/stamp", null, cancellationToken);
     /// <summary>claim, release, resolve or cancel, at the revision the caller saw.</summary>
     public Task<ApiResult<BotHandoffSummary>> BotHandoffActionAsync(Guid id, string action, long expectedRevision, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/{action}", new BotHandoffAction(expectedRevision), cancellationToken);

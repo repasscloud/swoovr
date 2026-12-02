@@ -74,14 +74,14 @@ static class BotHandoffPersistenceChecks
             Email = bot ? null : "fictional.handoff." + Guid.NewGuid().ToString("N")[..8] + "@example.test", EmailAcceptedAt = bot ? null : now.AddDays(-3),
             RegisteredFirstName = bot ? null : "Fictional", RegisteredLastName = bot ? null : "Handoff", RegisteredNamesConfirmedAt = bot ? null : now.AddDays(-3),
         };
-        Account ana = A(AccountRealm.Members), ben = A(AccountRealm.Members), guide = A(AccountRealm.Members, bot: true);
+        Account ana = A(AccountRealm.Members), ben = A(AccountRealm.Members), cara = A(AccountRealm.Members), guide = A(AccountRealm.Members, bot: true);
         guide.Subject = BotProfiles.Subject(guide.Id);
         Account support = A(AccountRealm.Staff), support2 = A(AccountRealm.Staff), staffAdmin = A(AccountRealm.Staff);
         const string welcome = "Hey! I'm Swoovr's fictional dating companion.";
         await using (var db = new SwoovrDbContext(options))
         {
-            db.Accounts.AddRange(ana, ben, guide, support, support2, staffAdmin);
-            foreach (var a in new[] { ana, ben, guide })
+            db.Accounts.AddRange(ana, ben, cara, guide, support, support2, staffAdmin);
+            foreach (var a in new[] { ana, ben, cara, guide })
             {
                 var bot = a == guide;
                 db.MemberProfiles.Add(new MemberProfile { AccountId = a.Id, PublicId = Guid.NewGuid(), Bot = bot, BotWelcome = bot ? welcome : null, DisplayName = bot ? "Fictional Guide" : "Fictional Member",
@@ -110,10 +110,15 @@ static class BotHandoffPersistenceChecks
         }
         var config = new ConfigurationBuilder().AddInMemoryCollection([new("Bots:Handoff:Enabled", "true")]).Build();
         var none = new ServiceCollection().BuildServiceProvider();
+        // D527 (#860): the last part runs with the conversation switch on (the responder reads it from the host's configuration).
+        var conversationConfig = new ConfigurationBuilder().AddInMemoryCollection([new("Bots:Handoff:Enabled", "true"), new(StructuredFlowProvider.ConversationSwitch, "true")]).Build();
+        var conversationHost = new ServiceCollection().AddSingleton<IConfiguration>(conversationConfig).BuildServiceProvider();
+        var conversationOn = false;
         async Task Answer(Guid conversation)
         {
             await using var db = new SwoovrDbContext(options);
-            await new BotResponder(db, none, new BotProviderRouter([new StructuredFlowProvider(db, config)], config), TimeProvider.System, NullLogger<BotResponder>.Instance)
+            var (services, settings) = conversationOn ? ((IServiceProvider)conversationHost, (IConfiguration)conversationConfig) : (none, config);
+            await new BotResponder(db, services, new BotProviderRouter([new StructuredFlowProvider(db, settings)], settings), TimeProvider.System, NullLogger<BotResponder>.Instance)
                 .AnswerAsync(conversation, default);
         }
         async Task<DateTimeOffset> Latest(SwoovrDbContext db, Guid conversation) => (await db.Messages.Where(m => m.ConversationId == conversation).MaxAsync(m => m.SentAt)).AddMilliseconds(1);
@@ -197,7 +202,7 @@ static class BotHandoffPersistenceChecks
         // Staff routes.
         await using var host = await Host.StartAsync(options, keycloak, new Dictionary<string, ClaimsPrincipal>
         {
-            ["ana"] = User(ana, now, Scheme, staff: false), ["support"] = User(support, now, Scheme), ["support2"] = User(support2, now, Scheme), ["admin"] = User(staffAdmin, now, Scheme),
+            ["ana"] = User(ana, now, Scheme, staff: false), ["cara"] = User(cara, now, Scheme, staff: false), ["support"] = User(support, now, Scheme), ["support2"] = User(support2, now, Scheme), ["admin"] = User(staffAdmin, now, Scheme),
             ["support-stale"] = User(support, now.AddHours(-6), Scheme),
         });
         async Task<(HttpStatusCode Status, JsonElement Body, string Raw)> Send(HttpMethod method, string path, string who, object? body = null)
@@ -258,7 +263,7 @@ static class BotHandoffPersistenceChecks
         await Choose(chat, ana, "ask-team");
         await Choose(chat, ana, "share");
         await Say(chat, ana, "2");
-        check("D510 the member cancels a waiting question (typing 2 picks Cancel my request on the waiting card)", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
+        check("D510 the member cancels a waiting question (typing 2 picks Close request on the waiting card)", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
             && (await Last(chat)).Kind == MessageKind.BotCard);
 
         // An Admin takes over another's claim.
@@ -450,6 +455,128 @@ static class BotHandoffPersistenceChecks
         await using (var scope = host.App.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default);
         await using (var db = new SwoovrDbContext(options))
             check("D511 counts older than 13 months are deleted", !await db.BotInsightDays.AnyAsync(d => d.Count == 9) && await db.BotInsightDays.AnyAsync());
+
+        // D527 (#860): with Bots:Handoff:Conversation:Enabled on, an open request is a conversation between the member and the team.
+        conversationOn = true;
+        var caraChat = await Connect(cara);
+        async Task<List<BotHandoffMessage>> Thread(Guid handoffId) { await using var db = new SwoovrDbContext(options); return await db.BotHandoffMessages.Where(m => m.HandoffId == handoffId).OrderBy(m => m.SentAt).ToListAsync(); }
+        async Task<bool> BotSaid(Guid conversation, string body) { await using var db = new SwoovrDbContext(options); return await db.Messages.AnyAsync(m => m.ConversationId == conversation && m.SenderAccountId == guide.Id && m.Body == body); }
+        async Task<int> BotMessages(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.Messages.CountAsync(m => m.ConversationId == conversation && m.SenderAccountId == guide.Id); }
+        var caraQuestion = await Say(caraChat, cara, "Can you recommend a florist in Glenelg?");
+        await Choose(caraChat, cara, "ask-team");
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var lastTwo = await db.Messages.Where(m => m.ConversationId == caraChat && m.SenderAccountId == guide.Id).OrderByDescending(m => m.SentAt).Take(2).ToListAsync();
+            check("D527 before consent the bot says that messages sent while the request is open go to the team too", lastTwo is [{ Kind: MessageKind.BotCard }, { Kind: MessageKind.Text } consent]
+                && consent.Body == BotCopy.HandoffConversationConsent && (await Card(caraChat)).NodeId == "escalation");
+        }
+        await Choose(caraChat, cara, "share");
+        var request = (await Handoffs(caraChat)).Single();
+        check("D527 the waiting card says the chat is with the team, with only Close request", (await Card(caraChat)) is { NodeId: BotCopy.PendingNodeId } wc && wc.Prompt == BotCopy.HandoffConversationPrompt
+            && BotCardPolicy.Read(wc.Options).Select(o => o.Label).SequenceEqual([BotCopy.CloseRequestLabel]) && request.Question == caraQuestion.Body);
+        var quiet = await BotMessages(caraChat);
+        var followUp = await Say(caraChat, cara, "I'm away from the 3rd to the 20th, if that helps.");
+        check("D527 a follow-up joins the request and the bot stays quiet (no card per message)", await BotMessages(caraChat) == quiet && (await Last(caraChat)).Id == followUp.Id
+            && (await Thread(request.Id)) is [{ FromTeam: false } f1] && f1.Text == followUp.Body && f1.MessageId == followUp.Id);
+        check("D527 a follow-up doesn't move the revision, so staff never race the member", (await Handoffs(caraChat)).Single().Revision == request.Revision);
+        await using (var db = new SwoovrDbContext(options))
+            check("D527 the turn is done, recorded as to the team", await db.BotTurns.AnyAsync(t => t.TriggerMessageId == followUp.Id && t.Status == BotTurnStatus.Done && t.Outcome == BotOutcomes.ToTeam));
+        await Say(caraChat, cara, "2");
+        check("D527 typing a number is a message for the team, not a card pick", (await Thread(request.Id)).Count == 2 && (await Handoffs(caraChat)).Single().Status == BotHandoffStatus.Pending
+            && await BotMessages(caraChat) == quiet);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var photo = new Message { Id = Guid.NewGuid(), ConversationId = caraChat, SenderAccountId = cara.Id, Kind = MessageKind.Photo, Body = "", SentAt = await Latest(db, caraChat) };
+            db.Messages.Add(photo);
+            await BotTurns.EnqueueAsync(db, photo, cara.Id, guide.Id, photo.SentAt, default);
+            await db.SaveChangesAsync();
+        }
+        await Answer(caraChat);
+        check("D527 a photo isn't passed on; the bot says so and shows the request's card again", (await Thread(request.Id)).Count == 2 && (await Card(caraChat)) is { NodeId: BotCopy.PendingNodeId, SupersededAt: null }
+            && await BotMessages(caraChat) == quiet + 2 && (await Last(caraChat)).Kind == MessageKind.BotCard);
+
+        // Staff: the whole request in one read, a reply joins the thread, Release puts it back in the queue for someone else.
+        var caraClaim = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/claim", "support", new BotHandoffAction(request.Revision));
+        var caraRead = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{request.Id}", "support");
+        check("D527 staff read the question and the follow-ups in order", caraRead.Status == HttpStatusCode.OK && caraRead.Body.GetProperty("conversation").GetBoolean()
+            && caraRead.Body.GetProperty("thread").EnumerateArray().Select(t => t.GetProperty("text").GetString()).SequenceEqual([followUp.Body, "2"])
+            && caraRead.Body.GetProperty("thread").EnumerateArray().All(t => !t.GetProperty("fromTeam").GetBoolean()));
+        var stamp = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{request.Id}/stamp", "support");
+        check("D527 the stamp has status, revision and count, never text", stamp.Status == HttpStatusCode.OK && stamp.Body.GetProperty("messages").GetInt32() == 2
+            && stamp.Body.GetProperty("status").GetString() == "assigned" && stamp.Body.GetProperty("revision").GetInt64() == Rev(caraClaim.Body) && !stamp.Raw.Contains("florist") && !stamp.Raw.Contains("away"));
+        check("D527 members can't read a stamp", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{request.Id}/stamp", "cara")).Status == HttpStatusCode.Forbidden);
+        const string teamReply = "Thanks! You can turn off Appear in nearby searches while you're away.";
+        var caraReply = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/reply", "support", new BotHandoffReply(teamReply, Rev(caraClaim.Body)));
+        var thanks = await Say(caraChat, cara, "Perfect, and can I keep my chats?");
+        check("D527 the team's reply and the member's answer join the thread in order", caraReply.Status == HttpStatusCode.OK
+            && (await Thread(request.Id)).Select(m => (m.FromTeam, m.Text)).SequenceEqual([(false, followUp.Body), (false, "2"), (true, teamReply), (false, thanks.Body)])
+            && await BotMessages(caraChat) == quiet + 3);
+        check("D527 another Support member can't release someone else's claim", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/release", "support2", new BotHandoffAction(Rev(caraReply.Body)))).Raw.Contains(BotHandoffCodes.NotAssignee));
+        var released = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/release", "support", new BotHandoffAction(Rev(caraReply.Body)));
+        check("D527 Release puts it back in the queue, unassigned, at a new revision", released.Status == HttpStatusCode.OK && released.Body.GetProperty("status").GetString() == "pending"
+            && released.Body.GetProperty("assigneeId").ValueKind == JsonValueKind.Null && Rev(released.Body) == Rev(caraReply.Body) + 1);
+        check("D527 a waiting item can't be released", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/release", "admin", new BotHandoffAction(Rev(released.Body)))).Raw.Contains(BotHandoffCodes.NotClaimed));
+        var queue = await Send(HttpMethod.Get, "/api/admin/bot-handoffs", "support2");
+        check("D527 it is Waiting in the queue again, still without text", queue.Body.EnumerateArray().Any(r => r.GetProperty("id").GetGuid() == request.Id && r.GetProperty("status").GetString() == "pending")
+            && !queue.Raw.Contains("florist"));
+        var second2 = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/claim", "support2", new BotHandoffAction(Rev(released.Body)));
+        var handedOver = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{request.Id}", "support2");
+        check("D527 whoever picks it up sees the whole history", second2.Status == HttpStatusCode.OK && handedOver.Body.GetProperty("thread").GetArrayLength() == 4
+            && handedOver.Body.GetProperty("question").GetString() == caraQuestion.Body);
+        await using (var db = new SwoovrDbContext(options))
+            check("D527 the release is audited with ids only", await db.AuditEntries.AnyAsync(a => a.Action == "bot.handoff-released" && a.ActorAccountId == support.Id && a.TargetId == request.Id.ToString())
+                && !await db.AuditEntries.AnyAsync(a => a.Detail != null && (a.Detail.Contains("florist") || a.Detail.Contains("chats"))));
+
+        // The member closes the request; after that the bot answers again and nothing more is shared.
+        await Say(caraChat, cara, "Close request");
+        check("D527 the member closes the request", (await Handoffs(caraChat)).Single() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
+            && await BotSaid(caraChat, BotCopy.HandoffCancelled));
+        await Say(caraChat, cara, "Another fictional question nobody wrote a topic for");
+        check("D527 after closing, text goes to the bot again, not the team", (await Thread(request.Id)).Count == 4 && (await Card(caraChat)).NodeId == "fallback");
+
+        // Export, legal hold, retention and deletion treat the thread exactly as the question.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var export = JsonSerializer.Serialize(await DataExportBuilder.BuildAsync(db, await db.Accounts.SingleAsync(a => a.Id == cara.Id), now, default));
+            var exported = JsonDocument.Parse(export).RootElement.GetProperty("botQuestions")[0].GetProperty("messages").EnumerateArray()
+                .Select(m => (m.GetProperty("from").GetString(), m.GetProperty("text").GetString())).ToList();
+            check("D527 the member's export holds the request's thread, the team as Swoovr team (never who)", exported.SequenceEqual([("you", followUp.Body), ("you", "2"),
+                (BotHandoffPolicy.TeamName, teamReply), ("you", thanks.Body)]) && !export.Contains(support.Id.ToString()));
+        }
+        await using (var scope = host.App.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+            var hold = new LegalHold { Id = Guid.NewGuid(), Status = LegalHoldStatus.Active, Reason = "Fictional request hold", PlacedBy = staffAdmin.Id, PlacedByRole = AccountRole.Legal,
+                PlacedAt = now.AddDays(-1), ReviewDue = now.AddDays(1), RelatedAccountIds = [cara.Id], RetentionCaseIds = [] };
+            db.LegalHolds.Add(hold);
+            db.LegalHoldScopes.Add(new() { HoldId = hold.Id, Kind = HoldScopeKind.Account, TargetId = cara.Id });
+            await db.SaveChangesAsync();
+            await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Evidence.EvidencePreservation>().CaptureAsync(hold, staffAdmin.Id, now, default);
+            check("D527 a hold captures the request's thread with its question", await db.EvidenceItems.CountAsync(e => e.HoldId == hold.Id && e.Kind == "bot-handoff-message" && e.AccountId == cara.Id) == 4);
+            // While held, the thread outlives the 90 days.
+            await db.BotHandoffs.Where(x => x.Id == request.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.ClosedAt, now.AddDays(-91)));
+            check("D527 retention runs under a hold", await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default));
+            check("D527 a held request keeps its question and thread", (await Thread(request.Id)).Count == 4 && (await Handoffs(caraChat)).Single().Question is not null);
+            await db.LegalHoldScopes.Where(x => x.HoldId == hold.Id).ExecuteDeleteAsync();
+            await db.LegalHolds.Where(x => x.Id == hold.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, LegalHoldStatus.Released));
+        }
+        await using (var scope = host.App.Services.CreateAsyncScope())
+            check("D527 retention runs", await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default));
+        check("D527 90 days after closing the thread is erased with the question; the row stays", (await Thread(request.Id)).Count == 0
+            && (await Handoffs(caraChat)).Single() is { Question: null, QuestionErasedAt: not null });
+        var erasedRead = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{request.Id}", "support2");
+        check("D527 an erased request shows no thread", erasedRead.Body.GetProperty("questionErased").GetBoolean() && erasedRead.Body.GetProperty("thread").GetArrayLength() == 0);
+        Guid doomed = Guid.NewGuid();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.BotHandoffs.Add(new BotHandoff { Id = doomed, ConversationId = caraChat, BotAccountId = guide.Id, MemberAccountId = cara.Id, Question = "Fictional", Status = BotHandoffStatus.Resolved,
+                CreatedAt = now, ClosedAt = now, Revision = 2 });
+            db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = doomed, Text = "Fictional follow-up", SentAt = now });
+            await db.SaveChangesAsync();
+            // As account deletion does (AccountDeletion): the member's handoffs go, and their threads with them.
+            await db.BotHandoffs.Where(h => h.MemberAccountId == cara.Id).ExecuteDeleteAsync();
+            check("D527 deleting the account's handoffs deletes their threads", !await db.BotHandoffMessages.AnyAsync(m => m.HandoffId == doomed || m.HandoffId == request.Id));
+        }
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
@@ -468,6 +595,7 @@ static class BotHandoffPersistenceChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Staff:LocalPasswords"] = "true", ["Phone:Required"] = "false", ["Media:Screening:Worker"] = "false",
+                ["Bots:Handoff:Enabled"] = "true", [StructuredFlowProvider.ConversationSwitch] = "true",
                 ["Evidence:Keys:1"] = Convert.ToBase64String(Enumerable.Repeat((byte)42, 32).ToArray()) });
             using (var probe = new SwoovrDbContext(options)) builder.Configuration["ConnectionStrings:Swoovr"] = probe.Database.GetConnectionString();
             builder.Services.AddSingleton(TimeProvider.System);

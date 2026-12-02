@@ -87,6 +87,15 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("attach", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("image", StringComparison.OrdinalIgnoreCase) && p.Contains("report", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens report images (D517) must mention images attached to a report");
+        // Q220 (D527, #860): follow-up messages in an open bot request reach staff only with the revision that says so. If the
+        // notice reaches that revision, it must say that messages sent while the request is open are shared too; otherwise move
+        // BotHandoffConversationFrom on to the revision that will.
+        Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation("0.25, 2 December 2026", new(2027, 1, 1))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation("0.26, 10 January 2027", new(2027, 1, 10)), "a bot request as a conversation waits for its notice (D527)");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffConversationFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("bot", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("request is open", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens bot request conversations (D527) must say messages sent while the request is open are shared");
         Console.WriteLine($"PASS: approved privacy notice 0.25 ({checks}).");
     }
 }

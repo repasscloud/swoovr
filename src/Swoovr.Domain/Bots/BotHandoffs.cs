@@ -2,6 +2,9 @@ namespace Swoovr.Domain;
 
 public enum BotHandoffStatus { Pending, Assigned, Resolved, Cancelled }
 
+/// <summary>D527 (#860): where a member's message goes while their request is open (<see cref="BotHandoffPolicy.Route"/>).</summary>
+public enum BotHandoffRoute { Bot, Team, Media, Close }
+
 /// <summary>
 /// D510 (#768): a question a member asked a bot to pass to the Swoovr team, with their consent. It holds only what the member
 /// was told would be shared:
@@ -39,7 +42,27 @@ public sealed class BotHandoff
     public long Revision { get; set; }
 }
 
-public enum BotHandoffRefusal { None, NotFound, Closed, NotAssignee, Stale, ChatClosed }
+/// <summary>
+/// D527 (#860): one message in a handoff's thread, after the question: a member's follow-up sent in the bot chat while the
+/// request is open (only while <c>Bots:Handoff:Conversation:Enabled</c> is on), or a staff reply (always). Staff read the
+/// question and this thread in order as one conversation. It holds a copy of the text, so staff never read the chat itself,
+/// and goes with its handoff: erased 90 days after the handoff closes (with the question), in the member's data export,
+/// captured by legal holds and deleted with the account (cascade). Who on the team wrote a reply is in the audit only.
+/// </summary>
+public sealed class BotHandoffMessage
+{
+    public Guid Id { get; set; }
+    public Guid HandoffId { get; set; }
+    /// <summary>The chat message it copies (the member's message, or the staff reply's "staffReply" message). No foreign key:
+    /// the copy follows the handoff's rules, not the chat's.</summary>
+    public Guid? MessageId { get; set; }
+    /// <summary>True for a staff reply (shown to the member as "Swoovr team"); false for the member's follow-up.</summary>
+    public bool FromTeam { get; set; }
+    public string Text { get; set; } = "";
+    public DateTimeOffset SentAt { get; set; }
+}
+
+public enum BotHandoffRefusal { None, NotFound, Closed, NotAssignee, Stale, ChatClosed, NotClaimed }
 
 /// <summary>D510: handoff rules, kept pure so the routes and the responder agree.</summary>
 public static class BotHandoffPolicy
@@ -62,6 +85,37 @@ public static class BotHandoffPolicy
         if (needsAssignee && handoff.AssigneeId != staff && !admin) return BotHandoffRefusal.NotAssignee;
         return BotHandoffRefusal.None;
     }
+
+    /// <summary>
+    /// D527 (#860): Release hands a claimed request back to the queue, unassigned, for someone else to pick up. Only a claimed
+    /// one, by its assignee or an Admin, at the revision the caller saw.
+    /// </summary>
+    public static BotHandoffRefusal CanRelease(BotHandoff? handoff, long expectedRevision, Guid staff, bool admin)
+    {
+        var refusal = CanAct(handoff, expectedRevision, staff, admin, needsAssignee: true);
+        if (refusal != BotHandoffRefusal.None) return refusal;
+        return handoff!.Status != BotHandoffStatus.Assigned || handoff.AssigneeId is null ? BotHandoffRefusal.NotClaimed : BotHandoffRefusal.None;
+    }
+
+    /// <summary>
+    /// D527 (#860): what the bot does with a member's message in a chat whose request is open.
+    /// - <see cref="BotHandoffRoute.Close"/>: the waiting card's Close request, or typing one of <see cref="CloseWords"/>.
+    /// - <see cref="BotHandoffRoute.Team"/>: with the conversation switch on, any other text goes to the team; the bot says
+    ///   nothing (no card per message).
+    /// - <see cref="BotHandoffRoute.Media"/>: with the switch on, a photo, place or album isn't passed on; the bot says so once.
+    /// - <see cref="BotHandoffRoute.Bot"/>: otherwise the bot answers as before (D510).
+    /// </summary>
+    public static BotHandoffRoute Route(bool open, bool conversation, BotInputKind input, string? text, bool closeChosen)
+    {
+        if (!open) return BotHandoffRoute.Bot;
+        if (closeChosen || input == BotInputKind.Text && CloseWords(text)) return BotHandoffRoute.Close;
+        if (!conversation || input == BotInputKind.Choice) return BotHandoffRoute.Bot;
+        return input == BotInputKind.Text ? BotHandoffRoute.Team : BotHandoffRoute.Media;
+    }
+
+    /// <summary>Typed words that close an open request (exact, after <see cref="BotCardPolicy.Normalise"/>), never a word inside a longer message.</summary>
+    public static bool CloseWords(string? text) =>
+        BotCardPolicy.Normalise(text) is "cancel" or "cancel request" or "cancel my request" or "close request" or "close my request" or "close the request";
 
     /// <summary>Whether the erase is due: closed (resolved or cancelled) more than 90 days ago and still holding text.</summary>
     public static bool EraseDue(BotHandoff handoff, DateTimeOffset now) =>

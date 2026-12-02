@@ -81,6 +81,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotFlowVersion> BotFlowVersions => Set<BotFlowVersion>();
     public DbSet<BotFlowAssignment> BotFlowAssignments => Set<BotFlowAssignment>();
     public DbSet<BotHandoff> BotHandoffs => Set<BotHandoff>();
+    /// <summary>D527 (#860): a handoff's thread after the question (member follow-ups and staff replies), copies that go with the handoff.</summary>
+    public DbSet<BotHandoffMessage> BotHandoffMessages => Set<BotHandoffMessage>();
     public DbSet<BotInsightDay> BotInsightDays => Set<BotInsightDay>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
@@ -1065,6 +1067,14 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             handoff.Property(h => h.Reason).HasMaxLength(16);
             handoff.Property(h => h.CancelReason).HasMaxLength(16);
             handoff.Property(h => h.Question).HasMaxLength(MessagingPolicy.TextMax);
+        });
+        // D527 (#860): the thread goes with its handoff (account deletion deletes the handoff, so its thread goes too).
+        model.Entity<BotHandoffMessage>(message =>
+        {
+            message.HasOne<BotHandoff>().WithMany().HasForeignKey(m => m.HandoffId).OnDelete(DeleteBehavior.Cascade);
+            message.HasIndex(m => new { m.HandoffId, m.SentAt });
+            message.HasIndex(m => m.MessageId).IsUnique().HasFilter("message_id IS NOT NULL");
+            message.Property(m => m.Text).HasMaxLength(MessagingPolicy.TextMax);
         });
         // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
         model.Entity<BotFlow>(flow =>

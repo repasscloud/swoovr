@@ -23,6 +23,27 @@ static class BotHandoffChecks
         Check("the list is a sensitive query", StaffAccessPolicy.Classify("GET", "/api/admin/bot-handoffs", 200) is ("bot-handoff", null, "query"));
         Check("a reply is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/reply", 200) is ("bot-handoff", _, "change"));
         Check("the waiting card is a valid card", BotCardPolicy.Valid(BotCopy.PendingCard()));
+        // D527 (#860): Release, routing while a request is open, the relabelled card and the stamp.
+        Check("D527 a waiting item can't be released", BotHandoffPolicy.CanRelease(new BotHandoff { Status = BotHandoffStatus.Pending, Revision = 1 }, 1, staff, true) == BotHandoffRefusal.NotClaimed);
+        Check("D527 only its assignee (or an Admin) releases a claim", BotHandoffPolicy.CanRelease(open, 3, staff, false) == BotHandoffRefusal.NotAssignee
+            && BotHandoffPolicy.CanRelease(open, 3, other, false) == BotHandoffRefusal.None && BotHandoffPolicy.CanRelease(open, 3, staff, true) == BotHandoffRefusal.None);
+        Check("D527 a release at a stale revision is refused", BotHandoffPolicy.CanRelease(open, 2, other, false) == BotHandoffRefusal.Stale);
+        Check("D527 with no open request the bot answers", BotHandoffPolicy.Route(false, true, BotInputKind.Text, "hello", false) == BotHandoffRoute.Bot);
+        Check("D527 with the conversation on, text goes to the team", BotHandoffPolicy.Route(true, true, BotInputKind.Text, "Still waiting, thanks", false) == BotHandoffRoute.Team);
+        Check("D527 with it off, the bot answers as before (D510)", BotHandoffPolicy.Route(true, false, BotInputKind.Text, "Still waiting, thanks", false) == BotHandoffRoute.Bot);
+        Check("D527 a photo isn't passed on", BotHandoffPolicy.Route(true, true, BotInputKind.Media, null, false) == BotHandoffRoute.Media);
+        Check("D527 card choices still reach the bot", BotHandoffPolicy.Route(true, true, BotInputKind.Choice, null, false) == BotHandoffRoute.Bot);
+        Check("D527 Close request (the card, or its words) closes it either way", BotHandoffPolicy.Route(true, true, BotInputKind.Choice, null, true) == BotHandoffRoute.Close
+            && BotHandoffPolicy.Route(true, true, BotInputKind.Text, "Close request", false) == BotHandoffRoute.Close
+            && BotHandoffPolicy.Route(true, false, BotInputKind.Text, "cancel my request", false) == BotHandoffRoute.Close);
+        Check("D527 close words only on their own", !BotHandoffPolicy.CloseWords("how do I close my account") && !BotHandoffPolicy.CloseWords("2") && BotHandoffPolicy.CloseWords(" Close my request! "));
+        Check("D527 the waiting card says Close request", BotCopy.PendingCard().Options.Select(o => o.Label).SequenceEqual(["Main menu", BotCopy.CloseRequestLabel])
+            && BotCopy.PendingCard(true) is { Options: [{ Id: BotCopy.CloseRequestOption, Action: BotCardAction.HandoffCancel }] } c && c.Prompt == BotCopy.HandoffConversationPrompt
+            && BotCardPolicy.Valid(BotCopy.PendingCard(true)));
+        Check("D527 the fixed lines are clean messages", new[] { BotCopy.HandoffConversationConsent, BotCopy.HandoffMediaNotShared, BotCopy.HandoffConversationPrompt }
+            .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")));
+        Check("D527 the stamp (no text) isn't a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/stamp", 200) is null);
+        Check("D527 a release is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/release", 200) is ("bot-handoff", _, "change"));
         Console.WriteLine($"PASS: bot handoffs ({count} checks).");
     }
 }

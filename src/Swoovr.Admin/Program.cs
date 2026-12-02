@@ -224,5 +224,13 @@ app.MapGet("/code-reports/{year:int}/export",async(int year,Swoovr.Client.AdminC
     var(status,body)=await admin.ModerationReportExportAsync(year,token);
     return body is null?Results.StatusCode(status):Results.File(body,"application/json",$"swoovr-code-report-{year}.json");
 }).RequireAuthorization();
+// D527 (#860): an open bot request's stamp (status, revision, message count; no text) for the page's light refresh
+// (bot-conversations.js). The API applies the staff and conflict rules again.
+app.MapGet("/bot-conversations/{id:guid}/stamp", async (Guid id, HttpContext context, Swoovr.Client.AdminClient admin, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    var stamp = await admin.BotHandoffStampAsync(id, cancellationToken);
+    return stamp.Ok ? Results.Json(stamp.Value) : Results.StatusCode(stamp.Status is 401 or 403 or 404 ? stamp.Status : 503);
+}).RequireAuthorization();
 app.MapRazorComponents<App>().RequireAuthorization();
 app.Run();

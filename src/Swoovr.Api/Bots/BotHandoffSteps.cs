@@ -15,13 +15,18 @@ namespace Swoovr.Api.Bots;
 /// - **While a question waits**, anything the flow can't answer gets the waiting card instead of a second offer. Those
 ///   messages are not added to the handoff.
 /// - **A fallback to typed text** remembers that message as the question a later "yes, pass it on" would share.
+///
+/// D527 (#860), with <c>Bots:Handoff:Conversation:Enabled</c> on: the offer adds one fixed line before the consent card saying
+/// that what the member types while the request is open also goes to the team, and the waiting card offers only Close request.
+/// Typed text while the request is open never reaches here: the responder adds it to the request's thread and stays quiet.
 /// </summary>
 public static class BotHandoffSteps
 {
     public static async Task<BotTurnResult> ApplyAsync(SwoovrDbContext db, BotTurnResult result, BotTurn turn, Message trigger, BotConversationState state,
-        BotHandoff? handoff, bool cancel, DateTimeOffset now, CancellationToken cancellationToken)
+        BotHandoff? handoff, bool cancel, DateTimeOffset now, CancellationToken cancellationToken, bool conversation = false)
     {
         var outputs = result.Outputs.ToList();
+        var waitingCard = BotCopy.PendingCard(conversation) with { NodeId = BotCopy.PendingNodeId };
         if (cancel || result.HandoffCancelled)
         {
             if (handoff is not null)
@@ -36,7 +41,7 @@ public static class BotHandoffSteps
         }
         if (result.Outcome == BotOutcomes.HandoffRequested)
         {
-            if (handoff is not null) return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }] };
+            if (handoff is not null) return result with { Outputs = [waitingCard] };
             var question = state.PendingQuestionMessageId is { } asked
                 ? await db.Messages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == asked && m.ConversationId == turn.ConversationId && m.SenderAccountId == turn.MemberAccountId
                     && m.Kind == MessageKind.Text && m.DeletedAt == null && m.ModerationRemovedAt == null, cancellationToken)
@@ -52,14 +57,21 @@ public static class BotHandoffSteps
             (state.HandoffId, state.PendingQuestionMessageId) = (created.Id, null);
             // The member's consent is the action; ids and the mode only, never the question.
             Audit.Record(db, now, turn.MemberAccountId, "account", "bot.handoff-created", "bot-handoff", created.Id.ToString(), state.ModeId);
-            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Event = BotMetrics.HandoffAccepted };
+            return result with { Outputs = [new BotTextOutput(BotCopy.HandoffCreated), waitingCard], Event = BotMetrics.HandoffAccepted };
         }
         // PR 785 review: while a question waits, the bot never offers (or declines) a handoff again, for any input (text, a photo,
         // a place): the member gets the waiting card, with its real cancel, rather than a "nothing has been shared" that isn't true.
         if (handoff is not null && (result.Outcome == BotOutcomes.HandoffOffered || result.Outputs.Any(o => o is BotTextOutput { Text: BotCopy.HandoffDeclined })))
-            return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], Outcome = BotOutcomes.Answered, NodeId = state.NodeId, FlowVersionId = state.FlowVersionId, Event = null };
+            return result with { Outputs = [waitingCard], Outcome = BotOutcomes.Answered, NodeId = state.NodeId, FlowVersionId = state.FlowVersionId, Event = null };
         if (handoff is not null && result.Outcome == BotOutcomes.Fallback && turn.InputKind == BotInputKind.Text)
-            return result with { Outputs = [BotCopy.PendingCard() with { NodeId = BotCopy.PendingNodeId }], NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };
+            return result with { Outputs = [waitingCard], NodeId = state.NodeId, FlowVersionId = state.FlowVersionId };
+        // D527: the consent card says what is shared (authored); this fixed line, just before it, adds what the conversation shares.
+        if (handoff is null && conversation && result.Outcome == BotOutcomes.HandoffOffered && outputs.Count < BotTurnPolicy.MaxOutputs
+            && outputs.FindLastIndex(o => o is BotCardOutput) is var consentAt and >= 0)
+        {
+            outputs.Insert(consentAt, new BotTextOutput(BotCopy.HandoffConversationConsent));
+            result = result with { Outputs = outputs };
+        }
         // PR 787 review: also when the fallback step is an escalation (the outcome is then the offer, but the question went unanswered).
         if ((result.Outcome == BotOutcomes.Fallback || result.Unanswered) && turn.InputKind == BotInputKind.Text && trigger.Kind == MessageKind.Text && trigger.DeletedAt is null)
             state.PendingQuestionMessageId = trigger.Id;
