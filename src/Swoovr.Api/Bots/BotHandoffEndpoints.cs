@@ -86,6 +86,18 @@ public static class BotHandoffEndpoints
         return Results.Ok(await SummariesAsync(db, page, me, token));
     }
 
+    /// <summary>
+    /// Issue 813: the handoffs waiting for someone to claim them ("Waiting" in Bot conversations) that this staff member may see,
+    /// for the navigation count and the overview. Same rules as the queue: closed chats are cancelled first, and the
+    /// conflict-of-interest exclusion applies. A count only; no question text leaves here.
+    /// </summary>
+    public static async Task<int> WaitingAsync(SwoovrDbContext db, Guid staff, DateTimeOffset now, CancellationToken token)
+    {
+        await CancelClosedAsync(db, now, token);
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        return await db.BotHandoffs.CountAsync(h => h.Status == BotHandoffStatus.Pending && !excluded.Contains(h.MemberAccountId) && !excluded.Contains(h.BotAccountId), token);
+    }
+
     private static async Task<IResult> ReadAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {
         // PR 787 review (P1): reading a question needs the same recent sign-in as changing it (D510).
