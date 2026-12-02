@@ -394,7 +394,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     found = await search(`grounds cafe ${tag}`);
     assert.deepEqual(found.body.find(p => p.id === grounds.body.id), { id: grounds.body.id, name: `Fictional Grounds Café ${tag}`, kind: 'cafe', address: '7 Fictional St, Level 2, Adelaide SA 5000, Australia', claimed: true }); pass();
     const ownedCard = await cardOf(grounds.body.id);
-    assert.deepEqual(Object.keys(ownedCard.body).sort(), ['address', 'claimed', 'country', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort()); pass();
+    assert.deepEqual(Object.keys(ownedCard.body).sort(), ['address', 'claimed', 'country', 'cover', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort()); pass();
     assert.ok(ownedCard.body.claimed && !JSON.stringify(ownedCard.body).includes(groupId) && !JSON.stringify(ownedCard.body).includes('Grounds Group'), 'no owner on the member card'); pass();
     assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}/ownership`)).status, 403, 'members never read ownership'); pass();
     // The list: column and filter (API and page).

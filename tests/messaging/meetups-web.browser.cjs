@@ -366,6 +366,15 @@ const ADELAIDE = 2078025;
     assert.doesNotMatch(await inline.innerText(), /rating|review|★|owner/i, 'no ratings, reviews or owner details'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the place card open in the form'); pass();
     if (output) await page.screenshot({ path: output + '/meetup-place-info-form-1280.png' });
+    // Merge chain (3 December 2026): a claimed place's card shows its cover and the violet claimed mark together (D531 + D532).
+    await page.click(`[data-meetup-place-details="${listedId}"]`);
+    await sql(`UPDATE swoovr_places SET status = 'Claimed' WHERE id = '${listedId}'`);
+    await page.click(`[data-meetup-place-details="${listedId}"]`);
+    const claimedCard = page.locator(`[data-place-info="${listedId}"][data-place-info-state=ready]`);
+    await claimedCard.waitFor();
+    assert.equal(await claimedCard.locator('[data-place-info-kind]').evaluate(e => e.previousElementSibling?.getAttribute('data-place-mark') ?? e.parentElement.querySelector('[data-place-mark]')?.getAttribute('data-place-mark')), 'claimed', 'claimed mark on the card'); pass();
+    assert.equal(await claimedCard.locator('[data-place-info-cover] img').count(), 1, 'the cover still shows on a claimed place'); pass();
+    await sql(`UPDATE swoovr_places SET status = 'Listed' WHERE id = '${listedId}'`);
     await page.click(`[data-meetup-place-details="${listedId}"]`);
     assert.equal(await page.locator(`[data-place-info="${listedId}"]`).count(), 0, 'hidden again'); pass();
     await page.fill('[data-meetup-date]', day.toISOString().slice(0, 10));
