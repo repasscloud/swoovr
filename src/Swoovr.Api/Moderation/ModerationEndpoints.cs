@@ -231,9 +231,12 @@ public static class ModerationEndpoints
             var link = await db.SocialLinks.AsNoTracking().Include(l => l.Modes).SingleOrDefaultAsync(l => l.Id == linkId, cancellationToken);
             var owner = link is null ? null : await db.MemberProfiles.SingleOrDefaultAsync(p => p.AccountId == link.AccountId, cancellationToken);
             var reporter = await db.MemberProfiles.AsNoTracking().SingleOrDefaultAsync(p => p.AccountId == me, cancellationToken);
-            if (link is not null && owner is not null && reporter is not null && !owner.Bot && await MayReportAsync(db, configuration, me, owner, cancellationToken))
+            // The link shows only where the profile opens, so the profile view's rule (Traveller Search included) decides the modes.
+            var opened = link is null || owner is null || reporter is null || owner.Bot ? null
+                : await Profiles.ProfileEndpoints.OpensAsync(db, configuration, reporter, owner.PublicId, DateTimeOffset.UtcNow, cancellationToken);
+            if (link is not null && owner is not null && reporter is not null && opened?.Modes is { Count: > 0 } open)
             {
-                var modes = request.Mode is { } asked ? [asked] : link.Modes.Select(m => m.ModeId).ToList();
+                var modes = (request.Mode is { } asked ? [asked] : link.Modes.Select(m => m.ModeId).ToList()).Where(open.Contains).ToList();
                 var seen = await Profiles.SocialLinkEndpoints.ShownAsync(db, Profiles.SocialLinkEndpoints.Enabled(configuration), reporter, owner, modes, cancellationToken);
                 var mode = modes.FirstOrDefault(m => seen.GetValueOrDefault(m)?.Any(v => v.Platform == link.Platform) == true);
                 if (mode is not null)
@@ -449,20 +452,17 @@ public static class ModerationEndpoints
             item.Id, "serious-incident", now, cancellationToken);
     }
 
-    /// <summary>A member may report someone they can see, someone they share any request with, or someone who blocked them after one.</summary>
+    /// <summary>A member may report someone they can see (exactly the profile view's rule), someone they share any request with, or someone who blocked them after one.</summary>
     private static async Task<bool> MayReportAsync(SwoovrDbContext db, IConfiguration configuration, Guid me, MemberProfile subject, CancellationToken cancellationToken)
     {
         var (low, high) = ConnectionRequest.Pair(me, subject.AccountId);
         if (await db.ConnectionRequests.AnyAsync(r => r.PairLow == low && r.PairHigh == high, cancellationToken)) return true;
         if (await db.Conversations.AnyAsync(c => c.PairLow == low && c.PairHigh == high, cancellationToken)) return true;
-        // Otherwise exactly when the profile would open for them (shared modes and the market rule, D125).
-        var row = await Profiles.ProfileEndpoints.Candidates(db, configuration, me).SingleOrDefaultAsync(c => c.Profile.AccountId == subject.AccountId, cancellationToken);
-        if (row is null) return false;
-        var shared = await Profiles.ProfileEndpoints.SharedModesAsync(db, me, row, cancellationToken);
-        if (shared.Count == 0) return false;
+        // Otherwise exactly when the profile would open for them: the profile view's own rule (ProfileEndpoints.OpensAsync, D448),
+        // so blocks, paused or hidden profiles, shared modes and the market reach all apply, Traveller Search before arrival
+        // included (D142; Codex P2 on PR 885: it was missing here, so a traveller couldn't report a profile they could see).
         var viewer = await db.MemberProfiles.SingleAsync(p => p.AccountId == me, cancellationToken);
-        var reach = await Profiles.ProfileEndpoints.ReachAsync(db, configuration, viewer, row, shared, [], DateTimeOffset.UtcNow, cancellationToken);
-        return MarketAccess.ProfileOpens(reach.SameMarket, false, reach.VisitingModes.Count > 0);
+        return await Profiles.ProfileEndpoints.OpensAsync(db, configuration, viewer, subject.PublicId, DateTimeOffset.UtcNow, cancellationToken) is not null;
     }
 
     /// <summary>Joins the subject's open case or opens one; staff-affiliated subjects and serious incidents go to the admin queue (D134, D190).</summary>

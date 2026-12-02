@@ -2,7 +2,8 @@
 // Profiles:SocialLinks:Enabled on (as local and UAT). A member adds Instagram and a personal website for Friends; nothing shows
 // until a Support member approves that exact revision; connections-only hides it from a stranger; changing the address
 // withdraws the old one at once and waits again; a rejection can be appealed once, and the reviewer can't decide the appeal;
-// a disabled platform survives deleting and re-adding; reports, export and the header row next to the pronouns.
+// a disabled platform survives deleting and re-adding; reports (a traveller before arrival included), export and the header
+// row next to the pronouns.
 // Screenshots at 1440 and 390 of the editor, the profile header and the Admin queue. Owned stack; every person is fictional
 // and ID Verified is simulated in the local database only.
 const assert = require('node:assert/strict');
@@ -10,7 +11,9 @@ const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright')
 const { api, web, admin, createMember, createStaff, memberToken, staffToken, elevatedRootToken, fillStaffOtp, cli, call, sql, claims, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
-const ADELAIDE = 2078025;
+const ADELAIDE = 2078025, MELBOURNE = 2158177;
+const todayIn = zone => new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
+const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days); return d.toISOString().slice(0, 10); };
 
 (async () => {
   assert.equal(process.env.Profiles__SocialLinks__Enabled, 'true', 'run with Profiles:SocialLinks:Enabled on (the owned runner sets it for this suite)');
@@ -23,14 +26,16 @@ const ADELAIDE = 2078025;
     for (const staff of [sup, sup2]) assert.equal((await call(root, '/api/admin/invitations', { method: 'POST', body: { email: staff.email, role: 'support' } })).status, 201);
     const st1 = await staffToken(browser, sup), st2 = await staffToken(browser, sup2);
 
-    // pub publishes; con is connected with pub in Friends; str shares the market only.
-    const names = ['pub', 'con', 'str'];
+    // pub publishes; con is connected with pub in Friends; str shares the market only; trv lives in Melbourne with a trip to
+    // Adelaide in five days (Traveller Search, D142); far lives in Melbourne with no trip.
+    const names = ['pub', 'con', 'str', 'trv', 'far'];
+    const homes = { trv: MELBOURNE, far: MELBOURNE };
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('social-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const tk = {}, pid = {}, id = {};
     for (const n of names) {
       tk[n] = await memberToken(browser, members[n]);
-      const saved = await call(tk[n], '/api/me/profile', { method: 'PUT', body: { displayName: 'Fictional Social ' + n, homeCityId: ADELAIDE } });
+      const saved = await call(tk[n], '/api/me/profile', { method: 'PUT', body: { displayName: 'Fictional Social ' + n, homeCityId: homes[n] ?? ADELAIDE } });
       assert.equal(saved.status, 200, n); pid[n] = saved.body.publicId;
       id[n] = await sql(`SELECT id FROM accounts WHERE subject = '${claims(tk[n]).sub}'`);
       for (const mode of ['friends', 'business']) await call(tk[n], `/api/me/modes/${mode}`, { method: 'PUT', body: { enabled: true, visible: true } });
@@ -91,6 +96,18 @@ const ADELAIDE = 2078025;
     assert.equal(site.url, 'https://fictional-social.example.com/about', 'fragment dropped'); pass();
     assert.equal((await call(st1, `/api/admin/social-links/${site.id}/decide`, { method: 'POST', body: { action: 'approve', revision: site.revision } })).status, 200);
     assert.ok((await shown('str', 'friends')).includes('personal-website=https://fictional-social.example.com/about')); pass();
+
+    // Codex P2 on PR 885: reporting follows the profile view's own rule. A traveller whose Traveller Search is open sees the
+    // profile and its links before arrival and can report both; a member who can't see the profile can report neither.
+    assert.equal((await call(tk.trv, '/api/me/trips', { method: 'POST', body: { cityId: ADELAIDE, arrival: plus(5), departure: plus(7), visible: true, itineraryId: null } })).status, 201);
+    assert.equal((await call(tk.trv, `/api/profiles/${pid.pub}?mode=friends`)).status, 200, 'the traveller sees the profile'); pass();
+    const travelLink = (await call(tk.trv, `/api/profiles/${pid.pub}?mode=friends`)).body.modes.find(m => m.id === 'friends').socialLinks.find(l => l.platform === 'personal-website');
+    assert.ok(travelLink, 'and its website'); pass();
+    assert.equal((await call(tk.trv, '/api/reports', { method: 'POST', body: { subjectType: 'socialLink', subjectId: travelLink.id, category: 'scam', mode: 'friends' } })).status, 201, 'the traveller reports the link'); pass();
+    assert.equal((await call(tk.trv, '/api/reports', { method: 'POST', body: { subjectType: 'profile', subjectId: pid.pub, category: 'scam', block: false } })).status, 201, 'and the profile'); pass();
+    assert.equal((await call(tk.far, `/api/profiles/${pid.pub}?mode=friends`)).status, 404, 'no trip: the profile is not shown'); pass();
+    assert.notEqual((await call(tk.far, '/api/reports', { method: 'POST', body: { subjectType: 'socialLink', subjectId: travelLink.id, category: 'scam', mode: 'friends' } })).status, 201, 'nor the link reportable'); pass();
+    assert.notEqual((await call(tk.far, '/api/reports', { method: 'POST', body: { subjectType: 'profile', subjectId: pid.pub, category: 'scam', block: false } })).status, 201, 'nor the profile'); pass();
 
     // Web: the header row next to the pronouns, opened safely; the editor; accessibility; screenshots.
     const signIn = async (who, viewport) => {
