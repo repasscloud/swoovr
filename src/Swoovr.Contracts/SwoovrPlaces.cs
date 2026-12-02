@@ -1,6 +1,7 @@
 namespace Swoovr.Contracts;
 
-/// <summary>D491 (issue 712): a Swoovr place as staff add or edit it. Kind: cafe, bar, restaurant, park, venue, landmark, event-space.</summary>
+/// <summary>D491 (issue 712): a Swoovr place as staff add or edit it. Kind: cafe, bar, restaurant, park, venue, landmark,
+/// event-space; D524 adds cinema, entertainment, sport-recreation, museum-gallery, shopping.</summary>
 public sealed record SwoovrPlaceRequest(string? Name, string? Kind, string? AddressLine1, string? AddressLine2, string? Suburb, string? State,
     string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website);
 

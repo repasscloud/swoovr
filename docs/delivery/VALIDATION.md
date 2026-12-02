@@ -2146,3 +2146,14 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Round 2 (P1 + two P2 at 08742475):** root admins count as another admin; `CaseDetailView.CanReject` shows Reject apart from Approve; `case_sign_offs.request` is `text` (migration `StaffCaseSignOff` changed in place: unmerged and never deployed), and only the unique index maps to the "already waiting" conflict. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1648 persistence cases (new: a root admin without a grant counts; a conflicted one doesn't; a 12,000+ character escaped request is stored whole). `admin-staff-signoff` PASS 42 (new: after approving, the admin's case view has `canApprove` false and `canReject` true).
   - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
   - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
+
+## D524 Place address, phone and kind normalisation (issue 822) — 3 December 2026
+
+- **Change:** provider-neutral place details (`PlaceSourceDetails`) normalised into a canonical address with country templates, phone parts (libphonenumber-csharp 9.0.44 in Infrastructure) and a suggested kind; five kinds appended (`cinema`, `entertainment`, `sport-recreation`, `museum-gallery`, `shopping`) with no migration (the column stores the name). No endpoint, UI flow or storage change beyond the Admin › Places kind list.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1653 persistence cases. New `PlaceNormalizationChecks` (50): 2KW regression (address, display, +61 / 8 / 8212 5511, Bar, passes `SwoovrPlacePolicy.Problem`), 25 shuffles, unknown/empty/malformed components, council never the suburb, lone house number, postal-address gap filling, country precedence, line 2, AU sublocality fallback, UK post town, US ZIP+4, Spain/Germany/France order, Japan Latin and native script, UAE without postcode; AU fixed/mobile/toll-free, UK, US with extension, Italy leading zero, Japan, Spain, invalid numbers; kind precedence, generic types, shuffled types, suffix types, car parks.
+  - `dotnet run --project tests/Swoovr.Checks -c Release -- --place-normalization-checks`: PASS 25 + 50.
+- **Gaps:**
+  - All fixtures are synthetic; no live Google response was mapped (the client is #821).
+  - The `places` browser suite was not run; the Admin change is five extra kind options.
+  - Templates cover the listed countries and groups; other countries use the default template.
