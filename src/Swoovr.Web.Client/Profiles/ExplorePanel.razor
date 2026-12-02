@@ -76,6 +76,14 @@
                 <a class="button notice-action" href="/me/profile">Turn on @Label(selected)</a>
             </div>
         }
+        else if (state == ProblemCodes.ModePaused)
+        {
+            @* D535 (issue 832): the member paused this mode; resume is on Me > Profile. *@
+            <div class="card notice" data-explore-local="mode-paused">
+                <p>@MemberText.ModePausedNotice(Label(selected))</p>
+                <a class="button notice-action" href="/me/profile">Resume @Label(selected)</a>
+            </div>
+        }
         else if (state == ProblemCodes.DateOfBirthRequired)
         {
             <div class="card notice" data-explore-local="date-of-birth-required">
@@ -249,7 +257,7 @@
         (state, people, market) = result.Code switch
         {
             ProblemCodes.ModeNotEnabled => ("off", [], market),
-            ProblemCodes.HomeCityRequired or ProblemCodes.MarketNotOpen or ProblemCodes.DateOfBirthRequired or ProblemCodes.DatingDetailsRequired => (result.Code, [], null),
+            ProblemCodes.HomeCityRequired or ProblemCodes.MarketNotOpen or ProblemCodes.DateOfBirthRequired or ProblemCodes.DatingDetailsRequired or ProblemCodes.ModePaused => (result.Code, [], null),
             _ when result.Ok && result.Value is {People:not null} found => ("ready", (IReadOnlyList<ProfileCard>)found.People, found.Market),
             _ => ("unavailable", [], null),
         };

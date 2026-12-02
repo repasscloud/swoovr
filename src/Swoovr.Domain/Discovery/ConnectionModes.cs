@@ -45,6 +45,12 @@ public sealed class MemberMode
     /// profile stays as it is, pending requests stay answerable and chats are untouched; only new requests in this mode wait.
     /// </summary>
     public DateTimeOffset? RequestsPausedAt { get; set; }
+    /// <summary>
+    /// D535 (issue 832): when the member paused this whole mode; null means it isn't paused. While paused the member is out
+    /// of new discovery in this mode both ways and takes no new requests here; existing connections and chats carry on.
+    /// Only the member resumes it (no end date). Separate from Enabled and Visible, which keep their values.
+    /// </summary>
+    public DateTimeOffset? PausedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -178,12 +184,18 @@ public static class DiscoveryEligibility
     public static bool Discoverable(DiscoveryCandidate person) =>
         person.Status == AccountStatus.Active && Adult(person.Age) && person.BetaActive && !string.IsNullOrWhiteSpace(person.DisplayName);
 
-    public static bool ShownIn(string modeId, ConnectionMode? mode, MemberMode? viewer, MemberMode? person, DiscoveryCandidate candidate) =>
+    /// <param name="related">D535 (issue 832): the two already have an accepted connection or a pending request in this
+    /// mode. A paused mode (either side's) still opens between them; for everyone else, and in every listing, it is out.</param>
+    public static bool ShownIn(string modeId, ConnectionMode? mode, MemberMode? viewer, MemberMode? person, DiscoveryCandidate candidate, bool related = false) =>
         mode is { Available: true } && mode.Id == modeId
         && viewer is { Enabled: true } && viewer.ModeId == modeId
         && person is { Enabled: true, Visible: true } && person.ModeId == modeId
+        && (related || !Paused(viewer) && !Paused(person))
         && (!candidate.Bot || candidate.BotModes?.Contains(modeId) == true)
         && Discoverable(candidate);
+
+    /// <summary>D535: the member paused this mode.</summary>
+    public static bool Paused(MemberMode? setting) => setting?.PausedAt is not null;
 
     /// <summary>A bot may switch on only the modes an admin authorised for it; people may switch on any mode.</summary>
     public static bool MaySwitchOn(bool bot, IReadOnlySet<string> botModes, string modeId) => !bot || botModes.Contains(modeId);

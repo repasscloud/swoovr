@@ -112,6 +112,7 @@ public static class MemberText
     public static string? ExploreNotice(string? code, string modeLabel) => code switch
     {
         ProblemCodes.ModeNotEnabled => $"{modeLabel} is off for you, so you can't see who's here. Turn it on in your profile under Me.",
+        ProblemCodes.ModePaused => ModePausedNotice(modeLabel), // D535
         ProblemCodes.DateOfBirthRequired => "Add your date of birth under Me to discover people. It's never shown.",
         ProblemCodes.DatingDetailsRequired => "Dating needs your gender and who you'd like to see. Set them under Me → Who I'd like to meet.",
         ProblemCodes.HomeCityRequired => "Add your home city to discover people in your community.",
@@ -131,6 +132,7 @@ public static class MemberText
         ProblemCodes.BotCannotInitiate => "This account can't send requests.",
         ProblemCodes.ArrivalRequired => "You can send requests here once you've confirmed you've arrived.",
         ProblemCodes.RequestsUnavailable => RequestsUnavailable, // D534
+        ProblemCodes.ModePaused => "You've paused this mode. Resume it under Me > Profile to send requests here.", // D535
         _ => "That request couldn't be sent.",
     };
 
@@ -223,6 +225,23 @@ public static class MemberText
     public const string RequestUnavailable = "Requests open when you're in the same Swoovr market.";
     /// <summary>D534 (issue 833): the person paused new requests in this mode. Neutral: never says why.</summary>
     public const string RequestsUnavailable = "Requests aren't available in this mode right now.";
+    /// <summary>D535 (issue 832): Explore, Near me, search and visitors while the member's own mode is paused.</summary>
+    public static string ModePausedNotice(string modeLabel) => $"You've paused {modeLabel}. You're not shown to new people here, and you won't see new people until you resume it.";
+    /// <summary>D535: the preview before pausing a mode: what changes and what doesn't. Never called incognito, suspension or deletion.</summary>
+    public static IReadOnlyList<string> ModePauseChanges(string modeLabel) =>
+    [
+        $"You won't appear in Explore, Near me, search or visitor lists in {modeLabel}, and people who haven't connected with you can't open your {modeLabel} profile.",
+        $"No one can send you a new request in {modeLabel}, and you won't see or contact new people there.",
+    ];
+    public static IReadOnlyList<string> ModePauseKeeps(string modeLabel) =>
+    [
+        $"Your {modeLabel} connections, requests you already have, and your chats carry on.",
+        "Your other modes aren't affected.",
+        "Nothing is deleted, and there's no end date: it stays paused until you resume it.",
+    ];
+    public const string ModePauseDifference = "Pausing isn't incognito, and it isn't a suspension or deleting your account. Your account stays open and only you can resume this mode.";
+    public const string ModeRequestsClosedByPause = "New requests are closed while this mode is paused. This switch keeps its own setting for when you resume.";
+
     /// <summary>D534: the member's own switch and what it does (and doesn't) change.</summary>
     public const string PauseRequestsHelp = "People can still see your profile here. Requests you already have stay open, and your chats carry on. Anyone who tries to send one sees that requests aren't available, not why.";
     public const string BlockExplained = "You won't see each other anywhere on Swoovr, and any requests between you are cancelled. They aren't told.";

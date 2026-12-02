@@ -11,8 +11,9 @@ public sealed record ConnectionModeView(string Id, string Label, IReadOnlyList<I
 /// <param name="About">D175: this mode's own about.</param>
 /// <param name="ShareCoreAbout">#91: without a mode about, the core about shows in this mode only when this is true (asked, never assumed).</param>
 /// <param name="RequestsPaused">D534 (issue 833): the member paused new requests in this mode (off unless they turn it on).</param>
+/// <param name="PausedAt">D535 (issue 832): when the member paused this whole mode; null while it isn't paused.</param>
 public sealed record MyModeView(string Id, bool Enabled, bool Visible, IReadOnlyList<Guid> Intentions, string? About = null, bool ShareCoreAbout = false, string? DisplayName = null,
-    bool RequestsPaused = false);
+    bool RequestsPaused = false, DateTimeOffset? PausedAt = null);
 
 /// <summary>The member's own profile: shared core fields plus every available mode's setting. HomeCity is private to the
 /// member (D110, D120); it decides which market they are local to. MarketInterest says whether they asked to hear when
@@ -47,6 +48,12 @@ public sealed record ModeUpdate(bool Enabled, bool Visible, IReadOnlyList<Guid>?
 /// <see cref="ModeUpdate"/>, so an older client saving the mode never changes it.
 /// </summary>
 public sealed record ModeRequestsUpdate(bool Paused);
+
+/// <summary>
+/// D535 (issue 832): pause or resume one whole mode (PUT /api/me/modes/{mode}/pause). No end date: only the member resumes it.
+/// Separate from <see cref="ModeUpdate"/> and <see cref="ModeRequestsUpdate"/>; neither changes the other.
+/// </summary>
+public sealed record ModePauseUpdate(bool Paused);
 
 /// <summary>One person in Explore for one mode, with the public badges the API decided (Q11). No age, email or account id.</summary>
 /// <remarks>Age, Gender and Pronouns only as the person allows (D138, D139) and the mode does (issue 495: Dating and Friends);
