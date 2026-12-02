@@ -27,7 +27,8 @@ public static class BotTurns
             && await db.BotHandoffs.Where(h => h.ConversationId == message.ConversationId && h.MemberAccountId == member
                     && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned))
                 .Select(h => (Guid?)h.Id).SingleOrDefaultAsync(cancellationToken) is { } open
-            && BotHandoffPolicy.Route(true, true, BotInputKind.Text, message.Body, false) == BotHandoffRoute.Team)
+            && BotHandoffPolicy.Route(true, true, BotInputKind.Text, message.Body, false) == BotHandoffRoute.Team
+            && !await CloseMayBeQueuedAsync(db, message.ConversationId, member, cancellationToken))
             db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = open, MessageId = message.Id, FromTeam = false, Text = message.Body, SentAt = message.SentAt });
         db.BotTurns.Add(new BotTurn
         {
@@ -35,6 +36,21 @@ public static class BotTurns
             InputKind = input, Status = BotTurnStatus.Pending, CreatedAt = now, NextAttemptAt = now, CardMessageId = card?.MessageId, OptionId = optionId,
         });
         return true;
+    }
+
+    /// <summary>
+    /// D527 (PR 868 review, round 2): an earlier turn of this member's, not yet answered, that might close the request: a card
+    /// choice (any option, so Close request on any card) or a typed close word. Read under the send's conversation lock, which the
+    /// responder holds while it answers a turn, so the answer is exact for this send. While one waits, a new text isn't bound
+    /// (staff could read it before the close is answered); its own turn decides later, after the close, like any message.
+    /// </summary>
+    private static async Task<bool> CloseMayBeQueuedAsync(SwoovrDbContext db, Guid conversation, Guid member, CancellationToken cancellationToken)
+    {
+        var waiting = db.BotTurns.Where(t => t.ConversationId == conversation && t.MemberAccountId == member && t.Status == BotTurnStatus.Pending);
+        if (await waiting.AnyAsync(t => t.OptionId != null || t.InputKind == BotInputKind.Choice, cancellationToken)) return true;
+        var texts = await waiting.Where(t => t.InputKind == BotInputKind.Text)
+            .Join(db.Messages, t => t.TriggerMessageId, m => m.Id, (t, m) => m.Body).ToListAsync(cancellationToken);
+        return texts.Any(BotHandoffPolicy.CloseWords);
     }
 }
 

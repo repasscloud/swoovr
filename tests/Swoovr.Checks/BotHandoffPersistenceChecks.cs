@@ -139,7 +139,7 @@ static class BotHandoffPersistenceChecks
             return message;
         }
         // Choosing an option exactly as the select route records it (the route itself is checked in BotCardPersistenceChecks).
-        async Task Choose(Guid conversation, Account member, string option)
+        async Task Choose(Guid conversation, Account member, string option, bool answer = true)
         {
             await using (var db = new SwoovrDbContext(options))
             {
@@ -151,7 +151,7 @@ static class BotHandoffPersistenceChecks
                 await BotTurns.EnqueueAsync(db, message, member.Id, guide.Id, message.SentAt, default, card, option);
                 await db.SaveChangesAsync();
             }
-            await Answer(conversation);
+            if (answer) await Answer(conversation);
         }
         async Task<BotCard> Card(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.BotCards.Where(c => c.ConversationId == conversation).OrderByDescending(c => c.CreatedAt).FirstAsync(); }
         async Task<List<BotHandoff>> Handoffs(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.BotHandoffs.Where(h => h.ConversationId == conversation).OrderBy(h => h.CreatedAt).ToListAsync(); }
@@ -613,15 +613,33 @@ static class BotHandoffPersistenceChecks
             && (await Thread(releasedRace.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)queued.Id]) && await BotMessages(danChat) == beforeRelease
             && (await Handoffs(danChat)).Single(h => h.Id == releasedRace.Id).Status == BotHandoffStatus.Pending);
 
-        // The member's own Close request is answered in order: a text sent after it (bound while the close waited its turn) is
-        // for the bot again, not the team.
+        // PR 868 review, round 2: while the member's Close request waits its turn, a later text is never bound, so staff never see
+        // it, before or after the close is answered; the bot answers it.
         await Queue(danChat, dan, "Close request");
-        var afterClose = await Queue(danChat, dan, "Another fictional question nobody wrote a topic for");
+        const string afterCloseText = "Another fictional question nobody wrote a topic for";
+        var afterClose = await Queue(danChat, dan, afterCloseText);
+        var readBeforeClose = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{releasedRace.Id}", "support");
+        check("PR 868 a text sent after a typed Close request isn't visible to staff while the close waits",
+            !await BotThreadHas(afterClose.Id) && readBeforeClose.Status == HttpStatusCode.OK && !readBeforeClose.Body.GetRawText().Contains(afterCloseText));
         await Answer(danChat);
-        check("PR 868 a text sent after Close request goes to the bot, not the closed request",
+        var readAfterClose = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{releasedRace.Id}", "support");
+        check("PR 868 a text sent after Close request goes to the bot, never the closed request",
             (await Handoffs(danChat)).Single(h => h.Id == releasedRace.Id) is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
             && (await Thread(releasedRace.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)queued.Id]) && (await Card(danChat)).NodeId == "fallback"
-            && !await BotThreadHas(afterClose.Id));
+            && !await BotThreadHas(afterClose.Id) && !readAfterClose.Body.GetRawText().Contains(afterCloseText));
+
+        // The same with the card's Close request option.
+        var cardClosed = await Ask("Can you recommend a florist in Glenelg once more?");
+        await Choose(danChat, dan, BotCopy.CloseRequestOption, answer: false);
+        const string afterCardText = "Yet another fictional question nobody wrote a topic for";
+        var afterCard = await Queue(danChat, dan, afterCardText);
+        var readWhileCardWaits = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{cardClosed.Id}", "support");
+        check("PR 868 a text sent after the card's Close request isn't visible to staff while the close waits",
+            !await BotThreadHas(afterCard.Id) && readWhileCardWaits.Status == HttpStatusCode.OK && !readWhileCardWaits.Body.GetRawText().Contains(afterCardText));
+        await Answer(danChat);
+        check("PR 868 after the card close is answered the text went to the bot and the request is closed",
+            (await Handoffs(danChat)).Single(h => h.Id == cardClosed.Id) is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
+            && !await BotThreadHas(afterCard.Id) && (await Thread(cardClosed.Id)).Count == 0);
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
