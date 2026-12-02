@@ -110,6 +110,6 @@ BotTurnResult    Outputs = [Text | Card], NextNodeId, FlowVersionId,
 
 The platform has two phases.
 - **Phase one (#763–#771, done).** Scripted flows, cards, handoff and insights, with the `structured` provider only.
-- **Phase two (#770).** Other providers behind the same contract: external AI, a local model, a human operator or a mix. Each step needs its own owner approval: design and mock-only tests (approved 2 December 2026), then credentials and network calls, then UAT, then production. The design will be in `BOT-PROVIDERS.md` once #770 lands.
+- **Phase two (#770).** Other providers behind the same contract: external AI, a local model, a human operator or a mix. Each step needs its own owner approval: design and mock-only tests (approved 2 December 2026), then credentials and network calls, then UAT, then production. The design and threat model are in [BOT-PROVIDERS.md](BOT-PROVIDERS.md).
 
 Phase-two follow-ups that are not provider work: the Bot conversations waiting count (#813), card spacing (#814), Privacy Notice 0.25 (#775) and the mark-as-bot warning (D513).
