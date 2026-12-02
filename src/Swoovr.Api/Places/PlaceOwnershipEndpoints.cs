@@ -78,7 +78,7 @@ public static class PlaceOwnershipEndpoints
                 var escaped = "%" + key.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_") + "%";
                 rows = rows.Where(o => EF.Functions.Like(o.NameKey, escaped, @"\"));
             }
-            var list = await rows.OrderBy(o => o.NameKey).Take(200)
+            var list = await rows.OrderBy(o => o.NameKey).ThenBy(o => o.Id).Take(PlaceOwnershipPolicy.OrganisationListLimit)
                 .Select(o => new VenueOrganisationView(o.Id, o.Name, db.SwoovrPlaces.Count(p => p.ClaimedByVenueId == o.Id))).ToListAsync(token);
             return Results.Ok(list);
         }).RequireAuthorization();

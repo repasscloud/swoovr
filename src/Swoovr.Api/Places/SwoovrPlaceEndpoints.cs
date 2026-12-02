@@ -170,15 +170,10 @@ public static class SwoovrPlaceEndpoints
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
             if (denied is not null) return denied;
             var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
-            var place = await db.SwoovrPlaces.SingleOrDefaultAsync(p => p.Id == id, token);
-            if (place is null) return Results.NotFound();
-            var next = action == "retire" ? SwoovrPlaceStatus.Retired : place.ClaimedByVenueId is null ? SwoovrPlaceStatus.Listed : SwoovrPlaceStatus.Claimed;
-            if (place.Status != next)
-            {
-                (place.Status, place.UpdatedBy, place.UpdatedAt) = (next, actor, now);
-                Audit.Record(db, now, actor, "account", action == "retire" ? "swoovr-place.retired" : "swoovr-place.restored", "swoovr-place", place.Id.ToString());
-                await db.SaveChangesAsync(token);
-            }
+            // D531 (PR 882 review): under the place row lock, so restore reads the owner as committed (claimed iff owned).
+            var result = await new PlaceOwnershipService(db).RetireAsync(id, action == "retire", actor, now, token);
+            if (result.Outcome == PlaceOwnershipOutcome.NotFound) return Results.NotFound();
+            var place = await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == id, token);
             return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
         });
     }

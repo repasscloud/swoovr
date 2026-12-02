@@ -441,13 +441,22 @@ static class UncoveredRoutePersistenceChecks
                     entries.Select(e => e.Action).Order().SequenceEqual(["swoovr-place.owner-assigned", "swoovr-place.owner-revoked", "swoovr-place.owner-transferred"])
                     && entries.All(e => e.ActorAccountId == adminId && e.Detail is { } d && !d.Contains("Fictional") && !d.Contains("PA-") && !d.Contains("SC-")));
             }
+            // PR 882 review: more organisations than the list returns; a search by name still finds any of them.
+            var bulk = Enumerable.Range(0, 205).Select(i => new VenueOrganisation { Id = Guid.NewGuid(), Name = $"Fictional Bulk {tag} {i:000}",
+                NameKey = PlaceNames.Key($"Fictional Bulk {tag} {i:000}"), CreatedAt = now, CreatedBy = adminId }).ToList();
+            await using (var seed = new SwoovrDbContext(options)) { seed.VenueOrganisations.AddRange(bulk); await seed.SaveChangesAsync(); }
+            check("ownership routes: the organisations list is capped", (await send(HttpMethod.Get, "/api/admin/venue-organisations", "admin", null)).Body.GetArrayLength() == PlaceOwnershipPolicy.OrganisationListLimit);
+            check("ownership routes: a search by name finds an organisation past the cap", (await send(HttpMethod.Get, "/api/admin/venue-organisations?q=" + Uri.EscapeDataString($"bulk {tag} 204"), "admin", null)) is { Status: HttpStatusCode.OK } past
+                && past.Body.GetArrayLength() == 1 && past.Body[0].GetProperty("id").GetGuid() == bulk[204].Id);
+            check("ownership routes: an organisation found past the cap can be assigned", (await send(HttpMethod.Put, owner, "admin", Assign(bulk[204].Id, null, null))) is { Status: HttpStatusCode.OK } picked
+                && picked.Body.GetProperty("owner").GetProperty("organisationId").GetGuid() == bulk[204].Id);
         }
         finally
         {
             await using var clean = new SwoovrDbContext(options);
             await clean.PlaceClaims.Where(c => c.PlaceId == place.Id).ExecuteDeleteAsync();
             await clean.SwoovrPlaces.Where(p => p.Id == place.Id).ExecuteDeleteAsync();
-            await clean.VenueOrganisations.Where(o => o.Name == orgName || o.Name == otherName).ExecuteDeleteAsync();
+            await clean.VenueOrganisations.Where(o => o.Name == orgName || o.Name == otherName || o.Name.StartsWith("Fictional Bulk " + tag)).ExecuteDeleteAsync();
         }
     }
 

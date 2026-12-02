@@ -42,6 +42,7 @@ static class PlaceOwnershipChecks
         Check(PlaceAdminText.OwnershipRefusal(409, "owner-changed") is { } changed && changed.Contains("meanwhile") && PlaceAdminText.OwnershipRefusal(403, null) is null, "refusal wording");
         Check(PlaceAdminText.When(new DateTimeOffset(2026, 12, 3, 9, 5, 0, TimeSpan.FromHours(10.5))) == "2 Dec 2026, 22:35 UTC", "timestamps in UTC");
 
+        Check(PlaceAdminText.OrganisationLimit == PlaceOwnershipPolicy.OrganisationListLimit, "Admin knows when the organisations list is capped");
         Console.WriteLine($"PASS: {count} place ownership checks (D531).");
     }
 }

@@ -2186,4 +2186,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - Owned runner (Release): `swoovr-places` PASS 169 (API authorisation; member search and card say claimed without the owner; the Ownership column and filter in the page; the place page's owner, reference and timestamps; assigning a second location in the page; transfer and removal through the confirmation dialog; light and dark at 1440 and 390 px with no overlapping controls and the accessibility floor; Support reads the owner without the reference or controls; audit ids only).
   - Screenshots checked by eye: ownership card and list, light and dark, desktop and phone (on phones the owner shows under the status).
 - **Gaps:** no partner portal or pending-claim review UI yet (#827); approve/reject exist as Admin API routes and service methods. Evidence documents for claims and their retention are not designed. Business role governance of ownership is not granted (Admin only, DEFAULT).
+- **PR 882 review (Codex, two P2):**
+  - Restore read the owner without the row lock. Retire and restore now run in `PlaceOwnershipService.RetireAsync` under the same lock as the ownership changes.
+  - The ownership form loaded only the first 200 organisations. **Find** now searches all of them by name.
+  - New checks: 5 rounds each of restore racing an assignment (ends claimed by its owner), restore racing a revocation (ends listed and unclaimed), and retire racing an assignment (ends retired, keeping its owner); every place's status matches its ownership; 205 organisations, where the list is capped at 200 and a search by name finds and assigns the 205th; Find in the page (Enter finds, keeps typed values, never changes the owner).
+  - Re-run after merging #872's head 81a6defc: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1796 persistence cases (place ownership 21; scoped place PostgreSQL 98; routes 116). Owned `swoovr-places` PASS 172.
 

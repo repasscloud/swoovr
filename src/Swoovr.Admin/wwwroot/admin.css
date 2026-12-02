@@ -1075,6 +1075,8 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .place-owner-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin-top: 12px; }
 .place-owner-form .ui-help { grid-column: 1 / -1; margin: 0; }
 .place-owner-form .place-save { grid-column: 1 / -1; margin-top: 0; }
+.place-owner-find { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.place-owner-find > button { height: 40px; min-height: 40px; padding: 0 16px; white-space: nowrap; }
 .place-owner-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .place-owner-actions form { margin: 0; }
 .place-owner-inline { display: none; }

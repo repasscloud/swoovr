@@ -71,6 +71,8 @@ public sealed record PlacePartnerScope(Guid AccountId, IReadOnlySet<Guid> Organi
 public static class PlaceOwnershipPolicy
 {
     public const int OrganisationNameMax = 120, ReferenceMax = 120;
+    /// <summary>The most organisations the Admin list returns; more are found by searching by name (PR 882 review).</summary>
+    public const int OrganisationListLimit = 200;
     /// <summary>Why an approved claim ended: staff revoked it, or ownership moved to another organisation.</summary>
     public const string Revoked = "revoked", Transferred = "transferred";
     public static readonly IReadOnlyList<string> EndReasons = [Revoked, Transferred];

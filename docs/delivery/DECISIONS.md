@@ -2827,5 +2827,7 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Members:** unchanged. `claimed: true` (violet mark) only; no owner field in the type-ahead or the place card.
 - **Partner portal (#827):** `PlacePartnerScope.ForSession` (built only when `AccountAccessPolicy` allows the venues session for that organisation) and the service's `Partner…` methods are the extension points. Another tenant gives `Denied` or null. See the architecture note.
 
+- **PR 882 review.** Retire and restore now run in the ownership service under the same place row lock, so a restore that races an assignment or revocation lists the place as claimed exactly when it has an owner. Status is written only by retire/restore and the ownership changes; a place edit never writes it. The ownership form's organisation list returns at most 200 (by name). **Find** searches all organisations by name on the server; it is the form's first button, so Enter finds and never changes the owner.
+
 Reversible: drop the two tables and the foreign key (Down). Places keep their D491 data.
 

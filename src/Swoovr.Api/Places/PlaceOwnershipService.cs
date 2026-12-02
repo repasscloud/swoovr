@@ -128,6 +128,23 @@ public sealed class PlaceOwnershipService(SwoovrDbContext db)
         });
     }
 
+    /// <summary>
+    /// Retires or restores a place under the same row lock as ownership changes (PR 882 review), so a restore that races an
+    /// assignment or revocation still lists it as claimed exactly when it has an owner. Status is written only here and by
+    /// the ownership changes above; a place edit never writes it. Audited as before (swoovr-place.retired / .restored).
+    /// </summary>
+    public Task<PlaceOwnershipResult> RetireAsync(Guid placeId, bool retire, Guid actor, DateTimeOffset now, CancellationToken token) =>
+        InTransactionAsync(placeId, token, place =>
+        {
+            var next = retire ? SwoovrPlaceStatus.Retired : place.ClaimedByVenueId is null ? SwoovrPlaceStatus.Listed : SwoovrPlaceStatus.Claimed;
+            if (place.Status != next)
+            {
+                (place.Status, place.UpdatedBy, place.UpdatedAt) = (next, actor, now);
+                Audit.Record(db, now, actor, "account", retire ? "swoovr-place.retired" : "swoovr-place.restored", "swoovr-place", place.Id.ToString());
+            }
+            return Task.FromResult(new PlaceOwnershipResult(PlaceOwnershipOutcome.Done));
+        });
+
     // ---- Partner portal (issue 827): organisation-scoped, never staff privileges ----
 
     /// <summary>

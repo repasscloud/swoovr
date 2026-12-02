@@ -158,6 +158,45 @@ static class PlaceOwnershipPersistenceChecks
                 && assigns.Count(r => r.Outcome == PlaceOwnershipOutcome.OwnerChanged) == 1 && (await Claims(open.Id)).Count(c => c.Status == PlaceClaimStatus.Approved) == 1);
         }
 
+        // ---- PR 882 review: retire and restore take the same row lock, so status always matches ownership ----
+        static bool Consistent(SwoovrPlace p) => p.Status == SwoovrPlaceStatus.Retired || (p.Status == SwoovrPlaceStatus.Claimed) == (p.ClaimedByVenueId is not null);
+        for (var round = 0; round < 5; round++)
+        {
+            // A retired unclaimed place restored while it is assigned: whichever runs first, it ends claimed by its owner.
+            var back = Place($"Fictional Restore Assign {round}", SwoovrPlaceStatus.Retired);
+            await using (var db = Db()) { db.SwoovrPlaces.Add(back); await db.SaveChangesAsync(); }
+            await using (var dbA = Db()) await using (var dbB = Db())
+            {
+                var both = await Task.WhenAll(new PlaceOwnershipService(dbA).RetireAsync(back.Id, false, adminA, now, default),
+                    new PlaceOwnershipService(dbB).AssignAsync(back.Id, chain, null, "PA-race", null, adminB, now, default));
+                var after = await Load(back.Id);
+                check($"ownership: restore racing an assignment ends claimed by its owner (round {round})", both.All(r => r.Ok)
+                    && after is { Status: SwoovrPlaceStatus.Claimed } && after.ClaimedByVenueId == chain);
+            }
+            // A retired owned place restored while its owner is revoked: listed, unclaimed.
+            await using (var dbA = Db()) await using (var dbB = Db())
+            {
+                await using (var db = Db()) await new PlaceOwnershipService(db).RetireAsync(back.Id, true, adminA, now, default);
+                var both = await Task.WhenAll(new PlaceOwnershipService(dbA).RetireAsync(back.Id, false, adminA, now, default),
+                    new PlaceOwnershipService(dbB).RevokeAsync(back.Id, chain, adminB, now, default));
+                check($"ownership: restore racing a revocation ends listed and unclaimed (round {round})", both.All(r => r.Ok)
+                    && await Load(back.Id) is { Status: SwoovrPlaceStatus.Listed, ClaimedByVenueId: null });
+            }
+            // Retire racing an assignment: retired, and the owner kept.
+            await using (var dbA = Db()) await using (var dbB = Db())
+            {
+                var both = await Task.WhenAll(new PlaceOwnershipService(dbA).RetireAsync(back.Id, true, adminA, now, default),
+                    new PlaceOwnershipService(dbB).AssignAsync(back.Id, other, null, "PA-race", null, adminB, now, default));
+                var after = await Load(back.Id);
+                check($"ownership: retire racing an assignment ends retired with its owner (round {round})", both.All(r => r.Ok)
+                    && after is { Status: SwoovrPlaceStatus.Retired } && after.ClaimedByVenueId == other && Consistent(after));
+            }
+        }
+        await using (var db = Db())
+            check("ownership: every place's status matches its ownership", (await db.SwoovrPlaces.AsNoTracking().ToListAsync()).All(Consistent));
+        await using (var db = Db())
+            check("ownership: restoring an unknown place is not found", (await new PlaceOwnershipService(db).RetireAsync(Guid.NewGuid(), false, adminA, now, default)).Outcome == PlaceOwnershipOutcome.NotFound);
+
         // ---- Transfer and revocation keep history ----
         await using (var db = Db())
             check("ownership: transfer to another organisation", (await new PlaceOwnershipService(db).AssignAsync(cafes[2].Id, other, null, "Sale contract SC-7", chain, adminB, now.AddMinutes(1), default)).Ok);

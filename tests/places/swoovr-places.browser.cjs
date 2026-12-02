@@ -299,6 +299,13 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // Assign in the page: the detailed bar joins the same organisation (a second location).
     await page.goto(admin + `/places/${detailed.body.id}`); await page.waitForSelector('[data-place-owner-form]');
     assert.equal(await page.locator('[data-place-unclaimed]').count(), 1); pass();
+    // PR 882 review: Find searches every organisation by name (the list alone holds at most 200); typed values stay.
+    await page.locator('[data-place-owner-reference-input]').fill('Partner agreement PA-0042');
+    await page.locator('[data-place-owner-find]').fill(`grounds group ${tag}`); await page.locator('[data-place-owner-find]').press('Enter');
+    await page.waitForSelector('[data-place-owner-found="1"]');
+    assert.deepEqual(await page.locator('[data-place-owner-organisation] option').evaluateAll(o => o.map(x => x.value)), ['', groupId], 'only the match'); pass();
+    assert.equal(await page.locator('[data-place-owner-reference-input]').inputValue(), 'Partner agreement PA-0042', 'Find keeps what was typed'); pass();
+    assert.equal(await page.locator('[data-place-unclaimed]').count(), 1, 'Enter finds; it never changes the owner'); pass();
     await page.locator('[data-place-owner-organisation]').selectOption(groupId);
     await page.locator('[data-place-owner-reference-input]').fill('Partner agreement PA-0042');
     await page.locator('[data-place-owner-save=assign]').click();

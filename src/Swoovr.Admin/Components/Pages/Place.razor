@@ -95,6 +95,14 @@ else
                     data-confirm="@(o.Owner is { } from ? $"Move this place from {from.Organisation} to the organisation you chose? {from.Organisation} stops being its owner now." : null)">
                     <AntiforgeryToken />
                     <p class="ui-help">@(o.Owner is null ? "Assign an owner only after checking the business runs this place. A Google listing, an email address or a website is not enough on its own." : "Transfer ownership to another organisation after checking it now runs this place.")</p>
+                    @* PR 882 review: the list holds at most 200 organisations, so Find searches all of them by name (the first submit
+                       button, so Enter in a field finds instead of changing the owner). *@
+                    <div class="place-owner-find">
+                        <label class="ui-field"><span>Find an organisation</span><input name="organisation-q" maxlength="120" value="@OwnerDraft("organisation-q")" autocomplete="off" placeholder="Name" data-place-owner-find /></label>
+                        <button type="submit" name="op" value="find" formnovalidate class="ui-button-ghost" data-place-owner-find-go>Find</button>
+                    </div>
+                    @if (organisationsCapped) { <p class="ui-help" data-place-owner-capped>Showing the first @organisations.Count organisations. Find one by name to see the rest.</p> }
+                    else if (!string.IsNullOrWhiteSpace(OwnerDraft("organisation-q"))) { <p class="ui-help" data-place-owner-found="@organisations.Count">@(organisations.Count == 0 ? "No organisation matches that name. Give a new organisation's name instead." : $"{organisations.Count} matching {(organisations.Count == 1 ? "organisation" : "organisations")}.")</p> }
                     <label class="ui-field"><span>Organisation</span><select name="organisation" data-place-owner-organisation>
                         <option value="">New organisation…</option>
                         @foreach (var org in organisations.Where(x => x.Id != o.Owner?.OrganisationId)) { <option value="@org.Id" selected="@(OwnerDraft("organisation") == org.Id.ToString())">@org.Name (@(org.Places == 1 ? "1 place" : $"{org.Places} places"))</option> }
@@ -147,6 +155,7 @@ else
     private SwoovrPlaceAdminView? place;
     private SwoovrPlaceOwnership? ownership;
     private List<VenueOrganisationView> organisations = [];
+    private bool organisationsCapped;
     private Dictionary<string, string>? ownerDraft;
     private string? OwnerDraft(string key) => ownerDraft?.GetValueOrDefault(key);
     private Dictionary<string, string>? draft;
@@ -166,7 +175,14 @@ else
         if (!result.Ok && message is null) Refused(result.Status, result.Code);
         if (place is null) return;
         ownership = (await Admin.SwoovrPlaceOwnershipAsync(Id)).Value;
-        if (ownership is { CanChange: true }) organisations = (await Admin.VenueOrganisationsAsync()).Value ?? [];
+        if (ownership is { CanChange: true }) await FindOrganisationsAsync();
+    }
+
+    /// <summary>PR 882 review: the organisations to choose from, searched by name on the server (the list returns at most 200).</summary>
+    private async Task FindOrganisationsAsync()
+    {
+        organisations = (await Admin.VenueOrganisationsAsync(OwnerDraft("organisation-q")?.Trim())).Value ?? [];
+        organisationsCapped = organisations.Count >= PlaceAdminText.OrganisationLimit;
     }
 
     // ---- D531: ownership (Admin) ----
@@ -175,7 +191,8 @@ else
     {
         var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
         if (form is null) return;
-        ownerDraft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k != "_handler").ToDictionary(k => k, k => form[k].ToString());
+        ownerDraft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k is not ("_handler" or "op")).ToDictionary(k => k, k => form[k].ToString());
+        if (form["op"].ToString() == "find") { await FindOrganisationsAsync(); return; }
         Guid? organisation = Guid.TryParse(OwnerDraft("organisation"), out var chosen) ? chosen : null;
         var request = new SwoovrPlaceOwnerRequest(organisation, organisation is null ? OwnerDraft("new-organisation") : null, OwnerDraft("reference"),
             Guid.TryParse(OwnerDraft("expected"), out var expected) ? expected : null);

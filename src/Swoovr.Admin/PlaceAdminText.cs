@@ -39,6 +39,9 @@ public static class PlaceAdminText
     public static readonly (string Value, string Label)[] Statuses = [("", "Any status"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     public static readonly (string Value, string Label)[] Tabs = [("all", "All places"), ("add", "Add a place"), ("attention", "Needs attention")];
 
+    /// <summary>D531 (PR 882 review): the organisations list returns at most this many; more need a search by name.</summary>
+    public const int OrganisationLimit = 200;
+
     /// <summary>D531 (issue 826): the Ownership filter on All places.</summary>
     public static readonly (string Value, string Label)[] Ownerships = [("", "Any owner"), ("claimed", "Claimed"), ("unclaimed", "Unclaimed"), ("pending", "Claim waiting")];
 
