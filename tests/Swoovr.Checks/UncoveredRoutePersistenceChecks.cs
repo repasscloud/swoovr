@@ -330,6 +330,28 @@ static class UncoveredRoutePersistenceChecks
             await using var clean = new SwoovrDbContext(options);
             await clean.SwoovrPlaces.Where(p => p.Id == twin.Id).ExecuteDeleteAsync();
         }
+        // PR 872 review: 60 same-name places (a chain), only the 55th in the preview's suburb and at its map point; the preview
+        // still names it (the suburb and distance rule runs in the query, before any limit). Removed again afterwards.
+        var chain = Enumerable.Range(1, 60).Select(i => new SwoovrPlace { Id = Guid.NewGuid(), Name = "Fictional Route Cafe", NameKey = PlaceNames.Key("Fictional Route Cafe"),
+            Kind = SwoovrPlaceKind.Cafe, AddressLine1 = $"{i} Fictional Rd", Suburb = i == 55 ? "Adelaide" : $"Fictional Town {i}", SuburbKey = PlaceNames.Key(i == 55 ? "Adelaide" : $"Fictional Town {i}"),
+            CountryCode = "AU", Latitude = i == 55 ? -34.9 : -30 - i * 0.1, Longitude = i == 55 ? 138.6 : 140 + i * 0.1,
+            Status = SwoovrPlaceStatus.Listed, AddedBy = admin.Id, AddedAt = now.AddMinutes(-i), UpdatedBy = admin.Id, UpdatedAt = now.AddMinutes(-i) }).ToList();
+        await using (var seed = new SwoovrDbContext(options)) { seed.SwoovrPlaces.AddRange(chain); await seed.SaveChangesAsync(); }
+        try
+        {
+            var chained = await Send(HttpMethod.Post, preview, "support", link);
+            check("routes: the matching branch of a 60-place chain is found (the 55th)", chained.Body.GetProperty("duplicates").EnumerateArray().Select(d => d.GetProperty("id").GetGuid())
+                .SequenceEqual([chain[54].Id]));
+            var chainNeeds = await Send(HttpMethod.Get, "/api/admin/swoovr-places?view=attention&q=fictional+route+cafe&limit=200", "support");
+            check("routes: Needs attention compares every same-name place", chainNeeds.Body.EnumerateArray().Where(p => p.GetProperty("attention").EnumerateArray().Any(a => a.GetString() == "possible-duplicate")).Count() == 0
+                && chainNeeds.Body.GetArrayLength() == 60);
+        }
+        finally
+        {
+            await using var clean = new SwoovrDbContext(options);
+            var ids = chain.Select(p => p.Id).ToList();
+            await clean.SwoovrPlaces.Where(p => ids.Contains(p.Id)).ExecuteDeleteAsync();
+        }
 
         await OwnershipAsync(options, check, Send, admin.Id, now);
     }
