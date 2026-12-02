@@ -1,5 +1,7 @@
 @page "/me/notifications"
-<PageTitle>Notifications — Swoovr</PageTitle>
+@page "/me/notifications/all"
+@inject NavigationManager Navigation
+<PageTitle>@(mode == "all" ? "All notifications" : "Notifications") — Swoovr</PageTitle>
 <SettingsShell Current="notifications">
 <div class="member-settings">
 @if (!signedIn)
@@ -9,12 +11,19 @@
 }
 else
 {
-    <NotificationsPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+    <NotificationsPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" Mode="@mode" />
 }
 </div>
 </SettingsShell>
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
     private bool signedIn;
-    protected override void OnInitialized() => signedIn = HttpContext.User.Identity?.IsAuthenticated == true;
+    private string mode = "centre";
+    protected override void OnInitialized()
+    {
+        signedIn = HttpContext.User.Identity?.IsAuthenticated == true;
+        // D516 (issue 817): /me/notifications/all is every notification, ten per page.
+        var path = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+        mode = path.EndsWith("/all", StringComparison.OrdinalIgnoreCase) ? "all" : "centre";
+    }
 }

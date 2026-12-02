@@ -138,7 +138,7 @@ public sealed class PushDevice
 /// <param name="KindOn">The member's switch for this kind (account notices are always on).</param>
 /// <param name="ModeMuted">The notification is about a mode the member muted (a message: every mode connecting the pair is muted).</param>
 public sealed record NotificationFacts(NotificationKind Kind, bool RecipientActive, bool RecipientBarred, bool HasActor, bool ActorAllowed, bool KindOn,
-    bool ModeMuted, bool QuietNow, bool PushOn, bool EmailOn);
+    bool ModeMuted, bool QuietNow, bool PushOn, bool EmailOn, bool RecipientOnline = false);
 
 /// <summary>Where a notification goes: the centre, a push, an email, and why a channel was skipped.</summary>
 public sealed record NotificationDecision(bool Centre, string Push, string Email)
@@ -167,6 +167,9 @@ public static class NotificationPolicy
         // Support stays open to barred members (like notices and appeals), so its replies do too.
         if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PhotoDecision or NotificationKind.Support)) return NotificationDecision.None;
         if (f.HasActor && !f.ActorAllowed) return NotificationDecision.None;
+        // D516 (issue 817, owner): while the member is online (a live connection to Swoovr), a chat message makes no notification
+        // and no push; the chat list's unread count shows it. Offline, messages still group per chat and sender (D207).
+        if (f.Kind == NotificationKind.Message && f.RecipientOnline) return NotificationDecision.None;
         // D454 (#530): a Photo Verified decision is a centre item only, like a photo decision.
         if(f.Kind is NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PolicyChange or NotificationKind.PhotoDecision or NotificationKind.PhotoVerified)return new(true,NotForKind,NotForKind);
         var wanted = f.Kind is NotificationKind.Account or NotificationKind.Support || f.KindOn && !f.ModeMuted;

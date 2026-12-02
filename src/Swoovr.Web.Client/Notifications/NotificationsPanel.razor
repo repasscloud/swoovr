@@ -5,8 +5,16 @@
 @inject UnreadNotifications Unread
 <div class="rd-page">
 <div class="page-heading" data-notifications="@(loaded ? "ready" : "loading")">
-    <p class="breadcrumb"><a href="/me/profile">Me</a> / @NotificationText.Title</p>
-    <h1>@NotificationText.Title</h1>
+    @if (All)
+    {
+        <p class="breadcrumb"><a href="/me/profile">Me</a> / <a href="/me/notifications">@NotificationText.Title</a> / @AllTitle</p>
+        <h1>@AllTitle</h1>
+    }
+    else
+    {
+        <p class="breadcrumb"><a href="/me/profile">Me</a> / @NotificationText.Title</p>
+        <h1>@NotificationText.Title</h1>
+    }
     @if (!loaded) { <p role="status">Loading…</p> }
     else if (barred) { <p data-notifications-barred>Only account notices and updates to your own reports show while it's restricted.</p> }
 </div>
@@ -15,14 +23,18 @@
     @* Issue 415: the centre is one compact list; each item has a kind icon, a muted kind and time line, and a dot while unread. *@
     <section class="rd-card" aria-labelledby="centre-heading">
         <div class="rd-row">
-            <h2 id="centre-heading">Recent <span class="rd-count" data-unread="@centre.Unread">· @NotificationText.Unread(centre.Unread)</span></h2>
+            <h2 id="centre-heading">@(All ? "Everything" : "Recent") <span class="rd-count" data-unread="@centre.Unread">· @NotificationText.Unread(centre.Unread)</span></h2>
             @if (centre.Unread > 0) { <button type="button" class="button button-secondary button-xs" @onclick="ReadAllAsync" data-read-all>Mark all as read</button> }
         </div>
         @if (centre.Items.Count == 0) { <p class="field-help" data-notification-list="none">@NotificationText.Empty</p> }
         else
         {
-            <ul class="rd-notes" data-notification-list="@centre.Items.Count">
-                @foreach (var n in centre.Items)
+            @* D516 (issue 817, owner): the page shows the latest 10 and a Show more row to every notification, ten per page. *@
+            var pages = Math.Max(1, (centre.Items.Count + PageSize - 1) / PageSize);
+            var current = Math.Clamp(page, 1, pages);
+            var shown = All ? centre.Items.Skip((current - 1) * PageSize).Take(PageSize) : centre.Items.Take(PageSize);
+            <ul class="rd-notes" data-notification-list="@centre.Items.Count" data-notification-shown="@shown.Count()">
+                @foreach (var n in shown)
                 {
                     <li data-notification="@n.Id" data-notification-kind="@n.Kind" data-notification-read="@(n.Read ? "yes" : "no")">
                         <a class="rd-note" href="@n.Link" data-read="@(n.Read ? "yes" : "no")" @onclick="() => ReadAsync(n)">
@@ -34,9 +46,23 @@
                     </li>
                 }
             </ul>
+            @if (!All && centre.Items.Count > PageSize)
+            {
+                <a class="rd-note rd-note-more" href="/me/notifications/all" data-notifications-more>
+                    <span class="rd-note-text"><span class="rd-note-title">Show more</span><span class="field-help">@centre.Items.Count notifications</span></span>
+                    <Icon Name="chevron-right" Size="18" /></a>
+            }
+            @if (All && pages > 1)
+            {
+                <nav class="me-pager" aria-label="Pages" data-notifications-pager="@current/@pages">
+                    <button type="button" class="button button-secondary me-pill-button" disabled="@(current == 1)" @onclick="() => page = current - 1">Previous</button>
+                    <span class="me-meta">Page @current of @pages</span>
+                    <button type="button" class="button button-secondary me-pill-button" disabled="@(current == pages)" @onclick="() => page = current + 1">Next</button>
+                </nav>
+            }
         }
     </section>
-    @if (settings is not null)
+    @if (settings is not null && !All)
     {
         <p class="field-help" data-notification-privacy>@NotificationText.Privacy(onlineStatus)</p>
         <form class="rd-page" @onsubmit="SaveAsync" data-notification-settings>
@@ -89,6 +115,13 @@
 }
 </div>
 @code {
+    /// <summary>"centre" (/me/notifications: the latest ten and the settings) or "all" (/me/notifications/all).</summary>
+    [Parameter] public string Mode { get; set; } = "centre";
+    /// <summary>D516 (issue 817, DEFAULT): ten on the centre, ten per page on the full list (as D329's lists).</summary>
+    private const int PageSize = 10;
+    private const string AllTitle = "All notifications";
+    private bool All => Mode == "all";
+    private int page = 1;
     private bool loaded, busy, barred;
     private NotificationCentre centre = new([], 0);
     private NotificationSettingsView? settings;

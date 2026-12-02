@@ -2619,3 +2619,16 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - All three steps stay rendered and only the current one shows, so images keep uploading while the member moves between steps.
 - Pressing Enter on an earlier step moves on; only step 3 sends.
 - The serious-incident page (`/me/safety/report`) is a separate form and is unchanged.
+
+### D516 — No chat notifications while online; the latest ten notifications (#817, 2 December 2026)
+
+**CONFIRMED (owner, #817 and in session, 2 December 2026):**
+- **Online:** while a member is online, a chat message makes no notification and no push. They see it in the chat and in the Chats unread count. While they are offline, messages notify as before: unread messages from one chat and sender collapse into one item with one push (D207).
+- **The list:** the Notifications page shows the latest 10 and a "Show more" row that opens a dedicated page.
+
+**DEFAULT (builder):**
+- **"Online"** means the member has a live messaging connection to the API. Any signed-in Swoovr web page holds one. A background tab left open therefore keeps chat notifications off until it closes.
+- **More than one API instance:** presence is held in memory on each instance. With several API instances, a member connected to another instance still gets notified. A shared presence store is needed before running more than one API instance. UAT runs one.
+- **Swoovr team replies in bot chats (D510) follow the same rule.** They are Message notifications ("New message from Swoovr team"), so a member who is online gets none and sees the reply in the chat and its unread count; offline, they are notified as before.
+- **Only chat messages are affected.** Requests, connections, travel, account, support and report notices are unchanged. A notification already waiting for a push retry that finds the member online is recorded as suppressed.
+- **`/me/notifications/all`** ("All notifications") lists everything the centre returns, ten per page with Previous/Next, as in D329. That is up to the existing 50 most recent items (`NotificationPolicy.PageSize`); older items aren't reachable, as before. The settings stay on `/me/notifications`. The unread count and badges are unchanged.

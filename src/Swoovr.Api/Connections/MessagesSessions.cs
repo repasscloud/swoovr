@@ -23,6 +23,8 @@ public sealed class MessagesConnections
     public void Remove(string connection) => open.TryRemove(connection, out _);
     public int Count => open.Count;
     public IReadOnlyCollection<Guid> Accounts() => open.Values.Select(e => e.Account).Distinct().ToList();
+    /// <summary>D516 (issue 817): whether the account has a live connection on this instance (another instance's connections are not seen).</summary>
+    public bool IsOnline(Guid account) => open.Values.Any(e => e.Account == account);
 
     /// <summary>Closes the account's connections whose sign-in the cutoff refuses (the same rule as every API request).</summary>
     public int Retire(Guid account, DateTimeOffset? cutoff, DateTimeOffset now) =>
