@@ -2585,20 +2585,6 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 - **Retention (CONFIRMED, D512, Q214 A):** handoff question text is deleted 90 days after the item is resolved or cancelled; counts are kept 13 months.
 - **Deletion and holds:** bot rows are included in account deletion, data export (a member's own handoffs) and legal holds.
 
-### D515 — The report dialog in three steps (#819, 2 December 2026)
-
-**CONFIRMED (owner, #819 and in session, 2 December 2026):** the report dialog changes step by step, with no reason drop-down. This amends D487's single step. Everything else in D487 is unchanged: one dialog everywhere, context attached automatically, the emergency line, the reference and the "report received" notification.
-1. **Reason:** one full-width row per configured reason. Choosing a row moves straight on. The emergency, Safety & Support and serious-incident help shows on this step.
-2. **Details (optional):** the note (up to 2,000 characters) and images (D499), with Back and Next.
-3. **Send:** the chosen reason (with Change), "Also block", Back and Send report. Send waits while an image is still uploading.
-
-**DEFAULT (builder):**
-- A step count ("Step 1 of 3") and a heading per step; the heading takes focus when the step changes (D502 focus rules otherwise).
-- The reasons are buttons, not radios, so arrow keys never move a member on by accident.
-- All three steps stay rendered and only the current one shows, so images keep uploading while the member moves between steps.
-- Pressing Enter on an earlier step moves on; only step 3 sends.
-- The serious-incident page (`/me/safety/report`) is a separate form and is unchanged.
-
 ### D512 — Bot handoff: Privacy Notice 0.25 and retention (Q214 A/A, #775, 2 December 2026)
 
 **CONFIRMED** (owner, 2 December 2026; legal approved on #775): 214.1 A and 214.2 A.
@@ -2619,3 +2605,17 @@ Admin only, a recent sign-in for changes, audit with ids only, and copy shown as
 4. Production. **Not approved.**
 
 Before generated replies reach members, the Privacy Notice gains wording for them, and only then may "AI" return to bot copy (D503). Until step 2 is approved, the API registers only the `structured` provider and refuses any other at startup.
+
+### D515 — The report dialog in three steps (#819, 2 December 2026)
+
+**CONFIRMED (owner, #819 and in session, 2 December 2026):** the report dialog changes step by step, with no reason drop-down. This amends D487's single step. Everything else in D487 is unchanged: one dialog everywhere, context attached automatically, the emergency line, the reference and the "report received" notification.
+1. **Reason:** one full-width row per configured reason. Choosing a row moves straight on. The emergency, Safety & Support and serious-incident help shows on this step.
+2. **Details (optional):** the note (up to 2,000 characters) and images (D499), with Back and Next.
+3. **Send:** the chosen reason (with Change), "Also block", Back and Send report. Send waits while an image is still uploading.
+
+**DEFAULT (builder):**
+- A step count ("Step 1 of 3") and a heading per step; the heading takes focus when the step changes (D502 focus rules otherwise).
+- The reasons are buttons, not radios, so arrow keys never move a member on by accident.
+- All three steps stay rendered and only the current one shows, so images keep uploading while the member moves between steps.
+- Pressing Enter on an earlier step moves on; only step 3 sends.
+- The serious-incident page (`/me/safety/report`) is a separate form and is unchanged.
