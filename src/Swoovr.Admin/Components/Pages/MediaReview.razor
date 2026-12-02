@@ -35,7 +35,7 @@ else
     </div>
     <section class="ui-card" aria-label="Filter media">
         <form method="get" action="/media" class="media-filters" data-enhance="false">
-            <label class="ui-field"><span>Type</span><select name="kind"><option value="">All types</option><option value="profile" selected="@(Kind=="profile")">Profile photo</option><option value="attachment" selected="@(Kind=="attachment")">Chat attachment</option></select></label>
+            <label class="ui-field"><span>Type</span><select name="kind"><option value="">All types</option><option value="profile" selected="@(Kind=="profile")">Profile photo</option><option value="attachment" selected="@(Kind=="attachment")">Chat attachment</option><option value="voice" selected="@(Kind=="voice")">Voice introduction</option></select></label>
             <label class="ui-field"><span>Screening signal</span><input name="reason" value="@Reason" maxlength="64" placeholder="Signal…" /></label>
             <div class="beta-filter-actions"><a class="ui-button-ghost" href="/media">Clear</a><button type="submit">Apply filters</button></div>
         </form>
@@ -93,7 +93,9 @@ else
                         <form method="post" @formname="@($"toggle-{selected.Id}")" @onsubmit="()=>ToggleAsync(selected.Id)" data-enhance="true" class="media-frame"><AntiforgeryToken /><input type="hidden" name="conceal" value="@(revealed?"true":"false")" />
                             @if(revealed&&link is not null)
                             {
-                                <img src="/media/@link" alt="Media under review" data-media-image="@selected.Id" />
+                                @* D525 (Q208): a voice introduction plays here; staff decide it like a photo before anyone else can hear it. *@
+                                @if(selected.Purpose=="voice"){<audio controls preload="none" src="/media/@link" aria-label="Voice introduction under review" data-media-audio="@selected.Id"></audio>}
+                                else{<img src="/media/@link" alt="Media under review" data-media-image="@selected.Id" />}
                                 <button type="submit" class="media-frame-tool" data-reveal="@selected.Id" aria-label="Conceal photo">@EyeOff Conceal</button>
                             }
                             else

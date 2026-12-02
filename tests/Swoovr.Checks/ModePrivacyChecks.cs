@@ -82,6 +82,10 @@ static class ModePrivacyChecks
         Expect(AvailabilityPolicy.Check("two-hours", ["dating"], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.ModeNotEnabled, "only enabled modes");
         Expect(AvailabilityPolicy.Check("two-hours", ["friends"], new HashSet<string> { "friends" }, true) == AvailabilityPolicy.Refusal.Bot, "official bots never have one");
         Expect(AvailabilityPolicy.Check("forever", ["friends"], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.UnknownChoice, "only the three choices");
+        // D525 (Q208): a voice introduction follows the same rule: only in the modes the viewer is shown AND the member chose.
+        var shownNow = ModePrivacy.Shown("business", shared, friends);
+        Expect(VoiceIntroPolicy.ShownIn(["dating", "friends"], shownNow).SequenceEqual(["friends"]), "a Business contact hears the Friends clip only because Friends is connected, never Dating");
+        Expect(VoiceIntroPolicy.ShownIn(["dating"], shownNow).Count == 0, "a clip chosen only for another mode never crosses");
 
         Console.WriteLine($"PASS: cross-mode privacy and connection lifecycle ({checks}).");
     }

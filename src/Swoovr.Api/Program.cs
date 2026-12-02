@@ -12,6 +12,8 @@ var builder = WebApplication.CreateBuilder(args);
 HostRuntime.Configure(builder,HostKind.Api);
 if(builder.Configuration["Ticketing:ConfigurationFile"] is {Length:>0} ticketingConfiguration) builder.Configuration.AddJsonFile(ticketingConfiguration,optional:false,reloadOnChange:false);
 builder.Services.AddSingleton(TimeProvider.System);
+// D528 (issue 823): a place's phone parts (D524, libphonenumber) when staff save it.
+builder.Services.AddSingleton<Swoovr.Domain.IPlacePhoneNormalizer, Swoovr.Infrastructure.Places.LibPhonePlacePhoneNormalizer>();
 builder.Services.AddKeycloakAuthentication(builder.Configuration, builder.Environment);
 var persistence = builder.Services.AddSwoovrPersistence(builder.Configuration.GetConnectionString("Swoovr"));
 builder.Services.AddScoped<AccountResolver>();
@@ -191,6 +193,7 @@ if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfilePrivacy.Map(app);
 Swoovr.Api.Media.MediaEndpoints.Map(app);
+Swoovr.Api.Media.VoiceIntroEndpoints.Map(app);
 Swoovr.Api.Safety.SafetyEndpoints.Map(app);
 if(persistence) Swoovr.Api.Safety.MeetingSafetyEndpoints.Map(app);
 Swoovr.Api.Notifications.NotificationEndpoints.Map(app);

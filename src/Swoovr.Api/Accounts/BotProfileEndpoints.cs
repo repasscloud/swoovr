@@ -206,7 +206,7 @@ public static class BotProfileEndpoints
             Photo = Plain(person.Photo), Badges = person.Badges.Where(b => b.Badge == "bot").ToList(),
             Modes = person.Modes.Select(m => m with
             {
-                About = null, Intentions = [], Orientation = null, Details = null, SharedInterests = null, MainPhoto = Plain(m.MainPhoto),
+                About = null, Intentions = [], Orientation = null, Details = null, SharedInterests = null, MainPhoto = Plain(m.MainPhoto), Voice = null,
                 Photos = m.Photos?.Select(p => p with { PhotoVerifiedAt = null }).ToList(),
             }).ToList(),
         };

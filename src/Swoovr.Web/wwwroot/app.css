@@ -701,6 +701,13 @@ html { scroll-padding-block: 24px calc(var(--tab-bar) + 24px + env(safe-area-ins
   .travel-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .travel-layout > [data-visitors] { grid-column: 1 / -1; }
 }
+/* Issue 774: Travel's "Visiting" mode switcher is a compact pill group sized to its labels (one mode no longer stretches
+   into a full-width bar) and shows the chosen mode, matching Explore's "Where" switcher. */
+.travel-modes { display: inline-flex; flex-wrap: wrap; max-width: 100%; margin: 0 0 8px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: none; }
+.travel-modes .segment { flex: 0 0 auto; min-height: 36px; padding: 0 16px; border-radius: 999px; color: var(--muted); }
+.travel-modes .segment[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 35%, var(--surface)); color: var(--text); }
+.travel-modes .segment:hover:not([aria-pressed="true"]) { color: var(--text); }
+@media (forced-colors: active) { .travel-modes .segment[aria-pressed="true"] { outline: 2px solid Highlight; } }
 .app-header, .tab-bar { flex-wrap: wrap; }
 .tab span { overflow-wrap: anywhere; }
 @media (max-width: 759px) {
@@ -1397,9 +1404,12 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* Issue 541: a chat row is one link (thumbnail, who, mode and badges, last updated, unread count). */
 .chat-row { border-top: 1px solid var(--border); }
 .chat-row:first-child { border-top: 0; }
-/* D498 (#41): the link between the main and the archived chat lists. */
-.chats-switch { margin: 4px 0 0; }
-.chats-switch .link { display: inline-flex; align-items: center; gap: 6px; }
+/* D498 (#41), issue 772: the switch between the main and the archived chat lists is a small secondary button on the right
+   of the title row ("Archived chats", "Back to Chats"), lined up with the list's right edge. */
+.chats-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; }
+.chats-title-row h1 { margin: 0; }
+.chats-title-row .chats-switch { margin-left: auto; min-height: 40px; padding: 0 16px; gap: 6px; border-radius: 999px; font-size: .875rem; }
+.chats-title-row .chats-switch .icon { width: 16px; height: 16px; }
 .chat-row-link { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 14px; color: var(--text); text-decoration: none; }
 .chat-row:first-child .chat-row-link { border-radius: 16px 16px 0 0; }
 .chat-row:last-child .chat-row-link { border-radius: 0 0 16px 16px; }
@@ -1452,6 +1462,31 @@ body:has(.public-layout) { padding-bottom: 0; }
 .meetup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .meetup-actions .meetup-button { width: auto; min-height: 38px; padding: 0 14px; font-size: .875rem; text-decoration: none; }
 .meetup-private { font: var(--type-small); }
+/* D528 (issue 823): the place information card (meet-up card dialog and the meet-up form). */
+.meetup-place-more { margin-top: -2px; font: var(--type-small); }
+.meetup-place-details { align-self: flex-start; margin-top: 6px; font: var(--type-small); }
+.meetup-place-info { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.place-info { display: grid; gap: 10px; min-width: 0; }
+.place-info p { margin: 0; }
+/* D532 (issue 828): the approved cover photo, cropped to a short hero; its credit under it. */
+.place-info-cover { margin: 0; display: grid; gap: 4px; }
+.place-info-cover img { display: block; width: 100%; height: auto; max-height: 180px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: var(--soft); }
+.place-info-cover figcaption { color: var(--muted); font: var(--type-small); overflow-wrap: anywhere; }
+.place-info-kind { display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--type-small); }
+.place-info-name { font: 700 1rem/1.3 var(--font); }
+.place-info-list { display: grid; gap: 10px; margin: 0; }
+.place-info-list > div { display: grid; grid-template-columns: minmax(5.5rem, auto) 1fr; gap: 4px 12px; align-items: start; min-width: 0; }
+.place-info-list dt { display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--type-small); padding-top: 2px; }
+.place-info-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font: var(--type-body); }
+.place-info-list a { color: inherit; }
+.place-info-price { font-weight: 700; letter-spacing: .04em; }
+.place-info-today { font-weight: 600; margin-bottom: 6px; }
+.place-info-week { border-collapse: collapse; width: 100%; font: var(--type-body); }
+.place-info-week th { text-align: start; font-weight: 400; color: var(--muted); padding: 2px 12px 2px 0; white-space: nowrap; vertical-align: top; }
+.place-info-week td { padding: 2px 0; }
+.place-info-week tr[aria-current] th, .place-info-week tr[aria-current] td { color: var(--text); font-weight: 700; }
+.place-info-hours .field-help { margin-top: 6px; }
+@media (max-width: 420px) { .place-info-list > div { grid-template-columns: 1fr; } }
 .meetup-categories { margin: 0; padding: 0; border: 0; min-width: 0; }
 .meetup-categories legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
 /* Owner (UAT): the categories are square tiles (.option, the Plan a date design), four across in the dialog, three on a phone. */
@@ -1545,3 +1580,7 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* D510 (Issue 768): a Swoovr team reply in a bot chat carries its own label so it never reads as the bot. */
 .chat-thread .bubble.staff-reply { border: 1px solid var(--border); }
 .staff-reply-label { margin: 0 0 4px; font: var(--type-small); font-weight: 700; color: var(--muted); }
+
+/* D525 (Q208, Issue 449): a person's voice introduction in the profile header. */
+.person-voice { margin: 0; display: grid; gap: 6px; }
+.person-voice audio { width: 100%; max-width: 360px; }
