@@ -110,7 +110,8 @@ async function main(){
    // D499: report-dialog uploads real report images, so its API skips the (absent) ClamAV and screens with the labelled
    // Development-only simulation (flagged), with the worker on. Issue 763: admin-bots uploads a bot's photo the same way and
    // approves it in photo review. Every other suite keeps the blocked simulation and no worker.
-   ...(selected.includes('report-dialog')||selected.includes('admin-bots')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
+   // D532 (issue 828): swoovr-places and meetups-web upload a place's cover the same way and approve it in photo review.
+   ...(selected.includes('report-dialog')||selected.includes('admin-bots')||selected.includes('swoovr-places')||selected.includes('meetups-web')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
    Email__Smtp__Host:'127.0.0.1',Email__Smtp__Port:'1025',Email__Provider:'smtp',Sms__Provider:'simulated',Push__Provider:'simulated',Retention__Worker:'false',MeetingSafety__Worker:'false',Notifications__Worker:'false',TextHarm__Enabled:'false',PolicyNotices__Enabled:'false',
    SWOOVR_OWNED_RUN_MANIFEST:manifestPath,SWOOVR_TEST_API_BASE:manifest.api,SWOOVR_TEST_APP_DATABASE:manifest.database,SWOOVR_TEST_WEB_BASE:manifest.web,SWOOVR_TEST_ADMIN_BASE:manifest.admin,SWOOVR_TEST_ENV_PATH:manifest.envPath,
    SWOOVR_TEST_PG_CONTAINER:manifest.pgContainer,SWOOVR_TEST_PG_PORT:String(manifest.pgPort),SWOOVR_TEST_ROOT_FIXTURE:manifest.rootFixture,SWOOVR_TEST_MEMBER_CLIENT:manifest.memberClient,SWOOVR_TEST_STAFF_CLIENT:manifest.staffClient,

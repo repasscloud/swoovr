@@ -18,7 +18,7 @@ Run API/web in separate terminals. `/health/live` is liveness only and does not 
 
 `./scripts/check.sh` also starts the built hosts briefly on loopback ports 5187/5188, verifies API JSON and web HTML, and stops them. Keep these ports free.
 
-Infrastructure references Npgsql.EntityFrameworkCore.PostgreSQL and Microsoft.EntityFrameworkCore.Design (D68); the first restore needs nuget.org or a warm cache. Local restore disables NuGet audit network access and tolerates unavailable sources. Future dependencies need an explicit cache/restore step and later security audit; offline checks do not replace dependency vulnerability review.
+Infrastructure references Npgsql.EntityFrameworkCore.PostgreSQL and Microsoft.EntityFrameworkCore.Design (D68), SkiaSharp (D203) and libphonenumber-csharp 9.0.44 (D524, place phone numbers); the first restore needs nuget.org or a warm cache. Local restore disables NuGet audit network access and tolerates unavailable sources. Future dependencies need an explicit cache/restore step and later security audit; offline checks do not replace dependency vulnerability review.
 
 ## Design and docs
 
@@ -127,6 +127,10 @@ Operator commands use the same configuration: `dotnet run --project src/Swoovr.A
 `tests/auth/accounts.browser.cjs` (Edge and Playwright, as above) creates fictional members through the local Keycloak admin API, signs them in for real tokens and exercises the account, age and admin routes. It needs the enrolled fictional root admin from `tests/auth/root-admin.browser.cjs` and a Debug build of the API for the operator commands.
 
 If Keycloak pages appear in the stock Keycloak theme, Docker Desktop's bind mount of `containers/keycloak/themes` has gone stale (the folder is empty inside the container). Recreate only that container: `docker compose --env-file .local/docker.env up -d --force-recreate --wait keycloak`, then `./scripts/docker-local.sh realms`.
+
+## Google Maps place previews — 3 December 2026
+
+Off by default (D523). To try them locally, add `SWOOVR_GOOGLE_MAPS_ENABLED=true` and `SWOOVR_GOOGLE_MAPS_API_KEY=<restricted key>` to `.local/docker.env` (never to git), then recreate the api container. `compose.yaml` passes them on as `GoogleMaps__Enabled` and `GoogleMaps__ApiKey`. A host started with `dotnet run` needs `GoogleMaps__Enabled=true GoogleMaps__ApiKey="$(val SWOOVR_GOOGLE_MAPS_API_KEY)"` on the API line. Key restrictions and rotation are in [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md).
 
 ## Didit ID verification (test mode) — 25 October 2026
 

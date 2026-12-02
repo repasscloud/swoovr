@@ -278,6 +278,9 @@ public sealed partial class MemberClient(HttpClient transport)
     /// <summary>D491 (issue 712): Swoovr places for the meet-up place type-ahead (listed and claimed only).</summary>
     public Task<ApiResult<List<SwoovrPlaceMatch>>> SwoovrPlacesAsync(string query, CancellationToken cancellationToken = default) =>
         SendAsync<List<SwoovrPlaceMatch>>(new HttpRequestMessage(HttpMethod.Get, "api/swoovr-places?q=" + Uri.EscapeDataString(query)), cancellationToken);
+    /// <summary>D528 (issue 823): a listed place's information card; 404 once it is retired.</summary>
+    public Task<ApiResult<SwoovrPlaceDetails>> SwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceDetails>(new HttpRequestMessage(HttpMethod.Get, $"api/swoovr-places/{id}"), cancellationToken);
     public Task<ApiResult<List<PlaceView>>> PlacesAsync(string query, CancellationToken cancellationToken = default) =>
         SendAsync<List<PlaceView>>(new HttpRequestMessage(HttpMethod.Get, "api/places?q=" + Uri.EscapeDataString(query)), cancellationToken);
 
