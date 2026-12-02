@@ -65,6 +65,16 @@ public sealed class SwoovrPlace
     public DateTimeOffset AddedAt { get; set; }
     public Guid UpdatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    // D530 (issue 825): provider linkage, the last re-run check and per-field sources. Small internal metadata only.
+    /// <summary>The Google Place ID this place is linked to (Google's Place ID storage exemption); unique where set.</summary>
+    public string? GooglePlaceId { get; set; }
+    /// <summary>When the provider was last asked about this place (a link or a re-run check), and what it said.</summary>
+    public DateTimeOffset? LastCheckedAt { get; set; }
+    public PlaceCheckOutcome? LastCheckOutcome { get; set; }
+    /// <summary>Where each canonical field's value came from (PlaceProvenance.Fields); a field not listed is not known.</summary>
+    public Dictionary<string, PlaceFieldSource>? FieldSources { get; set; }
+    /// <summary>The row's version (PostgreSQL xmin): any change to the row moves it, so a stale re-run apply is refused.</summary>
+    public uint Revision { get; set; }
 }
 
 public static class SwoovrPlacePolicy

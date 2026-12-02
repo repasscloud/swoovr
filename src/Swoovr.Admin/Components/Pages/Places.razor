@@ -54,6 +54,13 @@
             @if (preview is { Place: { } g, Prefill: { } prefill })
             {
                 <div class="place-preview" data-google-result="found">
+                    @if (preview.LinkedTo is { } linkedTo)
+                    {
+                        <div class="notice" role="alert" data-place-linked-to="@linkedTo.Id">
+                            <strong>This Google Maps place is already linked to <a href="/places/@linkedTo.Id">@linkedTo.Name</a>.</strong>
+                            <span>Open it instead: Swoovr keeps one place per Google Maps place and never merges them on its own.</span>
+                        </div>
+                    }
                     @if (preview.Duplicates is { Count: > 0 } duplicates)
                     {
                         <div class="notice" role="alert" data-place-duplicates="@duplicates.Count">
@@ -129,7 +136,7 @@ else
     </form>
     @if (CurrentTab == "attention")
     {
-        <p class="ui-help place-attention-help" data-places-attention-help>Listed and claimed places missing a postcode, a map point, opening hours or a time zone, and places that may repeat another (the same name in the same suburb or within 200 m). Worked out from Swoovr's own details; nothing is checked with Google.</p>
+        <p class="ui-help place-attention-help" data-places-attention-help>Listed and claimed places missing a postcode, a map point, opening hours or a time zone, and places that may repeat another (the same name in the same suburb or within 200 m). Linked places whose last Google Maps check found different details, another location, a closure or no place are listed too. Worked out from Swoovr's own records; opening this list asks Google nothing.</p>
     }
     @if (places.Count == 0)
     {
@@ -302,7 +309,9 @@ else
 
     private async Task SaveNewAsync()
     {
-        var (request, problem) = PlaceAdminText.Read(Draft, Draft("source"));
+        // D530 (issue 825): a prefilled place keeps its Google Place ID and which fields still hold the preview's values.
+        var kept = preview?.Prefill is { } suggested && draft is not null ? PlaceAdminText.KeptFromPreview(draft, suggested) : null;
+        var (request, problem) = PlaceAdminText.Read(Draft, Draft("source"), preview?.Place?.PlaceId, kept);
         if (request is null) { (resultCode, message) = ("invalid-request", problem); return; }
         var result = await Admin.AddSwoovrPlaceAsync(request);
         if (result.Ok && result.Value is { } added)
@@ -310,7 +319,7 @@ else
             Navigation.NavigateTo($"/places/{added.Id}?added=1");
             return;
         }
-        if (result.Status == 400) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
+        if (result.Status is 400 or 409) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
         else Refused(result.Status, result.Code);
     }
 

@@ -73,6 +73,23 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
         return result is { Status: PlaceLookupStatus.Found, Place: { } place } ? Found(place) : Outcome(result.Status == PlaceLookupStatus.Found ? PlaceLookupStatus.UpstreamError : result.Status);
     }
 
+    /// <summary>
+    /// D530 (issue 825): Place Details by a stored Place ID (re-run check, apply, link), under the same overall deadline as a
+    /// preview: past it the answer is Timeout. Rate limits are the caller's (the endpoint takes a token first).
+    /// </summary>
+    public async Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken)
+    {
+        if (provider.Unavailable is { } unavailable) return new(unavailable);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limits.Deadline);
+        try
+        {
+            var result = await provider.DetailsAsync(placeId, deadline.Token);
+            return result is { Status: PlaceLookupStatus.Found, Place: null } ? new(PlaceLookupStatus.UpstreamError) : result;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return new(PlaceLookupStatus.Timeout); }
+    }
+
     private GooglePlacePreview Outcome(PlaceLookupStatus status) =>
         new(PlaceLookupStatuses.Wire(status), PlaceLookupStatuses.Message(status), null, [], [], clock.GetUtcNow());
 
@@ -102,7 +119,12 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
         if (p.OpeningHours is not { Periods.Count: > 0 }) warnings.Add("no-opening-hours");
         if (p.Website is { } site && !site.StartsWith("https://", StringComparison.Ordinal)) warnings.Add("website-not-https");
 
-        var details = new GooglePlaceDetails(p.PlaceId, p.Name, p.PrimaryType, p.Types, p.FormattedAddress,
+        return new(PlaceLookupStatuses.Wire(PlaceLookupStatus.Found), PlaceLookupStatuses.Message(PlaceLookupStatus.Found), Details(p), missing, warnings, clock.GetUtcNow());
+    }
+
+    /// <summary>The provider's place as the typed, transient details staff see (D523); D530's re-run check reuses it.</summary>
+    public static GooglePlaceDetails Details(ProviderPlace p) =>
+        new GooglePlaceDetails(p.PlaceId, p.Name, p.PrimaryType, p.Types, p.FormattedAddress,
             p.AddressParts.Select(a => new GooglePlaceAddressPart(a.LongText, a.ShortText, a.Types)).ToList(),
             p.PostalAddress is { } postal ? new GooglePlacePostalAddress(postal.RegionCode, postal.PostalCode, postal.AdministrativeArea, postal.Locality,
                 postal.Sublocality, postal.AddressLines) : null,
@@ -110,8 +132,6 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
             (p.OpeningHours?.Periods ?? []).Select(o => new GooglePlaceOpeningPeriod(o.OpenDay, o.OpenHour, o.OpenMinute, o.CloseDay, o.CloseHour, o.CloseMinute)).ToList(),
             p.OpeningHours?.WeekdayDescriptions ?? [], p.BusinessStatus, p.PriceLevel is "PRICE_LEVEL_UNSPECIFIED" ? null : p.PriceLevel, p.GoogleMapsUri,
             p.UtcOffsetMinutes, Attribution);
-        return new(PlaceLookupStatuses.Wire(PlaceLookupStatus.Found), PlaceLookupStatuses.Message(PlaceLookupStatus.Found), details, missing, warnings, clock.GetUtcNow());
-    }
 }
 
 /// <summary>D523: configuration and registration (GoogleMaps__Enabled default false; GoogleMaps__ApiKey an operator secret).</summary>

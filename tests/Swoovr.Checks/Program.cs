@@ -20,7 +20,7 @@ if(args is ["--zammad-live", var privateDirectory]){await ZammadLiveChecks.Run(p
 if(args is ["--ticketing-checks"]){TicketingRuntimeChecks.Run();await TicketingGuestChecks.Run();await TicketNewFormChecks.Run();TicketingChecks.Run();TicketingWebhookChecks.Run();await ZammadTransportChecks.Run();return;}
 
 if(args is ["--chat-location-checks"]){MessagingChecks.Run();ChatLocationChecks.Run();ProfileAttributeChecks.Run();return;}
-if(args is ["--place-normalization-checks"]){SwoovrPlacePolicyChecks.Run();PlaceNormalizationChecks.Run();PlaceDetailsChecks.Run();PlaceAdminChecks.Run();PlaceOwnershipChecks.Run();return;}
+if(args is ["--place-normalization-checks"]){SwoovrPlacePolicyChecks.Run();PlaceNormalizationChecks.Run();PlaceDetailsChecks.Run();PlaceAdminChecks.Run();PlaceRecheckChecks.Run();PlaceOwnershipChecks.Run();return;}
 if(args is ["--media-checks"]){MediaChecks.Run();ImageProcessingChecks.Run();ScannerFreshnessChecks.Run();return;}
 if(args is ["--device-client-checks"]){await DeviceClientChecks.Run();return;}
 if(args is ["--google-places-checks"]){await GooglePlaceProviderChecks.Run();return;}
@@ -59,6 +59,7 @@ SwoovrPlacePolicyChecks.Run();
 PlaceNormalizationChecks.Run();
 PlaceDetailsChecks.Run();
 PlaceAdminChecks.Run();
+PlaceRecheckChecks.Run();
 PlaceOwnershipChecks.Run();
 await GooglePlaceProviderChecks.Run();
 ProfileLayoutChecks.Run();
