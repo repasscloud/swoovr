@@ -98,13 +98,15 @@
         }
         else
         {
-            <nav class="segmented" aria-label="Connection mode">
+            @* Issue 774: a compact pill switcher (like Explore's "Where"), not a full-width bar; the chosen mode is highlighted. *@
+            <nav class="segmented travel-modes" aria-label="Connection mode">
                 @foreach (var mode in modes.Where(m => enabled.Contains(m.Id)))
                 {
                     <button type="button" class="segment" aria-pressed="@(mode.Id == visitorMode ? "true" : "false")" data-mode="@mode.Id" @onclick="() => VisitorsAsync(mode.Id)">@mode.Label</button>
                 }
             </nav>
             @if (visitorState == "off") { <p class="field-help">Turn on a mode in <a class="link" href="/me/profile">your profile</a> to see who's visiting.</p> }
+            else if (visitorState == "paused") { <p class="field-help" data-visitors-paused>@MemberText.ModePausedNotice(Label(visitorMode)) <a class="link" href="/me/profile">Resume it</a></p> }
             else if (visitors.Count == 0) { <p class="field-help" data-visitors-empty>No one is visiting in @Label(visitorMode) yet.</p> }
             else
             {
@@ -115,7 +117,15 @@
                             <span class="request-person"><a href="@($"/people/{person.Id}?mode={visitorMode}")">@person.DisplayName</a><BadgeRow Badges="person.Badges" /></span>
                             <span><span class="visiting" data-visit-state="@(person.Visiting.Upcoming == true ? "upcoming" : "visiting")">@(person.Visiting.Upcoming == true ? "Upcoming visit" : "Visiting")</span> @person.Visiting.City, @person.Visiting.Country · @Dates(person.Visiting.Arrival, person.Visiting.Departure)</span>
                             @if (person.Intentions.Count > 0) { <span class="field-help">@string.Join(" · ", person.Intentions)</span> }
-                            <span class="request-actions"><button type="button" class="button" disabled="@busy" @onclick="() => RequestAsync(person)">Send request</button></span>
+                            @if (person.RequestsUnavailable)
+                            {
+                                @* D534 (issue 833): neutral; it never says why. *@
+                                <span class="request-actions"><span class="field-help" data-request-unavailable="requests">@MemberText.RequestsUnavailable</span></span>
+                            }
+                            else
+                            {
+                                <span class="request-actions"><button type="button" class="button" disabled="@busy" @onclick="() => RequestAsync(person)">Send request</button></span>
+                            }
                         </li>
                     }
                 </ul>
@@ -225,6 +235,7 @@
         {
             ProblemCodes.NotLocal => ("not-local", [], null),
             ProblemCodes.ModeNotEnabled => ("off", [], market),
+            ProblemCodes.ModePaused => ("paused", [], market), // D535
             _ => ("ready", (IReadOnlyList<VisitorCard>?)result.Value?.People ?? [], result.Value?.Market),
         };
     }
@@ -241,6 +252,7 @@
             ProblemCodes.AlreadyConnected => "You're already connected in this mode.",
             ProblemCodes.TooManyRequests => "You've sent a lot of requests today. Try again later.",
             ProblemCodes.Restricted => MemberText.RequestProblem(result.Code, result.Restriction), // D495
+            ProblemCodes.RequestsUnavailable => MemberText.RequestsUnavailable, // D534
             _ => "That request couldn't be sent.",
         });
         busy = false;

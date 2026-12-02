@@ -21,8 +21,9 @@ public static class SupportReferenceFormat
 }
 
 /// <summary>A report category (D131) as members see it: id, label and nothing about priority handling.</summary>
-/// <summary>A report reason. Attachments (Q212, D517): whether report images can be added right now.</summary>
-public sealed record ReportCategoryView(string Id, string Label, bool Attachments = false);
+/// <summary>A report reason. Attachments (Q212, D517): whether report images can be added right now. PhotoClaims (issue 840,
+/// D537): a dedicated impersonation reason, on which the reporter may point to photos on the reported profile.</summary>
+public sealed record ReportCategoryView(string Id, string Label, bool Attachments = false, bool PhotoClaims = false);
 
 /// <summary>
 /// A member's report (D131). SubjectType is "profile", "request", "bot", "conversation", "message" or (issue 467) "photo"
@@ -33,8 +34,12 @@ public sealed record ReportCategoryView(string Id, string Label, bool Attachment
 /// characters, kept encrypted) and MessageIds: up to 20 messages from the reported conversation chosen as evidence.
 /// D499 (#86): AttachmentIds names up to 3 images the reporter uploaded first (`POST /api/me/report-attachments`) in the last
 /// 24 hours; they are seen only by Swoovr's safety team, never by the reported member.
+/// Issue 840 (D537): PhotoIds, on a dedicated impersonation reason only, points to up to 20 photos shown on the reported
+/// member's profile that the reporter says are theirs or someone else's. Ids only: nothing new is uploaded, and the reported
+/// member is never told who reported them or which photos were named.
 public sealed record NewReport(string SubjectType, string SubjectId, string Category, string? Text, bool Block, string? Police = null,
-    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null, List<Guid>? AttachmentIds = null);
+    string? PoliceReference = null, List<Guid>? MessageIds = null, Guid? MeetingSafetySessionId = null, List<Guid>? AttachmentIds = null,
+    List<Guid>? PhotoIds = null);
 
 /// <summary>
 /// D499 (#86): a reporter's own image for a report, as they see it: only its id and state ("checking", "ready" or
@@ -74,9 +79,10 @@ public sealed record PlanView(string Tier, string? Source, DateTimeOffset? EndsA
 
 /// <param name="SystemFlag">Set on a case Swoovr opened itself: "returning-terminated" (D171).</param>
 /// <param name="MatchSignals">D465: returning-member matches on this case ("identity", "phone", "email").</param>
+/// <param name="Impersonation">Issue 840 (D537): a report on the case gave an impersonation or fake-profile reason.</param>
 public sealed record CaseSummaryView(Guid Id, Guid SubjectAccountId, string? SubjectName, string Status, string Queue, string Priority,
     int Reports, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, bool AwaitingAcknowledgement, string? SystemFlag = null, IReadOnlyList<string>? MatchSignals = null,
-    bool AwaitingSignOff = false, Guid? AssignedTo = null);
+    bool AwaitingSignOff = false, Guid? AssignedTo = null, bool Impersonation = false);
 /// <summary>D187: an account that used a contact value, and when (never the value itself).</summary>
 public sealed record ContactHistoryHit(Guid AccountId, DateTimeOffset? ValidFrom, DateTimeOffset ValidUntil, string Reason);
 
@@ -139,7 +145,9 @@ public sealed record AccountAdminSummary(Guid Id, string Realm, string Status, s
 
 public sealed record StaffAgeAssurance(Guid AccountId,int? Age,bool DateOfBirthPresent,bool DateOfBirthVerified,string AgeAssurance);
 public sealed record StaffDateOfBirth(DateOnly? DateOfBirth,bool Verified);
-public sealed record StaffModePreview(string Id,string Label,bool Enabled,bool Visible,ProfileCard? PublicProfile,IReadOnlyList<PhotoView> Photos);
+/// <param name="RequestsPaused">D534 (issue 833): the member paused new requests in this mode.</param>
+/// <param name="Paused">D535 (issue 832): the member paused this whole mode.</param>
+public sealed record StaffModePreview(string Id,string Label,bool Enabled,bool Visible,ProfileCard? PublicProfile,IReadOnlyList<PhotoView> Photos,bool RequestsPaused=false,bool Paused=false);
 public sealed record StaffCaseLink(Guid Id,string Status);
 public sealed record StaffProfilePreview(Guid AccountId,IReadOnlyList<StaffModePreview> Modes,IReadOnlyList<StaffCaseLink> Cases,bool CanInspectPrivatePhotos);
 public sealed record StaffProfilePhoto(Guid Id,string State,DateTimeOffset CreatedAt,IReadOnlyList<string> Scopes,IReadOnlyList<string>? MainScopes=null);

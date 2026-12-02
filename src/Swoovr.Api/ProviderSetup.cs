@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Swoovr.Api.Accounts;
 using Swoovr.Api.Auth;
+using Swoovr.Api.Places;
 using Swoovr.Domain;
 using Swoovr.Infrastructure.Identity;
 using Swoovr.Infrastructure.Messaging;
@@ -107,6 +108,8 @@ public static class ProviderSetup
         services.AddScoped<Swoovr.Api.Security.SecurityAlerts>();
         services.AddScoped<Swoovr.Api.Security.KeyRotation>();
         services.AddSwoovrSms(configuration);
+        // D523 (issue 821): Google Maps place previews for staff; off unless GoogleMaps__Enabled and a key are set.
+        services.AddSwoovrGooglePlaces(configuration);
         // D210: credentials are configuration secrets, never a fallback trigger. Provider HTTP logging is removed:
         // APNs puts the token in its path; neither URI, payload nor authorization header may reach normal logs.
         services.AddHttpClient("swoovr-push", http => http.Timeout = TimeSpan.FromSeconds(15))

@@ -6,11 +6,13 @@
 // once and show their state, can be removed with the keyboard, go with the report, are never readable by the reported member
 // or returned to the reporter as anything but a state, and appear on the staff case with their state. D518 (Q213): an image
 // that couldn't be used still goes in the request, the API silently leaves it out, and the dialog says only "Couldn't be
-// used". Owned local stack; every person is fictional and every image synthetic.
+// used". Issue 840 (D537): "Pretending to be me" on a profile offers its photos to tick (ids only), says no ID is needed, joins
+// the open case, seals the named photo, and staff find it under the queue's Impersonation filter. Owned local stack; every
+// person is fictional and every image synthetic.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
-const { synthetic } = require('../media/synthetic-images.cjs');
+const { api, web, admin, caseEvidence, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, cli, call, matchReady, sql } = require('../auth/local-tokens.cjs');
+const { synthetic, upload } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
 const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
@@ -189,7 +191,7 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     await staffPage.waitForSelector(`[data-report="${reportId}"] [data-report-attachment="${imageId}"][data-attachment-state=flagged]`); pass();
     assert.ok((await staffPage.$$eval('[data-case-photo-form] option', os => os.map(o => o.value))).includes(imageId), 'it can be opened with a purpose'); pass();
     if (output) await staffPage.screenshot({ path: output + '/report-dialog-staff-case-1440.png', fullPage: true });
-    await staffPage.close();
+    // Kept signed in for the impersonation checks at the end (issue 840).
 
     // One centre note per report: for the reporter only, opening Account standing, never naming who was reported.
     let notes = await received();
@@ -275,8 +277,100 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     const leftOutReport = await sql(`SELECT id FROM reports WHERE support_reference = '${await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference')}'`);
     assert.equal(await sql(`SELECT count(*) FROM report_attachments WHERE report_id = '${leftOutReport}' OR media_id = '${unusableId}'`), '0', 'silently left out'); pass();
     await page.unroute('**/api/me/report-attachments**');
+
+    // Issue 840 (D537): "Pretending to be me" from ada's profile. The dialog offers the photos the profile shows (ids only,
+    // nothing uploaded), says no ID is needed and that ada won't learn who reported; the API takes only ada's own shown
+    // photos; staff find the case under the Impersonation filter and can open the named photo with a purpose; ada hears nothing.
+    assert.equal((await call(root, '/api/admin/media/safety-ack', { method: 'POST', body: { version: '2026-11-02', confirmed: true } })).status, 200);
+    const shown = await upload(api + '/api/me/photos', await synthetic(page, { kind: 'gradient', type: 'image/jpeg', seed: 840, label: 'SWOOVR PROFILE PHOTO' }), { token: tokens.ada });
+    assert.equal(shown.status, 202);
+    const photoId = shown.body.id;
+    for (let n = 0; n < 150 && !['Uncertain', 'Passed'].includes(await sql(`SELECT status FROM media_items WHERE id = '${photoId}'`)); n++) await new Promise(r => setTimeout(r, 200));
+    if (await sql(`SELECT status FROM media_items WHERE id = '${photoId}'`) === 'Uncertain')
+      assert.equal((await call(root, `/api/admin/media/${photoId}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_STANDARD' } })).status, 200);
+    assert.equal((await call(tokens.ada, '/api/me/photos/placement', { method: 'PUT', body: { scope: 'friends', mediaIds: [photoId], mainMediaId: photoId } })).status, 200);
+    const reasonsNow = (await call(tokens.me, '/api/report-categories')).body;
+    assert.deepEqual(reasonsNow.filter(c => c.photoClaims).map(c => c.id), ['impersonating-me', 'my-photos', 'impersonating-other'], 'the three dedicated reasons take photos'); pass();
+    assert.equal(reasonsNow.find(c => c.id === 'fake').label, 'Fake profile'); pass();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(web + `/people/${pid.ada}`);
+    await page.waitForSelector('[data-person=ready] [data-person-photos]', { timeout: 20000 });
+    await page.click('[data-safety-menu]'); await page.click('[data-report-open]');
+    const rd = '[data-member-dialog=report]';
+    await page.waitForSelector(`${rd} [data-report-category=impersonating-me]`); pass();
+    await page.click(`${rd} [data-report-category=spam]`);
+    await page.waitForSelector(`${rd} [data-report-form][data-report-step="2"]`);
+    assert.equal(await page.locator(`${rd} [data-report-photo-claims], ${rd} [data-report-no-id]`).count(), 0, 'no photo step on other reasons'); pass();
+    await page.click(`${rd} [data-report-step-details] [data-report-back]`);
+    await page.click(`${rd} [data-report-category=impersonating-me]`);
+    await page.waitForSelector(`${rd} [data-report-photo-claims="1"]`); pass();
+    assert.equal((await page.textContent(`${rd} [data-report-photo-claims] legend`)).trim(), 'Which photos are of you? (optional)'); pass();
+    assert.deepEqual((await page.$$eval(`${rd} [data-report-no-id] p`, ps => ps.map(p => p.textContent.trim()))), ["You don't need to send any ID.", 'If we need more, Swoovr support will ask you.']); pass();
+    assert.match(await page.textContent(`${rd} [data-report-photo-claims]`), /They won't be told who reported them or which photos you chose\./); pass();
+    assert.equal(await page.getAttribute(`${rd} [data-report-photo-claim="${photoId}"] input`, 'aria-label'), 'Photo 1 of 1'); pass();
+    await page.focus(`${rd} [data-report-photo-claim="${photoId}"] input`);
+    await page.keyboard.press('Space');
+    await page.waitForSelector(`${rd} [data-report-photo-claim="${photoId}"][data-chosen=true]`); pass();
+    const fit = await page.evaluate(d => { const box = document.querySelector(`${d} [data-report-form]`).getBoundingClientRect(); return [...document.querySelectorAll(`${d} [data-report-photo-claim]`)].every(t => t.getBoundingClientRect().right <= box.right + 1); }, rd);
+    assert.ok(fit, 'the tiles stay inside the dialog'); pass();
+    if (output) await page.screenshot({ path: output + '/report-dialog-impersonation-light-1440.png' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    if (output) await page.screenshot({ path: output + '/report-dialog-impersonation-dark-1440.png' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (output) await page.screenshot({ path: output + '/report-dialog-impersonation-dark-390.png' });
+    await page.emulateMedia({ colorScheme: 'light' });
+    if (output) await page.screenshot({ path: output + '/report-dialog-impersonation-light-390.png' });
+    // The API refuses photos on another reason, and photos that aren't ada's shown ones, with one neutral answer.
+    const someoneElse = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'profile', subjectId: pid.ada, category: 'spam', block: false, photoIds: [photoId] } });
+    assert.deepEqual([someoneElse.status, someoneElse.body?.code], [400, 'invalid-report'], 'no photos on other reasons'); pass();
+    const notHers = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'profile', subjectId: pid.ada, category: 'my-photos', block: false, photoIds: [imageId] } });
+    assert.deepEqual([notHers.status, notHers.body?.code], [400, 'invalid-report'], "only the reported member's shown photos"); pass();
+    const casesBefore = await sql(`SELECT count(*) FROM moderation_cases WHERE subject_account_id = (SELECT account_id FROM member_profiles WHERE public_id = '${pid.ada}')`);
+    await page.click(`${rd} [data-report-next]`);
+    await page.waitForSelector(`${rd} [data-report-form][data-report-step="3"]`);
+    assert.equal((await page.textContent(`${rd} [data-report-summary] strong`)).trim(), 'Pretending to be me'); pass();
+    const [impersonationRequest] = await Promise.all([page.waitForRequest(r => r.url().endsWith('/api/reports') && r.method() === 'POST'), page.click(`${rd} [data-report-send]`)]);
+    assert.deepEqual(impersonationRequest.postDataJSON().photoIds, [photoId], 'the ticked photo goes by id'); pass();
+    await page.waitForSelector(`${rd} [data-report=sent]`); pass();
+    const impersonationRef = await page.getAttribute(`${rd} [data-report-done]`, 'data-report-reference');
+    const impersonationReport = await sql(`SELECT id FROM reports WHERE support_reference = '${impersonationRef}'`);
+    assert.equal(await sql(`SELECT category_id || ':' || priority FROM reports WHERE id = '${impersonationReport}'`), 'impersonating-me:High'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM moderation_cases WHERE subject_account_id = (SELECT account_id FROM member_profiles WHERE public_id = '${pid.ada}')`), casesBefore, 'the repeat report joins the open case'); pass();
+    assert.equal(await sql(`SELECT case_id FROM reports WHERE id = '${impersonationReport}'`), caseId, 'the same case as the earlier reports'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM case_evidence WHERE report_id = '${impersonationReport}' AND kind = 'claimed-photos' AND snapshot IS NULL AND '${photoId}' = ANY(media_ids)`), '1', 'sealed, with the media id on the reference'); pass();
+    const claimedSnapshot = (await caseEvidence(staffTk, impersonationReport, 'claimed-photos'))[0];
+    assert.ok(claimedSnapshot.includes(`"photo":"${photoId}"`) && !claimedSnapshot.includes(members.me.email), 'staff read the photo id, nothing about the reporter'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM sanctions WHERE account_id = (SELECT account_id FROM member_profiles WHERE public_id = '${pid.ada}')`), '0', 'no sanction from reports alone'); pass();
+    assert.equal(((await call(tokens.ada, '/api/me/notifications')).body.items || []).filter(n => n.kind === 'reportReceived').length, 0, 'ada hears nothing'); pass();
+    assert.equal(((await call(tokens.ada, '/api/me/notices')).body || []).length, 0, 'and has no notice'); pass();
+    // Staff: the queue's Impersonation filter finds the case; only an admin opens the named photo, with a purpose.
+    const queue = (await call(staffTk, '/api/admin/cases')).body;
+    assert.equal(queue.find(c => c.id === caseId)?.impersonation, true, 'the case is marked'); pass();
+    assert.equal((await call(tokens.me, `/api/admin/media/${photoId}/case-view`, { method: 'POST', body: { caseId, purpose: 'Fictional' } })).status, 403, 'no member opens it'); pass();
+    assert.equal((await call(staffTk, `/api/admin/media/${photoId}/case-view`, { method: 'POST', body: { caseId, purpose: 'Fictional impersonation check' } })).status, 200, 'the admin on the case does'); pass();
+    const staffView = staffPage;
+    await staffView.goto(admin + '/cases?reason=impersonation');
+    await staffView.waitForSelector(`[data-case="${caseId}"] [data-case-impersonation]`); pass();
+    await staffView.goto(admin + `/cases/${caseId}`);
+    await staffView.waitForSelector('p[data-case-impersonation]'); pass();
+    assert.ok((await staffView.$$eval('[data-case-photo-form] option', os => os.map(o => o.value))).includes(photoId), 'the named photo can be opened with a purpose'); pass();
+    if (output) await staffView.screenshot({ path: output + '/report-dialog-impersonation-staff-1440.png', fullPage: true });
+    await staffView.close();
+    // Safety & Support: members are pointed to the profile's reasons; a signed-out visitor (or non-member) to Swoovr support.
+    await page.goto(web + '/safety');
+    await page.waitForSelector('[data-safety-impersonation=member]'); pass();
+    const outside = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const visitor = await outside.newPage();
+    await visitor.goto(web + '/safety');
+    await visitor.waitForSelector('[data-safety-impersonation=support]'); pass();
+    assert.deepEqual(await visitor.$$eval('[data-safety-impersonation] p', ps => ps.map(p => p.textContent.trim())),
+      ['Is someone on Swoovr pretending to be you or using your photos?', 'Tell Swoovr support through Report to Swoovr.', "You don't need to send any ID.", 'If we need more, Swoovr support will ask you.']); pass();
+    if (output) await visitor.screenshot({ path: output + '/safety-impersonation-signed-out-1440.png', fullPage: true });
+    await visitor.setViewportSize({ width: 390, height: 844 }); await visitor.emulateMedia({ colorScheme: 'dark' });
+    if (output) await visitor.screenshot({ path: output + '/safety-impersonation-signed-out-dark-390.png', fullPage: true });
+    await outside.close();
     await context.close();
-    console.log(`PASS: report dialog and report-received note (D487, issue 719), ${passed} checks.`);
+    console.log(`PASS: report dialog and report-received note (D487, issue 719), with impersonation reporting (issue 840), ${passed} checks.`);
   } finally {
     await browser.close();
   }

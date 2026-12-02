@@ -135,6 +135,10 @@ public static class ProblemCodes
     public const string StaleSession = "stale-session";
     public const string AccountDeletionPending = "account-deletion-pending";
     public const string RecentlyDisconnected = "recently-disconnected";
+    /// <summary>D534 (issue 833): new requests can't be sent to this person in this mode right now; never says why.</summary>
+    public const string RequestsUnavailable = "requests-unavailable";
+    /// <summary>D535 (issue 832): the member paused this mode themselves; they resume it to discover or send requests here.</summary>
+    public const string ModePaused = "mode-paused";
     public const string InvalidPhone = "invalid-phone";
     public const string PhoneCodeCooldown = "phone-code-cooldown";
     public const string PhoneCodeLimit = "phone-code-limit";
@@ -344,6 +348,12 @@ public static class ProblemCodes
     public const string PhotoRefused = "photo-refused";
     /// <summary>The photo couldn't be checked for malware right now (scanner unavailable); nothing was stored.</summary>
     public const string PhotoCheckUnavailable = "photo-check-unavailable";
+    /// <summary>D525 (Q208, #449): voice introductions. Unavailable: switched off for this host, or no audio processor (never a fake success).</summary>
+    public const string VoiceUnavailable = "voice-unavailable";
+    public const string VoiceInvalid = "voice-invalid";
+    public const string VoiceTooBig = "voice-too-big";
+    public const string VoiceTooLong = "voice-too-long";
+    public const string VoiceUnsupported = "voice-unsupported";
     public const string PhotoLimit = "photo-limit";
     public const string UploadLimit = "upload-limit";
     public const string UnknownPhoto = "unknown-photo";

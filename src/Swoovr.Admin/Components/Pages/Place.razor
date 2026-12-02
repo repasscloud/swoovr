@@ -1,0 +1,579 @@
+@page "/places/{Id:guid}"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@inject IHttpClientFactory Clients
+@* D529 (issue 824): one Swoovr place on its own page, instead of the long inline form under each list row. Support reads it;
+   Admin edits it (the shared PlaceFields and D528's PlaceDetailsFields) and retires or restores it. "← Places" goes back to
+   the list as it was (its search, filters, tab and page).
+   D531 (issue 826): an Ownership card. Support reads the owner, claim status and timestamps; Admin also sees who verified
+   it, the reference and the owner's partner accounts and places, and assigns, transfers or removes the owner (MFA
+   elevation; a transfer or removal is confirmed in a dialog first, so those forms post without enhanced navigation). Only an approved claim makes an owner; nothing is claimed automatically.
+   D532 (issue 828): Support and Admin manage the cover photo here: the approved cover with its credit, a newer one still being
+   checked, an authorised upload (with a description and credit), Remove, and photos from a Google Maps link to preview and,
+   where this server may keep Google photos, add as the cover. *@
+<PageTitle>@(place?.Name ?? "Place") — Swoovr admin</PageTitle>
+<a class="breadcrumb" href="@PlaceAdminText.Back(Back)" data-place-back>← Places</a>
+@if (place is not { } p)
+{
+    <header class="ui-page-head"><h1>Place</h1></header>
+    <p class="notice@(reauth ? " notice-action" : "")" role="status" data-result="@resultCode"><span>@(message ?? "Not found, or not available to your role.")</span>@if (reauth) { <a href="@AdminText.SignInAgain(Here)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p>
+}
+else
+{
+    <header class="ui-page-head place-head" data-place-page="@p.Id" data-place-state="@p.Status">
+        <h1>@p.Name</h1>
+        <p class="place-head-meta">
+            <span class="ui-pill" data-tone="@PlaceAdminText.StatusTone(p.Status)">@PlaceAdminText.StatusLabel(p.Status)</span>
+            <span>@PlaceDetailsText.KindLabel(p.Kind)</span>
+            <span class="ui-sub">@p.Address</span>
+        </p>
+    </header>
+    @if (Added == "1" && message is null) { <p class="notice" role="status" data-result="added">Place added. Members can pick it now.</p> }
+    @if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(Here)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+    @if (p.Attention is { Count: > 0 } needs)
+    {
+        <div class="notice place-needs-notice" data-place-attention="@string.Join(" ", needs)">
+            <strong>Needs attention:</strong> @string.Join(" · ", needs.Select(PlaceAdminText.Attention)).
+            @foreach (var twin in p.DuplicateOf ?? []) { <a href="/places/@twin" data-place-twin="@twin">Open the other place</a> }
+        </div>
+    }
+    <section class="ui-card" aria-labelledby="place-facts-heading">
+        <h2 id="place-facts-heading">Details</h2>
+        <dl class="ad-dl" data-place-facts>
+            @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
+            <div><dt>Address</dt><dd>@p.Address</dd><dd></dd></div>
+            <div><dt>Map point</dt><dd>@(p.Latitude is { } lat && p.Longitude is { } lon ? $"{PlaceFields.Number(lat)}, {PlaceFields.Number(lon)}" : "Not set")</dd><dd></dd></div>
+            <div><dt>Phone</dt><dd>@(PlaceDetailsText.Phone(p.Phone, p.PhoneParts) ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Website</dt><dd>@(p.Website ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Time zone</dt><dd>@(p.TimeZone ?? "Not set")</dd><dd></dd></div>
+            <div><dt>Price level</dt><dd>@(PlaceDetailsText.PriceLevels.FirstOrDefault(l => l.Value == p.PriceLevel).Label ?? "Not known")</dd><dd></dd></div>
+            <div><dt>Opening hours</dt><dd>@if (PlaceDetailsText.WeekLines(p.Hours, Culture) is { } lines) { <ul class="place-hours-lines" data-place-hours-lines>@foreach (var line in lines) { <li><span>@line.Name</span> @line.Hours</li> }</ul> } else { <span>Not known</span> }</dd><dd></dd></div>
+            <div><dt>Added</dt><dd>@p.AddedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.AddedBy ?? "Staff")</dd><dd></dd></div>
+            <div><dt>Changed</dt><dd>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.UpdatedBy ?? "Staff")</dd><dd></dd></div>
+        </dl>
+    </section>
+    <section class="ui-card" aria-labelledby="place-owner-heading" data-place-ownership="@(ownership?.Owner?.OrganisationId.ToString() ?? "none")">
+        <h2 id="place-owner-heading">Ownership</h2>
+        @if (ownership is not { } o)
+        {
+            <p class="ui-help">Ownership isn't available right now.</p>
+        }
+        else
+        {
+            @if (o.Owner is { } owner)
+            {
+                <dl class="ad-dl" data-place-owner-facts>
+                    <div><dt>Owner</dt><dd data-place-owner-name>@owner.Organisation</dd><dd></dd></div>
+                    <div><dt>Claim</dt><dd><span class="ui-pill" data-tone="approve">Approved</span></dd><dd></dd></div>
+                    <div><dt>Owner since</dt><dd>@PlaceAdminText.When(owner.Since)</dd><dd></dd></div>
+                    @if (o.Claims.FirstOrDefault(c => c.Status == "approved") is { } current)
+                    {
+                        <div><dt>Requested</dt><dd>@PlaceAdminText.When(current.RequestedAt)</dd><dd></dd></div>
+                        @if (current.DecidedBy is not null) { <div><dt>Verified by</dt><dd>@current.DecidedBy</dd><dd></dd></div> }
+                        @if (current.Reference is not null) { <div><dt>Reference</dt><dd data-place-owner-reference>@current.Reference</dd><dd></dd></div> }
+                    }
+                    @if (o.PartnerAccounts is { } partners) { <div><dt>Partner accounts</dt><dd data-place-owner-accounts="@partners">@(partners == 0 ? "None yet" : partners == 1 ? "1 venue partner account" : $"{partners} venue partner accounts")</dd><dd></dd></div> }
+                    @if (o.OwnerPlaces is { } owned) { <div><dt>Places it owns</dt><dd data-place-owner-places="@owned">@owned</dd><dd></dd></div> }
+                </dl>
+            }
+            else
+            {
+                <p class="ui-help" data-place-unclaimed>Unclaimed. No business owns this place. A business becomes its owner only when Swoovr approves its claim after checking it runs the place.</p>
+            }
+            @if (o.Claims.Count > 0)
+            {
+                <h3 class="place-claims-heading">Claims</h3>
+                <ul class="place-claims" data-place-claims="@o.Claims.Count">
+                    @foreach (var claim in o.Claims)
+                    {
+                        <li data-place-claim="@claim.Status">
+                            <span class="place-claim-head"><strong>@claim.Organisation</strong><span class="ui-pill" data-tone="@PlaceAdminText.ClaimTone(claim.Status)">@PlaceAdminText.ClaimLabel(claim.Status, claim.EndReason)</span></span>
+                            <span class="ui-sub">Requested @PlaceAdminText.When(claim.RequestedAt)@if (claim.DecidedAt is { } decided) { <span> · @(claim.Status == "rejected" ? "rejected" : "approved") @PlaceAdminText.When(decided)@(claim.DecidedBy is null ? "" : $" by {claim.DecidedBy}")</span> }@if (claim.EndedAt is { } ended) { <span> · ended @PlaceAdminText.When(ended)@(claim.EndedBy is null ? "" : $" by {claim.EndedBy}")</span> }</span>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (o.CanChange)
+            {
+                <form method="post" @formname="place-owner" @onsubmit="AssignAsync" class="place-owner-form" data-place-owner-form
+                    data-confirm="@(o.Owner is { } from ? $"Move this place from {from.Organisation} to the organisation you chose? {from.Organisation} stops being its owner now." : null)">
+                    <AntiforgeryToken />
+                    <p class="ui-help">@(o.Owner is null ? "Assign an owner only after checking the business runs this place. A Google listing, an email address or a website is not enough on its own." : "Transfer ownership to another organisation after checking it now runs this place.")</p>
+                    @* PR 882 review: the list holds at most 200 organisations, so Find searches all of them by name (the first submit
+                       button, so Enter in a field finds instead of changing the owner). *@
+                    <div class="place-owner-find">
+                        <label class="ui-field"><span>Find an organisation</span><input name="organisation-q" maxlength="120" value="@OwnerDraft("organisation-q")" autocomplete="off" placeholder="Name" data-place-owner-find /></label>
+                        <button type="submit" name="op" value="find" formnovalidate class="ui-button-ghost" data-place-owner-find-go>Find</button>
+                    </div>
+                    @if (organisationsCapped) { <p class="ui-help" data-place-owner-capped>Showing the first @organisations.Count organisations. Find one by name to see the rest.</p> }
+                    else if (!string.IsNullOrWhiteSpace(OwnerDraft("organisation-q"))) { <p class="ui-help" data-place-owner-found="@organisations.Count">@(organisations.Count == 0 ? "No organisation matches that name. Give a new organisation's name instead." : $"{organisations.Count} matching {(organisations.Count == 1 ? "organisation" : "organisations")}.")</p> }
+                    <label class="ui-field"><span>Organisation</span><select name="organisation" data-place-owner-organisation>
+                        <option value="">New organisation…</option>
+                        @foreach (var org in organisations.Where(x => x.Id != o.Owner?.OrganisationId)) { <option value="@org.Id" selected="@(OwnerDraft("organisation") == org.Id.ToString())">@org.Name (@(org.Places == 1 ? "1 place" : $"{org.Places} places"))</option> }
+                    </select></label>
+                    <label class="ui-field"><span>New organisation's name</span><input name="new-organisation" maxlength="120" value="@OwnerDraft("new-organisation")" autocomplete="off" data-place-owner-new /></label>
+                    <label class="ui-field place-owner-reference"><span>How it was verified</span><input name="reference" maxlength="120" required value="@OwnerDraft("reference")" placeholder="For example: partner agreement PA-0042" autocomplete="off" data-place-owner-reference-input /></label>
+                    <input type="hidden" name="expected" value="@(o.Owner?.OrganisationId.ToString() ?? "")" />
+                    <div class="beta-filter-actions place-save"><button type="submit" data-place-owner-save="@(o.Owner is null ? "assign" : "transfer")">@(o.Owner is null ? "Assign owner" : "Transfer ownership")</button></div>
+                </form>
+                @if (o.Owner is { } current)
+                {
+                    <div class="place-owner-actions">
+                        <form method="post" @formname="place-owner-revoke" @onsubmit="RevokeAsync"
+                            data-confirm="@($"Remove {current.Organisation} as this place's owner? The place stays listed for members, without the claimed mark.")">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="expected" value="@current.OrganisationId" />
+                            <button type="submit" class="ui-button-ghost" data-place-owner-revoke>Remove owner</button>
+                        </form>
+                    </div>
+                }
+            }
+        }
+    </section>
+    @* D530 (issue 825): the Google Maps link and the manual re-run check. Support runs a check; Admin links, unlinks and takes
+       fields from a check, each one ticked by name. With Google Maps off (the default) the card says so and nothing is asked. *@
+    <section class="ui-card place-link" aria-labelledby="place-link-heading" data-place-link="@(p.GooglePlaceId is null ? "not-linked" : "linked")" data-place-google="@(availability?.Status ?? "unknown")">
+        <h2 id="place-link-heading">Google Maps</h2>
+        @if (availability is not { Available: true })
+        {
+            <p class="ui-help" data-place-check-off>@(availability?.Status == "missing-key" ? "Google Maps isn't set up on this server" : "Google Maps is turned off"), so this place can't be linked or checked with it. Its details stay as staff entered them.</p>
+        }
+        @if (p.GooglePlaceId is { } linkedId)
+        {
+            <dl class="ad-dl" data-place-link-facts>
+                <div><dt>Linked to</dt><dd><code class="place-id" data-place-id>@linkedId</code></dd><dd></dd></div>
+                <div><dt>Last check</dt><dd><span class="ui-pill" data-tone="@PlaceAdminText.CheckTone(p.LastCheckOutcome)" data-place-last-check="@(p.LastCheckOutcome ?? "none")">@PlaceAdminText.CheckOutcome(p.LastCheckOutcome)</span>@if (p.LastCheckedAt is { } at) { <span class="ui-sub"> @at.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</span> }</dd><dd></dd></div>
+            </dl>
+            <div class="place-link-actions">
+                <form method="post" @formname="place-check" @onsubmit="CheckAsync" data-enhance="true">
+                    <AntiforgeryToken />
+                    <button type="submit" class="ui-button-ghost" disabled="@(availability is not { Available: true })" data-place-recheck>Re-run check</button>
+                </form>
+                @if (p.CanEdit)
+                {
+                    <form method="post" @formname="place-unlink" @onsubmit="UnlinkAsync" data-enhance="true">
+                        <AntiforgeryToken />
+                        <button type="submit" class="ui-button-ghost" data-place-unlink>Remove link</button>
+                    </form>
+                }
+            </div>
+            <p class="ui-help">A check asks Google Maps about this place now and shows any differences. Nothing changes unless an admin ticks a field and applies it; Swoovr never retires or replaces a place on its own.</p>
+        }
+        else
+        {
+            <p class="ui-help" data-place-not-linked>Not linked to a Google Maps place.@(p.CanEdit ? " Paste its Google Maps link to compare it with this place before linking." : "")</p>
+            @if (p.CanEdit)
+            {
+                <form method="post" @formname="place-link-review" @onsubmit="ReviewLinkAsync" data-enhance="true" class="place-google-row">
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>Google Maps link</span><input name="google-url" type="url" inputmode="url" maxlength="2048" value="@reviewUrl" placeholder="https://maps.app.goo.gl/…"
+                        autocomplete="off" spellcheck="false" disabled="@(availability is not { Available: true })" data-place-link-url /></label>
+                    <button type="submit" class="ui-button-ghost" disabled="@(availability is not { Available: true })" data-place-link-review>Compare</button>
+                </form>
+            }
+        }
+        @if (review is { } r)
+        {
+            @if (r.Status != "found")
+            {
+                <p class="notice" role="alert" data-place-link-result="@r.Status">@r.Message</p>
+            }
+            else
+            {
+                <div class="place-link-review" data-place-link-result="found">
+                    @if (r.LinkedTo is { } other)
+                    {
+                        <p class="notice" role="alert" data-place-linked-to="@other.Id"><strong>Already linked to <a href="/places/@other.Id">@other.Name</a>.</strong> Open that place instead: Swoovr keeps one place per Google Maps place and never merges them on its own.</p>
+                    }
+                    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="This place and the Google Maps place">
+                        <table><thead><tr><th scope="col">Compare</th><th scope="col">Google Maps</th><th scope="col">Same as this place?</th></tr></thead><tbody>
+                            <tr data-link-compare="name"><td>Name</td><td>@(r.Name ?? "Not given")</td><td>@Yes(r.SameName)</td></tr>
+                            <tr data-link-compare="address"><td>Address</td><td>@(r.FormattedAddress ?? "Not given")</td><td>Suburb: @Yes(r.SameSuburb) · Postcode: @Yes(r.SamePostcode)</td></tr>
+                            <tr data-link-compare="map-point"><td>Map point</td><td>@(r.DistanceMetres is { } m ? $"{m:0} m from this place's map point" : "Can't compare")</td><td>@(r.DistanceMetres is { } d ? Yes(d <= 200) : "—")</td></tr>
+                            <tr data-link-compare="place-id"><td>Google Place ID</td><td><code class="place-id">@r.PlaceId</code></td><td>@(r.LinkedTo is not null ? "Linked to another place" : "Not linked to another place")</td></tr>
+                        </tbody></table>
+                    </div>
+                    @foreach (var w in r.Warnings) { <p class="ui-help">@PlaceAdminText.Warning(w)</p> }
+                    <form method="post" @formname="place-link" @onsubmit="LinkAsync" data-enhance="true">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="place-id" value="@r.PlaceId" />
+                        <input type="hidden" name="revision" value="@r.Revision" />
+                        <button type="submit" disabled="@(r.LinkedTo is not null)" data-place-link-confirm>Link this place</button>
+                    </form>
+                    <p class="place-attribution">Details from @r.Attribution@if (r.GoogleMapsUri is { } maps && maps.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@maps" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
+                </div>
+            }
+        }
+        @if (check is { } c)
+        {
+            <p class="notice" role="status" data-place-check-result="@c.Status">@c.Message</p>
+            @if (c.Proposed is not null)
+            {
+                <form method="post" @formname="place-check-apply" @onsubmit="ApplyAsync" data-enhance="true" class="place-check" data-place-check-fields="@c.Fields.Count(f => f.Differs)">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="revision" value="@c.Revision" />
+                    <input type="hidden" name="fingerprint" value="@c.Fingerprint" />
+                    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Swoovr's values and Google Maps' values">
+                        <table><thead><tr><th scope="col">Field</th><th scope="col">Swoovr now</th><th scope="col">Google Maps</th>@if (p.CanEdit) { <th scope="col">Take</th> }</tr></thead><tbody>
+                        @foreach (var f in c.Fields)
+                        {
+                            <tr data-check-field="@f.Key" data-check-differs="@(f.Differs ? "true" : "false")">
+                                <td>@PlaceAdminText.FieldLabel(f.Key)@if (PlaceAdminText.SourceLabel(f.Source) is { } source) { <span class="ui-sub">@source</span> }</td>
+                                <td>@(f.Key == "place-id" ? p.GooglePlaceId : PlaceAdminText.FieldText(c.Current, f.Key, Culture))</td>
+                                <td>@(f.Key == "place-id" ? c.ProposedPlaceId : f.Note == "no-value" ? "Not given" : PlaceAdminText.FieldText(c.Proposed, f.Key, Culture))@if (PlaceAdminText.CheckNote(f.Note) is { Length: > 0 } note) { <span class="ui-sub">@note</span> }</td>
+                                @if (p.CanEdit)
+                                {
+                                    <td>@if (f.Selectable) { <label class="place-take"><input type="checkbox" name="take" value="@f.Key" data-check-take="@f.Key" /><span>Use Google's<span class="sr-only"> @PlaceAdminText.FieldLabel(f.Key).ToLowerInvariant()</span></span></label> }</td>
+                                }
+                            </tr>
+                        }
+                        </tbody></table>
+                    </div>
+                    @if (p.CanEdit && c.Fields.Any(f => f.Selectable))
+                    {
+                        <div class="beta-filter-actions place-save"><button type="submit" data-place-check-apply>Apply ticked fields</button></div>
+                    }
+                    <p class="place-attribution" data-google-attribution>Details from @c.Attribution@if (c.GoogleMapsUri is { } link && link.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@link" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
+                </form>
+            }
+        }
+    </section>
+    <section class="ui-card place-cover" aria-labelledby="place-cover-heading" data-place-cover="@(cover?.Cover is null ? "none" : "approved")">
+        <h2 id="place-cover-heading">Cover photo</h2>
+        @if (coverMessage is not null) { <p class="notice" role="status" data-cover-result="@coverCode">@coverMessage</p> }
+        @if (cover is { } cv)
+        {
+            <div class="place-cover-current">
+                @if (cv.Cover is { Link: { } link } shown && MediaToken(link) is { } token)
+                {
+                    <figure class="place-cover-figure" data-place-cover-photo="@shown.Id" data-place-cover-source="@shown.Source">
+                        <img src="/media/@token" alt="@(shown.AltText ?? $"Cover photo of {p.Name}")" width="@shown.Width" height="@shown.Height" />
+                        <figcaption>
+                            <span>@PlacePhotoText.State(shown.State) · @PlacePhotoText.Source(shown.Source)</span>
+                            @if (shown.Attribution is { } credit) { <span data-place-cover-credit>@credit</span> }
+                        </figcaption>
+                    </figure>
+                }
+                else { <p class="ui-help" data-place-cover-none>No cover photo. Members see the place's details without a photo.</p> }
+                @if (cv.Pending is { } waiting) { <p class="ui-help" data-place-cover-pending="@waiting.State">New photo (@PlacePhotoText.Source(waiting.Source).ToLowerInvariant()): @PlacePhotoText.State(waiting.State).</p> }
+            </div>
+            @if (cv.UploadsAvailable)
+            {
+                <form method="post" @formname="place-cover-upload" @onsubmit="UploadCoverAsync" enctype="multipart/form-data" data-enhance="false" class="ui-form place-cover-form" data-place-cover-form>
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>@(cv.Cover is null ? "Choose a photo" : "Choose a new photo")</span><input type="file" name="file" accept="image/jpeg,image/png,image/webp" data-place-cover-file /></label>
+                    <label class="ui-field"><span>Description <span class="ui-sub">optional, for screen readers</span></span><input name="alt" maxlength="@PlacePhotoPolicyLimits.Alt" data-place-cover-alt /></label>
+                    <label class="ui-field"><span>Credit <span class="ui-sub">optional, shown with the photo</span></span><input name="credit" maxlength="@PlacePhotoPolicyLimits.Credit" placeholder="Photo: …" data-place-cover-credit-field /></label>
+                    <p class="ui-help">Only upload a photo Swoovr is allowed to use. It's checked like any upload before members see it; the current cover stays until then.</p>
+                    <div class="staff-form-actions">
+                        <button type="submit" name="op" value="upload" class="ui-button-primary" data-op="place-cover-upload">@(cv.Cover is null ? "Upload photo" : "Replace photo")</button>
+                        @if (cv.Cover is not null || cv.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="place-cover-remove">Remove photo</button> }
+                    </div>
+                </form>
+            }
+            else { <p class="ui-help" data-place-cover-unavailable>Photos aren't available on this server right now.</p> }
+            @if (google is { Available: true })
+            {
+                <form method="post" @formname="place-cover-google" @onsubmit="GoogleCoverAsync" data-enhance="true" class="place-cover-google" data-place-cover-google>
+                    <AntiforgeryToken />
+                    <input type="hidden" name="google-photos" value="@PhotosJson" />
+                    <h3>Photos from Google Maps</h3>
+                    <div class="place-google-row">
+                        <label class="ui-field"><span>Google Maps link</span><input name="google-url" type="url" inputmode="url" maxlength="2048" value="@googleUrl" placeholder="https://maps.app.goo.gl/…" autocomplete="off" spellcheck="false" data-place-photos-url /></label>
+                        <button type="submit" name="op" value="find" formnovalidate class="ui-button-ghost" data-op="place-photos-find">Find photos</button>
+                    </div>
+                    @if (googlePhotos is { } found)
+                    {
+                        <GooglePhotoPicker Photos="found" Selectable="@cv.GoogleImportAllowed" Selected="@googleSelected" />
+                        @if (cv.GoogleImportAllowed && found.Count > 0)
+                        {
+                            <div class="staff-form-actions"><button type="submit" name="op" value="add" class="ui-button-primary" data-op="place-photo-add">Add selected photo</button></div>
+                        }
+                    }
+                </form>
+            }
+        }
+    </section>
+    @if (p.CanEdit)
+    {
+        <PlaceTimeZones />
+        <section class="ui-card" aria-labelledby="place-edit-heading">
+            <h2 id="place-edit-heading">Edit place</h2>
+            <form method="post" @formname="place-edit" @onsubmit="SaveAsync" data-enhance="true" data-place-form="@p.Id">
+                <AntiforgeryToken />
+                <PlaceFields Place="p" FormKey="@($"place-{p.Id:N}")" Draft="@(draft is null ? null : (Func<string, string?>)Draft)" />
+                <div class="beta-filter-actions place-save"><button type="submit" data-place-save>Save changes</button></div>
+            </form>
+        </section>
+        <section class="ui-card" aria-labelledby="place-retire-heading">
+            <h2 id="place-retire-heading">@(Retired ? "Restore" : "Retire")</h2>
+            <p class="ui-help">@(Retired ? "Restoring lists it again: members can pick it for a meet-up." : "Retiring hides it from members' place search. Meet-ups that used it keep their own copy of its name and address.")</p>
+            <form method="post" @formname="place-retire" @onsubmit="RetireAsync" data-enhance="true">
+                <AntiforgeryToken />
+                <button type="submit" class="ui-button-ghost" data-place-retire="@(Retired ? "restore" : "retire")">@(Retired ? "Restore place" : "Retire place")</button>
+            </form>
+        </section>
+    }
+}
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Back { get; set; }
+    [SupplyParameterFromQuery(Name = "added")] public string? Added { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private SwoovrPlaceAdminView? place;
+    private SwoovrPlaceOwnership? ownership;
+    private List<VenueOrganisationView> organisations = [];
+    private bool organisationsCapped;
+    private Dictionary<string, string>? ownerDraft;
+    private string? OwnerDraft(string key) => ownerDraft?.GetValueOrDefault(key);
+    private Dictionary<string, string>? draft;
+    private string? message, resultCode;
+    private bool reauth;
+    private bool Retired => place?.Status == "retired";
+    private string Here => "/" + Navigation.ToBaseRelativePath(Navigation.Uri);
+    private static System.Globalization.CultureInfo Culture => System.Globalization.CultureInfo.GetCultureInfo("en-AU");
+    private string? Draft(string key) => draft?.GetValueOrDefault(key);
+    // D532: the cover, Google availability, the photos a Google link found (carried between posts) and the outcome.
+    private SwoovrPlaceCoverView? cover;
+    private GooglePlaceAvailability? google;
+    private List<GooglePlacePhoto>? googlePhotos;
+    private string? googleUrl, googleSelected, coverMessage, coverCode;
+    [SupplyParameterFromQuery(Name = "cover")] public string? CoverResult { get; set; }
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+    private string PhotosJson => googlePhotos is null ? "" : System.Text.Json.JsonSerializer.Serialize(googlePhotos, Json);
+    private static class PlacePhotoPolicyLimits { public const int Alt = 200, Credit = 200; }
+
+    private GooglePlaceAvailability? availability;
+    private SwoovrPlaceCheck? check;
+    private SwoovrPlaceLinkReview? review;
+    private string? reviewUrl;
+
+    private static string Yes(bool? same) => same switch { true => "Yes", false => "No", _ => "Can't compare" };
+    private string? Posted(string key) => Context?.Request.HasFormContentType == true ? Context.Request.Form[key].ToString() : null;
+
+    // ---- D530 (issue 825): link, check and apply ----
+
+    /// <summary>Provider calls use the longer-waiting preview client (PR 872), so the API's typed timeout arrives first.</summary>
+    private AdminClient Provider => new(Clients.CreateClient(PlaceAdminText.PreviewClient));
+    private Task<ApiResult<T>?> Slow<T>(Func<CancellationToken, Task<ApiResult<T>>> call) => PlaceAdminText.ProviderCallAsync(call, Context?.RequestAborted ?? default);
+
+    private async Task CheckAsync()
+    {
+        var result = await Slow(token => Provider.CheckSwoovrPlaceAsync(Id, token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) { check = result.Value; resultCode = check?.Status; }
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task ApplyAsync()
+    {
+        var take = Context?.Request.HasFormContentType == true ? Context.Request.Form["take"].Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList() : [];
+        if (take.Count == 0) { (resultCode, message) = ("invalid-request", "Tick at least one field to take from Google Maps, or leave the place as it is."); return; }
+        if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Run the check again."); return; }
+        var result = await Slow(token => Provider.ApplySwoovrPlaceCheckAsync(Id, new SwoovrPlaceCheckApply(revision, Posted("fingerprint"), take), token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok && result.Value is { } applied)
+            (resultCode, message) = ("applied", $"Took {applied.Applied.Count} {(applied.Applied.Count == 1 ? "field" : "fields")} from Google Maps: {string.Join(", ", applied.Applied.Select(PlaceAdminText.FieldLabel))}.");
+        else if (result.Status is 400 or 409 or 429 or 504) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Run the check again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task ReviewLinkAsync()
+    {
+        reviewUrl = Posted("google-url")?.Trim();
+        if (string.IsNullOrEmpty(reviewUrl)) { (resultCode, message) = ("invalid-url", "Paste a Google Maps place link first."); return; }
+        var result = await Slow(token => Provider.ReviewSwoovrPlaceLinkAsync(Id, reviewUrl, token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) review = result.Value;
+        else Refused(result.Status, result.Code);
+    }
+
+    private async Task LinkAsync()
+    {
+        if (!uint.TryParse(Posted("revision"), out var revision)) { (resultCode, message) = ("stale", "Compare the link again."); return; }
+        var result = await Slow(token => Provider.LinkSwoovrPlaceAsync(Id, new SwoovrPlaceLinkRequest(Posted("place-id"), revision), token));
+        if (result is null) (resultCode, message) = ("timeout", PlaceAdminText.ProviderTimeout);
+        else if (result.Ok) (resultCode, message) = ("linked", "Linked to Google Maps. Re-run check compares it whenever you choose.");
+        else if (result.Status is 400 or 409 or 429 or 504) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Compare the link again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    private async Task UnlinkAsync()
+    {
+        var result = await Admin.UnlinkSwoovrPlaceAsync(Id);
+        if (result.Ok) (resultCode, message) = ("unlinked", "The Google Maps link is removed. The place's details are unchanged.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        if (place is null) return;
+        availability = google = (await Admin.GooglePlaceAvailabilityAsync()).Value;
+        if (CoverResult is { Length: > 0 } outcome && coverMessage is null)
+            (coverCode, coverMessage) = (outcome, outcome == "added" ? "The photo you chose is being checked. It becomes the cover once it passes." : "The place was added, but its photo wasn't: " + PlacePhotoText.Refusal(0, outcome));
+    }
+
+    private async Task LoadCoverAsync()
+    {
+        var result = await Admin.PlaceCoverAsync(Id);
+        cover = result.Value;
+    }
+
+    /// <summary>The token part of an API photo link ("api/media/{token}"), for Admin's own staff-only image route.</summary>
+    private static string? MediaToken(string link) => link.StartsWith("api/media/", StringComparison.Ordinal) ? link["api/media/".Length..] : null;
+
+    private void CoverRefused(int status, string? code)
+    {
+        (coverCode, coverMessage) = (code ?? status.ToString(), PlacePhotoText.Refusal(status, code));
+        reauth = AdminText.NeedsSignIn(status, code);
+        if (reauth) (message, resultCode) = (coverMessage, coverCode);
+    }
+
+    private async Task UploadCoverAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        ApiResult<SwoovrPlaceCoverView> result;
+        if (form["op"] == "remove") result = await Admin.RemovePlaceCoverAsync(Id);
+        else
+        {
+            if (form.Files.GetFile("file") is not { Length: > 0 } file) { (coverCode, coverMessage) = ("no-file", "Choose a photo to upload."); return; }
+            if (file.Length > 10 * 1024 * 1024) { CoverRefused(413, "photo-too-big"); return; }
+            using var memory = new MemoryStream();
+            await file.CopyToAsync(memory);
+            result = await AdminTransfers.Create(Clients).SetPlaceCoverAsync(Id, memory.ToArray(), file.FileName, form["alt"], form["credit"]);
+        }
+        if (!result.Ok) { CoverRefused(result.Status, result.Code); return; }
+        cover = result.Value;
+        (coverCode, coverMessage) = form["op"] == "remove" ? ("removed", "Photo removed. Members see the place without a photo.")
+            : ("uploaded", "Photo uploaded. It's being checked and becomes the cover once it passes.");
+    }
+
+    private async Task GoogleCoverAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        googleUrl = form["google-url"].ToString().Trim();
+        googleSelected = form["google-photo"].ToString();
+        if (form["google-photos"].ToString() is { Length: > 0 } carried)
+        {
+            try { googlePhotos = System.Text.Json.JsonSerializer.Deserialize<List<GooglePlacePhoto>>(carried, Json); }
+            catch (System.Text.Json.JsonException) { googlePhotos = null; }
+        }
+        if (form["op"] == "add")
+        {
+            if (!int.TryParse(googleSelected, out var index) || googlePhotos is null || index < 0 || index >= googlePhotos.Count)
+            { (coverCode, coverMessage) = ("no-photo", "Choose a photo first, or leave the cover as it is."); return; }
+            ApiResult<SwoovrPlaceCoverView> added;
+            try { added = await AdminTransfers.Create(Clients).ImportGooglePlaceCoverAsync(Id, googlePhotos[index].Token, null); }
+            catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException) { CoverRefused(504, "google-photo-timeout"); return; }
+            if (!added.Ok)
+            {
+                CoverRefused(added.Status, added.Code);
+                // An expired preview: retrieve the photos again (Find photos).
+                if (added.Code == "google-photo-expired") googlePhotos = null;
+                return;
+            }
+            cover = added.Value;
+            (googlePhotos, googleSelected) = (null, null);
+            (coverCode, coverMessage) = ("added", "The photo you chose is being checked. It becomes the cover once it passes.");
+            return;
+        }
+        if (string.IsNullOrEmpty(googleUrl)) { (coverCode, coverMessage) = ("invalid-url", "Paste a Google Maps place link first."); return; }
+        var previews = new AdminClient(Clients.CreateClient(PlaceAdminText.PreviewClient));
+        var (result, failed) = await PlaceAdminText.PreviewAsync(token => previews.PreviewGooglePlaceAsync(googleUrl, token), Context?.RequestAborted ?? default);
+        if (failed is not null) { (coverCode, coverMessage, googlePhotos) = (failed.Status, failed.Message, null); return; }
+        if (!result!.Ok || result.Value is not { } answer) { CoverRefused(result.Status, result.Code); return; }
+        if (answer.Place is not { } found) { (coverCode, coverMessage, googlePhotos) = (answer.Status, answer.Message, null); return; }
+        (googlePhotos, googleSelected) = ((found.Photos ?? []).ToList(), null);
+    }
+
+    private async Task LoadAsync()
+    {
+        var result = await Admin.SwoovrPlaceAsync(Id);
+        place = result.Value;
+        if (place is not null && cover is null) await LoadCoverAsync();
+        if (!result.Ok && message is null) Refused(result.Status, result.Code);
+        if (place is null) return;
+        ownership = (await Admin.SwoovrPlaceOwnershipAsync(Id)).Value;
+        if (ownership is { CanChange: true }) await FindOrganisationsAsync();
+    }
+
+    /// <summary>PR 882 review: the organisations to choose from, searched by name on the server (the list returns at most 200).</summary>
+    private async Task FindOrganisationsAsync()
+    {
+        organisations = (await Admin.VenueOrganisationsAsync(OwnerDraft("organisation-q")?.Trim())).Value ?? [];
+        organisationsCapped = organisations.Count >= PlaceAdminText.OrganisationLimit;
+    }
+
+    // ---- D531: ownership (Admin) ----
+
+    private async Task AssignAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        ownerDraft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k is not ("_handler" or "op")).ToDictionary(k => k, k => form[k].ToString());
+        if (form["op"].ToString() == "find") { await FindOrganisationsAsync(); return; }
+        Guid? organisation = Guid.TryParse(OwnerDraft("organisation"), out var chosen) ? chosen : null;
+        var request = new SwoovrPlaceOwnerRequest(organisation, organisation is null ? OwnerDraft("new-organisation") : null, OwnerDraft("reference"),
+            Guid.TryParse(OwnerDraft("expected"), out var expected) ? expected : null);
+        var result = await Admin.SetSwoovrPlaceOwnerAsync(Id, request);
+        if (result.Ok) (resultCode, message, ownerDraft) = ("ok", request.ExpectedOwnerId is null ? "Owner assigned. Members see the place as claimed." : "Ownership transferred.", null);
+        else OwnerRefused(result.Status, result.Code, result.Detail);
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null || !Guid.TryParse(form["expected"], out var expected)) return;
+        var result = await Admin.RevokeSwoovrPlaceOwnerAsync(Id, expected);
+        if (result.Ok) (resultCode, message) = ("ok", "Owner removed. The place is unclaimed and still listed.");
+        else OwnerRefused(result.Status, result.Code, result.Detail);
+        await LoadAsync();
+    }
+
+    private void OwnerRefused(int status, string? code, string? detail)
+    {
+        if (PlaceAdminText.OwnershipRefusal(status, code) is { } text) (resultCode, message) = (code, text);
+        else if (status == 400) (resultCode, message) = (code ?? "invalid-request", detail ?? "Check the ownership details.");
+        else Refused(status, code);
+    }
+
+    private void Refused(int status, string? code)
+    {
+        (resultCode, message) = (code ?? status.ToString(), AdminText.Refusal(status, code));
+        reauth = AdminText.NeedsSignIn(status, code);
+    }
+
+    private async Task SaveAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        draft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k != "_handler").ToDictionary(k => k, k => form[k].ToString());
+        var (request, problem) = PlaceAdminText.Read(Draft, SwoovrPlaceSources.Manual);
+        if (request is null) { (resultCode, message) = ("invalid-request", problem); return; }
+        var result = await Admin.UpdateSwoovrPlaceAsync(Id, request);
+        if (result.Ok)
+        {
+            (resultCode, message, draft) = ("ok", "Changes saved.", null);
+            await LoadAsync();
+        }
+        else if (result.Status == 400) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
+        else Refused(result.Status, result.Code);
+    }
+
+    private async Task RetireAsync()
+    {
+        var retire = !Retired;
+        var result = await Admin.RetireSwoovrPlaceAsync(Id, retire);
+        if (result.Ok) (resultCode, message) = ("ok", retire ? "Retired. Members no longer see it; meet-ups that used it keep its address." : "Restored. Members can pick it again.");
+        else Refused(result.Status, result.Code);
+        await LoadAsync();
+    }
+}

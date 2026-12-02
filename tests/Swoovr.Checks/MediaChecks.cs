@@ -127,6 +127,8 @@ static class MediaChecks
         Expect(MediaReviewReasons.Create("approve","APPROVED_STANDARD","Private approval note") is null,"coded approval cannot silently lose private note history");
         Expect(MediaReviewReasons.Create("approve",null,null) is{Code:"LEGACY_APPROVE"},"legacy client gets an honest uncategorised code rather than invented reason");
         Console.WriteLine($"PASS: photos and media quarantine ({checks}).");
+        // D525 (Q208, #449): voice introductions share the media pipeline.
+        VoiceIntroChecks.Run();
     }
 
     /// <summary>A gradient with a text label: synthetic, never a person.</summary>
