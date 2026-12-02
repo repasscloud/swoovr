@@ -129,6 +129,29 @@ static class PlaceNormalizationChecks
             C("Chūō City", null, "locality"), C("Japan", "JP", "country")], new PlacePostalAddress("JP", null, null, null, null, ["1-chōme-8"])) is { Line1: "8 Chūō-dōri" },
             "JP: a street with its number wins over blocks and postal lines");
 
+        // Codex review round 2 (PR 864): no input part is silently dropped.
+        Check(PlaceAddressNormalizer.Normalize(null, new PlacePostalAddress("AU", "5000", "SA", "Adelaide", null, ["10 Example Street", "Suite 4"])) is
+            { Line1: "10 Example Street", Line2: "Suite 4", Locality: "Adelaide", Postcode: "5000" }, "AU postal-only: extra postal lines kept as line 2");
+        Check(PlaceAddressNormalizer.Normalize(null, new PlacePostalAddress("AU", null, null, "Adelaide", null, ["10 Example Street", "Suite 4", "Level 2"])) is
+            { Line2: "Suite 4, Level 2" }, "every extra postal line kept, in order");
+        Check(PlaceAddressNormalizer.Normalize(TwoKw(), new PlacePostalAddress("AU", null, null, null, null, ["2 King William Street", "Suite 4"])) is
+            { Line1: "2 King William Street", Line2: "Suite 4" }, "components plus a postal unit line: the unit is kept");
+        Check(PlaceAddressNormalizer.Normalize([.. TwoKw(), C("Suite 4", null, "subpremise")], new PlacePostalAddress("AU", null, null, null, null, ["2 King William Street", "Suite 4"])) is
+            { Line2: "Suite 4" }, "a unit given both ways is written once");
+        Check(PlaceAddressNormalizer.Normalize([C("Fictional House", null, "premise"), C("Ambleside", null, "postal_town"), C("United Kingdom", "GB", "country")],
+            new PlacePostalAddress("GB", null, null, null, null, ["Fictional House", "Fictional Lane"])) is { Line1: "Fictional House", Line2: "Fictional Lane" },
+            "no route: postal lines kept, the building not repeated");
+        Check(PlaceAddressNormalizer.Normalize([C("Fictional House", null, "premise"), C("Ambleside", null, "postal_town"), C("United Kingdom", "GB", "country")],
+            new PlacePostalAddress("GB", null, null, null, null, ["Fictional Lane"])) is { Line1: "Fictional Lane", Line2: "Fictional House" },
+            "no route: a building not in the postal line goes to line 2");
+        Check(PlaceAddressNormalizer.Normalize(TwoKw(), null) is { Line2: null } && PlaceAddressNormalizer.Normalize([.. TwoKw(), C("2", null, "subpremise")], null) is { Line2: "2" },
+            "a unit equal to part of the street is still kept");
+        Check(PlaceAddressNormalizer.Normalize([C("110", null, "street_number"), C("세종대로", null, "route"), C("태평로1가", null, "sublocality_level_2"),
+            C("서울특별시", null, "administrative_area_level_1"), C("대한민국", "KR", "country")], null) is { Line1: "세종대로 110", Line2: "태평로1가" },
+            "KR road-name address: the reference dong kept on line 2");
+        Check(PlaceAddressNormalizer.Normalize([C("1-chōme", null, "sublocality_level_2"), C("Japan", "JP", "country")], new PlacePostalAddress("JP", null, null, null, null, ["1-chōme-8", "Fictional Building 3F"])) is
+            { Line1: "1-chōme-8", Line2: "Fictional Building 3F" }, "JP postal lines: the second line kept");
+
         // A country without postcodes.
         var ae = PlaceAddressNormalizer.Normalize([C("1", null, "street_number"), C("Sheikh Mohammed bin Rashid Boulevard", null, "route"), C("Dubai", null, "locality"),
             C("Dubai", null, "administrative_area_level_1"), C("United Arab Emirates", "AE", "country")], null)!;
