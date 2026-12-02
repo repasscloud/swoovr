@@ -93,7 +93,7 @@ public static class FilterPresetEndpoints
         (await db.ModeIntentions.Where(i => i.ModeId == modeId && i.Available).Select(i => i.Id).ToListAsync(token)).ToHashSet();
 
     /// <summary>
-    /// Saves a new preset (Plus, D137). The values must already be a filter the member could save today: anything the plan doesn't
+    /// Saves a new preset (Plus or Premium, D137, Q223). The values must already be a filter the member could save today: anything the plan doesn't
     /// include, or that no longer fits the filter's rules, is refused rather than stored differently. The database holds
     /// the limit (a unique slot per mode) and the unique name, so two saves at once can't pass either.
     /// </summary>
@@ -101,8 +101,8 @@ public static class FilterPresetEndpoints
         IReadOnlySet<Guid> chips, PlanTier tier, DateTimeOffset now, CancellationToken token)
     {
         if (BadName(rawName, out var name) is { } refused) return new(refused);
-        // D137 (CONFIRMED): saved searches are part of Plus.
-        if (!FilterPresetPolicy.CanSave(tier)) return new(Problem(StatusCodes.Status403Forbidden, ProblemCodes.PlusRequired, "Saving filter presets is part of Plus."));
+        // D137, Q223 223.1 A (CONFIRMED): saving presets is part of both paid plans, Plus and Premium.
+        if (!FilterPresetPolicy.CanSave(tier)) return new(Problem(StatusCodes.Status403Forbidden, ProblemCodes.PlusRequired, "Saving filter presets is part of Plus and Premium."));
         if (filter is null) return new(Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidFilter, "Send the filters to save."));
         var snapshot = Pick((JsonObject)JsonSerializer.SerializeToNode(filter, Web)!);
         var (view, notices) = Restore(snapshot.ToJsonString(), modeId, chips, tier);

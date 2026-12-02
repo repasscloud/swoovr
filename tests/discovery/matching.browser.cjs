@@ -186,7 +186,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await filters('hal', { maxDistanceKm: 250 })).status, 200); pass();
     assert.deepEqual(code(await filters('hal', { maxDistanceKm: 100 })), [403, 'plus-required']); pass();
 
-    // D538 (DEFAULT, #837): private filter presets per mode. Saving is part of Plus (D137); applying checks today's plan.
+    // D538 (DEFAULT, #837): private filter presets per mode. Saving is part of Plus and Premium (D137, Q223); applying checks today's plan.
     const presets = (who, mode = 'friends', path = '', options = {}) => call(tokens[who], `/api/me/modes/${mode}/filter-presets${path}`, options);
     r = await presets('hal');
     assert.equal(r.status, 200); assert.equal(r.body.canSave, false); assert.equal(r.body.max, 5); assert.deepEqual(r.body.presets, []); pass();
@@ -355,11 +355,12 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), true, 'D486: the dialog shows the saved Photo Verified only'); pass();
       if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
     }
-    // D538: the Presets menu in the Explore filters dialog (saving needs Plus).
+    // D538: the Presets menu in the Explore filters dialog (saving needs Plus or Premium; this member has Premium).
     assert.equal(await page.locator('[data-filter-presets] [data-presets-toggle]').count(), 1); pass();
     await page.click('[data-presets-toggle]');
-    await page.waitForSelector('[data-preset-plus]'); pass(); // Free: saving is part of Plus
-    const fayGrant = await call(root, `/api/admin/accounts/${ids.fay}/entitlements`, { method: 'POST', body: { tier: 'plus', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(), reason: 'Fictional tester' } });
+    await page.waitForSelector('[data-preset-plus]'); pass(); // Free: saving is part of Plus and Premium
+    assert.match(await page.textContent('[data-preset-plus]'), /Plus and Premium/); pass();
+    const fayGrant = await call(root, `/api/admin/accounts/${ids.fay}/entitlements`, { method: 'POST', body: { tier: 'premium', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(), reason: 'Fictional tester' } });
     assert.equal(fayGrant.status, 201);
     await page.reload();
     await page.locator('[data-mode=dating], button:has-text("Dating")').first().click().catch(() => {});
@@ -410,7 +411,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.waitForSelector('[data-filter-presets][data-preset-count="0"]'); pass();
     await call(root, `/api/admin/entitlements/${fayGrant.body.id}/revoke`, { method: 'POST' });
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus or Premium to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
   } finally {
     await browser.close();
   }

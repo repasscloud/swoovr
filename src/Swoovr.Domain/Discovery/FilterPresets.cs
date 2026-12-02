@@ -58,10 +58,11 @@ public static class FilterPresetPolicy
     public static string Key(string name) => name.ToLowerInvariant();
 
     /// <summary>
-    /// D137 (CONFIRMED, owner 25 October 2026): saved searches are part of Plus, so saving a new preset needs Plus. Presets
-    /// already saved stay the member's after Plus lapses: listed, applied under today's plan, renamed, deleted, exported.
+    /// D137 (CONFIRMED): saved searches are a paid feature; Q223 223.1 A (owner, 3 December 2026): both paid plans, Plus
+    /// and Premium, may save a preset. Presets already saved stay the member's after the paid plan lapses: listed, applied
+    /// under today's plan, renamed, deleted, exported.
     /// </summary>
-    public static bool CanSave(PlanTier tier) => tier >= PlanTier.Plus;
+    public static bool CanSave(PlanTier tier) => tier is PlanTier.Plus or PlanTier.Premium;
 
     /// <summary>The lowest free slot (1 to <see cref="MaxPerMode"/>), or null when the mode already has the most.</summary>
     public static int? FreeSlot(IEnumerable<int> used)

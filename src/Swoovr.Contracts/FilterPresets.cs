@@ -5,8 +5,8 @@ namespace Swoovr.Contracts;
 public sealed record FilterPresetView(Guid Id, string Name, int Revision, DateTimeOffset UpdatedAt);
 
 /// <summary>D538: a mode's presets, oldest first, and how many a mode may hold.</summary>
-/// <param name="CanSave">Saving a new preset is part of Plus (D137 "saved searches"); presets already saved stay listed,
-/// applicable, renamable and deletable after Plus lapses.</param>
+/// <param name="CanSave">Saving a new preset is part of Plus and Premium (D137 "saved searches", Q223); presets already
+/// saved stay listed, applicable, renamable and deletable after the paid plan lapses.</param>
 public sealed record FilterPresetList(string Mode, IReadOnlyList<FilterPresetView> Presets, int Max, bool CanSave = false);
 
 /// <summary>D538: saves the given filter values (the form as it stands, saved or not) as a new preset.</summary>

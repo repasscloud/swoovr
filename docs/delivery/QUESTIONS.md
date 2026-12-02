@@ -3219,7 +3219,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q223 — #837 saved filter presets: Plus only (D137 "saved searches") or every plan?
 
-- Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **OPEN**. D538's defaults (the A answers) apply until answered.
+- Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **ANSWERED** (owner, 3 December 2026): 223.1 A — "however also for Premium too. Not just Plus accounts. Both paid accounts."; 223.2 A; 223.3 A. Recorded in D538.
 - **Why:** D137 (CONFIRMED) makes "saved searches" part of Plus; issue #837 proposes saved filter presets without saying which plans get them.
 - **223.1 Who can save presets.** **A (recommended, built):** Plus only, as D137 says. Members whose Plus lapses keep their presets: list, apply (narrowed to their plan, with notices), rename, delete and export. **B:** every plan.
 - **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.

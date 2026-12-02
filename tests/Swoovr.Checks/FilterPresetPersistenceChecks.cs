@@ -11,7 +11,7 @@ using Swoovr.Infrastructure.Persistence;
 /// <summary>
 /// D538 (DEFAULT, #837) on real PostgreSQL: presets are per member and per mode (another mode or member never sees them),
 /// at most five per mode (held by the database, also for two saves at once), names unique per mode ignoring case (save and
-/// rename), renames only from the latest revision, saving needs Plus (D137) and a filter the rules refuse is refused rather than stored, a
+/// rename), renames only from the latest revision, saving needs Plus or Premium (D137, Q223) and a filter the rules refuse is refused rather than stored, a
 /// preset saved on Plus applies narrowed after a downgrade, the snapshot is a JSON object of filter fields only, presets
 /// are in the member's export and go with the account.
 /// </summary>
@@ -73,8 +73,9 @@ static class FilterPresetPersistenceChecks
         check("D538 mode isolation: each mode lists its own", (await List(ana, friends)).Presets.Count == 1 && (await List(ana, dating)).Presets.Count == 1);
         check("D538 member isolation: never another member's", (await List(bob, friends)).Presets.Single().Id != weekend.Preset!.Id);
 
-        // D137 (CONFIRMED): saving is part of Plus; after it lapses the member's presets stay theirs.
-        check("D538 saving a preset needs Plus", Code(await Save(ana, friends, "On Free", tier: PlanTier.Free)) == ProblemCodes.PlusRequired && (await List(ana, friends)).Presets.Count == 1);
+        // D137, Q223 (CONFIRMED): saving is part of Plus and Premium; after the paid plan lapses the member's presets stay theirs.
+        check("D538 Premium saves presets too (Q223)", (await Save(bob, dating, "Premium dating", tier: PlanTier.Premium)).Preset is not null);
+        check("D538 saving a preset needs Plus or Premium", Code(await Save(ana, friends, "On Free", tier: PlanTier.Free)) == ProblemCodes.PlusRequired && (await List(ana, friends)).Presets.Count == 1);
         check("D538 the list says whether saving is open", (await List(ana, friends)).CanSave && (await List(ana, friends, PlanTier.Free)) is { CanSave: false, Presets.Count: 1 });
         // A filter the rules refuse is refused, never stored differently.
         var wide = plain with { MaxDistanceKm = 250, Sort = "compatibility" };

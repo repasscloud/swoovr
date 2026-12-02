@@ -29,8 +29,8 @@ static class FilterPresetChecks
         Expect(FilterPresetPolicy.Name("Café ☕ friends", out _) == PresetNameError.None, "letters and symbols are fine");
         Expect(FilterPresetPolicy.Key("Weekend") == FilterPresetPolicy.Key("WEEKEND"), "names compare ignoring case");
 
-        // D137 (CONFIRMED): saved searches are part of Plus.
-        Expect(!FilterPresetPolicy.CanSave(PlanTier.Free) && FilterPresetPolicy.CanSave(PlanTier.Plus) && FilterPresetPolicy.CanSave(PlanTier.Premium), "saving needs Plus");
+        // D137, Q223 223.1 A (CONFIRMED): saving presets is part of both paid plans.
+        Expect(!FilterPresetPolicy.CanSave(PlanTier.Free) && FilterPresetPolicy.CanSave(PlanTier.Plus) && FilterPresetPolicy.CanSave(PlanTier.Premium), "saving needs Plus or Premium");
 
         // The limit.
         Expect(FilterPresetPolicy.MaxPerMode == 5, "DEFAULT five per mode");

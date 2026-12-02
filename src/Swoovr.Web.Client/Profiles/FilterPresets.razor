@@ -1,4 +1,4 @@
-@* D538 (DEFAULT, issue 837): the member's private filter presets for one mode (saving one is part of Plus, D137), as a compact Presets menu above the filters
+@* D538 (DEFAULT, issue 837): the member's private filter presets for one mode (saving one is part of Plus and Premium, D137, Q223), as a compact Presets menu above the filters
    (the Explore dialog and Who I'd like to meet). Save current keeps the form as it stands (saved or not); Apply fills the
    form with the preset as it applies today and saves nothing (the member saves the filters as usual); anything the
    preset had that couldn't be applied is listed. Presets are only ever shown to the member who saved them. *@
@@ -60,8 +60,8 @@
                 }
                 @if (!list.CanSave)
                 {
-                    @* D137 (CONFIRMED): saved searches are part of Plus; presets already saved stay usable. *@
-                    <p class="fp-hint" data-preset-plus>Saving presets is part of Plus. Only you see your presets.</p>
+                    @* D137, Q223 (CONFIRMED): saving presets is part of Plus and Premium; presets already saved stay usable. *@
+                    <p class="fp-hint" data-preset-plus>Saving presets is part of Plus and Premium. Only you see your presets.</p>
                 }
                 else if (list.Presets.Count < list.Max)
                 {
@@ -118,7 +118,7 @@
     {
         ProblemCodes.PresetLimit => "You can keep up to 5 presets in each mode. Delete one first.",
         ProblemCodes.PresetNameTaken => "You already have a preset with that name in this mode.",
-        ProblemCodes.PlusRequired => "Saving presets, and the Plus filters in them, are part of Plus.",
+        ProblemCodes.PlusRequired => "Saving presets is part of Plus and Premium, and so are the Plus filters in them.",
         ProblemCodes.InvalidFilter => "Check the filters before saving them as a preset.",
         ProblemCodes.InvalidRequest => $"Give the preset a name of up to {NameMax} characters.",
         ProblemCodes.RevisionConflict => "This preset changed somewhere else, so your presets were reloaded.",
