@@ -2163,3 +2163,11 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **PR 868 review, round 2 (Codex P2):**
   - **Change:** a text is not bound at send time while an earlier unanswered turn of the member's might close the request (any card choice, or a typed close word). The check runs under the conversation lock the responder also holds, so staff never see a text sent after Close request. That text's own turn decides after the close.
   - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0. 1687 persistence cases PASS. New checks: a typed Close request, then a text, so the text is not in the thread and not in the staff read while the close waits, nor after; the bot answers it. The same with the card's Close request option: the request is Cancelled by the member, with an empty thread. Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.
+- **PR 868 review, round 3 (Codex P1):**
+  - **Change:** each request records whether its accepted consent covered follow-ups (`bot_handoffs.shares_follow_ups`, from `bot_conversation_states.follow_ups_offered`, both in the same unmerged migration `20261202135358_BotHandoffThread`). Send-time binding, responder routing, the waiting card and the staff conversation view all require it, with the switch on.
+  - **Evidence:** `Swoovr.Checks` with `SWOOVR_TEST_DATABASE`: 1691 persistence cases PASS. New checks:
+    - a request accepted with the line shares follow-ups;
+    - a request made with the switch off stays question-only once it is on: no thread row, not in the staff read (`conversation` false), and the question-only waiting card;
+    - the switch turned off mid-request stops sharing and restores the question-only card;
+    - turned on again, sharing resumes for the consenting request.
+  - Full `./scripts/check.sh` with persistence exit 0 (1691 cases). Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200 (conversation on, the offer carries the line, so follow-ups are shared).

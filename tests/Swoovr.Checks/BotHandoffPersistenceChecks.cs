@@ -640,6 +640,39 @@ static class BotHandoffPersistenceChecks
         check("PR 868 after the card close is answered the text went to the bot and the request is closed",
             (await Handoffs(danChat)).Single(h => h.Id == cardClosed.Id) is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelMember }
             && !await BotThreadHas(afterCard.Id) && (await Thread(cardClosed.Id)).Count == 0);
+
+        // PR 868 review, round 3: what is shared is what the member accepted. The offer they accepted decides it, for the request's life.
+        check("PR 868 a request accepted with the follow-ups line shares follow-ups", cardClosed.SharesFollowUps && raced.SharesFollowUps);
+        conversationOn = false;
+        var questionOnly = await Ask("Can you recommend a florist in Glenelg, question only?");
+        conversationOn = true;
+        var beforeOld = await BotMessages(danChat);
+        const string oldScopeText = "A follow-up for a question-only request";
+        var oldScope = await Queue(danChat, dan, oldScopeText);
+        var readOld = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{questionOnly.Id}", "support");
+        await Answer(danChat);
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 868 a request made before the switch was on shares only its question, also once the switch is on", !questionOnly.SharesFollowUps
+                && !await BotThreadHas(oldScope.Id) && (await Thread(questionOnly.Id)).Count == 0 && !readOld.Body.GetRawText().Contains(oldScopeText)
+                && readOld.Body.GetProperty("conversation").GetBoolean() == false
+                && await BotMessages(danChat) > beforeOld && (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId } oldCard && oldCard.Prompt == BotCopy.HandoffPendingPrompt
+                && await db.BotTurns.AnyAsync(t => t.TriggerMessageId == oldScope.Id && t.Outcome != BotOutcomes.ToTeam));
+        await Queue(danChat, dan, "cancel");
+        await Answer(danChat);
+
+        // Turning the switch off stops sharing at once (nothing more is copied, the waiting card goes back to question-only);
+        // turning it on again resumes it for requests whose consent covered it.
+        var shared = await Ask("Can you recommend a florist in Glenelg, with follow-ups?");
+        conversationOn = false;
+        const string offText = "A follow-up while the switch is off";
+        var whileOff = await Queue(danChat, dan, offText);
+        await Answer(danChat);
+        check("PR 868 with the switch off mid-request, follow-ups stop being shared", shared.SharesFollowUps && !await BotThreadHas(whileOff.Id)
+            && (await Thread(shared.Id)).Count == 0 && (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId } offCard && offCard.Prompt == BotCopy.HandoffPendingPrompt);
+        conversationOn = true;
+        var whileOn = await Queue(danChat, dan, "A follow-up once the switch is on again");
+        await Answer(danChat);
+        check("PR 868 with the switch on again, the consenting request shares again", (await Thread(shared.Id)).Select(m => m.MessageId).SequenceEqual([(Guid?)whileOn.Id]));
     }
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(

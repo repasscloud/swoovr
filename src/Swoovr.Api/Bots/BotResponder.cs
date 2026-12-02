@@ -25,7 +25,7 @@ public static class BotTurns
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
         if (conversation && input == BotInputKind.Text && card is null
             && await db.BotHandoffs.Where(h => h.ConversationId == message.ConversationId && h.MemberAccountId == member
-                    && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned))
+                    && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned) && h.SharesFollowUps)
                 .Select(h => (Guid?)h.Id).SingleOrDefaultAsync(cancellationToken) is { } open
             && BotHandoffPolicy.Route(true, true, BotInputKind.Text, message.Body, false) == BotHandoffRoute.Team
             && !await CloseMayBeQueuedAsync(db, message.ConversationId, member, cancellationToken))
@@ -142,7 +142,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             var handoff = state.HandoffId is { } waiting ? await db.BotHandoffs.SingleOrDefaultAsync(h => h.Id == waiting, cancellationToken) : null;
             if (handoff is not null && !BotHandoffPolicy.Open(handoff.Status)) (handoff, state.HandoffId) = (null, null);
             // D527 (#860): with the conversation switch on, the open request is a conversation with the team.
-            var conversationMode = handoff is not null && StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>());
+            // PR 868 review: only for a request whose accepted consent said follow-ups are shared; while the switch is off, none are.
+            var conversationMode = handoff is { SharesFollowUps: true } && StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>());
             var waitingCard = turn.InputKind == BotInputKind.Choice && turn.CardMessageId is { } chosenCard
                 && await db.BotCards.AnyAsync(c => c.MessageId == chosenCard && c.NodeId == BotCopy.PendingNodeId, cancellationToken);
             var waitingOption = waitingCard ? turn.OptionId : null;

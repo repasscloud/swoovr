@@ -40,6 +40,12 @@ public sealed class BotHandoff
     public string? CancelReason { get; set; }
     public DateTimeOffset? QuestionErasedAt { get; set; }
     public long Revision { get; set; }
+    /// <summary>
+    /// D527 (PR 868 review): the member accepted sharing their follow-ups, not just the question: the consent they accepted
+    /// carried the line saying so (<c>BotCopy.HandoffConversationConsent</c>). False for requests made before that line was shown
+    /// (switch off, or before the change), which keep the question-only behaviour for their whole life.
+    /// </summary>
+    public bool SharesFollowUps { get; set; }
 }
 
 /// <summary>

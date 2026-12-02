@@ -11,6 +11,20 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<bool>(
+                name: "shares_follow_ups",
+                table: "bot_handoffs",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
+            migrationBuilder.AddColumn<bool>(
+                name: "follow_ups_offered",
+                table: "bot_conversation_states",
+                type: "boolean",
+                nullable: false,
+                defaultValue: false);
+
             migrationBuilder.CreateTable(
                 name: "bot_handoff_messages",
                 columns: table => new
@@ -51,6 +65,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropTable(
                 name: "bot_handoff_messages");
+
+            migrationBuilder.DropColumn(
+                name: "shares_follow_ups",
+                table: "bot_handoffs");
+
+            migrationBuilder.DropColumn(
+                name: "follow_ups_offered",
+                table: "bot_conversation_states");
         }
     }
 }

@@ -1343,6 +1343,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("flow_version_id");
 
+                    b.Property<bool>("FollowUpsOffered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("follow_ups_offered");
+
                     b.Property<Guid?>("HandoffId")
                         .HasColumnType("uuid")
                         .HasColumnName("handoff_id");
@@ -1603,6 +1607,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<long>("Revision")
                         .HasColumnType("bigint")
                         .HasColumnName("revision");
+
+                    b.Property<bool>("SharesFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shares_follow_ups");
 
                     b.Property<string>("Status")
                         .IsRequired()

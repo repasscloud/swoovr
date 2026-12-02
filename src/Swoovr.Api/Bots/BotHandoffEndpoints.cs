@@ -117,7 +117,7 @@ public static class BotHandoffEndpoints
         // D527 (#860): the rest of the request, in order, read with the question (one sensitive view of the whole thread).
         var thread = await db.BotHandoffMessages.AsNoTracking().Where(m => m.HandoffId == handoff.Id).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
             .Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt)).ToListAsync(token);
-        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, thread, StructuredFlowProvider.ConversationEnabled(configuration)));
+        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, thread, handoff.SharesFollowUps && StructuredFlowProvider.ConversationEnabled(configuration)));
     }
 
     /// <summary>
