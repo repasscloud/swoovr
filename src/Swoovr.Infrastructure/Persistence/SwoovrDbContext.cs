@@ -59,11 +59,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<HomeCityDay> HomeCityDays => Set<HomeCityDay>();
     public DbSet<HomeCityCheck> HomeCityChecks => Set<HomeCityCheck>();
     public DbSet<MemberLocation> MemberLocations => Set<MemberLocation>();
+    public DbSet<MemberAvailability> MemberAvailabilities => Set<MemberAvailability>();
     public DbSet<DobReview> DobReviews => Set<DobReview>();
     public DbSet<DobReviewIdView> DobReviewIdViews => Set<DobReviewIdView>();
     public DbSet<AccountEscalation> AccountEscalations => Set<AccountEscalation>();
     public DbSet<SiteBanner> SiteBanners => Set<SiteBanner>();
     public DbSet<SwoovrPlace> SwoovrPlaces => Set<SwoovrPlace>();
+    public DbSet<SwoovrPlacePhoto> SwoovrPlacePhotos => Set<SwoovrPlacePhoto>();
+    public DbSet<VenueOrganisation> VenueOrganisations => Set<VenueOrganisation>();
+    public DbSet<PlaceClaim> PlaceClaims => Set<PlaceClaim>();
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
     public DbSet<Broadcast> Broadcasts => Set<Broadcast>();
     public DbSet<NameChangeReview> NameChangeReviews => Set<NameChangeReview>();
@@ -81,6 +85,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotFlowVersion> BotFlowVersions => Set<BotFlowVersion>();
     public DbSet<BotFlowAssignment> BotFlowAssignments => Set<BotFlowAssignment>();
     public DbSet<BotHandoff> BotHandoffs => Set<BotHandoff>();
+    /// <summary>D527 (#860): a handoff's thread after the question (member follow-ups and staff replies), copies that go with the handoff.</summary>
+    public DbSet<BotHandoffMessage> BotHandoffMessages => Set<BotHandoffMessage>();
     public DbSet<BotInsightDay> BotInsightDays => Set<BotInsightDay>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
@@ -147,6 +153,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<AlbumShareItem> AlbumShareItems => Set<AlbumShareItem>();
     public DbSet<AlbumRequest> AlbumRequests => Set<AlbumRequest>();
     public DbSet<ExplicitMediaPreference> ExplicitMediaPreferences => Set<ExplicitMediaPreference>();
+    /// <summary>D525 (Q208, #449): the modes a member's voice introduction shows in.</summary>
+    public DbSet<VoiceIntroMode> VoiceIntroModes => Set<VoiceIntroMode>();
     public DbSet<SafetyCountry> SafetyCountries => Set<SafetyCountry>();
     public DbSet<SafetyResource> SafetyResources => Set<SafetyResource>();
     public DbSet<SafetyRevision> SafetyRevisions => Set<SafetyRevision>();
@@ -529,6 +537,12 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             preference.HasKey(p => new { p.AccountId, p.ModeId });
             preference.Property(p => p.ModeId).HasMaxLength(32);
         });
+        // D525 (Q208, #449): where a voice introduction shows. Deleted with the profile (MediaPipeline.RemoveAllAsync).
+        model.Entity<VoiceIntroMode>(mode =>
+        {
+            mode.HasKey(m => new { m.AccountId, m.ModeId });
+            mode.Property(m => m.ModeId).HasMaxLength(32);
+        });
         model.Entity<MediaReviewView>(view =>
         {
             view.Property(v => v.Purpose).HasMaxLength(MediaPolicy.PurposeMax);
@@ -789,6 +803,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         model.Entity<ConnectionRequest>(request =>
         {
             request.Property(r => r.ModeId).HasMaxLength(32);
+            // D533 (issue 838): the optional introduction, at most RequestIntroductionPolicy.Max characters.
+            request.Property(r => r.Introduction).HasMaxLength(RequestIntroductionPolicy.Max);
             request.HasOne<Account>().WithMany().HasForeignKey(r => r.FromAccountId).OnDelete(DeleteBehavior.Cascade);
             request.HasOne<Account>().WithMany().HasForeignKey(r => r.ToAccountId).OnDelete(DeleteBehavior.Cascade);
             request.HasOne<ConnectionMode>().WithMany().HasForeignKey(r => r.ModeId).OnDelete(DeleteBehavior.Restrict);
@@ -943,8 +959,62 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.Phone).HasMaxLength(SwoovrPlacePolicy.PhoneMax);
             place.Property(p => p.Website).HasMaxLength(SwoovrPlacePolicy.WebsiteMax);
             place.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
+            // D528 (issue 823): structured details, all nullable so existing places keep working. Hours are one jsonb
+            // document (weekday, state, intervals); unknown is no value, never closed or free.
+            place.Property(p => p.DependentLocality).HasMaxLength(PlaceDetailsPolicy.DependentLocalityMax);
+            place.Property(p => p.RegionName).HasMaxLength(PlaceDetailsPolicy.RegionNameMax);
+            place.Property(p => p.PhoneE164).HasMaxLength(16);
+            place.Property(p => p.PhoneCountryCode).HasMaxLength(8);
+            place.Property(p => p.PhoneAreaCode).HasMaxLength(8);
+            place.Property(p => p.PhoneSubscriber).HasMaxLength(SwoovrPlacePolicy.PhoneMax);
+            place.Property(p => p.PhoneExtension).HasMaxLength(16);
+            place.Property(p => p.OpeningHours).HasColumnType("jsonb").HasConversion(PlaceHoursJson.Converter, PlaceHoursJson.Comparer);
+            place.Property(p => p.TimeZone).HasMaxLength(PlaceDetailsPolicy.TimeZoneMax);
+            // The enum convention at the end of OnModelCreating makes it varchar(32), as every enum column (PR 869 review).
+            place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
+            // D530 (issue 825): the Google Place ID is unique where set (one Swoovr place per provider place); the check outcome
+            // and per-field sources are small metadata (source words only, never values); the row version is PostgreSQL's
+            // xmin system column, so a stale re-run apply or link is refused without a new column.
+            place.Property(p => p.GooglePlaceId).HasMaxLength(PlaceProvenance.PlaceIdMax);
+            place.HasIndex(p => p.GooglePlaceId, "ix_swoovr_places_google_place_id").IsUnique().HasFilter("google_place_id IS NOT NULL");
+            place.Property(p => p.FieldSources).HasColumnType("jsonb").HasConversion(PlaceFieldSourcesJson.Converter, PlaceFieldSourcesJson.Comparer);
+            place.Property(p => p.Revision).IsRowVersion().HasColumnName("xmin");
+            // D531 (issue 826): the owner must be a real organisation (the migration clears any stray hook first).
+            place.HasOne<VenueOrganisation>().WithMany().HasForeignKey(p => p.ClaimedByVenueId).OnDelete(DeleteBehavior.Restrict);
+        });
+        // D531 (issue 826): organisations that can own places, and their claims. One approved claim per place (the partial
+        // unique index makes a concurrent second approval fail), and one open pending claim per organisation and place.
+        model.Entity<VenueOrganisation>(organisation =>
+        {
+            organisation.Property(o => o.Name).HasMaxLength(PlaceOwnershipPolicy.OrganisationNameMax);
+            organisation.Property(o => o.NameKey).HasMaxLength(PlaceOwnershipPolicy.OrganisationNameMax);
+            organisation.HasIndex(o => o.NameKey).IsUnique();
+        });
+        model.Entity<PlaceClaim>(claim =>
+        {
+            claim.HasOne<SwoovrPlace>().WithMany().HasForeignKey(c => c.PlaceId).OnDelete(DeleteBehavior.Restrict);
+            claim.HasOne<VenueOrganisation>().WithMany().HasForeignKey(c => c.OrganisationId).OnDelete(DeleteBehavior.Restrict);
+            claim.Property(c => c.Status).HasConversion<string>(); // varchar(32) by the enum convention below
+            claim.Property(c => c.Reference).HasMaxLength(PlaceOwnershipPolicy.ReferenceMax);
+            claim.Property(c => c.EndReason).HasMaxLength(16);
+            claim.HasIndex(c => c.PlaceId, "ix_place_claims_one_owner").IsUnique().HasFilter("status = 'Approved'");
+            claim.HasIndex(c => new { c.PlaceId, c.OrganisationId }, "ix_place_claims_one_pending").IsUnique().HasFilter("status = 'Pending'");
+            claim.HasIndex(c => new { c.OrganisationId, c.Status });
+        });
+        // D532 (issue 828): place photos. The image and its moderation live in media_items (purpose place-cover); this row holds
+        // the place, source, credit, alt text and state. At most one cover per place. No provider name or address is stored.
+        model.Entity<SwoovrPlacePhoto>(photo =>
+        {
+            photo.HasOne<SwoovrPlace>().WithMany().HasForeignKey(p => p.PlaceId).OnDelete(DeleteBehavior.Cascade);
+            photo.Property(p => p.Source).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.State).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.Attribution).HasMaxLength(PlacePhotoPolicy.CreditMax);
+            photo.Property(p => p.AltText).HasMaxLength(PlacePhotoPolicy.AltMax);
+            photo.HasIndex(p => p.PlaceId, "ix_swoovr_place_photos_one_cover").IsUnique().HasFilter("is_cover = true");
+            photo.HasIndex(p => new { p.PlaceId, p.State });
+            photo.HasIndex(p => p.MediaId).IsUnique();
         });
         model.Entity<SiteBanner>(banner =>
         {
@@ -1067,6 +1137,14 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             handoff.Property(h => h.CancelReason).HasMaxLength(16);
             handoff.Property(h => h.Question).HasMaxLength(MessagingPolicy.TextMax);
         });
+        // D527 (#860): the thread goes with its handoff (account deletion deletes the handoff, so its thread goes too).
+        model.Entity<BotHandoffMessage>(message =>
+        {
+            message.HasOne<BotHandoff>().WithMany().HasForeignKey(m => m.HandoffId).OnDelete(DeleteBehavior.Cascade);
+            message.HasIndex(m => new { m.HandoffId, m.SentAt });
+            message.HasIndex(m => m.MessageId).IsUnique().HasFilter("message_id IS NOT NULL");
+            message.Property(m => m.Text).HasMaxLength(MessagingPolicy.TextMax);
+        });
         // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
         model.Entity<BotFlow>(flow =>
         {
@@ -1134,6 +1212,18 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             location.Property(l => l.SealedCell).HasMaxLength(256);
             location.HasIndex(l => new { l.MarketId, l.ObservedAt });
             location.HasIndex(l => l.ObservedAt);
+        });
+        // D526 (Q210, #59): one "Available for…" status per member, replaced on each set, deleted with the account and by the
+        // sweep once it has ended (readers ignore it from its end on).
+        model.Entity<MemberAvailability>(status =>
+        {
+            status.ToTable("member_availability");
+            status.HasKey(a => a.AccountId);
+            status.HasOne<Account>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.Cascade);
+            status.Property(a => a.Choice).HasConversion<string>();
+            status.Property(a => a.TimeZone).HasMaxLength(64);
+            status.HasIndex(a => a.Until);
+            status.ToTable(t => t.HasCheckConstraint("ck_member_availability_modes", "cardinality(modes) >= 1"));
         });
         // D349, #281: one derived outcome per member per local day (no coordinates or places), kept 35 days.
         model.Entity<HomeCityDay>(day =>
@@ -1214,10 +1304,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
                 new ReportCategory { Id = "hate", Label = "Hate or discrimination", Priority = ReportPriority.High, SortOrder = 4 },
                 new ReportCategory { Id = "sexual", Label = "Unwanted sexual content or behaviour", Priority = ReportPriority.High, SortOrder = 5 },
                 new ReportCategory { Id = "scam", Label = "Scam, fraud or selling", Priority = ReportPriority.High, SortOrder = 6 },
-                new ReportCategory { Id = "fake", Label = "Fake profile or impersonation", Priority = ReportPriority.Normal, SortOrder = 7 },
-                new ReportCategory { Id = "spam", Label = "Spam", Priority = ReportPriority.Normal, SortOrder = 8 },
-                new ReportCategory { Id = "inappropriate", Label = "Inappropriate profile content", Priority = ReportPriority.Normal, SortOrder = 9 },
-                new ReportCategory { Id = "other", Label = "Something else", Priority = ReportPriority.Normal, SortOrder = 10 });
+                // Issue 840 (D537): dedicated impersonation reasons after "scam"; "fake" keeps its id, now for fake profiles alone.
+                // Sort orders run on from the serious ones (11 to 16) so no two reasons share one.
+                new ReportCategory { Id = "impersonating-me", Label = "Pretending to be me", Priority = ReportPriority.High, SortOrder = 17 },
+                new ReportCategory { Id = "my-photos", Label = "Using my photos", Priority = ReportPriority.High, SortOrder = 18 },
+                new ReportCategory { Id = "impersonating-other", Label = "Pretending to be someone else or a public figure", Priority = ReportPriority.Normal, SortOrder = 19 },
+                new ReportCategory { Id = "fake", Label = "Fake profile", Priority = ReportPriority.Normal, SortOrder = 20 },
+                new ReportCategory { Id = "spam", Label = "Spam", Priority = ReportPriority.Normal, SortOrder = 21 },
+                new ReportCategory { Id = "inappropriate", Label = "Inappropriate profile content", Priority = ReportPriority.Normal, SortOrder = 22 },
+                new ReportCategory { Id = "other", Label = "Something else", Priority = ReportPriority.Normal, SortOrder = 23 });
         });
         model.Entity<ModerationCase>(item =>
         {
@@ -1574,7 +1669,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             entity.SetTableName(Snake(entity.GetTableName()!));
             foreach (var property in entity.GetProperties())
             {
-                property.SetColumnName(Snake(property.Name));
+                // D530: PostgreSQL's xmin row version keeps its system column name.
+                if (property.GetColumnName() != "xmin") property.SetColumnName(Snake(property.Name));
                 var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                 if (type.IsEnum) property.SetProviderClrType(typeof(string));
                 if (type.IsEnum) property.SetMaxLength(32);

@@ -118,6 +118,9 @@ public static class TravelEndpoints
             var own = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == viewer.AccountId && m.ModeId == selected.Id, cancellationToken);
             if (own is not { Enabled: true })
                 return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModeNotEnabled, "Turn this mode on to see who's visiting.");
+            // D535 (issue 832): a paused mode is out of discovery both ways.
+            if (DiscoveryEligibility.Paused(own))
+                return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModePaused, $"{selected.Label} is paused. Resume it to see who's visiting.");
             // Travellers get no feed of locals: only a local of an open market offering the mode sees visitors (Q17 rule 23, D125).
             var (market, refused) = await MarketEndpoints.LocalAsync(db, viewer, selected.Id, cancellationToken);
             if (refused is not null)
@@ -134,11 +137,13 @@ public static class TravelEndpoints
             var shown = visits.Skip((p - 1) * PageSize).Take(PageSize + 1).ToList();
             var chips = await ChipsAsync(db, shown.Select(v => v.Person.Profile.AccountId).ToList(), selected.Id, cancellationToken);
             var shownAccounts = shown.Select(v => v.Person.Profile.AccountId).ToList();
-            var aliases = await db.MemberModes.Where(m => m.ModeId == selected.Id && shownAccounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, m => m.DisplayName, cancellationToken);
+            var settings = await db.MemberModes.Where(m => m.ModeId == selected.Id && shownAccounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, cancellationToken);
             var order = await ProfileEndpoints.BadgeOrderAsync(db, cancellationToken);
+            // D534 (issue 833): a traveller who paused new requests in this mode still shows; only the request action is unavailable.
             return Results.Ok(new VisitorPage(selected.Id, market!.Name, shown.Take(PageSize).Select(v => new VisitorCard(v.Person.Profile.PublicId,
-                ModePrivacy.DisplayName(aliases.GetValueOrDefault(v.Person.Profile.AccountId), v.Person.Profile.DisplayName)!, ProfileEndpoints.Badges(v.Person.Profile, order, now), chips.GetValueOrDefault(v.Person.Profile.AccountId, []),
-                Visit(v.Trip, v.City) with { Upcoming = TravelPolicy.LocalToday(v.City.TimeZone, now) < v.Trip.Arrival })).ToList(), p, shown.Count > PageSize));
+                ModePrivacy.DisplayName(settings.GetValueOrDefault(v.Person.Profile.AccountId)?.DisplayName, v.Person.Profile.DisplayName)!, ProfileEndpoints.Badges(v.Person.Profile, order, now), chips.GetValueOrDefault(v.Person.Profile.AccountId, []),
+                Visit(v.Trip, v.City) with { Upcoming = TravelPolicy.LocalToday(v.City.TimeZone, now) < v.Trip.Arrival },
+                !ConnectionRequestPolicy.TakesRequests(settings.GetValueOrDefault(v.Person.Profile.AccountId)))).ToList(), p, shown.Count > PageSize));
         });
     }
 
@@ -167,7 +172,7 @@ public static class TravelEndpoints
                                 join person in ProfileEndpoints.Candidates(db, configuration, viewer) on t.AccountId equals person.Profile.AccountId
                                 where t.Visible && t.CancelledAt == null && t.Departure >= yesterday && (only == null || t.AccountId == only)
                                       && c.Latitude >= south && c.Latitude <= north && c.Longitude >= west && c.Longitude <= east
-                                      && db.MemberModes.Any(m => m.AccountId == t.AccountId && m.ModeId == modeId && m.Enabled && m.Visible)
+                                      && db.MemberModes.Any(m => m.AccountId == t.AccountId && m.ModeId == modeId && m.Enabled && m.Visible && m.PausedAt == null)
                                 select new { t, c, person }).ToListAsync(cancellationToken);
         var siblings = await SiblingsAsync(db, candidates.Select(x => x.t).ToList(), cancellationToken);
         var bots = await ProfileEndpoints.BotModesAsync(db, candidates.Where(x => x.person.Profile.Bot).Select(x => x.person.Profile.AccountId).Distinct().ToList(), cancellationToken);

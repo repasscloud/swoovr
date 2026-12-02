@@ -202,8 +202,10 @@ public static partial class MessagingEndpoints
             }
             var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Text, Body = MessagingPolicy.CleanText(request.Text)!, SentAt = now };
             accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>().Enqueue(me,TextHarmSource.Message,message.Id,null,message.Body,now);
-            // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
-            var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
+            // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save. D527: a text sent while
+            // a request to the team is open is bound to it here, under this lock.
+            var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken,
+                conversation: Swoovr.Api.Bots.StructuredFlowProvider.ConversationEnabled(accounts.Services.GetService<IConfiguration>()));
             db.Messages.Add(message);
             conversation.LastMessageAt = now;
             await db.SaveChangesAsync(cancellationToken);

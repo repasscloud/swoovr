@@ -2147,6 +2147,256 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
   - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
 
+## D524 Place address, phone and kind normalisation (issue 822) — 3 December 2026
+
+- **Change:** provider-neutral place details (`PlaceSourceDetails`) normalised into a canonical address with country templates, phone parts (libphonenumber-csharp 9.0.44 in Infrastructure) and a suggested kind; five kinds appended (`cinema`, `entertainment`, `sport-recreation`, `museum-gallery`, `shopping`) with no migration (the column stores the name). No endpoint, UI flow or storage change beyond the Admin › Places kind list.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1653 persistence cases. New `PlaceNormalizationChecks` (50): 2KW regression (address, display, +61 / 8 / 8212 5511, Bar, passes `SwoovrPlacePolicy.Problem`), 25 shuffles, unknown/empty/malformed components, council never the suburb, lone house number, postal-address gap filling, country precedence, line 2, AU sublocality fallback, UK post town, US ZIP+4, Spain/Germany/France order, Japan Latin and native script, UAE without postcode; AU fixed/mobile/toll-free, UK, US with extension, Italy leading zero, Japan, Spain, invalid numbers; kind precedence, generic types, shuffled types, suffix types, car parks.
+  - `dotnet run --project tests/Swoovr.Checks -c Release -- --place-normalization-checks`: PASS 25 + 50.
+- **Gaps:**
+  - All fixtures are synthetic; no live Google response was mapped (the client is #821).
+  - The `places` browser suite was not run; the Admin change is five extra kind options.
+  - Templates cover the listed countries and groups; other countries use the default template.
+- **PR 864 review (Codex, one P2):** in Japan, Korea, China and Taiwan a street with its number is now kept (it had dropped the number, or a building/block replaced the route); blocks are assembled only for block-style addresses, with any number-less route kept in front. Korean native display uses spaces. Evidence: `PlaceNormalizationChecks` 56 (new: KR Latin and native road-name addresses, KR building to line 2, JP route plus blocks, JP lone route, JP street pair over blocks and postal lines); `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` as below.
+- **PR 864 review round 2 (Codex, one P2):** extra postal address lines were dropped (AU postal-only `["10 Example Street", "Suite 4"]` lost the suite). They are now kept as line 2, and a self-audit also keeps a building when postal lines give the street and Korea's reference dong in road-name addresses; what is deliberately not carried is listed in D524. Evidence: `PlaceNormalizationChecks` 65 (9 new); `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`.
+
+## D525 Voice introductions (Q208, part of #449) — 3 December 2026
+
+- **Change:**
+  - **The clip:** one clip per member (30 s, 2 MB; m4a, mp3, webm or ogg), malware-scanned and re-encoded by the pinned ffmpeg in the API image (`FfmpegAudioProcessor`).
+  - **Approval:** staff approve it in the photo review queue (type *Voice introduction*). It then plays only in the modes the member chose.
+  - **Reporting:** a member can report it (*Report voice introduction*, subject `voice`), and it is kept like profile photos.
+  - **Switch:** `Profiles:Voice:Enabled` with a `HostingPolicy` notice gate (0.26, Q219 #867). Migration `VoiceIntroduction` adds `voice_intro_modes`.
+- **Evidence:**
+  - **`./scripts/check.sh` with `SWOOVR_TEST_DATABASE`:** exit 0, Release build with 0 warnings and 0 errors, 1668 persistence cases. A first run stopped on a dropped PostgreSQL connection while opening the final `DROP DATABASE`; the rerun passed.
+    - `VoiceIntroChecks`: 35 checks with this machine's ffmpeg 9.1:
+      - m4a, mp3, webm and ogg re-encoded to AAC in MP4;
+      - title, comment and encoder tags removed;
+      - 40 s refused as too long, 29.5 s accepted;
+      - a broken file refused, and a video track dropped;
+      - stopped and refused at the time limit and at the memory limit;
+      - no ffmpeg answers `Unavailable`;
+      - empty, too big and wrong type refused before ffmpeg runs;
+      - the argument list: local files only, one demuxer, audio decoders only, metadata removed, `loudnorm`.
+    - `VoiceIntroPersistenceChecks` (new database, real pipeline, fake re-encoder):
+      - nothing is stored without ffmpeg or when the clip is too long;
+      - a clip waits in quarantine in the review queue, and only its owner and staff can hear it;
+      - approval publishes it under `voice/`;
+      - it shows only in chosen modes, and nothing shows with the switch off;
+      - the profile version records it in its mode only;
+      - a replacement keeps the approved clip until it is approved itself;
+      - removing the profile removes the clip and its modes.
+    - Also `HostingPolicyChecks`, `PrivacyNoticeChecks`, `ModerationChecks`, `ModePrivacyChecks`, `SafetyRetentionChecks` and `ReportDialogChecks`.
+  - **Owned runner (Release):**
+    - New `media-voice`: PASS, 44 checks:
+      - wrong type 415, too long 400 and over 2 MB 413, with nothing stored;
+      - upload from Photos lands in review, and the owner's copy is MP4 with no tags and serves ranges (206);
+      - no link is issued to anyone else, and a changed variant is refused;
+      - modes and text save from the panel;
+      - Support approves it from the queue, and it moves under `voice/`;
+      - the person page plays it only in Friends, with an accessible player and its text;
+      - *Report voice introduction* opens the dialog, and the API report records subject `voice`; a self-report is refused;
+      - Remove takes it off the profile and its link stops working.
+    - `report-dialog` PASS 72. `person-profile` PASS 188.
+  - **`admin-media-review`** (`tests/admin/run-isolated.cjs`, scenario `media`): PASS, including a seeded voice clip:
+    - the type filter separates it from photos;
+    - it plays (not an image), as `audio/mp4` through the Admin proxy;
+    - listening is audited once;
+    - approving it moves it under `voice/`.
+
+    The isolated runner needed two fixes that predate this change, because staff sign-in now asks for a one-time code:
+    - every scenario's fixture gets a seeded TOTP credential;
+    - the temporary API trusts the temporary Admin client's MFA evidence (`Mfa__StaffClientId`).
+- **Gaps:**
+  - The API image wasn't rebuilt or run here. The Dockerfile pin and checksum were verified by pulling the image and hashing `/ffmpeg` per platform, not by `docker build`.
+  - In-browser recording (MediaRecorder) has no automated run; headless Edge has no microphone. Upload is covered.
+  - No human screen-reader pass of the players.
+  - The case page's voice player (`data-case-voice`) isn't exercised in a browser.
+  - The Privacy Notice sentence was for the owner (Q219, #867); answered 3 December 2026 (219.1 A, notice 0.26).
+- **PR 870 review (Codex, P2: the Admin appeal page showed a voice clip as a broken image):**
+  - **Change:**
+    - `MediaReviewLink`, `PhotoAppealView` and `PhotoDecisionView` carry `Kind` (`voice` or null), set from the item's purpose by every producer: review, appeal, case and hold links, the appeal list, and member decisions.
+    - Every Admin place that opens a media item plays a voice clip with `<audio controls>` and never shows it as an image: media appeals (with a *Voice introduction* label), the case page's photo slot, and a hold's preserved media. Review already did this.
+    - The other Admin image views were checked: account media and public photos (photos only, `Purpose == null`), Photo Identified and Bots. None can reach a voice clip.
+    - On the member side, the Photos page's decisions read "A voice introduction wasn't approved", and the appeal outcomes name the voice introduction.
+  - **Evidence:**
+    - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1668 persistence cases. `VoiceIntroChecks` is now 41 checks: `KindOf`, and each Admin page plays voice with `<audio controls>`.
+    - `admin-media-review` (run-isolated, scenario `media`): PASS. It now also seeds a refused voice clip under appeal, decided by another account, and checks:
+      - the appeal is listed and labelled;
+      - Reveal plays it as `audio/mp4`, with no `<img>`;
+      - upholding it records `upheld`.
+    - `media-voice`: PASS 44.
+  - **Gap:** the hold and case-slot audio branches are covered by the source check only, not a browser run.
+- **PR 870 review round 2 (Codex, P2: a voice clip restored on reconsideration or appeal wasn't recorded in the profile version):**
+  - **Change:**
+    - `ReconsiderAsync`, used by reconsideration and by an approved appeal, captures the profile version in the same transaction. A restored photo only returns to the library, so its capture records no change; photos had no visible gap here.
+    - `BlockCoreAsync` now captures too. Before, an approved photo or voice clip that was later blocked left the profile without a new version; photos had the same gap, fixed together.
+    - Voice is in the profile version only while `Profiles:Voice:Enabled` is on, read from the context's application services (`VoiceIntroEndpoints.Enabled(db)`; unreadable reads as off).
+    - Other transitions already captured: approve and replace (`PassCoreAsync`), reject, remove (`RemoveCoreAsync`), modes, text, and content removal of the written introduction.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1675 persistence cases. Seven new `VoiceIntroPersistenceChecks` look at the latest Friends version after each step:
+    - replacement;
+    - rejection removes it;
+    - reconsideration by another Admin brings it back;
+    - no modes, then Friends again;
+    - the switch read from application services;
+    - a capture with the switch off records no voice.
+  - **Gaps:**
+    - Turning the switch off doesn't by itself write new versions. The next capture for each member does.
+    - The block path's capture is not exercised in a persistence check (it starts the known-content workflow).
+
+## D526 "Available for…" status (Q210, part of #59) — 3 December 2026
+
+- **Change:** a member can say they're available for 2 hours, until midnight or this weekend, in modes they pick (`GET/PUT/DELETE /api/me/availability`). The server works out the end in the time zone of an active checked-in trip, else the Home city, else UTC, through daylight-saving changes. The status shows on Explore cards (and Traveller Search tiles) and on profiles, only in a picked mode and only where the member is already shown. Explore has an "Available now" filter on every plan. Ended statuses are ignored when read; a 15-minute sweep (`availability purge`) deletes them. A deletion request deletes the status, it is deleted with the account, and it is in the export. Migration `AvailableForStatus`: new `member_availability` table (account key, cascade, `modes` text[] with at least one, `choice`, `time_zone`, `until`, `set_at`, index on `until`) and `mode_filters.available_now` (false by default).
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` (local platform PostgreSQL): exit 0, 0 warnings, 175 PASS lines, **1678 persistence cases**. The only SKIP is image-moderation, which has no venv here.
+  - New `AvailabilityChecks` (35): each choice on a weekday and at the weekend, Monday 00:00 starting a new week, local Sunday while UTC is still Saturday, London's spring and autumn changes, a midnight that falls in Santiago's gap, a time Santiago repeats (first or second), an unknown zone, wire values and labels, and the reader's wording. New cases in `DiscoveryPolicyChecks` (shown only where `ShownIn` holds, in a picked mode, before its end), `ModePrivacyChecks` (never in Dating unless picked, profile shown modes, refusals), `TravelChecks` (trip zone before Home city before UTC, with LA and Adelaide ends) and `MatchingChecks` (Available now on Free, viewer-only).
+  - New `AvailabilityPersistenceChecks`: resolves the zone (Home city, active trip, UTC). Checks the database refusal of an empty mode list and the text[] storage. Cards show the status only in a picked mode and never after it ends. `FactsAsync` agrees. Available now keeps the right people in the same order, stays viewer-only and still finds people outside the recency window. Also covers the export (status and filter), the sweep deleting ended rows only, End now, the account cascade, and the column default for older rows.
+  - Owned runner (Release): `explore-cards` PASS 168 and `matching` PASS 138, with new cases:
+    - The API: refusals, the next Adelaide midnight, card and profile only in picked modes, no time zone or modes in the response, the order unchanged, hidden modes, replacement, the end and `availability purge`, bots, and deletion on request.
+    - The web: the "Available" pill and the profile line in light and dark at 390 and 1280 px, with one card size; the setter (three choices, no mode preselected, save, End now).
+    - The filter: Available now through the API and on the page and the dialog.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded, 0 warnings.
+- **Gaps:**
+  - An open Explore list hides a status that has ended only on its next render (no timer, unlike the online dot).
+  - Rendering was checked through the suite's screenshots only. There is no owner mockup for this feature to compare against.
+  - The status is not captured in profile versions (#91, DEFAULT D526).
+  - It hasn't been run on UAT.
+
+## D527 A bot request is a conversation with the team (#860) — 3 December 2026
+
+- **Change:** with `Bots:Handoff:Conversation:Enabled` (on locally and in UAT; production gated on Q220's notice), a member's typed messages while a request is open join `bot_handoff_messages` and the bot stays quiet; staff replies join it too. The waiting card offers only *Close request* (relabelled from *Cancel my request* in both modes). Release returns a claimed request to the queue, unassigned. Admin shows the request as a chat window that polls a text-free stamp and swaps in new messages. Thread retention, export, holds and deletion follow the question. Migration `BotHandoffThread`.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1680 persistence cases (image-moderation tests skipped: no venv). `BotHandoffChecks` 26 (release rules, routing, close words, the card, the stamp isn't a view). `BotHandoffPersistenceChecks` new D527 cases: consent line before the card; follow-ups join the thread with no bot message, no revision change, turn `to-team`; "2" goes to the team; a photo gets one line and the card; staff read the thread in order; the stamp has no text; members refused; reply and answer ordered; release by another Support refused, by the assignee to Waiting at revision+1, of a waiting item `bot-handoff-not-claimed`; the next claimant sees all four; audit ids only; *Close request* typed closes it and later text goes to the bot; export `botQuestions[].messages` with "Swoovr team"; a hold captures four `bot-handoff-message` items and keeps the thread past 90 days; retention then erases the thread with the question; deleting the handoffs deletes their threads. Hosting check for `notice-required:Bots:Handoff:Conversation:Enabled`; notice check that the gating revision mentions follow-ups.
+  - Owned runner (Release): `admin-bot-handoff` PASS 70 (new: a follow-up appears in the open page without a reload; no bot message; the stamp polls add no sensitive views, the one swap adds one; reply, Release to Waiting with "Nobody yet", Support 2 claims and sees the history; the waiting card's only option is *Close request*; the member's close shows "The member closed it"). `bot-chat-web` PASS 200 (D527 conversation on: consent line; *Close request* only; a follow-up joins the request with no card or bot reply; typing "close request" closes it). Screenshots of the chat window at 1440 and the member chat at 1280 compared with the issue's screenshots.
+- **Gaps:**
+  - The suites ran with the conversation switch on only; `SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION=0` (D510 behaviour) was not run in a browser this time; the persistence checks cover it.
+  - No dark-mode screenshot was taken; the window uses theme tokens only.
+  - Privacy Notice wording was open (Q220, #865); answered 3 December 2026 (220.1 A, 220.2 A: notice 0.26).
+- **PR 868 review (Codex P2):**
+  - **Change:** a text is bound to the open request when it is sent (`BotTurns.EnqueueAsync`, in the send transaction under the conversation lock), so a follow-up whose turn runs after staff resolve, cancel or release still lands in that request and the bot stays quiet. A bound text whose request the member closed before its turn ran (so it was sent after Close request) is unbound and answered by the bot.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: 1684 persistence cases PASS (new: bound at send; turn after a resolve stays in the request with no bot message, outcome `to-team`; queued before a release lands in the same request, still Waiting; a text after the member's Close request goes to the bot). The first run stopped at `git diff --check` (one blank line with spaces in the checks file); fixed, `git diff --check` clean. Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.
+- **PR 868 review, round 2 (Codex P2):**
+  - **Change:** a text is not bound at send time while an earlier unanswered turn of the member's might close the request (any card choice, or a typed close word). The check runs under the conversation lock the responder also holds, so staff never see a text sent after Close request. That text's own turn decides after the close.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0. 1687 persistence cases PASS. New checks: a typed Close request, then a text, so the text is not in the thread and not in the staff read while the close waits, nor after; the bot answers it. The same with the card's Close request option: the request is Cancelled by the member, with an empty thread. Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.
+- **PR 868 review, round 3 (Codex P1):**
+  - **Change:** each request records whether its accepted consent covered follow-ups (`bot_handoffs.shares_follow_ups`, from `bot_conversation_states.follow_ups_offered`, both in the same migration `BotHandoffThread`, regenerated as `20261202231429_BotHandoffThread` in the merge chain). Send-time binding, responder routing, the waiting card and the staff conversation view all require it, with the switch on.
+  - **Evidence:** `Swoovr.Checks` with `SWOOVR_TEST_DATABASE`: 1691 persistence cases PASS. New checks:
+    - a request accepted with the line shares follow-ups;
+    - a request made with the switch off stays question-only once it is on: no thread row, not in the staff read (`conversation` false), and the question-only waiting card;
+    - the switch turned off mid-request stops sharing and restores the question-only card;
+    - turned on again, sharing resumes for the consenting request.
+  - Full `./scripts/check.sh` with persistence exit 0 (1691 cases). Owned runner (Release): `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200 (conversation on, the offer carries the line, so follow-ups are shared).
+- **PR 868 review, round 4 (Codex P2):**
+  - **Change:** the send-time binding is the only way a text reaches the team. The responder no longer decides "team" at turn time. An unbound text whose request is still open and sharing gets a fixed line saying it wasn't passed on (`BotCopy.HandoffTextNotShared`) and the request's card again.
+  - **Evidence:** new check: a text sent with the switch off whose turn runs after it is on again is not in the thread or the staff read, the bot says it wasn't passed on, and the outcome is not `to-team`. The rounds 1-3 checks still pass.
+  - **check.sh:** the first full run exited 1 on `tests/deploy/test_cli_container.py` ("history records both releases"), which this change doesn't touch. The re-run was exit 0 with 1692 persistence cases.
+  - **Owned runner (Release):** `admin-bot-handoff` PASS 70, `bot-chat-web` PASS 200.
+
+## D528 Place details and the member place card (issue 823) — 3 December 2026
+
+- **Change:** migration `PlaceDetails` adds nullable `swoovr_places` columns (dependent locality, region name, phone parts, `opening_hours` jsonb, `time_zone`, `price_level`); Admin › Places weekly hours editor, time zone and price level (`Components/Places/PlaceDetailsFields`); member route `GET /api/swoovr-places/{id}` (allowed through the Web BFF) and the place card from a meet-up (dialog from the invitation, in place in the form). Search, invitation snapshots, calendar files and free text unchanged.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1659 persistence cases (new: details saved and read back, 2KW overnight hours round-trip, a place without details stays all-null with unknown price and a card that hides them, hours stored as a jsonb object and price by name, the card's country-order address and today on the venue's date). `PASS: place details (D528, issue 823), 76 checks`: hours rules (order, overlaps, overnight, 24 hours, closed vs unknown, week wrap), open-at, IANA-only zones, today in the venue zone across Adelaide and New York DST changes (including Adelaide's repeated hour), price levels, wire mapping, the editor's text and copy-day, and en-AU / en-US / de-DE day names, week order and time formats.
+  - Owned runner (Release): `swoovr-places` PASS 54 (details via API, phone parts, validation, older-client edit keeps details, Support 403, member card fields and 404 when retired, the editor with copy-day/closed/24 hours/unknown, refusal of unreadable times, light/dark at 1440 and 390 with readable times fields, accessibility floor); `meetups-web` PASS 126 (card in the form and the invitation dialog, unknown days, no ratings or owner details, accessibility floor, light/dark at 1280 and 390, Escape returns focus, retired place shows its gone state).
+- **Gaps:** special-date overrides not built (D528); no live provider data used (none may be stored before the #820 gate); image-moderation tests skipped by check.sh (no venv on this machine).
+
+## D529 Admin › Places tabs, the place page and Add a place (issue 824, also issue 815) — 3 December 2026
+
+- **Evidence (this branch, merged with #864, #866 and #869 at 09ed3f2d):**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 build warnings, 1688 persistence cases. New: `PlaceAdminChecks` (41: Needs attention reasons, the duplicate rule, Google periods to weekly hours including 2KW overnight and 24/7, price levels, a fictional preview through D524's normaliser into form values, fill-empty and ask-before-overwrite, one field or all, provenance, the safe back link); route checks in `UncoveredRoutePersistenceChecks` (preview `prefill` and `duplicates`, availability route and its authorisation, `view=attention`, `kind`, `offset`/`limit` and their refusals, `GET /api/admin/swoovr-places/{id}` for Support (read only) and Admin, members and Business refused, 404, `source=google-maps-prefill` audited and an unknown source refused).
+  - One earlier full run failed in `tests/deploy` ("history records both releases"); the deploy suite passed on its own straight after and in the next full run (timing flake, unrelated: no deploy files changed).
+  - Owned runner (Release): `swoovr-places` PASS 116 (API authorisation for the new routes, Google Maps off by default with no suggestion, Needs attention, 26 extra places for paging; in the browser: tabs and aria-current, keyboard Enter on a tab, Back, Needs attention reasons, kind filter in the URL, Next page, the place page and "← Places" back to the filtered list, Add a place disabled Google card, a refused save keeps typed values, Enter in a field adds the place, a manual add has no source in its audit, the weekly editor on the place page with typed hours kept after a refusal, light and dark at 1440 and 390 px with the issue 815 gap, no overlapping controls and the accessibility floor on the list, Add a place and the place page, retire and restore from the page and the row, Support's read-only view without the Add tab).
+  - Screenshots compared by eye (list, Add a place, place page; light and dark, desktop and phone).
+- **PR 872 review (Codex, one P2):** Admin's 10-second API client was shorter than the provider's retry budget and a timeout escaped the form handler. Fixed with one overall preview deadline (20 s, typed `timeout` status), a 30-second Admin client for Retrieve details, and a typed timeout in the page for transport failures (draft kept). New checks: a slow fake provider gives `timeout` within the deadline and is cancelled; the deadline default and bounds; a caller that went away isn't reported as a timeout; Admin timeout, transport and IO failures become the typed outcome; the Admin client outlasts the API deadline. Re-run after the fix: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1688 persistence cases (place admin 47, Google provider 135); owned `swoovr-places` PASS 116; the help-text spacing on Add a place re-rendered and checked.
+- **PR 872 review round 2 (Codex, one P2):** preview duplicates took the first 50 same-name places before the suburb and distance rule, so a chain's matching branch could be missed. The rule now runs in the query (same suburb, or a map-point box then the exact 200 m test) before the limit. New checks: 60 same-name places, the match is the 55th, for the preview route (PostgreSQL) and for Needs attention (unit). Re-run: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1690 persistence cases (earlier attempts hit a Postgres connection drop under load from other runs and the known `tests/deploy` timing flake); owned `swoovr-places` PASS 116.
+- **Gaps:** the found-preview path (prefill, conflicts, duplicates, attribution) is covered by checks and route tests with a fake provider, not in the browser (the owned runner has no fake Google endpoint; Google Maps stays off). No live Google call. Ownership and last-checked columns wait for #826 and #825.
+
+## D530 Google Place ID links, duplicate review and Re-run check (issue 825) — 3 December 2026
+
+- **Change:** migration `PlaceProviderLinks` (nullable `google_place_id` with a partial unique index, `last_checked_at`, `last_check_outcome`, `field_sources` jsonb; row version is PostgreSQL `xmin`, no column); `IPlaceDetailsProvider.DetailsAsync` (by Place ID, under the PR 872 overall deadline); routes `POST /api/admin/swoovr-places/{id}/check`, `…/check/apply`, `…/link/review`, `…/link`, `…/unlink`; per-field sources on add and edit; Needs attention from the stored outcome; the Google Maps card on `/places/{id}`.
+- **Evidence (branch merged with #872 at a0b2605d):**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 build warnings, 1749 persistence cases. New: `PlaceRecheckChecks` 44 (sources after a save, comparison of only given parts, partner values kept, kind never a change, 50 m / 200 m map-point rules, closed/moved/changed/unchanged, failure mapping, fingerprint, selective apply keeping missing parts and recomputing phone parts, Needs attention reasons, Admin's kept-from-preview rule); `GooglePlaceProviderChecks` 152 (Place Details by id: one request, refused ids never sent, 404/400/429/503, disabled; overall deadline timeout and caller cancellation); `SwoovrPlacePersistenceChecks` (Place ID, outcome and sources saved; jsonb of source words; unique index refuses a second place per ID; `xmin` moves on save and a stale save is refused); route checks in `UncoveredRoutePersistenceChecks` (authorisation for every new route; changed/not-found/quota/closed/not-linked outcomes recorded and audited with the outcome word only; apply refuses stale revision, changed answer, partner or missing fields and takes the ticked field only with its source; one place per Place ID on link and add; disabled provider asks and records nothing; unlink; no place content in any audit detail).
+  - Two earlier full runs stopped on unrelated transients while other agents shared the host: `tests/deploy` "history records both releases" (the known timing flake noted in D529) and a dropped PostgreSQL connection during the persistence stage; a direct run of all checks and the final `check.sh` passed.
+  - Owned runner (Release): `swoovr-places` PASS 147 (D530 additions: a check, link review and apply with Google Maps off ask, record and audit nothing; members and Support refused where expected; the place page's card not linked (link field disabled) and linked (Place ID, stored outcome pill, Re-run check disabled, Remove link), Needs attention from a stored outcome on the page and the list, light and dark at 1440 and 390 px with no overlapping controls and the accessibility floor, Remove link with the place kept, Support sees Re-run check but no link or unlink).
+  - Screenshots of the place page compared by eye (light 1440, dark 390).
+  - PR 879 review round 1 (merged #872 at 961dd4b6): phone extension kept on apply and on save, website path case-sensitive, postcode case-insensitive; `PlaceRecheckChecks` now 54. Evidence: `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 build warnings, 1751 persistence cases; owned runner (Release) `swoovr-places` PASS 147.
+  - PR 879 review round 2 (merged #872 at 81a6defc): region name and every other address part Apply writes are compared (one shared list); `PlaceRecheckChecks` now 60, including a compared-equals-written check. Evidence: `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1751 persistence cases; owned runner (Release) `swoovr-places` PASS 147.
+- **Gaps:** the found-provider paths (comparison table, ticking fields, the link review table) are covered by checks and route tests with a fake provider, not in the browser (the owned runner has no fake Google endpoint; Google Maps stays off). No live Google call. `partner` sources are modelled but nothing sets them until #826/#827. Production use waits for the #820 legal approval.
+
+## D531 Place ownership: organisations, verified claims and Admin claim visibility (issue 826) — 3 December 2026
+
+- Evidence (worktree, branch `feature/826-places-ownership`, on #872's head 961dd4b6):
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 build warnings, 1776 persistence cases (image-moderation Python tests skipped: no venv). New: `PlaceOwnershipChecks` (20: the partner scope only from an allowed venues session; never social sign-in, staff, members realm, stale, unverified or another tenant; reference and name rules; filter values; Admin wording); `PlaceOwnershipPersistenceChecks` (own database: the migration leaves existing places unclaimed and clears a "Claimed" status without a claim; one organisation owns several places; refusals change nothing; the database refuses a second approved claim and a dangling owner; 5 rounds each of concurrent approvals and concurrent assignments leave exactly one owner; transfer and revocation keep history; retired places stay retired; tenant isolation of the partner methods; pending and rejected claims own nothing; audit with ids only; member card and type-ahead without the owner); route checks (Support reads without the reference; Support, Business, Legal, members and anonymous callers can't change ownership; Admin without MFA elevation refused; assign, 409 on a stale owner or twin name, list column and `ownership` filter, organisations list, transfer, revoke, claims decisions, audit).
+  - Owned runner (Release): `swoovr-places` PASS 169 (API authorisation; member search and card say claimed without the owner; the Ownership column and filter in the page; the place page's owner, reference and timestamps; assigning a second location in the page; transfer and removal through the confirmation dialog; light and dark at 1440 and 390 px with no overlapping controls and the accessibility floor; Support reads the owner without the reference or controls; audit ids only).
+  - Screenshots checked by eye: ownership card and list, light and dark, desktop and phone (on phones the owner shows under the status).
+- **Gaps:** no partner portal or pending-claim review UI yet (#827); approve/reject exist as Admin API routes and service methods. Evidence documents for claims and their retention are not designed. Business role governance of ownership is not granted (Admin only, DEFAULT).
+- **PR 882 review (Codex, two P2):**
+  - Restore read the owner without the row lock. Retire and restore now run in `PlaceOwnershipService.RetireAsync` under the same lock as the ownership changes.
+  - The ownership form loaded only the first 200 organisations. **Find** now searches all of them by name.
+  - New checks: 5 rounds each of restore racing an assignment (ends claimed by its owner), restore racing a revocation (ends listed and unclaimed), and retire racing an assignment (ends retired, keeping its owner); every place's status matches its ownership; 205 organisations, where the list is capped at 200 and a search by name finds and assigns the 205th; Find in the page (Enter finds, keeps typed values, never changes the owner).
+  - Re-run after merging #872's head 81a6defc: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1796 persistence cases (place ownership 21; scoped place PostgreSQL 98; routes 116). Owned `swoovr-places` PASS 172.
+
+
+## D532 Place cover photos and Google photo previews (issue 828, epic 820) — 3 December 2026
+
+- **Change:** migration `20261202223738_PlacePhotos` (`swoovr_place_photos`); Google details field mask adds `photos`; server-side `getMedia` (`skipHttpRedirect=true`, host allow-list, sizes 320/800/1600, 8 s deadline, 60/300 a minute); opaque caller-bound preview tokens; no-store preview proxy (API and Admin); cover routes for Support and Admin (upload, Google import behind `Places__Photos__GoogleRehostAllowed=false`, remove); the media pipeline promotes a passed `place-cover` upload; Admin picker on Add a place and the place page's Cover photo section; member place card shows the cover and credit.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1734 persistence cases. New: `GooglePlacePhotoChecks` (61: photo names and hosts, parsing ≤10 photos with hostile ones skipped, the getMedia request and key isolation, host refusals, expired 400/404, quota, redirect, non-image, oversized, 503 retry, disabled, log redaction, token opacity/caller binding/tamper/expiry, limits and deadline, preview JSON without names or URLs); `PlaceCoverPersistenceChecks` (real PostgreSQL, in-process API with a local store and mocked provider: authorisation for anonymous, member, Business, Legal, un-elevated Admin; previews no-store at 320/800 px, token bound to its caller; rehost off → 409 and nothing stored; rehost on → 1600 px fetch, pipeline, store, cover with "Photo: … · Google Maps"; expired and forged tokens; upload with credit; flagged → photo review (destination Place cover) → approval replaces the cover and deletes the old object; rejection keeps the cover; overlapping uploads leave one waiting; removal; audit; no place photo in profiles, albums or chats; a scan of every table finds no photo name, `googleusercontent` address or key); route check for `photoImport` in availability. `--place-photo-checks` runs the photo checks alone.
+  - Owned runner (Release): `swoovr-places` PASS 148 (cover API authorisation, Google import refused with the "authorised" message and nothing stored, no Google section with Google Maps off, no-file refusal, upload from the place page with description and credit, waiting state, four-eyes photo review (uploader 404, Support approves), the cover loads with alt and credit, members see it, replace keeps the old cover until approved, one cover and the old one `Replaced`, light/dark at 1440 and 390 with no overlapping controls and the accessibility floor, remove, audit); `meetups-web` PASS 133 (the member place card shows the approved cover, alt and credit, nothing before approval). Screenshots compared by eye (`places-cover-*`, `meetup-place-info-*`).
+- **Gaps:** the Google photo picker (selectable grid, larger preview, Add selected photo) is covered by checks and route tests with a fake provider, not in the browser (the owned runner has no fake Google endpoint and Google Maps stays off). No live Google call. Image-moderation tests skipped by check.sh (no venv).
+- **PR 884 review (Codex, one P2):** removing a cover while the media store was unconfigured skipped marking its media removed, so the sweep never deleted it. Removal and withdrawal now save the media's removal with the photo state; the pipeline deletes the object when it can, otherwise the sweep does. Also, a cover no longer disappears when the uploading staff member's account is deleted (D170's media step skips `place-cover` media). New checks: removal through an API with no store sets `removed_at` and the deferred sweep then deletes the object; the uploader's account media removal leaves the cover on the card and served. Re-run: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1737 persistence cases; owned `swoovr-places` PASS 148, `meetups-web` PASS 133.
+
+## D533 An optional introduction with a connection request (#838) — 3 December 2026
+
+- **Change:** a request may carry an optional introduction (280 characters, five lines, no contact details; migration `RequestIntroduction`), confirmed in the Connect dialog before sending, screened by the text-harm queue (source `RequestIntroduction`), shown to both members only while pending (Connections rows, the Connect dialog), reportable from Connections through the one report dialog (subject `request`), removable by staff (`request-introduction`), in the export (own always, received while pending) and gone with the request at final deletion. Refused to official bots and for message-restricted members. Notifications unchanged (they never quote text).
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1675 persistence cases. New `RequestIntroductionPersistenceChecks` (storage and the database's 280 limit, duplicate pending either way, quota counting, withdrawn/declined/accepted/block-cancelled hiding it from both, blocked pairs never listed, the report snapshot, the export both ways, staff removal, final deletion); `TextHarmRuntimeChecks` (a harmful introduction inspected under its own source even once withdrawn, the recipient related; a removed one stale); `ConnectionRequestChecks` 49 cases; `RestrictedFeatureChecks` (requests and messages limits on the request route). An earlier run hit one unrelated Python CLI failure (release history), which passed on the rerun.
+  - Owned runner (Release): `connections-requests` PASS 160 (now also `owned: true`), `person-profile` PASS 188, `restricted-feature` PASS 22, `bot-chat-web` PASS 195. The new section covers the API refusals (contact details, too long, six lines, a bot), both boxes and the profile showing it while pending, the notification and audit never quoting it, the report, withdraw/decline/blank, then the web: a contact-detail refusal in the dialog, the counter, Review and the confirmation preview, sending, and Ivy's Connections row at 390 and 1280 in light and dark (rendered and inspected), the report dialog, and decline.
+  - Stale assertions in `connections-requests` (meeting-only until now) were brought up to date: person rows carry `photo`/`age` (issue 539), a bot accepts at once (D494), the modes card and the ⋯ menu list both modes only when opened from Friends (issue 568/638), and the list reload after Accept is awaited.
+- **Gaps:**
+  - The owned runner turns text screening off, so the browser suite doesn't see the screening row; it is covered by the persistence checks.
+  - No browser run of staff removing an introduction (the Admin label and service path are covered by code, not a browser).
+  - Travel's quick Send request has no introduction (DEFAULT).
+  - Privacy Notice wording: Q221 answered 221.1 A (owner, 3 December 2026, #873); the sentence goes into notice 0.26 in its own PR.
+
+## D534 Pause new requests per mode (#833) — 3 December 2026
+
+- **Built:** `member_modes.requests_paused_at` (migration `ModeRequestsPause`, one nullable column); `PUT /api/me/modes/{mode}/requests`; `ConnectionRequestPolicy` refusal `RequestsPaused` and `TakesRequests`; the send's check repeated under a `FOR SHARE` lock on the recipient's mode row inside the insert transaction (`RequestEndpoints.TakesRequestsLockedAsync`); 409 `requests-unavailable`; `SharedModeView.RequestsUnavailable` and `VisitorCard.RequestsUnavailable`; the Me > Profile switch, the person page and visitor list line; export and Admin column; BFF allow-list.
+- **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` (local container): exit 0, 0 warnings, 1672 persistence cases. New domain cases in `ConnectionRequestChecks` (35 total: paused recipient refused whatever the sender's count; blocks and unseen people still not available; bot, connected and pending answers first; limit unchanged; open by default and with Show my profile off). New `RequestPausePersistenceChecks`: default open, idempotent pause keeping the first time, audit, mode isolation, profile still shown, export, cascade, and three PostgreSQL races (a send waits for a resume being saved and sees it; an abandoned pause leaves requests open; a pause waits for a send already under way and the request stays pending). Owned runner (Release): `request-pause` PASS 52 (stale client and a pause/send race through the API, 26 refusals with no requests or rate-limit audit, blocked member still 404, pending requests accepted both ways, chat both ways, the pauser still sends, resume; the switch on Me > Profile and the person-page line at 390 and 1280 px, light and dark, no horizontal overflow).
+- **Regressions:** owned `modes` PASS 96 and `person-profile` PASS 188. `modes` now expects `requestsPaused` in the member's own mode view, and `travel-travel` (a meeting regression, not run here) expects `requestsUnavailable` on visitor cards.
+- **Gaps:** the visitor list's unavailable line is covered by code and contract only (no browser run sets up a visiting traveller for it). Image-moderation tests skipped (no venv). Issue 833's "maximum 10 pending outgoing requests" doesn't exist (D534 audit); nothing was added.
+
+## D535 Pause a mode and resume it (#832) — 3 December 2026
+
+- **Built:** `member_modes.paused_at` (migration `ModePause`, one nullable column); `PUT /api/me/modes/{mode}/pause`; `DiscoveryEligibility.ShownIn` false while either side's mode is paused unless the pair is related there (accepted or pending), with `SharedModesAsync` passing that relation; `paused_at IS NULL` in the Explore/Near me/Traveller Search (`PeopleAsync`) and visitor-list (`VisitsToAsync`) database filters; 403 `mode-paused` for the paused member's Explore, Near me (before the location check), Traveller Search, visitor list and requests in that mode; D534's locked request check reads `COALESCE(paused_at, requests_paused_at)`; the Me > Profile preview, paused state and Resume; Explore and visitor-list notices; export and Admin pill; BFF allow-list.
+- **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1679 persistence cases. `ConnectionModeChecks` 65 cases (new: paused person and paused viewer out, related pair still in, related never overrides Show my profile or account state, other modes unaffected, a paused mode takes no requests, the sender's own pause first after the bot rule). New `ModePausePersistenceChecks` (stored per mode, other settings unchanged, the database discovery filter, the locked request check, export, cascade). Owned runner (Release): `mode-pause` PASS 51 (cached Explore result and direct link read as not found for new people, no Dating leak through Friends or a mode-less link, connection still opens the profile and chats both ways, a pending request still shows and is accepted, the paused member gets `mode-paused` from Explore, Near me, visitors and requests and 404 on new profiles, Friends unaffected, resume restores everything and keeps the D534 switch; the preview writes nothing and names what changes, what stays, no end date, and that it isn't incognito, suspension or deletion; the paused state and Explore's notice at 390/1280 px light and dark, no overflow; Resume from Explore's link). Regressions: `request-pause` PASS 52, `modes` PASS 96, `person-profile` PASS 188.
+- **Gaps:** Traveller Search for a paused member is covered through `ReadyAsync` (shared with Explore) and the shared `PeopleAsync` filter, not by its own browser run (it needs a live trip). Near me for *other* people is the same `PeopleAsync` filter, not a GPS browser run. No optional end date (not approved).
+
+## D536 Explore filter: hide people I've declined (#834, part of #829) — 3 December 2026
+
+- **Change:** an optional per-mode filter, **Hide people I've declined** (`mode_filters.hide_declined`, migration `20261202234028_HideDeclinedFilter`, off by default). Explore leaves out people whose request to the viewer, in that mode, the viewer declined. It reads only the viewer's own declines, never withdrawn, cancelled, ended or disconnected requests, and stops when a newer pending or accepted request stands between the two. It is applied in the candidate query (`ProfileEndpoints.ExceptDeclined`), and the export includes it. The switch sits under *Not for me* on Who I'd like to meet and in the Explore filters dialog.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` (local platform PostgreSQL): exit 0, 0 warnings, 175 PASS lines, **1676 persistence cases**. The only SKIP is image-moderation, which has no venv here.
+  - New `DeclinedFilterChecks` (15, domain): off by default, direction, the other endings, mode isolation, another person, a pending or accepted request superseding the decline, a later withdrawn request not undoing it, and no record meaning no effect.
+  - New `DeclinedFilterPersistenceChecks` (real PostgreSQL, its own database), covering:
+    - persistence, the export, and existing rows defaulting to off;
+    - direction (someone who declined the viewer stays) and the other endings staying;
+    - mode isolation both ways, and blocks with the filter on and off;
+    - an accepted request, then a pending one, superseding the decline;
+    - the recency window: 200 declined people, more recent than a member with no history, fill the window when the filter is off; with it on, that member is listed;
+    - order unchanged, and the hidden person still seeing the viewer;
+    - a deleted declined record showing the person again, and switching it off restoring the list.
+  - Owned runner (Release): `matching` PASS 150 and `explore-cards` PASS 104. New `matching` cases:
+    - API: off by default, the viewer's own decline hidden, a member who declined the viewer and a withdrawn request kept, order unchanged, nothing about declines on cards, viewer-only, Dating unaffected, an older client keeping the saved choice, and off restoring the list.
+    - Web: the switch on the page (saved with the other filters) and in the dialog (shows the saved value; unticking and saving turns it off).
+  - Screenshots: dialog in light and dark at 390 and 1280 px; page at 390 px light and 1280 px dark.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded, 0 warnings.
+- **Gaps:**
+  - No owner mockup exists for this switch, so the render was compared only with the neighbouring filters.
+  - Not run on UAT.
+  - **Review round 1 (Codex P2 at 8aedb021):** in Near me, the nearest-people window (200) was cut before the declined people were left out, so they could fill it. The rule is now `ProfileEndpoints.DeclinedHidden`, used by `ExceptDeclined`, and Near me removes those ids before the cap. Other capped queries checked: the recency query already filtered first, Traveller Search uses the same query, and the Travel visitors feed applies no viewer filters. New persistence case: 200 declined people appearing nearer than an eligible member, with 200 newer members filling the recency window. That member is missing with the filter off and found with it on. The case fails with the fix disabled. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 175 PASS lines, 1678 persistence cases (two earlier runs stopped on dropped connections to the shared PostgreSQL, in unrelated checks); owned `matching` PASS 150 and `explore-cards` PASS 104.
+  - PR #871 (open) edits the same filter lines (`AvailableNow`). Whichever merges second needs a trivial rebase, and its migration snapshot must be regenerated.
+
 ## D538 Saved Explore filter presets per mode (#837, part of #829) — 3 December 2026
 
 - **Change:** members name, save (Plus, D137), apply, rename and delete private filter presets per mode from a Presets menu above the filters (Explore dialog and Who I'd like to meet). `filter_presets` (migration `FilterPresets`): a versioned JSON snapshot of the member-settable filter fields, slot 1–5 and name key unique per account and mode, revision for renames. Apply returns the preset under today's fields and plan with notices and saves nothing. Routes `GET/POST /api/me/modes/{mode}/filter-presets`, `PUT/DELETE …/{id}`, `POST …/{id}/apply` (BFF allow-listed). Export `filterPresets`; deleted with the account.

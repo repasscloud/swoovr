@@ -207,6 +207,14 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<FilterView>> SaveFiltersAsync(string modeId, FilterUpdate update, CancellationToken cancellationToken = default) =>
         SendAsync<FilterView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filters") { Content = JsonContent.Create(update) }, cancellationToken);
 
+    /// <summary>D534 (issue 833): pause or resume new requests in one mode; returns the member's profile with every mode.</summary>
+    public Task<ApiResult<MyProfileView>> SaveModeRequestsAsync(string modeId, bool paused, CancellationToken cancellationToken = default) =>
+        SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/requests") { Content = JsonContent.Create(new ModeRequestsUpdate(paused)) }, cancellationToken);
+
+    /// <summary>D535 (issue 832): pause or resume one whole mode; returns the member's profile with every mode.</summary>
+    public Task<ApiResult<MyProfileView>> SaveModePauseAsync(string modeId, bool paused, CancellationToken cancellationToken = default) =>
+        SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/pause") { Content = JsonContent.Create(new ModePauseUpdate(paused)) }, cancellationToken);
+
     /// <summary>D538 (#837): the member's private filter presets in a mode.</summary>
     public Task<ApiResult<FilterPresetList>> FilterPresetsAsync(string modeId, CancellationToken token = default) =>
         SendAsync<FilterPresetList>(new HttpRequestMessage(HttpMethod.Get, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets"), token);
@@ -236,6 +244,13 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<OnlineStatusView>(new HttpRequestMessage(HttpMethod.Get, "api/me/online-status"), cancellationToken);
     public Task<ApiResult<OnlineStatusView>> SaveOnlineStatusAsync(OnlineStatusUpdate update, CancellationToken cancellationToken = default) =>
         SendAsync<OnlineStatusView>(new HttpRequestMessage(HttpMethod.Put, "api/me/online-status") { Content = JsonContent.Create(update) }, cancellationToken);
+    /// <summary>D526 (Q210, #59): the member's "Available for…" status: read, set or replace, and end now.</summary>
+    public Task<ApiResult<AvailabilityView>> AvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Get, "api/me/availability"), cancellationToken);
+    public Task<ApiResult<AvailabilityView>> SaveAvailabilityAsync(AvailabilityUpdate update, CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Put, "api/me/availability") { Content = JsonContent.Create(update) }, cancellationToken);
+    public Task<ApiResult<AvailabilityView>> EndAvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Delete, "api/me/availability"), cancellationToken);
     public Task<ApiResult<LocationSettingsView>> LocationSettingsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<LocationSettingsView>(new HttpRequestMessage(HttpMethod.Get, "api/me/location-settings"), cancellationToken);
 
@@ -284,13 +299,17 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, $"api/requests/{connectionId}/disconnect"), cancellationToken);
 
     /// <summary>Sends a connection request in one mode to a person shown to the member (D112).</summary>
-    public Task<ApiResult<ConnectionRequestView>> SendRequestAsync(Guid to, string modeId, Guid? trip = null, CancellationToken cancellationToken = default) =>
-        SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, "api/requests") { Content = JsonContent.Create(new NewConnectionRequest(to, modeId, trip)) }, cancellationToken);
+    /// <remarks>D533 (issue 838): <paramref name="introduction"/> is the optional short introduction sent with the request.</remarks>
+    public Task<ApiResult<ConnectionRequestView>> SendRequestAsync(Guid to, string modeId, Guid? trip = null, CancellationToken cancellationToken = default, string? introduction = null) =>
+        SendAsync<ConnectionRequestView>(new HttpRequestMessage(HttpMethod.Post, "api/requests") { Content = JsonContent.Create(new NewConnectionRequest(to, modeId, trip, introduction)) }, cancellationToken);
 
     /// <summary>GeoNames city search (D111), largest places first.</summary>
     /// <summary>D491 (issue 712): Swoovr places for the meet-up place type-ahead (listed and claimed only).</summary>
     public Task<ApiResult<List<SwoovrPlaceMatch>>> SwoovrPlacesAsync(string query, CancellationToken cancellationToken = default) =>
         SendAsync<List<SwoovrPlaceMatch>>(new HttpRequestMessage(HttpMethod.Get, "api/swoovr-places?q=" + Uri.EscapeDataString(query)), cancellationToken);
+    /// <summary>D528 (issue 823): a listed place's information card; 404 once it is retired.</summary>
+    public Task<ApiResult<SwoovrPlaceDetails>> SwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceDetails>(new HttpRequestMessage(HttpMethod.Get, $"api/swoovr-places/{id}"), cancellationToken);
     public Task<ApiResult<List<PlaceView>>> PlacesAsync(string query, CancellationToken cancellationToken = default) =>
         SendAsync<List<PlaceView>>(new HttpRequestMessage(HttpMethod.Get, "api/places?q=" + Uri.EscapeDataString(query)), cancellationToken);
 
@@ -582,6 +601,24 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/photos/{id}/caption") { Content = JsonContent.Create(new PhotoCaptionUpdate(caption)) }, token);
     public Task<ApiResult<MyPhotosView>> DeletePhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/photos/{id}"), cancellationToken);
+
+    /// <summary>D525 (Q208, #449): the member's voice introduction; 404 while the feature is off for this host.</summary>
+    public Task<ApiResult<MyVoiceView>> VoiceAsync(CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Get, "api/me/voice"), token);
+    public Task<ApiResult<MyVoiceView>> UploadVoiceAsync(byte[] data, string fileName, string contentType, CancellationToken token = default)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(data);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+        form.Add(file, "file", string.IsNullOrWhiteSpace(fileName) ? "voice" : fileName);
+        return SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Post, "api/me/voice") { Content = form }, token);
+    }
+    public Task<ApiResult<MyVoiceView>> DeleteVoiceAsync(CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Delete, "api/me/voice"), token);
+    public Task<ApiResult<MyVoiceView>> SaveVoiceModesAsync(IReadOnlyList<string> modes, CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Put, "api/me/voice/modes") { Content = JsonContent.Create(new VoiceModesUpdate(modes)) }, token);
+    public Task<ApiResult<MyVoiceView>> SaveVoiceTextAsync(string? text, CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Put, "api/me/voice/text") { Content = JsonContent.Create(new VoiceTextUpdate(text)) }, token);
 
     /// <summary>A full mode gallery replacement. Legacy callers choose no main; use PlaceModePhotosAsync for an explicit main.</summary>
     public Task<ApiResult<MyPhotosView>> PlacePhotosAsync(string scope, IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default) =>

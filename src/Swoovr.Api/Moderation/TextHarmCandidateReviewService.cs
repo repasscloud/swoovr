@@ -72,7 +72,9 @@ public sealed class TextHarmCandidateReviewService(SwoovrDbContext db,EvidenceKe
                        row.Source==TextHarmSource.ModeAbout?r.Field=="mode-about"&&r.ModeId==row.ModeId:
                        row.Source==TextHarmSource.ProfilePicture?r.Field=="picture-text":
                        row.Source==TextHarmSource.ProfileDetail?r.Field=="profile-detail"&&detailMatches:
-                       row.Source==TextHarmSource.PhotoCaption?r.Field=="photo-caption"&&r.Target==captionTarget:r.Field=="about"),token);
+                       row.Source==TextHarmSource.PhotoCaption?r.Field=="photo-caption"&&r.Target==captionTarget:
+                       // D533: a request's introduction, named by the request.
+                       row.Source==TextHarmSource.RequestIntroduction?r.Field=="request-introduction"&&r.Target==captionTarget:r.Field=="about"),token);
             if(!actual)throw Refuse(409,"text-review-action-required");
         }
         if(row.ReviewedAt is{}reviewed)

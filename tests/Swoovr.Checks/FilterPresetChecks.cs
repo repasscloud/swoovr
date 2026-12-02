@@ -44,7 +44,7 @@ static class FilterPresetChecks
         Expect(FilterPresetPolicy.Distance(900, PlanTier.Premium, out _, out bad) is null && bad, "out of range is invalid");
 
         // The snapshot's fields are the member-settable filter fields, never server-owned ones.
-        foreach (var field in new[] { "minAge", "maxAge", "requiredChips", "requiredMatch", "excludedChips", "idVerifiedOnly", "visitors", "maxDistanceKm", "sort", "details", "photoVerifiedOnly" })
+        foreach (var field in new[] { "minAge", "maxAge", "requiredChips", "requiredMatch", "excludedChips", "idVerifiedOnly", "visitors", "maxDistanceKm", "sort", "details", "photoVerifiedOnly", "availableNow", "hideDeclined" })
             Expect(FilterPresetEndpoints.Fields.Contains(field), "carried: " + field);
         foreach (var field in new[] { "mode", "plusAvailable", "distanceOptions", "detailOptions" })
             Expect(!FilterPresetEndpoints.Fields.Contains(field), "never stored: " + field);
@@ -52,7 +52,8 @@ static class FilterPresetChecks
         Guid a = Guid.NewGuid(), b = Guid.NewGuid(), gone = Guid.NewGuid();
         var chips = new HashSet<Guid> { a, b };
         string Snap(FilterUpdate update) => JsonSerializer.Serialize(update, web);
-        var full = new FilterUpdate(25, 40, [a], "all", [b], true, "current", 250, "compatibility", [new DetailFilter("smoking", "mustNot", ["often"])], true);
+        var full = new FilterUpdate(25, 40, [a], "all", [b], true, "current", 250, "compatibility", [new DetailFilter("smoking", "mustNot", ["often"])], true,
+            AvailableNow: true, HideDeclined: true);
 
         // Applies cleanly on Plus: every value, no notices.
         var (view, notices) = FilterPresetEndpoints.Restore(Snap(full), ConnectionModeIds.Friends, chips, PlanTier.Plus);
@@ -60,6 +61,10 @@ static class FilterPresetChecks
         Expect(view!.MinAge == 25 && view.MaxAge == 40 && view.RequiredChips.SequenceEqual([a]) && view.RequiredMatch == "all" && view.ExcludedChips.SequenceEqual([b])
             && view.IdVerifiedOnly && view.PhotoVerifiedOnly && view.Visitors == "current" && view.MaxDistanceKm == 250 && view.Sort == "compatibility"
             && view.Details is [{ Detail: "smoking", Mode: "mustNot" }], "every value carried");
+        // Merge chain (3 December 2026): Available now (D526) and Hide people I've declined (D536) are saved and applied too.
+        Expect(view.AvailableNow && view.HideDeclined, "Available now and Hide people I've declined carried");
+        var (plain, _) = FilterPresetEndpoints.Restore(Snap(full with { AvailableNow = false, HideDeclined = false }), ConnectionModeIds.Friends, chips, PlanTier.Plus);
+        Expect(plain is { AvailableNow: false, HideDeclined: false }, "off stays off");
         Expect(view.Mode == ConnectionModeIds.Friends && view.PlusAvailable, "server-owned values come from today, not the preset");
 
         // Downgraded to Free: the distance narrows and sorting goes back to most recent, each with a notice; the rest applies.
@@ -67,7 +72,7 @@ static class FilterPresetChecks
         Expect(view!.MaxDistanceKm == 50 && view.Sort == "recent" && !view.PlusAvailable, "plan fields narrowed or off");
         Expect(notices.Select(n => n.Code).Order().SequenceEqual(["plan-distance", "plan-sort"]), "both plan changes are told");
         Expect(notices.Single(n => n.Code == "plan-distance").Text.Contains("50 km", StringComparison.Ordinal), "the notice says what applies instead");
-        Expect(view.MinAge == 25 && view.IdVerifiedOnly && view.PhotoVerifiedOnly && view.RequiredChips.SequenceEqual([a]), "the rest still applies");
+        Expect(view.MinAge == 25 && view.IdVerifiedOnly && view.PhotoVerifiedOnly && view.RequiredChips.SequenceEqual([a]) && view.AvailableNow && view.HideDeclined, "the rest still applies");
 
         // A server-owned value in a snapshot is ignored as unknown; it never overrides today's plan.
         var forged = JsonNode.Parse(Snap(full))!.AsObject(); forged["plusAvailable"] = true; forged["distanceOptions"] = new JsonArray(500);

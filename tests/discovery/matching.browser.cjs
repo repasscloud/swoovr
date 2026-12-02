@@ -18,7 +18,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
   const output = process.env.SWOOVR_SCREENSHOTS;
   try {
     const root = await elevatedRootToken(browser);
-    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth', 'det', 'val'];
+    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth', 'det', 'val', 'dcl'];
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('match-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const homes = { tom: MELBOURNE, gle: GLENELG };
@@ -38,7 +38,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await matchReady(tokens.cal, { gender: 'man', showMe: ['man'] });
     await matchReady(tokens.dex, { gender: 'non-binary', showMe: everyone });
     await call(tokens.fay, '/api/me/age', { method: 'PUT', body: { dateOfBirth: '1992-02-02', confirmed:true } });
-    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle', 'det', 'val']) await matchReady(tokens[n]);
+    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle', 'det', 'val', 'dcl']) await matchReady(tokens[n]);
     await call(tokens.eve, '/api/me/identity', { method: 'PUT', body: { gender: 'woman', showGender: true, showOrientation: false, showAge: true, datingShowMe: everyone } });
     const code = r => [r.status, r.body?.code];
     const explore = async (who, mode = 'friends') => { const r = await call(tokens[who], '/api/explore?mode=' + mode); return r.status === 200 ? r.body.people : r; };
@@ -145,6 +145,20 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.photoVerifiedOnly, true); pass();
     assert.equal((await filters('oth', { photoVerifiedOnly: false })).body.photoVerifiedOnly, false); pass();
     await sql(`UPDATE member_profiles SET photo_status = 'NotStarted', photo_verified_until = NULL WHERE account_id IN ('${ids.hal}', '${ids.ivy}')`);
+    // D526 (Q210.3 A): Available now, every tier: only people whose "Available for…" status is on in this mode, gone at its
+    // end; a client that predates it keeps the saved choice.
+    assert.equal((await call(tokens.hal, '/api/me/availability', { method: 'PUT', body: { choice: 'two-hours', modes: ['friends'] } })).status, 200);
+    assert.equal((await call(tokens.ivy, '/api/me/availability', { method: 'PUT', body: { choice: 'until-midnight', modes: ['dating'] } })).status, 200);
+    r = await filters('oth', { availableNow: true });
+    assert.equal(r.status, 200); assert.equal(r.body.availableNow, true); pass();
+    people = ids_(await explore('oth'));
+    assert.ok(people.includes(pid.hal) && !people.includes(pid.ivy) && !people.includes(pid.gus), 'available in Friends only'); pass();
+    await filters('oth', {});
+    assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.availableNow, true); pass();
+    await sql(`UPDATE member_availability SET until = now() - interval '1 second' WHERE account_id = '${ids.hal}'`);
+    assert.ok(!ids_(await explore('oth')).includes(pid.hal), 'gone at its end, before the sweep'); pass();
+    assert.equal((await filters('oth', { availableNow: false })).body.availableNow, false); pass();
+    await call(tokens.ivy, '/api/me/availability', { method: 'DELETE' });
 
     // Excluded chips work both ways in Explore, profiles and requests (D140).
     await filters('cal', { excludedChips: [Y] });
@@ -233,6 +247,33 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await filters('gus', { visitors: 'neither' });
     assert.equal((await visitors('gus')).length, 0); pass();
     await filters('gus', {});
+
+    // D536 (DEFAULT, #834): Hide people I've declined. dcl is the viewer. Only requests sent to dcl that dcl declined, in
+    // that mode; never someone who declined dcl; never a withdrawn request; viewer-only; off again restores the list.
+    const send = async (from, to, mode = 'friends') => { const s = await call(tokens[from], '/api/requests', { method: 'POST', body: { to: pid[to], mode } }); assert.equal(s.status, 201, from + '→' + to); return s.body.id; };
+    const answer = async (who, id, route) => assert.equal((await call(tokens[who], `/api/requests/${id}/${route}`, { method: 'POST' })).status < 300, true, route);
+    await answer('dcl', await send('gus', 'dcl'), 'decline');           // dcl declined gus in Friends
+    await answer('hal', await send('dcl', 'hal'), 'decline');           // hal declined dcl
+    await answer('ivy', await send('ivy', 'dcl'), 'withdraw');          // ivy withdrew
+    const dclBefore = ids_(await explore('dcl'));
+    assert.ok([pid.gus, pid.hal, pid.ivy].every(p => dclBefore.includes(p)), 'fixture: off by default, everyone listed'); pass();
+    assert.equal((await call(tokens.dcl, '/api/me/modes/friends/filters')).body.hideDeclined, false, 'off by default'); pass();
+    r = await filters('dcl', { hideDeclined: true });
+    assert.equal(r.status, 200); assert.equal(r.body.hideDeclined, true); pass();
+    let dclPeople = ids_(await explore('dcl'));
+    assert.ok(!dclPeople.includes(pid.gus), 'the person dcl declined is hidden'); pass();
+    assert.ok(dclPeople.includes(pid.hal), 'never reveals who declined dcl'); pass();
+    assert.ok(dclPeople.includes(pid.ivy), 'withdrawn requests are not hidden'); pass();
+    assert.deepEqual(dclPeople, dclBefore.filter(p => p !== pid.gus), 'filter only: order unchanged'); pass();
+    assert.ok(!/declin/i.test(JSON.stringify(await explore('dcl'))), 'cards never mention declines'); pass();
+    assert.ok(ids_(await explore('gus')).includes(pid.dcl), 'viewer-only: gus still sees dcl'); pass();
+    assert.ok(ids_(await explore('dcl', 'dating')).includes(pid.gus), 'mode isolation: Dating still lists gus'); pass();
+    assert.equal((await call(tokens.dcl, '/api/me/modes/dating/filters')).body.hideDeclined, false, 'per mode'); pass();
+    await filters('dcl', {}); // a client that predates it doesn't send it: the saved choice stays
+    assert.equal((await call(tokens.dcl, '/api/me/modes/friends/filters')).body.hideDeclined, true); pass();
+    assert.equal(await sql(`SELECT hide_declined FROM mode_filters WHERE account_id = '${ids.dcl}' AND mode_id = 'friends'`), 't'); pass();
+    assert.equal((await filters('dcl', { hideDeclined: false })).body.hideDeclined, false); pass();
+    assert.deepEqual(ids_(await explore('dcl')), dclBefore, 'turning it off restores the list'); pass();
 
     // D472 (#682): Must have and Must not have on profile details. Saved answers count, shown or hidden; unanswered and
     // Prefer not to say never exclude; viewer-only; nothing about answers in any response; order unchanged. Det is the viewer
@@ -326,11 +367,29 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     // D486 (DEFAULT, #718): Photo Verified only sits beside ID Verified only and saves with the other filters.
     assert.equal(await page.locator('[data-filter-form] [data-photo-only]').count(), 1); pass();
     await page.check('[data-filter-form] [data-photo-only]');
+    // D536: Hide people I've declined sits under Not for me, off by default, and saves with the other filters.
+    assert.equal(await page.locator('[data-filter-form] [data-hide-declined]').count(), 1); pass();
+    assert.equal(await page.isChecked('[data-filter-form] [data-hide-declined]'), false); pass();
+    await page.check('[data-filter-form] [data-hide-declined]');
     await page.click('[data-filter-form] button[type=submit]');
     await page.waitForSelector('[data-filter-status=saved]'); pass();
     assert.equal(await sql(`SELECT photo_verified_only FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
+    assert.equal(await sql(`SELECT hide_declined FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
+    // D526: Available now sits with them and saves the same way.
+    assert.equal(await page.locator('[data-filter-form] [data-available-now]').count(), 1); pass();
+    await page.check('[data-filter-form] [data-available-now]');
+    await Promise.all([page.waitForResponse(res => res.url().includes('/filters') && res.request().method() === 'PUT'), page.click('[data-filter-form] button[type=submit]')]);
+    await page.waitForSelector('[data-filter-status=saved]');
+    assert.equal(await sql(`SELECT available_now FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
     assert.equal(await page.locator('[data-plus-filters]').getAttribute('data-plus-filters'), 'off'); pass();
     if (output) await page.screenshot({ path: output + '/matching-390.png', fullPage: true });
+    if (output) {
+      // D536: the page layout's switch in dark at 1280 px, then back to the suite's light phone size.
+      await page.emulateMedia({ colorScheme: 'dark' }); await page.setViewportSize({ width: 1280, height: 900 });
+      await page.locator('[data-filter-form] [data-hide-declined]').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: output + '/matching-hide-declined-dark-1280.png' });
+      await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
+    }
     assert.equal(await sql(`SELECT min_age || '-' || max_age FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), '25-45'); pass();
     // D472: profile details on the page, folded by category; an option can't be in both; saved with the other filters.
     assert.equal(await page.getAttribute('[data-detail-filter-category=lifestyle]', 'open'), null, 'folded by default'); pass();
@@ -353,6 +412,20 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       assert.equal(await page.locator('[data-filter-layout=dialog] [data-detail-must], [data-filter-layout=dialog] [data-detail-must-not]').count(), 0, 'set on the page, not in the dialog'); pass();
       assert.equal(await page.getAttribute('[data-filter-details]', 'href'), '/me/matching'); pass();
       assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), true, 'D486: the dialog shows the saved Photo Verified only'); pass();
+      assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-available-now]'), true, 'D526: the dialog shows the saved Available now'); pass();
+      assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-hide-declined]'), true, 'D536: the dialog shows the saved Hide people I\'ve declined'); pass();
+      if (output)
+        for (const [theme, width] of [['light', 390], ['dark', 390], ['light', 1280], ['dark', 1280]]) {
+          await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
+          await page.locator('[data-filter-layout=dialog] [data-hide-declined]').scrollIntoViewIfNeeded();
+          await page.screenshot({ path: `${output}/explore-filters-hide-declined-${theme}-${width}.png` });
+        }
+      await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
+      // Turning it off in the dialog and saving is the reset.
+      await page.uncheck('[data-filter-layout=dialog] [data-hide-declined]');
+      await page.click('[data-filter-layout=dialog] [data-filter-save]');
+      await page.waitForSelector('[data-filter-layout=dialog] [data-filter-status=saved]');
+      assert.equal(await sql(`SELECT hide_declined FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 'f'); pass();
       if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
     }
     // D538: the Presets menu in the Explore filters dialog (saving needs Plus or Premium; this member has Premium).
@@ -373,6 +446,8 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.waitForSelector('[data-preset-status=saved]');
     await page.waitForSelector('[data-preset="Photo Verified nearby"]'); pass();
     assert.equal(await sql(`SELECT count(*) FROM filter_presets WHERE account_id = '${ids.fay}' AND mode_id = '${presetMode}'`), '1'); pass();
+    // Merge chain (3 December 2026): a preset keeps every filter, including Available now (D526, on) and Hide people I've declined (D536, off).
+    assert.equal(await sql(`SELECT (snapshot->>'availableNow') || ',' || (snapshot->>'hideDeclined') FROM filter_presets WHERE account_id = '${ids.fay}' AND mode_id = '${presetMode}'`), 'true,false'); pass();
     // Change the form, then apply the preset: the form takes the preset's values as unsaved changes.
     const photoOnly = await page.isChecked('[data-filter-layout=dialog] [data-photo-only]');
     await page.setChecked('[data-filter-layout=dialog] [data-photo-only]', !photoOnly);
@@ -411,7 +486,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.waitForSelector('[data-filter-presets][data-preset-count="0"]'); pass();
     await call(root, `/api/admin/entitlements/${fayGrant.body.id}/revoke`, { method: 'POST' });
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus or Premium to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, Available now (D526: this mode only, gone at its end, older clients keep it, page and dialog), Hide people I've declined (D536: viewer's own declines only, per mode, withdrawn kept, order unchanged, older clients keep it, page and dialog), detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus or Premium to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying, Available now and Hide people I've declined kept in a preset; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
   } finally {
     await browser.close();
   }

@@ -76,6 +76,14 @@
                 <a class="button notice-action" href="/me/profile">Turn on @Label(selected)</a>
             </div>
         }
+        else if (state == ProblemCodes.ModePaused)
+        {
+            @* D535 (issue 832): the member paused this mode; resume is on Me > Profile. *@
+            <div class="card notice" data-explore-local="mode-paused">
+                <p>@MemberText.ModePausedNotice(Label(selected))</p>
+                <a class="button notice-action" href="/me/profile">Resume @Label(selected)</a>
+            </div>
+        }
         else if (state == ProblemCodes.DateOfBirthRequired)
         {
             <div class="card notice" data-explore-local="date-of-birth-required">
@@ -136,7 +144,7 @@
                     @* Issue 443 (D398): one card shape for photo and quote cards; issue 476 fills its overlay and detail slots. *@
                     <MemberCard Name="@person.DisplayName" Age="@person.Age" Identity="@MemberText.CardIdentity(person)" Online="@(person.Online && !onlineExpired)" Href="@($"/people/{person.Id}?mode={selected}")" Detail="@(person.Visiting is { } where ? $"Visiting {where}" : MemberText.Distance(person.Distance) ?? "")"
                                 Quote="@(person.PictureText ?? Quote(person.About))" Bot="@BotAvatar.IsBot(person.Badges)" Photo="@(person.Photo is { } photo ? TilePhoto(photo, person.DisplayName) : null)" Overlays="@Overlays(person)" Status="@MemberText.CardStatus(person)"
-                                Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)">
+                                Favourite="@person.Favourite" FavouriteBusy="@(favouriteBusy == person.Id)" FavouriteToggled="() => FavouriteAsync(person)" Available="@MemberText.Available(person.Available, DateTimeOffset.UtcNow)">
                         <Badges><CardBadges Badges="person.Badges" Opened="b => OpenBadges(person, b)" /></Badges>
                     </MemberCard>
                 }
@@ -249,7 +257,7 @@
         (state, people, market) = result.Code switch
         {
             ProblemCodes.ModeNotEnabled => ("off", [], market),
-            ProblemCodes.HomeCityRequired or ProblemCodes.MarketNotOpen or ProblemCodes.DateOfBirthRequired or ProblemCodes.DatingDetailsRequired => (result.Code, [], null),
+            ProblemCodes.HomeCityRequired or ProblemCodes.MarketNotOpen or ProblemCodes.DateOfBirthRequired or ProblemCodes.DatingDetailsRequired or ProblemCodes.ModePaused => (result.Code, [], null),
             _ when result.Ok && result.Value is {People:not null} found => ("ready", (IReadOnlyList<ProfileCard>)found.People, found.Market),
             _ => ("unavailable", [], null),
         };

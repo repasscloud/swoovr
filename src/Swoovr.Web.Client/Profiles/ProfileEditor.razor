@@ -48,6 +48,8 @@
 
     <ProfileIdentity />
     <ProfileOnlineStatus />
+    @* D526 (Q210, issue 59): "Available for…", in the modes the member has switched on. *@
+    <ProfileAvailability Modes="@(modes.Where(m => profile.Modes.Any(x => x.Id == m.Id && x.Enabled)).Select(m => (m.Id, m.Label)).ToList())" />
 
     @* D382 (Q181.5 A), PR 392 review: the text picture from onboarding stays editable and removable here. *@
     <section class="rd-card" aria-labelledby="picture-text-heading" data-picture-text-settings>
@@ -84,7 +86,8 @@
             <article class="rd-mode" data-mode-card="@mode.Id" data-mode-enabled="@(setting.Enabled ? "true" : "false")" data-mode-visible="@(setting.Visible ? "true" : "false")" data-mode-open="@(open ? "true" : "false")">
                 <div class="rd-mode-head">
                     <div class="rd-mode-name"><strong>@mode.Label</strong>
-                        @if (!open && setting.Enabled && setting.Visible) { <span class="field-help" data-mode-summary>Viewable</span> }</div>
+                        @if (setting.Enabled && setting.PausedAt is not null) { <span class="rd-tag" data-mode-summary="paused">Paused</span> }
+                        else if (!open && setting.Enabled && setting.Visible) { <span class="field-help" data-mode-summary>Viewable</span> }</div>
                     <label class="rd-switch"><input type="checkbox" class="ph-switch" checked="@setting.Enabled" disabled="@busy" @onchange="e => UseModeAsync(mode.Id, e.Value is true, setting)" /><span>Use @mode.Label</span></label>
                     @if (open && setting.Enabled)
                     {
@@ -93,6 +96,50 @@
                     <button type="button" class="button button-secondary button-xs" aria-expanded="@(open ? "true" : "false")" aria-controls="@($"mode-body-{mode.Id}")" @onclick="() => Fold(mode.Id)" data-mode-toggle="@mode.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @mode.Label</span></button>
                 </div>
                 <div class="rd-mode-body" id="@($"mode-body-{mode.Id}")" hidden="@(!open)">
+                    @* D535 (issue 832): pause the whole mode, with a preview first; Resume is explicit and there's no end date. *@
+                    @if (setting.Enabled)
+                    {
+                        var paused = setting.PausedAt is not null;
+                        <div class="rd-pause" data-mode-pause="@mode.Id" data-mode-paused="@(paused ? "true" : "false")">
+                            @if (paused)
+                            {
+                                <p><strong>@mode.Label is paused</strong> <span class="field-help">since @setting.PausedAt!.Value.ToLocalTime().ToString("d MMMM yyyy")</span></p>
+                                <p class="field-help">@MemberText.ModePausedNotice(mode.Label) Your connections and chats carry on.</p>
+                                <button type="button" class="button button-xs rd-pause-action" disabled="@busy" data-resume-mode="@mode.Id" @onclick="() => PauseModeAsync(mode.Id, false)">Resume @mode.Label</button>
+                            }
+                            else if (pausePreview == mode.Id)
+                            {
+                                <section class="rd-pause-preview" aria-labelledby="@($"pause-heading-{mode.Id}")" data-pause-preview="@mode.Id">
+                                    <h3 id="@($"pause-heading-{mode.Id}")" tabindex="-1">Pause @mode.Label?</h3>
+                                    <p class="field-help">What changes</p>
+                                    <ul>@foreach (var line in MemberText.ModePauseChanges(mode.Label)) { <li>@line</li> }</ul>
+                                    <p class="field-help">What stays</p>
+                                    <ul>@foreach (var line in MemberText.ModePauseKeeps(mode.Label)) { <li>@line</li> }</ul>
+                                    <p class="field-help">@MemberText.ModePauseDifference</p>
+                                    <div class="rd-pause-buttons">
+                                        <button type="button" class="button button-xs" disabled="@busy" data-confirm-pause="@mode.Id" @onclick="() => PauseModeAsync(mode.Id, true)">Pause @mode.Label</button>
+                                        <button type="button" class="button button-secondary button-xs" disabled="@busy" @onclick="() => pausePreview = null">Cancel</button>
+                                    </div>
+                                </section>
+                            }
+                            else
+                            {
+                                <p class="field-help">Taking a break from @mode.Label? Pause it without changing anything else.</p>
+                                <button type="button" class="button button-secondary button-xs rd-pause-action" disabled="@busy" data-pause-mode="@mode.Id" @onclick="() => pausePreview = mode.Id">Pause @mode.Label…</button>
+                            }
+                        </div>
+                    }
+                    @* D534 (issue 833): pause new requests in this mode only. Separate from "Show my profile": the profile stays shown.
+                       D535: while the whole mode is paused, requests are closed anyway; the switch keeps its own value. *@
+                    @if (setting.Enabled)
+                    {
+                        var modePaused = setting.PausedAt is not null;
+                        <div class="rd-requests" data-mode-requests="@mode.Id" data-requests-paused="@(setting.RequestsPaused ? "true" : "false")">
+                            <label class="rd-switch"><input type="checkbox" class="ph-switch" data-pause-requests="@mode.Id" checked="@setting.RequestsPaused" disabled="@(busy || modePaused)"
+                                aria-describedby="@($"requests-help-{mode.Id}")" @onchange="e => PauseRequestsAsync(mode.Id, e.Value is true)" /><span>Pause new requests<span class="visually-hidden"> in @mode.Label</span></span></label>
+                            <p class="field-help" id="@($"requests-help-{mode.Id}")">@(modePaused ? MemberText.ModeRequestsClosedByPause : MemberText.PauseRequestsHelp)</p>
+                        </div>
+                    }
                     @if (mode.Intentions.Count > 0)
                     {
                         var picked = setting.Intentions.Count(id => mode.Intentions.Any(i => i.Id == id));
@@ -221,6 +268,33 @@
         modeSaved = modeId;
         if (result.Value is { } saved) { profile = saved; modeMessage = $"{modes.FirstOrDefault(m => m.Id == modeId)?.Label ?? "Mode"} settings saved."; }
         else modeMessage = result.Code == ProblemCodes.TooManyIntentions ? "You can pick up to five in each mode." : "That change wasn't saved. Try again.";
+    }
+
+    // D535 (issue 832): which mode's pause preview is open, if any.
+    private string? pausePreview;
+
+    // D535: pause or resume the whole mode (PUT /api/me/modes/{mode}/pause); nothing else in the mode changes.
+    private async Task PauseModeAsync(string modeId, bool paused)
+    {
+        busy = true;
+        var result = await Members.SaveModePauseAsync(modeId, paused);
+        busy = false;
+        modeSaved = modeId;
+        var label = modes.FirstOrDefault(m => m.Id == modeId)?.Label ?? "This mode";
+        if (result.Value is { } saved) { profile = saved; pausePreview = null; modeMessage = paused ? $"{label} is paused." : $"{label} is back on. People can find you here again."; }
+        else modeMessage = "That change wasn't saved. Try again.";
+    }
+
+    // D534 (issue 833): only the request pause changes (PUT /api/me/modes/{mode}/requests); the rest of the mode stays as saved.
+    private async Task PauseRequestsAsync(string modeId, bool paused)
+    {
+        busy = true;
+        var result = await Members.SaveModeRequestsAsync(modeId, paused);
+        busy = false;
+        modeSaved = modeId;
+        var label = modes.FirstOrDefault(m => m.Id == modeId)?.Label ?? "this mode";
+        if (result.Value is { } saved) { profile = saved; modeMessage = paused ? $"New requests paused in {label}." : $"New requests open again in {label}."; }
+        else modeMessage = "That change wasn't saved. Try again.";
     }
 
     private static IReadOnlyList<Guid> Toggle(IReadOnlyList<Guid> current, Guid id) =>

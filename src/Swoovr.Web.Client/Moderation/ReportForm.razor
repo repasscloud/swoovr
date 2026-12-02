@@ -8,7 +8,8 @@
    line uses the member's country's checked emergency number when Safety & Support has one, else no number, with a link to
    their country's contacts. One sentence per line. After sending, the confirmation shows the report's reference, and
    the API has put a "we've received your report" note in the notification centre. D499 (#86): optional images (up to 3),
-   uploaded on pick and seen only by Swoovr's safety team. *@
+   uploaded on pick and seen only by Swoovr's safety team. Issue 840 (D537): on an impersonation reason the member may point to
+   photos on the reported profile and is told no ID is needed. *@
 @inject MemberClient Members
 @inject IJSRuntime JS
 @implements IDisposable
@@ -45,6 +46,34 @@
             </div>
             <div class="report-step stack" hidden="@(step != 2)" data-report-step-details>
                 <h3 class="report-step-title" tabindex="-1" @ref="titles[1]">Tell us more (optional)</h3>
+                @* Issue 840 (D537): on a dedicated impersonation reason the reporter may point to photos on the profile (ids only,
+                   nothing uploaded), and is told no ID is needed. Choices are kept if the member goes Back, and sent only with
+                   an impersonation reason. *@
+                @if (ClaimsPhotos)
+                {
+                    <div class="report-impersonation stack" data-report-impersonation="@category">
+                        @if (Photos is { Count: > 0 } photos)
+                        {
+                            <fieldset class="report-photo-claims" data-report-photo-claims="@photos.Count">
+                                <legend>@ReportFollowUpText.PhotoClaimsLegend(category)</legend>
+                                <ul class="report-photo-grid">
+                                    @for (var i = 0; i < photos.Count; i++)
+                                    {
+                                        var photo = photos[i];
+                                        var label = ReportFollowUpText.PhotoClaimLabel(i + 1, photos.Count);
+                                        <li><label class="report-photo-claim" data-report-photo-claim="@photo.Id" data-chosen="@(claimed.Contains(photo.Id) ? "true" : "false")">
+                                            <input type="checkbox" checked="@claimed.Contains(photo.Id)" @onchange="() => Toggle(photo.Id)" aria-label="@label" />
+                                            <img src="@PhotoText.Web(photo.Link)" alt="" draggable="false" loading="lazy" />
+                                            <span class="report-photo-tick" aria-hidden="true"><Icon Name="check" Size="15" Stroke="2.5" /></span>
+                                        </label></li>
+                                    }
+                                </ul>
+                                <p class="field-help">@ReportFollowUpText.PhotoClaimsPrivacy</p>
+                            </fieldset>
+                        }
+                        <div class="report-no-id" data-report-no-id>@foreach (var line in ReportFollowUpText.NoIdNeeded) { <p class="field-help">@line</p> }</div>
+                    </div>
+                }
                 <div class="field"><label for="report-text">Anything else we should know (optional)</label>
                     <textarea id="report-text" maxlength="2000" rows="4" @bind="text" @bind:event="oninput"></textarea></div>
                 @* Q212 (D517): only while report images are switched on. *@
@@ -76,6 +105,8 @@
     /// <summary>Called after a report that also blocked, so the page can show the block.</summary>
     [Parameter] public EventCallback Blocked { get; set; }
     [Parameter] public EventCallback Submitted { get; set; }
+    /// <summary>Issue 840 (D537): the photos on the reported profile, offered on an impersonation reason; none elsewhere.</summary>
+    [Parameter] public IReadOnlyList<PhotoView>? Photos { get; set; }
 
     private bool busy, done, block, moved;
     private int step = 1;
@@ -84,6 +115,9 @@
     private string? category, text, status, message, reference, emergency;
     private List<ReportCategoryView> categories = [];
     private ReportImages? images;
+    private readonly List<Guid> claimed = [];
+    private bool ClaimsPhotos => categories.FirstOrDefault(c => c.Id == category)?.PhotoClaims == true;
+    private void Toggle(Guid id) { if (!claimed.Remove(id)) claimed.Add(id); }
 
     // PR 732 review: the reasons render as soon as they arrive; the country's emergency line loads on its own and replaces the
     // generic line when (and if) it's ready, so a slow profile or safety lookup never holds up reporting.
@@ -143,7 +177,9 @@
     private async Task SendAsync()
     {
         busy = true;
-        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids));
+        // D537: photos go only with an impersonation reason, so changing the reason afterwards never sends them.
+        var photoIds = ClaimsPhotos && claimed.Count > 0 ? claimed.ToList() : null;
+        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids, PhotoIds: photoIds));
         busy = false;
         if (result.Ok)
         {

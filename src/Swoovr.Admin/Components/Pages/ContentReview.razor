@@ -192,7 +192,7 @@ else
     private static string Label(string field, string? mode, Guid? messageId, string? label = null) => field switch
     {
         // D463: a free-text detail by its name; a photo caption.
-        "profile-detail" => $"Profile detail: {label ?? "free text"}", "photo-caption" => "Photo caption",
+        "profile-detail" => $"Profile detail: {label ?? "free text"}", "photo-caption" => "Photo caption", "request-introduction" => "Request introduction",
         "about" => "Core profile about", "picture-text" => "Profile text picture", "mode-about" => $"Profile about for {mode}", "message" => $"Reported message {messageId}", "meetup-venue" => $"Meet-up place in message {messageId}", _ => "Content"
     };
     private void Show(int status, string? code, string success)

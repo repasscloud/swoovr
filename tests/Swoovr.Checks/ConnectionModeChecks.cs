@@ -81,6 +81,25 @@ static class ConnectionModeChecks
         Expect(!DiscoveryEligibility.ShownIn("dating", new ConnectionMode { Id = "dating", Available = false }, On(), On(), person), "mode switched off in configuration");
         Expect(!DiscoveryEligibility.ShownIn("dating", dating, On(), On(), person with { BetaActive = false }), "mode never bypasses the gate");
 
+        // D535 (issue 832): a paused mode is out of discovery both ways, except between people already related in it.
+        var pausedAt = DateTimeOffset.Parse("2026-12-03T00:00:00Z");
+        var pausedPerson = new MemberMode { ModeId = "dating", Enabled = true, Visible = true, PausedAt = pausedAt };
+        Expect(!DiscoveryEligibility.ShownIn("dating", dating, On(), pausedPerson, person), "a paused person isn't shown to new people");
+        Expect(!DiscoveryEligibility.ShownIn("dating", dating, pausedPerson, On(), person), "a paused viewer sees no new people");
+        Expect(DiscoveryEligibility.ShownIn("dating", dating, On(), pausedPerson, person, related: true)
+            && DiscoveryEligibility.ShownIn("dating", dating, pausedPerson, On(), person, related: true), "a connection or pending request still opens");
+        Expect(!DiscoveryEligibility.ShownIn("dating", dating, On(), new MemberMode { ModeId = "dating", Enabled = true, Visible = false, PausedAt = pausedAt }, person, related: true), "related never overrides Show my profile");
+        Expect(!DiscoveryEligibility.ShownIn("dating", dating, On(), pausedPerson, person with { Status = AccountStatus.Suspended }, related: true), "or account state");
+        Expect(DiscoveryEligibility.ShownIn("friends", new ConnectionMode { Id = "friends", Available = true },
+            new MemberMode { ModeId = "friends", Enabled = true }, new MemberMode { ModeId = "friends", Enabled = true, Visible = true }, person), "pausing Dating leaves Friends alone");
+        Expect(DiscoveryEligibility.Paused(pausedPerson) && !DiscoveryEligibility.Paused(On()) && !DiscoveryEligibility.Paused(null), "paused only while the time is set");
+        Expect(!ConnectionRequestPolicy.TakesRequests(pausedPerson) && ConnectionRequestPolicy.TakesRequests(On()), "a paused mode takes no new requests (D534 switch or not)");
+        var facts = new RequestFacts(false, false, false, true, false, false, null, 0);
+        Expect(ConnectionRequestPolicy.CanSend(facts with { SenderModePaused = true }, pausedAt) == RequestRefusal.SenderModePaused, "a paused member resumes before sending");
+        Expect(ConnectionRequestPolicy.CanSend(facts with { SenderModePaused = true, SenderIsBot = true }, pausedAt) == RequestRefusal.SenderIsBot, "the bot rule still comes first");
+        Expect(ConnectionRequestPolicy.CanSend(facts with { SenderModePaused = true, RecipientShownToSender = false }, pausedAt) == RequestRefusal.SenderModePaused,
+            "the sender's own pause is said before anything about the other person");
+
         // Q11: staff are ordinary members (there is no staff exclusion to pass); bots only in authorised modes.
         var botPerson = person with { Bot = true, BotModes = new HashSet<string> { "dating" } };
         Expect(DiscoveryEligibility.ShownIn("dating", dating, On(), On(), botPerson), "bot in an authorised mode");
@@ -93,6 +112,6 @@ static class ConnectionModeChecks
             "a bot switches on only authorised modes");
         Expect(DiscoveryEligibility.MaySwitchOn(false, new HashSet<string>(), "business"), "people switch on any mode");
 
-        Console.WriteLine($"PASS: {checks} connection mode cases (four stable ids, per-mode intentions and the five limit, retired chips kept (D113), the forty seeded chips, profile text limits, discovery eligibility both ways, staff included, bots only where authorised).");
+        Console.WriteLine($"PASS: {checks} connection mode cases (four stable ids, per-mode intentions and the five limit, retired chips kept (D113), the forty seeded chips, profile text limits, discovery eligibility both ways, paused modes (D535), staff included, bots only where authorised).");
     }
 }

@@ -172,6 +172,44 @@ public static class ProfileEndpoints
             await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
             return Results.Ok(await OwnAsync(db, profile, cancellationToken));
         });
+        // D534 (issue 833): pause or resume new requests in one mode. Only this setting changes: the profile stays shown,
+        // pending requests stay answerable both ways, connections and chats are untouched, and other modes keep their own.
+        api.MapPut("/me/modes/{modeId}/requests", async (string modeId, ModeRequestsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (profile, db, now) = (current!.Profile!, accounts.Db!, clock.GetUtcNow());
+            if (!await db.ConnectionModes.AnyAsync(m => m.Id == modeId && m.Available, cancellationToken))
+                return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
+            var setting = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == profile.AccountId && m.ModeId == modeId, cancellationToken);
+            if (setting is null) db.MemberModes.Add(setting = new MemberMode { AccountId = profile.AccountId, ModeId = modeId, UpdatedAt = now });
+            if (Connections.RequestEndpoints.SetRequestsPaused(db, setting, update.Paused, now)) await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+        });
+        // D535 (issue 832): pause or resume one whole mode. Paused, the member is out of new discovery in this mode both ways
+        // (Explore, Near me, Traveller Search, visitor lists, profile links) and takes no new requests here; connections,
+        // pending requests and chats carry on, other modes are untouched, and nothing is deleted. No end date.
+        api.MapPut("/me/modes/{modeId}/pause", async (string modeId, ModePauseUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (profile, db, now) = (current!.Profile!, accounts.Db!, clock.GetUtcNow());
+            if (!await db.ConnectionModes.AnyAsync(m => m.Id == modeId && m.Available, cancellationToken))
+                return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
+            var setting = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == profile.AccountId && m.ModeId == modeId, cancellationToken);
+            // Only a mode in use can be paused; resuming always works.
+            if (update.Paused && setting is not { Enabled: true })
+                return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModeNotEnabled, "Turn this mode on before pausing it.");
+            if (setting is not null && update.Paused != DiscoveryEligibility.Paused(setting))
+            {
+                (setting.PausedAt, setting.UpdatedAt) = (update.Paused ? now : null, now);
+                Audit.Record(db, now, profile.AccountId, "account", update.Paused ? "mode.paused" : "mode.resumed", "connection-mode", modeId);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+        });
         // Issue 389 (D382, Q181.5 A): "What would you like your picture to say?" Moderated like the about (text-harm queue,
         // content removal); contact details are refused here. Blank removes it.
         api.MapPut("/me/picture-text", async (PictureTextUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -297,11 +335,14 @@ public static class ProfileEndpoints
             var orientations = identity is { ShowOrientation: true, OrientationId: not null }
                 ? await db.ProfileOptions.Where(o => o.Kind == "orientation").ToDictionaryAsync(o => o.Id, o => o.Label, cancellationToken) : [];
             var abouts = await db.MemberModes.Where(m => m.AccountId == person.Profile.AccountId && shownIds.Contains(m.ModeId))
-                .ToDictionaryAsync(m => m.ModeId, m => new { m.About, m.ShareCoreAbout, m.DisplayName }, cancellationToken);
+                .ToDictionaryAsync(m => m.ModeId, m => new { m.About, m.ShareCoreAbout, m.DisplayName, m.RequestsPausedAt }, cancellationToken);
             string? AboutIn(string modeId) => abouts.GetValueOrDefault(modeId) is { } a ? ModePrivacy.About(a.About, person.Profile.About, a.ShareCoreAbout) : null;
             // D203, #91: the main photo, and each shown mode's own photos (never another mode's).
             var photos = await Media.MediaEndpoints.PhotosAsync(db, accounts.Services.GetRequiredService<Media.MediaLinks>(), [person.Profile.AccountId], shownIds,
                 clock.GetUtcNow(), cancellationToken);
+            // D525 (Q208): the approved voice introduction, only in the shown modes the person chose for it.
+            var voices = await Media.VoiceIntroEndpoints.ShownAsync(db, configuration, accounts.Services.GetRequiredService<Media.MediaLinks>(), person.Profile.AccountId,
+                shownIds, clock.GetUtcNow(), cancellationToken);
             // Issue 448 (D457): each shown mode's published details only.
             // D468 (#644): measurements in the viewer's own units.
             // D473 (#663): restricted details only while the release flag is on, and only where published in a shown mode.
@@ -337,13 +378,16 @@ public static class ProfileEndpoints
                 {
                     var may = MarketAccess.MayRequest(reach.SameMarket && reach.MarketModes.Contains(m.Id), between.Any(r => r.Status == ConnectionRequestStatus.Accepted),
                         reach.VisitingModes.Contains(m.Id), travel.ArrivedTrips.ContainsKey(m.Id));
-                    return ModeView(m, chips.GetValueOrDefault((person.Profile.AccountId, m.Id), []), viewer, between, may) with
-                        { ArrivalRequired = !may && travel.SearchModes.Contains(m.Id), About = AboutIn(m.Id), DisplayName = ModePrivacy.DisplayName(abouts.GetValueOrDefault(m.Id)?.DisplayName, person.Profile.DisplayName),
+                    // D534 (issue 833): the person paused new requests in this mode. The profile shows as usual; the request
+                    // action reads as unavailable without saying why. The send checks it again (RequestEndpoints).
+                    var paused = abouts.GetValueOrDefault(m.Id)?.RequestsPausedAt is not null;
+                    return ModeView(m, chips.GetValueOrDefault((person.Profile.AccountId, m.Id), []), viewer, between, may && !paused) with
+                        { RequestsUnavailable = may && paused, ArrivalRequired = !may && travel.SearchModes.Contains(m.Id), About = AboutIn(m.Id), DisplayName = ModePrivacy.DisplayName(abouts.GetValueOrDefault(m.Id)?.DisplayName, person.Profile.DisplayName),
                           ConnectionId = between.FirstOrDefault(r => r.ModeId == m.Id && r.Status == ConnectionRequestStatus.Accepted)?.Id,
                           MainPhoto = photos.Main.GetValueOrDefault((person.Profile.AccountId, m.Id)),
                           Photos = photos.Modes.GetValueOrDefault((person.Profile.AccountId, m.Id)) ?? [],
                           Orientation = OrientationIn(m.Id, identity, orientations), Details = details.GetValueOrDefault(m.Id) is { Count: > 0 } d ? d : null,
-                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id) };
+                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id), Voice = voices.GetValueOrDefault(m.Id) };
                 }).ToList(),
                 Badges(person.Profile, await BadgeOrderAsync(db, cancellationToken), clock.GetUtcNow()), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
                 photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])),
@@ -364,6 +408,10 @@ public static class ProfileEndpoints
                     // D500 (#573): their card order and header accent; the cards themselves follow the same visibility rules.
                     SectionOrder = Layout(person.Profile).Order,
                     Accent = Layout(person.Profile).Accent,
+                    // D526 (Q210.2 A): their status when they picked one of the modes this page shows (each passed ShownIn).
+                    Available = !person.Profile.Bot && (await AvailabilityEndpoints.ActiveAsync(db, [person.Profile.AccountId], clock.GetUtcNow(), cancellationToken))
+                        .GetValueOrDefault(person.Profile.AccountId) is { } status && AvailabilityPolicy.ShowsInAny(status, shownIds, clock.GetUtcNow())
+                        ? AvailabilityEndpoints.Public(status) : null,
                 };
             // Issue 763 (D505): an official bot's profile carries its details block and none of the human-only facts.
             return Results.Ok(await Accounts.BotProfileEndpoints.PublicAsync(db, person.Profile, cancellationToken) is { } bot ? Accounts.BotProfileEndpoints.AsBot(view, bot) : view);
@@ -418,6 +466,9 @@ public static class ProfileEndpoints
         var own = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == viewer.AccountId && m.ModeId == selected.Id, cancellationToken);
         if (own is not { Enabled: true })
             return (null, null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModeNotEnabled, "Turn this mode on to see who's here."));
+        // D535 (issue 832): a paused mode is out of discovery both ways until the member resumes it.
+        if (DiscoveryEligibility.Paused(own))
+            return (null, null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModePaused, $"{selected.Label} is paused. Resume it to see people here."));
         // D139: no date of birth, no discovery (either way). D138: Dating needs a gender and a "show me".
         if (viewer.DateOfBirth is null)
             return (null, null, Problem(StatusCodes.Status403Forbidden, ProblemCodes.DateOfBirthRequired, "Add your date of birth to discover people."));
@@ -444,6 +495,9 @@ public static class ProfileEndpoints
         ConnectionMode selected, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var viewer = current.Profile!;
+        // D535 (issue 832): a paused mode says so before anything asks for a location.
+        if (await db.MemberModes.AnyAsync(m => m.AccountId == viewer.AccountId && m.ModeId == selected.Id && m.Enabled && m.PausedAt != null, cancellationToken))
+            return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModePaused, $"{selected.Label} is paused. Resume it to see people here.");
         var keys = accounts.Services.GetRequiredService<Travel.LocationKeys>();
         if ((await Travel.NearMeEndpoints.PresenceAsync(db, keys, [viewer.AccountId], now, cancellationToken)).GetValueOrDefault(viewer.AccountId) is not { } mine)
             return Problem(StatusCodes.Status409Conflict, ProblemCodes.LocationRequired, "Share your location to use Near me.");
@@ -513,10 +567,19 @@ public static class ProfileEndpoints
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var visitorIds = (visiting ?? new Dictionary<Guid, string>()).Keys.Concat(nearMe?.Appearing.Keys ?? []).Distinct().ToList();
         if (nearMe is not null) viewerAway = true;
+        var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
+        // D526 (Q210.3 A): "Available now" narrows the candidates in the database too, so the recency window below can't cut
+        // out the people it is for. FilterAllows checks the same rule again on the facts.
+        var availableOnly = filter is { AvailableNow: true };
+        // D536 (DEFAULT, #834): "Hide people I've declined" narrows the candidates in the database, so the recency window
+        // below fills with people the viewer can see. A filter only: it changes who is listed, never the order.
+        var hideDeclined = filter is { HideDeclined: true };
         var people = await Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds)
             .Where(c => db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
-                && m.ModeId == selected.Id && m.Enabled && m.Visible)
-                && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+                && m.ModeId == selected.Id && m.Enabled && m.Visible && m.PausedAt == null)
+                && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id))
+                && (!availableOnly || db.MemberAvailabilities.Any(a => a.AccountId == c.Profile.AccountId && a.Until > now && a.Modes.Contains(selected.Id))))
+            .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined)
             .OrderByDescending(c => db.MemberModes.Where(m => m.AccountId == c.Profile.AccountId && m.ModeId == selected.Id).Select(m => m.UpdatedAt).First())
             .Take(ExploreLimit * 4)
             .ToListAsync(cancellationToken);
@@ -526,19 +589,26 @@ public static class ProfileEndpoints
             // nearest-band-first would miss them. The nearest appearing members (by GPS, on the server only) are always
             // candidates, capped like the recency window; filtering, ordering and paging follow as for everyone.
             var listed = people.Select(c => c.Profile.AccountId).ToHashSet();
+            // D536 (Codex on PR 874): people hidden by Hide people I've declined are left out before the cap, so they can't
+            // use up the nearest-people window. Appearing is held in memory, so the same rule is read as ids first.
+            if (hideDeclined)
+            {
+                var appearingIds = nearMe.Appearing.Keys.Where(k => !listed.Contains(k)).ToList();
+                listed.UnionWith(await DeclinedHidden(db, viewer.AccountId, selected.Id).Where(id => appearingIds.Contains(id)).ToListAsync(cancellationToken));
+            }
             var nearest = nearMe.Appearing.Where(a => !listed.Contains(a.Key))
                 .OrderBy(a => PlaceNames.DistanceKm(nearMe.Viewer.Cell.Latitude, nearMe.Viewer.Cell.Longitude, a.Value.Cell.Latitude, a.Value.Cell.Longitude))
                 .Take(ExploreLimit * 4).Select(a => a.Key).ToList();
             if (nearest.Count > 0)
                 people.AddRange(await Candidates(db, configuration, viewer.AccountId)
                     .Where(c => nearest.Contains(c.Profile.AccountId) && db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
-                        && m.ModeId == selected.Id && m.Enabled && m.Visible)
+                        && m.ModeId == selected.Id && m.Enabled && m.Visible && m.PausedAt == null)
                         && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+                    .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined)
                     .ToListAsync(cancellationToken));
         }
         var bots = await BotModesAsync(db, people.Where(c => c.Profile.Bot).Select(c => c.Profile.AccountId).ToList(), cancellationToken);
         var facts = await FactsAsync(db, people.Select(c => c.Profile.AccountId).ToList(), selected.Id, today, cancellationToken, now);
-        var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
         var tier = await Moderation.Entitlements.TierAsync(db, viewer, now, cancellationToken);
         // D472 (#682): the viewer's detail criteria, against each candidate's saved answers (published or not), read now.
         var answers = await DetailAnswersAsync(db, filter, people.Select(c => c.Profile.AccountId).ToList(), cancellationToken);
@@ -595,6 +665,8 @@ public static class ProfileEndpoints
         var recent = newFrom is { } from ? (await db.Accounts.Where(a => shownIds.Contains(a.Id) && a.CreatedAt > from).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet() : [];
         // D449 (Q195): the gold star on the card. Only the viewer's own favourites, in one query.
         var favourites = (await db.MemberFavourites.Where(f => f.AccountId == me && shownIds.Contains(f.TargetAccountId)).Select(f => f.TargetAccountId).ToListAsync(cancellationToken)).ToHashSet();
+        // D526 (Q210.2 A): the status only on cards in a mode the person picked; they are already shown here (ShownIn above).
+        var statuses = await AvailabilityEndpoints.ActiveAsync(db, shownIds, now, cancellationToken);
         return shown.Select(c =>
         {
             var identity = identities.GetValueOrDefault(c.Profile.AccountId);
@@ -613,7 +685,9 @@ public static class ProfileEndpoints
                 standing.GetValueOrDefault(c.Profile.AccountId), !c.Profile.Bot && recent.Contains(c.Profile.AccountId),
                 OrientationIn(selected.Id, identity, orientations),
                 // Issue 499 (D410): mutual, worked out after the list and its order are settled.
-                OnlineStatusPolicy.Shows(online, viewer, c.Profile, now), favourites.Contains(c.Profile.AccountId));
+                OnlineStatusPolicy.Shows(online, viewer, c.Profile, now), favourites.Contains(c.Profile.AccountId),
+                !c.Profile.Bot && AvailabilityPolicy.ShowsIn(statuses.GetValueOrDefault(c.Profile.AccountId), selected.Id, now)
+                    ? AvailabilityEndpoints.Public(statuses[c.Profile.AccountId]) : null);
         }).ToList();
     }
 
@@ -698,6 +772,8 @@ public static class ProfileEndpoints
         var excluded = (await db.ModeFilters.Where(f => accounts.Contains(f.AccountId) && f.ModeId == modeId).ToListAsync(cancellationToken))
             .ToDictionary(f => f.AccountId, f => (IReadOnlySet<Guid>)f.ExcludedChips.ToHashSet());
         var identities = await IdentitiesAsync(db, accounts, cancellationToken);
+        // D526 (Q210, #59): an active "Available for…" status set for this mode.
+        var available = (await AvailabilityEndpoints.ActiveAsync(db, accounts, at, cancellationToken)).Where(a => a.Value.Modes.Contains(modeId)).Select(a => a.Key).ToHashSet();
         IReadOnlySet<Guid> none = new HashSet<Guid>();
         return profiles.ToDictionary(p => p.AccountId, p =>
         {
@@ -706,7 +782,7 @@ public static class ProfileEndpoints
                 excluded.GetValueOrDefault(p.AccountId, none), p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None, identity?.GenderId,
                 (IReadOnlyCollection<string>?)identity?.DatingShowMe ?? [], p.Lat, p.Lon, p.Bot,
                 // D486: PhotoVerificationPolicy.Current (D469), on the projected columns; keep in step with it.
-                p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil is null || p.PhotoVerifiedUntil > at));
+                p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil is null || p.PhotoVerifiedUntil > at), available.Contains(p.AccountId));
         });
     }
 
@@ -805,7 +881,8 @@ public static class ProfileEndpoints
     private static SharedModeView ModeView(ConnectionMode mode, IReadOnlyList<string> chips, Guid viewer, List<ConnectionRequest> between, bool canRequest)
     {
         var request = between.Where(r => r.ModeId == mode.Id).OrderBy(r => r.Status).FirstOrDefault();
-        return new(mode.Id, mode.Label, chips, ConnectionState(request, viewer) ?? "none", request is { Status: ConnectionRequestStatus.Pending } ? request.Id : null, canRequest);
+        return new(mode.Id, mode.Label, chips, ConnectionState(request, viewer) ?? "none", request is { Status: ConnectionRequestStatus.Pending } ? request.Id : null, canRequest)
+            { Introduction = request is null ? null : RequestIntroductionPolicy.Shown(request) }; // D533
     }
 
     /// <summary>The available modes in which the person is shown to the viewer (DiscoveryEligibility.ShownIn), in order.</summary>
@@ -827,13 +904,20 @@ public static class ProfileEndpoints
         var theirs = (await db.MemberModes.Where(m => ids.Contains(m.AccountId)).ToListAsync(cancellationToken))
             .GroupBy(m => m.AccountId).ToDictionary(g => g.Key, g => g.ToDictionary(m => m.ModeId));
         var bots = await BotModesAsync(db, people.Where(p => p.Profile.Bot).Select(p => p.Profile.AccountId).Distinct().ToList(), cancellationToken);
+        // D535 (issue 832): the modes each pair is already connected in or has a pending request in; a paused mode still
+        // opens between them (existing connections carry on), and nowhere else.
+        var related = (await db.ConnectionRequests.Where(r => (r.Status == ConnectionRequestStatus.Accepted || r.Status == ConnectionRequestStatus.Pending)
+                && (r.FromAccountId == viewer && ids.Contains(r.ToAccountId) || r.ToAccountId == viewer && ids.Contains(r.FromAccountId)))
+                .Select(r => new { Other = r.FromAccountId == viewer ? r.ToAccountId : r.FromAccountId, r.ModeId }).ToListAsync(cancellationToken))
+            .Select(r => (r.Other, r.ModeId)).ToHashSet();
         // D138, D140: a mode where the reciprocal rules fail (an excluded chip either way, Dating "show me" either way)
         // isn't shared: neither can find nor contact the other there. Date of birth is required by Candidates (D139).
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         foreach (var mode in modes)
         {
             var eligible = people.Where(p => DiscoveryEligibility.ShownIn(mode.Id, mode, mine.GetValueOrDefault(mode.Id),
-                theirs.GetValueOrDefault(p.Profile.AccountId)?.GetValueOrDefault(mode.Id), p.Candidate(bots))).Select(p => p.Profile.AccountId).Distinct().ToList();
+                theirs.GetValueOrDefault(p.Profile.AccountId)?.GetValueOrDefault(mode.Id), p.Candidate(bots), related.Contains((p.Profile.AccountId, mode.Id))))
+                .Select(p => p.Profile.AccountId).Distinct().ToList();
             if (eligible.Count == 0) continue;
             var facts = await FactsAsync(db, [viewer, .. eligible], mode.Id, today, cancellationToken);
             if (!facts.TryGetValue(viewer, out var own)) continue;
@@ -857,6 +941,21 @@ public static class ProfileEndpoints
     /// Members-realm people other than the viewer who pass DiscoveryEligibility.Discoverable, filtered in the database,
     /// leaving out anyone the viewer blocked or who blocked the viewer (D112: a block hides both people everywhere).
     /// </summary>
+    /// <summary>
+    /// D536 (DEFAULT, #834): DeclinedFilterPolicy.Hides as a query. When on, leaves out people who sent the viewer a request
+    /// in this mode that the viewer declined, unless a pending or accepted request now stands between them in this mode.
+    /// Only the viewer's own declines; requests the viewer sent are never read, so it can't reveal who declined them.
+    /// </summary>
+    public static IQueryable<Row> ExceptDeclined(this IQueryable<Row> rows, SwoovrDbContext db, Guid viewer, string modeId, bool on) => !on ? rows
+        : rows.Where(c => !DeclinedHidden(db, viewer, modeId).Contains(c.Profile.AccountId));
+
+    /// <summary>D536: the accounts Hide people I've declined leaves out for this viewer in this mode (DeclinedFilterPolicy.Hides).</summary>
+    public static IQueryable<Guid> DeclinedHidden(SwoovrDbContext db, Guid viewer, string modeId) =>
+        db.ConnectionRequests.Where(r => r.ModeId == modeId && r.ToAccountId == viewer && r.Status == ConnectionRequestStatus.Declined)
+            .Select(r => r.FromAccountId)
+            .Where(person => !db.ConnectionRequests.Any(r => r.ModeId == modeId && (r.Status == ConnectionRequestStatus.Pending || r.Status == ConnectionRequestStatus.Accepted)
+                && (r.FromAccountId == person && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == person)));
+
     public static IQueryable<Row> Candidates(SwoovrDbContext db, IConfiguration configuration, Guid viewer)
     {
         // Current persisted authority is composed into the same server-side candidate query.
@@ -941,7 +1040,8 @@ public static class ProfileEndpoints
                             select i).ToListAsync(cancellationToken);
         var home = profile.HomeGeoNameId is { } id ? await db.GeoCities.FindAsync([id], cancellationToken) : null;
         return new(profile.PublicId, profile.DisplayName, profile.About, modes.Select(m => settings.GetValueOrDefault(m.Id) is { } s
-            ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName)
+            ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName,
+                s.RequestsPausedAt is not null, s.PausedAt)
             : new MyModeView(m.Id, false, false, [])).ToList(), home is null ? null : Swoovr.Api.Travel.TravelEndpoints.Place(home),
             await db.MarketInterests.AnyAsync(i => i.AccountId == profile.AccountId, cancellationToken), profile.PictureText,
             profile.ExploreNoticeDismissedAt is not null, profile.Units, Layout(profile).Order, Layout(profile).Accent);
