@@ -35,10 +35,15 @@ static class SocialLinkChecks
         Expect(Swoovr.Contracts.SocialLinkWire.Reasons.SequenceEqual(SocialLinkPolicy.Reasons.Select(r => (r.Code, r.Label))), "Contracts reason list equals the Domain");
 
         // Canonicalisation: handles and profile URLs to one https form per platform.
+        var roundTrips = new HashSet<string>();
         void Ok(string platform, string input, string url, string? handle = "-")
         {
             var (u, h, r) = SocialLinkPolicy.Canonicalise(platform, input);
             Expect(r == SocialLinkRefusal.None && u == url && (handle == "-" || h == handle), $"{platform} '{input}' → {url} (got {u ?? r.ToString()})");
+            // Codex P2 on PR 885: what the editor reopens with saves unchanged. The canonical URL (what
+            // the editor reopens with) canonicalises back to itself, for every platform's canonical form (a LinkedIn slug alone can't).
+            Expect(SocialLinkPolicy.Canonicalise(platform, u) is { Url: var again, Refusal: SocialLinkRefusal.None } && again == url, $"{platform} {url} round-trips");
+            roundTrips.Add(platform);
         }
         void No(string platform, string input, SocialLinkRefusal? expected = null)
         {
@@ -74,6 +79,8 @@ static class SocialLinkChecks
         Ok("threads", "https://www.threads.net/@fictional.adult", "https://www.threads.com/@fictional.adult");
         Ok("bluesky", "fictional.bsky.social", "https://bsky.app/profile/fictional.bsky.social");
         Ok("bluesky", "https://bsky.app/profile/fictional.example.org", "https://bsky.app/profile/fictional.example.org");
+        Ok("bluesky", "https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx", "https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx", "did:plc:abcdefghijklmnopqrstuvwx");
+        Ok("bluesky", "did:plc:abcdefghijklmnopqrstuvwx", "https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx");
         No("bluesky", "fictional", SocialLinkRefusal.Invalid);
         Ok("x", "@fictional_adult", "https://x.com/fictional_adult");
         Ok("x", "https://twitter.com/fictional_adult", "https://x.com/fictional_adult");
@@ -163,6 +170,14 @@ static class SocialLinkChecks
         var page = File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Admin/Components/Pages/SocialLinks.razor"));
         Expect(System.Text.RegularExpressions.Regex.Matches(page, @"<input type=""hidden"" name=""revision"" value=""@l.Revision""").Count == 2, "both decision forms carry the shown revision");
         Expect(!page.Contains("link.Revision", StringComparison.Ordinal) && page.Contains("ShownRevision()", StringComparison.Ordinal), "decisions use the posted revision, not the reloaded one");
+        Expect(roundTrips.SetEquals(SocialLinkPolicy.Platforms.Select(p => p.Id)), "a canonical round trip for every platform");
+        var editor = File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Web.Client/Profiles/SocialLinksEditor.razor"));
+        Expect(editor.Contains("value = link?.Url;", StringComparison.Ordinal) && !editor.Contains("link?.Handle", StringComparison.Ordinal), "the editor reopens a link with its canonical URL");
+        // Codex P2 on PR 885: a disabled platform points to a Support request that exists, never to Account standing (sanctions only).
+        Expect(!editor.Contains("/me/standing", StringComparison.Ordinal) && editor.Contains("SocialLinkText.DisabledHelpHref", StringComparison.Ordinal)
+            && Swoovr.Client.SocialLinkText.DisabledHelpHref("Instagram").StartsWith("/me/support/new?subject=", StringComparison.Ordinal)
+            && File.ReadAllText(Path.Combine(Root(), "src/Swoovr.Web/Components/Pages/Support.razor")).Contains("@page \"/me/support/new\"", StringComparison.Ordinal),
+            "a disabled platform links to a real support request");
         Console.WriteLine($"PASS: social links ({checks}).");
     }
 

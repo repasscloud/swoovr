@@ -29,7 +29,7 @@
                 <div class="rd-mode-body" id="@($"social-{platform.Id}")" hidden="@(!open)">
                     @if (platform.Disabled)
                     {
-                        <p class="field-help" data-social-disabled>Swoovr turned @platform.Label off for your profile, so it can't be added or shown. You can appeal from <a class="link" href="/me/standing">Account standing</a>.</p>
+                        <p class="field-help" data-social-disabled>Swoovr turned @platform.Label off for your profile, so it can't be added or shown. If you think this is a mistake, <a class="link" href="@SocialLinkText.DisabledHelpHref(platform.Label)" data-social-disabled-help>ask Support to review it</a>.</p>
                     }
                     else if (platform.NeedsIdVerified && !s.IdVerified)
                     {
@@ -109,7 +109,8 @@
         (message, resultCode, appealText) = (null, null, null);
         if (expanded == platform) { expanded = null; return; }
         expanded = platform;
-        value = link?.Handle is { } h && link.Platform is not ("linkedin" or "youtube" or "facebook") ? h : link?.Url;
+        // Codex P2 on PR 885: reopen with the canonical URL, which always saves unchanged (a handle alone may not, e.g. a Bluesky DID).
+        value = link?.Url;
         chosen = link?.Modes.ToDictionary(m => m.Mode, m => m.Visibility) ?? [];
     }
 

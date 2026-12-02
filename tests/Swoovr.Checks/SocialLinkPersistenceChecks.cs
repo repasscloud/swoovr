@@ -182,6 +182,22 @@ static class SocialLinkPersistenceChecks
         var detail = await SocialLinkEndpoints.DetailAsync(db, A, site.Id, 0, now, default);
         check("D539 the detail shows reports, prior decisions and restrictions", detail is { Reports.Count: 1 } && detail.Decisions.Count >= 3 && detail.Restrictions.Count == 1);
 
+        // Codex P1 on PR 885 (round 2): an admin's decision is appealed to another admin, never Support, even when it wasn't escalated.
+        var admin2 = Staff("admin-2");
+        await db.SaveChangesAsync();
+        SocialLinkStaff Admin2 = new(admin2, AccountRole.Admin);
+        check("D539 admin authority: saved", await SocialLinkEndpoints.SaveAsync(db, verifiedStranger, "facebook", U("fictional.authority", ("friends", "everyone")), true, now, default) is null);
+        var byAdmin = await Link(verifiedStranger, "facebook");
+        check("D539 admin authority: an admin rejects it", await SocialLinkEndpoints.DecideAsync(db, Admin, byAdmin.Id, new("reject", byAdmin.Revision, "scam", null), now, default) is null
+            && await db.SocialLinkDecisions.AnyAsync(d => d.LinkId == byAdmin.Id && d.Action == "reject" && d.ByAdmin));
+        check("D539 admin authority: the member appeals", await SocialLinkEndpoints.AppealAsync(db, verifiedStranger, "facebook", "Fictional appeal.", true, now, default) is null);
+        check("D539 admin authority: Support can't decide an appeal of an admin's decision",
+            (await SocialLinkEndpoints.DecideAppealAsync(db, B, byAdmin.Id, new("overturn", byAdmin.Revision, "Looks fine."), now, default)) is { Status: 403, Code: ProblemCodes.AppealNotAllowed }
+            && (await Link(verifiedStranger, "facebook")).Status == SocialLinkStatus.Rejected);
+        check("D539 admin authority: Support's detail offers no appeal decision", (await SocialLinkEndpoints.DetailAsync(db, B, byAdmin.Id, 0, now, default))?.MayDecideAppeal == false);
+        check("D539 admin authority: another admin decides it", await SocialLinkEndpoints.DecideAppealAsync(db, Admin2, byAdmin.Id, new("uphold", byAdmin.Revision, "Upheld."), now, default) is null);
+        check("D539 a Support decision is recorded without admin authority", await db.SocialLinkDecisions.AnyAsync(d => d.ActorAccountId == supportA && !d.ByAdmin));
+
         // Codex P1 on PR 885: a conflict of interest hides the member from the queue in every view, as in other moderation queues.
         db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = supportB, SubjectAccountId = owner, Reason = "Fictional conflict", CreatedBy = admin, CreatedAt = now });
         await db.SaveChangesAsync();

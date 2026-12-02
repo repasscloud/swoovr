@@ -141,7 +141,7 @@ public static class SocialLinkEndpoints
     private static SocialLinkProblem Bad(string message, string code = ProblemCodes.InvalidSocialLink) => new(StatusCodes.Status400BadRequest, code, message);
     private static readonly SocialLinkProblem Off = new(StatusCodes.Status404NotFound, ProblemCodes.SocialLinkUnavailable, "Social links aren't available.");
     private static SocialLinkProblem Disabled(SocialPlatform p) => new(StatusCodes.Status403Forbidden, ProblemCodes.SocialPlatformDisabled,
-        $"{p.Label} links are turned off for your profile. You can appeal from Account standing.");
+        $"{p.Label} links are turned off for your profile. Ask Support to review it if you think this is a mistake.");
 
     public static Task<bool> RestrictedAsync(SwoovrDbContext db, Guid account, string platform, CancellationToken cancellationToken) =>
         db.SocialPlatformRestrictions.AnyAsync(r => r.AccountId == account && r.Platform == platform && r.LiftedAt == null, cancellationToken);
@@ -381,8 +381,17 @@ public static class SocialLinkEndpoints
             restrictions.Select(r => new StaffSocialRestrictionView(r.Id, r.Platform, r.ReasonCode, r.Note, names.GetValueOrDefault(r.CreatedBy) ?? "Staff", r.CreatedAt, r.LiftedAt,
                 r.LiftedBy is { } l ? names.GetValueOrDefault(l) ?? "Staff" : null, r.LiftReason)).ToList(),
             !isRestricted && SocialLinkPolicy.MayDecide(actor.Admin, link.Escalated),
-            !isRestricted && appealOpen && link.AppealAgainst != actor.Id);
+            !isRestricted && appealOpen && link.AppealAgainst != actor.Id && (actor.Admin || !link.Escalated && !await AppealedByAdminAsync(db, link, cancellationToken)));
     }
+
+    /// <summary>
+    /// Codex P1 on PR 885: whether the decision under appeal was made with admin authority (recorded on the decision row when it
+    /// was made). An admin's decision is reviewed on appeal by another admin, never by Support, even after Escalated is cleared.
+    /// </summary>
+    private static Task<bool> AppealedByAdminAsync(SwoovrDbContext db, SocialLink link, CancellationToken cancellationToken) =>
+        db.SocialLinkDecisions.AsNoTracking()
+            .Where(d => d.LinkId == link.Id && d.Revision == link.Revision && d.ActorAccountId == link.AppealAgainst && (d.Action == "reject" || d.Action == "remove" || d.Action == "platform-disabled"))
+            .OrderByDescending(d => d.At).Select(d => d.ByAdmin).FirstOrDefaultAsync(cancellationToken);
 
     private static readonly SocialLinkProblem Stale = new(StatusCodes.Status409Conflict, ProblemCodes.SocialLinkStale, "The member changed this link. Reload and review the latest one.");
 
@@ -438,7 +447,7 @@ public static class SocialLinkEndpoints
         if (request.Action != "escalate") (link.ReviewedAt, link.ReviewedBy) = (now, actor.Id);
         link.UpdatedAt = now;
         db.SocialLinkDecisions.Add(new SocialLinkDecision { Id = Guid.NewGuid(), LinkId = link.Id, AccountId = link.AccountId, Platform = link.Platform, Revision = link.Revision,
-            Action = request.Action, ReasonCode = request.Action is "reject" or "remove" ? request.ReasonCode : null, Note = string.IsNullOrEmpty(note) ? null : note, ActorAccountId = actor.Id, At = now });
+            Action = request.Action, ReasonCode = request.Action is "reject" or "remove" ? request.ReasonCode : null, Note = string.IsNullOrEmpty(note) ? null : note, ActorAccountId = actor.Id, ByAdmin = actor.Admin, At = now });
         Audit.Record(db, now, actor.Id, "account", "social-link." + request.Action, "social-link", link.Id.ToString(), link.Platform + ":" + link.Revision);
         if (request.Action != "escalate") Notify(db, link, now);
         try { await db.SaveChangesAsync(cancellationToken); }
@@ -464,6 +473,8 @@ public static class SocialLinkEndpoints
         if (link.AppealAgainst is not { } against || link.AppealedRevision != link.Revision) return new(StatusCodes.Status409Conflict, ProblemCodes.AppealNotAllowed, "No appeal is waiting.");
         if (against == actor.Id) return new(StatusCodes.Status403Forbidden, ProblemCodes.AppealNotAllowed, "Someone other than the original reviewer decides the appeal.");
         if (link.Escalated && !actor.Admin) return new(StatusCodes.Status403Forbidden, ProblemCodes.InvalidRequest, "An admin decides escalated links.");
+        if (!actor.Admin && await AppealedByAdminAsync(db, link, cancellationToken))
+            return new(StatusCodes.Status403Forbidden, ProblemCodes.AppealNotAllowed, "An admin made this decision, so another admin decides the appeal.");
         var platform = SocialLinkPolicy.Find(link.Platform)!;
         if (await RestrictedAsync(db, link.AccountId, link.Platform, cancellationToken))
             return new(StatusCodes.Status409Conflict, ProblemCodes.SocialPlatformDisabled, "This platform is disabled for the member. Reinstate it first.");
@@ -477,7 +488,7 @@ public static class SocialLinkEndpoints
         (link.AppealAgainst, link.ReviewedAt, link.ReviewedBy, link.UpdatedAt, link.Escalated) = (null, now, actor.Id, now, false);
         var action = request.Outcome == "overturn" ? "appeal-overturned" : "appeal-upheld";
         db.SocialLinkDecisions.Add(new SocialLinkDecision { Id = Guid.NewGuid(), LinkId = link.Id, AccountId = link.AccountId, Platform = link.Platform, Revision = link.Revision,
-            Action = action, ReasonCode = link.ReasonCode, Note = note, ActorAccountId = actor.Id, At = now });
+            Action = action, ReasonCode = link.ReasonCode, Note = note, ActorAccountId = actor.Id, ByAdmin = actor.Admin, At = now });
         Audit.Record(db, now, actor.Id, "account", "social-link." + action, "social-link", link.Id.ToString(), link.Platform + ":" + link.Revision);
         Notify(db, link, now);
         try { await db.SaveChangesAsync(cancellationToken); }
@@ -509,7 +520,7 @@ public static class SocialLinkEndpoints
                 (link.Status, link.ApprovedRevision, link.ReasonCode, link.ReviewedAt, link.ReviewedBy) = (SocialLinkStatus.Removed, null, request.ReasonCode, now, actor.Id);
             (link.AppealAgainst, link.Escalated, link.UpdatedAt) = (null, false, now);
             db.SocialLinkDecisions.Add(new SocialLinkDecision { Id = Guid.NewGuid(), LinkId = link.Id, AccountId = account, Platform = platform.Id, Revision = link.Revision,
-                Action = "platform-disabled", ReasonCode = request.ReasonCode, Note = string.IsNullOrEmpty(note) ? null : note, ActorAccountId = actor.Id, At = now });
+                Action = "platform-disabled", ReasonCode = request.ReasonCode, Note = string.IsNullOrEmpty(note) ? null : note, ActorAccountId = actor.Id, ByAdmin = actor.Admin, At = now });
             Notify(db, link, now);
         }
         Audit.Record(db, now, actor.Id, "account", "social-platform.disabled", "account", account.ToString(), platform.Id);
@@ -533,7 +544,7 @@ public static class SocialLinkEndpoints
         (restriction.LiftedAt, restriction.LiftedBy, restriction.LiftReason) = (now, actor.Id, why);
         if (await db.SocialLinks.SingleOrDefaultAsync(l => l.AccountId == account && l.Platform == platform.Id, cancellationToken) is { } link)
             db.SocialLinkDecisions.Add(new SocialLinkDecision { Id = Guid.NewGuid(), LinkId = link.Id, AccountId = account, Platform = platform.Id, Revision = link.Revision,
-                Action = "platform-reinstated", Note = why, ActorAccountId = actor.Id, At = now });
+                Action = "platform-reinstated", Note = why, ActorAccountId = actor.Id, ByAdmin = actor.Admin, At = now });
         Audit.Record(db, now, actor.Id, "account", "social-platform.reinstated", "account", account.ToString(), platform.Id);
         await db.SaveChangesAsync(cancellationToken);
         return null;

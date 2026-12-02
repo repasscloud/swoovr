@@ -77,6 +77,8 @@ public sealed class SocialLinkDecision
     public string? ReasonCode { get; set; }
     public string? Note { get; set; }
     public Guid ActorAccountId { get; set; }
+    /// <summary>The authority the decision was made with: an admin's decision is only reviewed on appeal by another admin.</summary>
+    public bool ByAdmin { get; set; }
     public DateTimeOffset At { get; set; }
 }
 
@@ -239,7 +241,7 @@ public static class SocialLinkPolicy
             h => ($"https://www.threads.com/@{h.ToLowerInvariant()}", h.ToLowerInvariant())),
         ["bluesky"] = new(["bsky.app"], R(@"/profile/((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]|did:plc:[a-z2-7]{24})/?"),
             m => ($"https://bsky.app/profile/{m.Groups[1].Value.ToLowerInvariant()}", m.Groups[1].Value.ToLowerInvariant()),
-            R(@"@?((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9])"),
+            R(@"@?((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]|did:plc:[a-z2-7]{24})"),
             h => ($"https://bsky.app/profile/{h.ToLowerInvariant()}", h.ToLowerInvariant())),
         ["x"] = new(["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com", "mobile.x.com"], R(@"/([A-Za-z0-9_]{1,15})/?"),
             m => ($"https://x.com/{m.Groups[1].Value}", m.Groups[1].Value), R(@"@?([A-Za-z0-9_]{1,15})"), h => ($"https://x.com/{h}", h)),

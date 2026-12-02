@@ -24,6 +24,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     reason_code = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: true),
                     note = table.Column<string>(type: "character varying(1000)", maxLength: 1000, nullable: true),
                     actor_account_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    by_admin = table.Column<bool>(type: "boolean", nullable: false),
                     at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>

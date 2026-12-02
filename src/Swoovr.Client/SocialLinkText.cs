@@ -43,4 +43,11 @@ public static class SocialLinkText
         "personal-website" or "company-website" => "https://example.com",
         _ => "@username or profile link",
     };
+
+    /// <summary>
+    /// Codex P2 on PR 885 (D539 DEFAULT): a disabled platform is questioned through a Support request, filled in and editable
+    /// (Account standing appeals cover sanctions only). Only the platform's name goes in the link, never an address.
+    /// </summary>
+    public static string DisabledHelpHref(string label) =>
+        $"/me/support/new?subject={Uri.EscapeDataString($"Review: {label} turned off on my profile")}&body={Uri.EscapeDataString($"Swoovr turned {label} off for my profile. I'd like someone to review this.")}";
 }
