@@ -115,7 +115,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       await page.click('[data-confirm-pause=dating]');
       await page.waitForSelector('[data-mode-pause=dating][data-mode-paused=true] [data-resume-mode=dating]');
       assert.ok((await own('ann', 'dating')).pausedAt, 'confirming pauses'); pass();
-      assert.equal((await page.locator('[data-mode-card=dating] [data-mode-summary=paused]').innerText()).trim(), 'Paused'); pass();
+      assert.equal((await page.locator('[data-mode-card=dating] [data-mode-summary=paused]').textContent()).trim(), 'Paused'); pass();
       assert.equal(await page.isDisabled('[data-pause-requests=dating]'), true, 'the request switch waits while the mode is paused'); pass();
       for (const theme of ['light', 'dark']) for (const width of [390, 1280]) {
         await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
