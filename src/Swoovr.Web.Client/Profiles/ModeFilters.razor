@@ -4,7 +4,9 @@
    dialog layout, issue 466). D472 (Issue 682): Must have and Must not have on profile details, set on the page layout
    (grouped by category, folded) and summarised in the dialog. Viewer-only, at most 5 per mode; people who haven't
    answered (or prefer not to say) are never ruled out. D486 (DEFAULT, issue 718): Photo Verified only beside ID Verified
-   only, in both layouts; it counts only a current Photo Verified badge (not past its 12-month end). *@
+   only, in both layouts; it counts only a current Photo Verified badge (not past its 12-month end). D536 (DEFAULT, issue
+   834): Hide people I've declined, under Not for me in both layouts. Off by default, this mode only, and only the
+   member's own declines (never whether anyone declined them). *@
 @inject MemberClient Members
 @if (filter is not null && Layout == "dialog")
 {
@@ -46,6 +48,9 @@
                 <div class="mf-chips" role="group" aria-labelledby="no-heading">
                     @foreach (var chip in Chips) { <label class="mf-chip mf-chip-no" title="@(required.Contains(chip.Id) ? "In Must have" : null)"><input type="checkbox" disabled="@(busy || !excluded.Contains(chip.Id) && (excluded.Count >= 10 || required.Contains(chip.Id)))" checked="@excluded.Contains(chip.Id)" @onchange="e => Toggle(excluded, chip.Id, e)" data-excluded-chip="@chip.Id" /><Icon Name="x" Size="12" /><span>@chip.Label</span></label> }
                 </div>
+                @* D536 (DEFAULT, issue 834): viewer-only, unlike the chips above. *@
+                <label class="mf-switch"><input type="checkbox" class="mf-toggle" @bind="hideDeclined" data-hide-declined /><span>Hide people I’ve declined</span></label>
+                <p class="mf-hint">Only people whose requests you declined in this mode. They aren’t told. Turn it off to see them again.</p>
             </section>
             @if (filter.DetailOptions is { Count: > 0 })
             {
@@ -125,6 +130,9 @@ else if (filter is not null)
             <div class="rd-chips">
                 @foreach (var chip in Chips) { <label class="rd-chip rd-chip-no"><input type="checkbox" disabled="@(busy || !excluded.Contains(chip.Id) && (excluded.Count >= 10 || required.Contains(chip.Id)))" checked="@excluded.Contains(chip.Id)" @onchange="e => Toggle(excluded, chip.Id, e)" data-excluded-chip="@chip.Id" />@chip.Label</label> }
             </div>
+            @* D536 (DEFAULT, issue 834): viewer-only, unlike the chips above. *@
+            <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="hideDeclined" data-hide-declined /><span>Hide people I’ve declined</span></label>
+            <p class="field-help">Only people whose requests you declined in this mode. They aren’t told. Turn it off to see them again.</p>
         </fieldset>
         @if (filter.DetailOptions is { Count: > 0 } choices)
         {
@@ -199,6 +207,7 @@ else
     /// <summary>Dialog layout only: where "All filters and your details" goes (shown in the footer).</summary>
     [Parameter] public string? DetailsHref { get; set; }
     private bool busy, idVerifiedOnly, photoVerifiedOnly;
+    private bool hideDeclined; // D536
     private string modeId = "", match = "any", visitors = "both", sort = "recent";
     private string? filterStatus, filterMessage;
     private HashSet<Guid> required = [], excluded = [];
@@ -251,22 +260,24 @@ else
 
     // Local drafts survive mode changes; nothing is persisted until Save filters succeeds.
     private sealed record Draft(int? Min, int? Max, Guid[] Required, string Match, Guid[] Excluded,
-        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly);
+        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly, bool HideDeclined);
     private readonly Dictionary<string, Draft> drafts = [];
-    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly);
+    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly, hideDeclined);
     /// <summary>Same filter values (chip order doesn't matter). Records compare arrays by reference, so this compares them as sets.</summary>
     private static bool Same(Draft a, Draft b) => a.Min == b.Min && a.Max == b.Max && a.Match == b.Match && a.IdOnly == b.IdOnly && a.PhotoOnly == b.PhotoOnly && a.Visitors == b.Visitors
-        && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded) && DetailKey(a.Details) == DetailKey(b.Details);
+        && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded) && DetailKey(a.Details) == DetailKey(b.Details)
+        && a.HideDeclined == b.HideDeclined;
     private void Restore(Draft d)
     {
         (minAge, maxAge, required, match, excluded, idVerifiedOnly, photoVerifiedOnly, visitors, distance, sort) =
             (d.Min, d.Max, d.Required.ToHashSet(), d.Match, d.Excluded.ToHashSet(), d.IdOnly, d.PhotoOnly, d.Visitors, d.Distance, d.Sort);
+        hideDeclined = d.HideDeclined;
         ApplyDetails(d.Details);
     }
     private bool Dirty => filter is not null && (minAge != filter.MinAge || maxAge != filter.MaxAge ||
         !required.SetEquals(filter.RequiredChips) || match != filter.RequiredMatch || !excluded.SetEquals(filter.ExcludedChips) ||
         idVerifiedOnly != filter.IdVerifiedOnly || photoVerifiedOnly != filter.PhotoVerifiedOnly || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort ||
-        DetailKey(DetailList()) != DetailKey(filter.Details ?? []));
+        DetailKey(DetailList()) != DetailKey(filter.Details ?? []) || hideDeclined != filter.HideDeclined);
     // A new mode keeps the old one's unsaved changes as a draft (the old ChangeModeAsync behaviour).
     protected override async Task OnParametersSetAsync()
     {
@@ -311,6 +322,7 @@ else
     {
         (minAge, maxAge, required, match, excluded, idVerifiedOnly, photoVerifiedOnly, visitors, distance, sort) = (view.MinAge, view.MaxAge,
             view.RequiredChips.ToHashSet(), view.RequiredMatch, view.ExcludedChips.ToHashSet(), view.IdVerifiedOnly, view.PhotoVerifiedOnly, view.Visitors, view.MaxDistanceKm, view.Sort);
+        hideDeclined = view.HideDeclined;
         ApplyDetails(view.Details);
     }
 
@@ -331,7 +343,7 @@ else
         // Codex (PR 465): the member may switch modes while this saves. The save belongs to the mode it was made in:
         // it clears that mode's draft, and changes this form (values, status, busy) only if that mode is still loaded.
         var savedMode = modeId; var generation = loading; var submitted = Capture();
-        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly));
+        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, HideDeclined: hideDeclined));
         // Codex (PR 465): clear the draft only if it still holds what was submitted; edits made since stay.
         if (result.Ok && drafts.TryGetValue(savedMode, out var pending) && Same(pending, submitted)) drafts.Remove(savedMode);
         if (savedMode != modeId) return;

@@ -30,7 +30,9 @@ public static class DataExportBuilder
         var filters = (await db.ModeFilters.Where(f => f.AccountId == id).ToListAsync(cancellationToken))
             .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.Visitors, f.MaxDistanceKm, f.Sort,
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).
-                detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList() });
+                detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList(),
+                // D536 (#834): the member's own setting only; never who they declined (that is in their requests).
+                f.HideDeclined });
         var trips = await (from t in db.Trips join c in db.GeoCities on t.GeoNameId equals c.GeoNameId
                            where t.AccountId == id orderby t.Arrival
                            select new { city = c.Name, country = c.CountryName, t.Arrival, t.Departure, t.Visible, t.CancelledAt, t.ArrivedAt, t.CreatedAt }).ToListAsync(cancellationToken);

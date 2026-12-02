@@ -2146,3 +2146,27 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Round 2 (P1 + two P2 at 08742475):** root admins count as another admin; `CaseDetailView.CanReject` shows Reject apart from Approve; `case_sign_offs.request` is `text` (migration `StaffCaseSignOff` changed in place: unmerged and never deployed), and only the unique index maps to the "already waiting" conflict. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1648 persistence cases (new: a root admin without a grant counts; a conflicted one doesn't; a 12,000+ character escaped request is stored whole). `admin-staff-signoff` PASS 42 (new: after approving, the admin's case view has `canApprove` false and `canReject` true).
   - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
   - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
+
+## D536 Explore filter: hide people I've declined (#834, part of #829) — 3 December 2026
+
+- **Change:** an optional per-mode filter, **Hide people I've declined** (`mode_filters.hide_declined`, migration `20261202145502_HideDeclinedFilter`, off by default). Explore leaves out people whose request to the viewer, in that mode, the viewer declined. It reads only the viewer's own declines, never withdrawn, cancelled, ended or disconnected requests, and stops when a newer pending or accepted request stands between the two. It is applied in the candidate query (`ProfileEndpoints.ExceptDeclined`), and the export includes it. The switch sits under *Not for me* on Who I'd like to meet and in the Explore filters dialog.
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` (local platform PostgreSQL): exit 0, 0 warnings, 175 PASS lines, **1676 persistence cases**. The only SKIP is image-moderation, which has no venv here.
+  - New `DeclinedFilterChecks` (15, domain): off by default, direction, the other endings, mode isolation, another person, a pending or accepted request superseding the decline, a later withdrawn request not undoing it, and no record meaning no effect.
+  - New `DeclinedFilterPersistenceChecks` (real PostgreSQL, its own database), covering:
+    - persistence, the export, and existing rows defaulting to off;
+    - direction (someone who declined the viewer stays) and the other endings staying;
+    - mode isolation both ways, and blocks with the filter on and off;
+    - an accepted request, then a pending one, superseding the decline;
+    - the recency window: 200 declined people, more recent than a member with no history, fill the window when the filter is off; with it on, that member is listed;
+    - order unchanged, and the hidden person still seeing the viewer;
+    - a deleted declined record showing the person again, and switching it off restoring the list.
+  - Owned runner (Release): `matching` PASS 150 and `explore-cards` PASS 104. New `matching` cases:
+    - API: off by default, the viewer's own decline hidden, a member who declined the viewer and a withdrawn request kept, order unchanged, nothing about declines on cards, viewer-only, Dating unaffected, an older client keeping the saved choice, and off restoring the list.
+    - Web: the switch on the page (saved with the other filters) and in the dialog (shows the saved value; unticking and saving turns it off).
+  - Screenshots: dialog in light and dark at 390 and 1280 px; page at 390 px light and 1280 px dark.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded, 0 warnings.
+- **Gaps:**
+  - No owner mockup exists for this switch, so the render was compared only with the neighbouring filters.
+  - Not run on UAT.
+  - PR #871 (open) edits the same filter lines (`AvailableNow`). Whichever merges second needs a trivial rebase, and its migration snapshot must be regenerated.

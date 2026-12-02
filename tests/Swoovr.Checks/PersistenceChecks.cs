@@ -135,6 +135,7 @@ static class PersistenceChecks
             await IntimateDetailPersistenceChecks.Run(options, Check);
             await DetailFilterPersistenceChecks.Run(options, Check);
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
+            await DeclinedFilterPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
             await BotWelcomePersistenceChecks.Run(options, Check);
             await BotProfileDetailsPersistenceChecks.Run(options, Check);

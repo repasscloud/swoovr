@@ -513,10 +513,14 @@ public static class ProfileEndpoints
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var visitorIds = (visiting ?? new Dictionary<Guid, string>()).Keys.Concat(nearMe?.Appearing.Keys ?? []).Distinct().ToList();
         if (nearMe is not null) viewerAway = true;
+        // D536 (DEFAULT, #834): "Hide people I've declined" narrows the candidates in the database, so the recency window
+        // below fills with people the viewer can see. A filter only: it changes who is listed, never the order.
+        var hideDeclined = await db.ModeFilters.Where(f => f.AccountId == viewer.AccountId && f.ModeId == selected.Id).Select(f => f.HideDeclined).FirstOrDefaultAsync(cancellationToken);
         var people = await Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds)
             .Where(c => db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
                 && m.ModeId == selected.Id && m.Enabled && m.Visible)
                 && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+            .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined)
             .OrderByDescending(c => db.MemberModes.Where(m => m.AccountId == c.Profile.AccountId && m.ModeId == selected.Id).Select(m => m.UpdatedAt).First())
             .Take(ExploreLimit * 4)
             .ToListAsync(cancellationToken);
@@ -534,6 +538,7 @@ public static class ProfileEndpoints
                     .Where(c => nearest.Contains(c.Profile.AccountId) && db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
                         && m.ModeId == selected.Id && m.Enabled && m.Visible)
                         && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+                    .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined)
                     .ToListAsync(cancellationToken));
         }
         var bots = await BotModesAsync(db, people.Where(c => c.Profile.Bot).Select(c => c.Profile.AccountId).ToList(), cancellationToken);
@@ -857,6 +862,17 @@ public static class ProfileEndpoints
     /// Members-realm people other than the viewer who pass DiscoveryEligibility.Discoverable, filtered in the database,
     /// leaving out anyone the viewer blocked or who blocked the viewer (D112: a block hides both people everywhere).
     /// </summary>
+    /// <summary>
+    /// D536 (DEFAULT, #834): DeclinedFilterPolicy.Hides as a query. When on, leaves out people who sent the viewer a request
+    /// in this mode that the viewer declined, unless a pending or accepted request now stands between them in this mode.
+    /// Only the viewer's own declines; requests the viewer sent are never read, so it can't reveal who declined them.
+    /// </summary>
+    public static IQueryable<Row> ExceptDeclined(this IQueryable<Row> rows, SwoovrDbContext db, Guid viewer, string modeId, bool on) => !on ? rows
+        : rows.Where(c => !db.ConnectionRequests.Any(r => r.ModeId == modeId && r.FromAccountId == c.Profile.AccountId && r.ToAccountId == viewer
+                && r.Status == ConnectionRequestStatus.Declined)
+            || db.ConnectionRequests.Any(r => r.ModeId == modeId && (r.Status == ConnectionRequestStatus.Pending || r.Status == ConnectionRequestStatus.Accepted)
+                && (r.FromAccountId == c.Profile.AccountId && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == c.Profile.AccountId)));
+
     public static IQueryable<Row> Candidates(SwoovrDbContext db, IConfiguration configuration, Guid viewer)
     {
         // Current persisted authority is composed into the same server-side candidate query.
