@@ -41,6 +41,7 @@ else
         <li><a href="/cases"><strong data-urgent>@urgent</strong> urgent awaiting acknowledgement</a></li>
         <li><a href="/appeals"><strong data-pending-appeals>@appeals</strong> appeals waiting</a></li>
         @if (dobReviews is { } dob) { <li><a href="/dob-reviews"><strong data-dob-reviews-waiting="@dob">@dob</strong> date of birth @(dob == 1 ? "review" : "reviews") waiting</a></li> }
+        @if (botHandoffs is { } handoffCount) { <li><a href="/bot-conversations" data-bot-handoffs-tile><strong data-bot-handoffs-waiting="@handoffCount">@handoffCount</strong> bot @(handoffCount == 1 ? "conversation" : "conversations") waiting</a></li> }
         @if (nameReviews is { } nameCount) { <li><a href="/name-reviews"><strong data-name-reviews-waiting="@nameCount">@nameCount</strong> name change @(nameCount == 1 ? "review" : "reviews") waiting</a></li> }
     </ul>
 
@@ -115,7 +116,7 @@ else
 @code {
     private bool businessOnly;
     private int open, urgent, appeals, status;
-    private int? dobReviews, photoVerified, nameReviews;
+    private int? dobReviews, photoVerified, nameReviews, botHandoffs;
     private string? refused;
     private HoldOverview? holds;
     private PhotoWorkload? photoWorkload;
@@ -132,6 +133,7 @@ else
         dobReviews = workspace?.DobReviewsWaiting;
         photoVerified = workspace?.PhotoVerifiedWaiting;
         nameReviews = workspace?.NameReviewsWaiting;
+        botHandoffs = workspace?.BotHandoffsWaiting;
         businessOnly = workspace is { Business: true, MemberOperations: false, Legal: false, Administration: false };
         if (businessOnly) return;
         // Issue 223: refused (no ticket role, or the helpdesk unavailable) simply doesn't show.
