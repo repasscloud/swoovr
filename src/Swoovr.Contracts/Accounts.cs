@@ -228,6 +228,10 @@ public static class ProblemCodes
     public const string DatingDetailsRequired = "dating-details-required";
     public const string InvalidFilter = "invalid-filter";
     public const string PlusRequired = "plus-required";
+    /// <summary>D538 (#837): the mode already has the most filter presets (5).</summary>
+    public const string PresetLimit = "preset-limit";
+    /// <summary>D538: another preset in this mode already has that name (ignoring case).</summary>
+    public const string PresetNameTaken = "preset-name-taken";
     /// <summary>D142, D149: a traveller may browse a destination but not start contact there until arrival is confirmed.</summary>
     public const string ArrivalRequired = "arrival-required";
     /// <summary>D149: the trip's arrival date hasn't been reached at the destination.</summary>

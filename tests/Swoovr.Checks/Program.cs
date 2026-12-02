@@ -99,6 +99,7 @@ ChatLocationChecks.Run();
 AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 DetailFilterChecks.Run();
+FilterPresetChecks.Run();
 RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();
 IntimateDetailChecks.Run();

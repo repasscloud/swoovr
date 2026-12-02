@@ -207,6 +207,19 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<FilterView>> SaveFiltersAsync(string modeId, FilterUpdate update, CancellationToken cancellationToken = default) =>
         SendAsync<FilterView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filters") { Content = JsonContent.Create(update) }, cancellationToken);
 
+    /// <summary>D538 (#837): the member's private filter presets in a mode.</summary>
+    public Task<ApiResult<FilterPresetList>> FilterPresetsAsync(string modeId, CancellationToken token = default) =>
+        SendAsync<FilterPresetList>(new HttpRequestMessage(HttpMethod.Get, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets"), token);
+    public Task<ApiResult<FilterPresetView>> SaveFilterPresetAsync(string modeId, string name, FilterUpdate filter, CancellationToken token = default) =>
+        SendAsync<FilterPresetView>(new HttpRequestMessage(HttpMethod.Post, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets") { Content = JsonContent.Create(new NewFilterPreset(name, filter)) }, token);
+    public Task<ApiResult<FilterPresetView>> RenameFilterPresetAsync(string modeId, Guid id, string name, int revision, CancellationToken token = default) =>
+        SendAsync<FilterPresetView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets/{id}") { Content = JsonContent.Create(new FilterPresetRename(name, revision)) }, token);
+    public Task<ApiResult<FilterPresetList>> DeleteFilterPresetAsync(string modeId, Guid id, CancellationToken token = default) =>
+        SendAsync<FilterPresetList>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets/{id}"), token);
+    /// <summary>D538: the preset as it applies now (nothing is saved), with what couldn't be applied as saved.</summary>
+    public Task<ApiResult<FilterPresetApplied>> ApplyFilterPresetAsync(string modeId, Guid id, CancellationToken token = default) =>
+        SendAsync<FilterPresetApplied>(new HttpRequestMessage(HttpMethod.Post, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filter-presets/{id}/apply"), token);
+
     /// <summary>The connection modes as configured (D92), in display order, with their intention chips.</summary>
     public Task<ApiResult<List<ConnectionModeView>>> ModesAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<ConnectionModeView>>(new HttpRequestMessage(HttpMethod.Get, "api/modes"), cancellationToken);

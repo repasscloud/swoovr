@@ -186,6 +186,41 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await filters('hal', { maxDistanceKm: 250 })).status, 200); pass();
     assert.deepEqual(code(await filters('hal', { maxDistanceKm: 100 })), [403, 'plus-required']); pass();
 
+    // D538 (DEFAULT, #837): private filter presets per mode. Saving is part of Plus (D137); applying checks today's plan.
+    const presets = (who, mode = 'friends', path = '', options = {}) => call(tokens[who], `/api/me/modes/${mode}/filter-presets${path}`, options);
+    r = await presets('hal');
+    assert.equal(r.status, 200); assert.equal(r.body.canSave, false); assert.equal(r.body.max, 5); assert.deepEqual(r.body.presets, []); pass();
+    const wideFilters = { minAge: 25, maxAge: 50, requiredChips: [chip('friends', 0)], requiredMatch: 'any', excludedChips: [], idVerifiedOnly: false, visitors: 'both', maxDistanceKm: 250, sort: 'compatibility', details: [], photoVerifiedOnly: false };
+    assert.deepEqual(code(await presets('hal', 'friends', '', { method: 'POST', body: { name: 'Wide weekend', filter: { ...wideFilters, maxDistanceKm: 25, sort: 'recent' } } })), [403, 'plus-required']); pass();
+    const presetGrant = await call(root, `/api/admin/accounts/${ids.hal}/entitlements`, { method: 'POST', body: { tier: 'plus', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(), reason: 'Fictional tester' } });
+    assert.equal(presetGrant.status, 201);
+    const savedPreset = await presets('hal', 'friends', '', { method: 'POST', body: { name: '  Wide   weekend ', filter: wideFilters } });
+    assert.equal(savedPreset.status, 200); assert.equal(savedPreset.body.name, 'Wide weekend'); assert.equal(savedPreset.body.revision, 1); pass();
+    assert.deepEqual(code(await presets('hal', 'friends', '', { method: 'POST', body: { name: 'WIDE WEEKEND', filter: wideFilters } })), [409, 'preset-name-taken']); pass();
+    assert.deepEqual(code(await presets('hal', 'friends', '', { method: 'POST', body: { name: 'x'.repeat(41), filter: wideFilters } })), [400, 'invalid-request']); pass();
+    assert.deepEqual(code(await presets('hal', 'friends', '', { method: 'POST', body: { name: 'Bad ages', filter: { ...wideFilters, minAge: 60, maxAge: 30 } } })), [400, 'invalid-filter']); pass();
+    assert.deepEqual((await presets('hal', 'dating')).body.presets, [], 'mode isolation'); pass();
+    assert.deepEqual((await presets('ana')).body.presets, [], 'never another member'); pass();
+    assert.deepEqual(code(await presets('ana', 'friends', `/${savedPreset.body.id}/apply`, { method: 'POST' })), [404, 'not-available']); pass();
+    assert.deepEqual(code(await presets('ana', 'friends', `/${savedPreset.body.id}`, { method: 'PUT', body: { name: 'Mine', revision: 1 } })), [404, 'not-available']); pass();
+    r = await presets('hal', 'friends', `/${savedPreset.body.id}/apply`, { method: 'POST' });
+    assert.equal(r.status, 200); assert.deepEqual(r.body.notices, []); assert.equal(r.body.filter.maxDistanceKm, 250); assert.equal(r.body.filter.sort, 'compatibility'); pass();
+    r = await presets('hal', 'friends', `/${savedPreset.body.id}`, { method: 'PUT', body: { name: 'Wide weekends', revision: 1 } });
+    assert.equal(r.status, 200); assert.equal(r.body.revision, 2); pass();
+    assert.deepEqual(code(await presets('hal', 'friends', `/${savedPreset.body.id}`, { method: 'PUT', body: { name: 'From a stale tab', revision: 1 } })), [409, 'revision-conflict']); pass();
+    await filters('hal', { maxDistanceKm: 10 });
+    await call(root, `/api/admin/entitlements/${presetGrant.body.id}/revoke`, { method: 'POST' });
+    // After Plus lapses: listed and applied, narrowed and told, never broadened; applying saves nothing.
+    r = await presets('hal');
+    assert.equal(r.body.canSave, false); assert.deepEqual(r.body.presets.map(p => p.name), ['Wide weekends']); pass();
+    r = await presets('hal', 'friends', `/${savedPreset.body.id}/apply`, { method: 'POST' });
+    assert.equal(r.status, 200); assert.equal(r.body.filter.maxDistanceKm, 50); assert.equal(r.body.filter.sort, 'recent'); assert.equal(r.body.filter.minAge, 25); pass();
+    assert.deepEqual(r.body.notices.map(n => n.code).sort(), ['plan-distance', 'plan-sort']); pass();
+    assert.equal((await call(tokens.hal, '/api/me/modes/friends/filters')).body.maxDistanceKm, 10, 'applying saves nothing'); pass();
+    assert.equal(await sql(`SELECT jsonb_typeof(snapshot) || ':' || (snapshot ? 'plusAvailable') FROM filter_presets WHERE account_id = '${ids.hal}'`), 'object:false'); pass();
+    r = await presets('hal', 'friends', `/${savedPreset.body.id}`, { method: 'DELETE' });
+    assert.equal(r.status, 200); assert.deepEqual(r.body.presets, []); pass();
+
     // Visitor visibility (D137) in the Travel feed.
     const trip = await call(tokens.tom, '/api/me/trips', { method: 'POST', body: { cityId: ADELAIDE, arrival: plus(3), departure: plus(6), visible: true } });
     assert.equal(trip.status, 201);
@@ -320,8 +355,49 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), true, 'D486: the dialog shows the saved Photo Verified only'); pass();
       if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
     }
+    // D538: the Presets menu in the Explore filters dialog (saving needs Plus).
+    assert.equal(await page.locator('[data-filter-presets] [data-presets-toggle]').count(), 1); pass();
+    await page.click('[data-presets-toggle]');
+    await page.waitForSelector('[data-preset-plus]'); pass(); // Free: saving is part of Plus
+    const fayGrant = await call(root, `/api/admin/accounts/${ids.fay}/entitlements`, { method: 'POST', body: { tier: 'plus', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(), reason: 'Fictional tester' } });
+    assert.equal(fayGrant.status, 201);
+    await page.reload();
+    await page.locator('[data-mode=dating], button:has-text("Dating")').first().click().catch(() => {});
+    await page.click('[data-discovery-filters]');
+    await page.waitForSelector('[data-filter-layout=dialog]');
+    const presetMode = await page.getAttribute('[data-filter-layout=dialog]', 'data-filter-form');
+    await page.click('[data-presets-toggle]');
+    await page.fill('[data-preset-name]', 'Photo Verified nearby');
+    await page.click('[data-preset-save]');
+    await page.waitForSelector('[data-preset-status=saved]');
+    await page.waitForSelector('[data-preset="Photo Verified nearby"]'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM filter_presets WHERE account_id = '${ids.fay}' AND mode_id = '${presetMode}'`), '1'); pass();
+    // Change the form, then apply the preset: the form takes the preset's values as unsaved changes.
+    const photoOnly = await page.isChecked('[data-filter-layout=dialog] [data-photo-only]');
+    await page.setChecked('[data-filter-layout=dialog] [data-photo-only]', !photoOnly);
+    await page.click('[data-preset="Photo Verified nearby"] [data-preset-apply]');
+    await page.waitForSelector('[data-preset-status=applied]');
+    assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), photoOnly, 'the preset filled the form'); pass();
+    await page.waitForSelector('[data-filter-status=preset]'); pass();
+    // Rename inline.
+    await page.click('[data-presets-toggle]');
+    await page.click('[data-preset="Photo Verified nearby"] [data-preset-rename]');
+    await page.fill('[data-preset-rename-input]', 'Verified and close');
+    await page.click('[data-preset-rename-form] button[type=submit]');
+    await page.waitForSelector('[data-preset="Verified and close"]'); pass();
+    for (const theme of ['light', 'dark']) for (const width of [1280, 390]) {
+      await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll ${theme} ${width}`); pass();
+      if (output) await page.screenshot({ path: output + `/837-presets-${theme}-${width}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 844 });
+    // Delete with a confirmation.
+    await page.click('[data-preset="Verified and close"] [data-preset-delete]');
+    await page.click('[data-preset-delete-confirm]');
+    await page.waitForSelector('[data-filter-presets][data-preset-count="0"]'); pass();
+    await call(root, `/api/admin/entitlements/${fayGrant.body.id}/revoke`, { method: 'POST' });
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
   } finally {
     await browser.close();
   }

@@ -1,0 +1,200 @@
+@* D538 (DEFAULT, issue 837): the member's private filter presets for one mode (saving one is part of Plus, D137), as a compact Presets menu above the filters
+   (the Explore dialog and Who I'd like to meet). Save current keeps the form as it stands (saved or not); Apply fills the
+   form with the preset as it applies today and saves nothing (the member saves the filters as usual); anything the
+   preset had that couldn't be applied is listed. Presets are only ever shown to the member who saved them. *@
+@inject MemberClient Members
+<div class="fp fp-@Layout" data-filter-presets="@ModeId" data-preset-count="@(list?.Presets.Count ?? 0)">
+    <div class="fp-bar">
+        <button type="button" class="fp-toggle" aria-expanded="@(open ? "true" : "false")" aria-controls="@PanelId" @onclick="() => open = !open" data-presets-toggle>
+            <span>Presets</span>@if (list is { Presets.Count: > 0 } l) { <span class="fp-count">@l.Presets.Count</span> }<Icon Name="chevron-down" Size="16" />
+        </button>
+        <p role="status" aria-live="polite" class="fp-status" data-preset-status="@statusCode">@status</p>
+    </div>
+    @if (notices.Count > 0)
+    {
+        <ul class="fp-notices" data-preset-notices="@notices.Count">
+            @foreach (var n in notices) { <li data-preset-notice="@n.Code">@n.Text</li> }
+        </ul>
+    }
+    @if (open)
+    {
+        <div class="fp-panel" id="@PanelId">
+            @if (list is null) { <p class="fp-hint">@(loading ? "Loading your presets…" : "We couldn’t load your presets. Try again later.")</p> }
+            else
+            {
+                @if (list.Presets.Count == 0 && list.CanSave) { <p class="fp-hint">No presets yet. Name the filters below to use them again later.</p> }
+                else
+                {
+                    <ul class="fp-list">
+                        @foreach (var p in list.Presets)
+                        {
+                            <li class="fp-row" data-preset="@p.Name" data-preset-id="@p.Id">
+                                @if (renaming == p.Id)
+                                {
+                                    <form class="fp-inline" @onsubmit="() => RenameAsync(p)" data-preset-rename-form>
+                                        <label class="visually-hidden" for="@($"fp-rename-{p.Id}")">New name for @p.Name</label>
+                                        <input id="@($"fp-rename-{p.Id}")" class="fp-input" maxlength="@NameMax" @bind="renameText" @bind:event="oninput" data-preset-rename-input />
+                                        <button type="submit" class="fp-action fp-action-strong" disabled="@(working || string.IsNullOrWhiteSpace(renameText))">Save</button>
+                                        <button type="button" class="fp-action" @onclick="() => renaming = null">Cancel</button>
+                                    </form>
+                                }
+                                else if (deleting == p.Id)
+                                {
+                                    <div class="fp-inline" role="group" aria-label="@($"Delete {p.Name}?")">
+                                        <span class="fp-confirm">Delete “@p.Name”?</span>
+                                        <button type="button" class="fp-action fp-action-strong" disabled="@working" @onclick="() => DeleteAsync(p)" data-preset-delete-confirm>Delete</button>
+                                        <button type="button" class="fp-action" @onclick="() => deleting = null">Keep</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button type="button" class="fp-apply" disabled="@(working || Disabled)" @onclick="() => ApplyAsync(p)" data-preset-apply>
+                                        <span class="fp-name">@p.Name</span><span class="fp-apply-label">Apply</span>
+                                    </button>
+                                    <button type="button" class="fp-icon" aria-label="@($"Rename {p.Name}")" title="Rename" disabled="@working" @onclick="() => StartRename(p)" data-preset-rename><Icon Name="edit" Size="16" /></button>
+                                    <button type="button" class="fp-icon" aria-label="@($"Delete {p.Name}")" title="Delete" disabled="@working" @onclick="() => { deleting = p.Id; renaming = null; }" data-preset-delete><Icon Name="trash" Size="16" /></button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+                @if (!list.CanSave)
+                {
+                    @* D137 (CONFIRMED): saved searches are part of Plus; presets already saved stay usable. *@
+                    <p class="fp-hint" data-preset-plus>Saving presets is part of Plus. Only you see your presets.</p>
+                }
+                else if (list.Presets.Count < list.Max)
+                {
+                    <form class="fp-inline fp-new" @onsubmit="SaveAsync" data-preset-save-form>
+                        <label class="visually-hidden" for="@($"fp-new-{ModeId}")">Preset name</label>
+                        <input id="@($"fp-new-{ModeId}")" class="fp-input" maxlength="@NameMax" placeholder="Name these filters" @bind="newName" @bind:event="oninput" data-preset-name />
+                        <button type="submit" class="fp-action fp-action-strong" disabled="@(working || Disabled || string.IsNullOrWhiteSpace(newName))" data-preset-save>Save current</button>
+                    </form>
+                    <p class="fp-hint">@list.Presets.Count of @list.Max in this mode. Only you see your presets.</p>
+                }
+                else { <p class="fp-hint" data-preset-full>@list.Max of @list.Max in this mode. Delete one to save another.</p> }
+            }
+        </div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public string ModeId { get; set; } = "";
+    /// <summary>The filter form's values as they stand (saved or not).</summary>
+    [Parameter, EditorRequired] public Func<FilterUpdate> Current { get; set; } = default!;
+    /// <summary>Fills the filter form with a preset as it applies now; nothing is saved.</summary>
+    [Parameter] public EventCallback<FilterView> Applied { get; set; }
+    /// <summary>"page" or "dialog" (spacing only).</summary>
+    [Parameter] public string Layout { get; set; } = "page";
+    /// <summary>While the filter form is loading or saving.</summary>
+    [Parameter] public bool Disabled { get; set; }
+    private const int NameMax = 40;
+    private FilterPresetList? list;
+    private List<FilterPresetNotice> notices = [];
+    private bool open, loading, working;
+    private string loadedMode = "", newName = "", renameText = "";
+    private string? status, statusCode;
+    private Guid? renaming, deleting;
+    private string PanelId => $"fp-panel-{ModeId}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ModeId == loadedMode) return;
+        (loadedMode, list, notices, status, statusCode, renaming, deleting, loading) = (ModeId, null, [], null, null, null, null, true);
+        var requested = ModeId;
+        var result = await Members.FilterPresetsAsync(requested);
+        // Only the mode still selected may fill the list.
+        if (requested != loadedMode) return;
+        (list, loading) = (result.Value, false);
+    }
+
+    private void Say(string code, string text) => (statusCode, status) = (code, text);
+
+    private static string Problem(string? code) => code switch
+    {
+        ProblemCodes.PresetLimit => "You can keep up to 5 presets in each mode. Delete one first.",
+        ProblemCodes.PresetNameTaken => "You already have a preset with that name in this mode.",
+        ProblemCodes.PlusRequired => "Saving presets, and the Plus filters in them, are part of Plus.",
+        ProblemCodes.InvalidFilter => "Check the filters before saving them as a preset.",
+        ProblemCodes.InvalidRequest => $"Give the preset a name of up to {NameMax} characters.",
+        ProblemCodes.RevisionConflict => "This preset changed somewhere else, so your presets were reloaded.",
+        ProblemCodes.NotAvailable => "That preset isn’t available any more, so your presets were reloaded.",
+        _ => "We couldn’t do that. Try again.",
+    };
+
+    private async Task ReloadAsync(string mode)
+    {
+        var fresh = await Members.FilterPresetsAsync(mode);
+        if (mode == loadedMode && fresh.Value is { } value) list = value;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (working || Disabled || string.IsNullOrWhiteSpace(newName)) return;
+        working = true; var mode = ModeId;
+        try
+        {
+            var result = await Members.SaveFilterPresetAsync(mode, newName, Current());
+            if (mode != loadedMode) return;
+            if (result.Ok) { newName = ""; notices = []; Say("saved", $"Saved as “{result.Value!.Name}”."); await ReloadAsync(mode); }
+            else { Say(result.Code ?? "failed", Problem(result.Code)); if (result.Code is ProblemCodes.PresetLimit or ProblemCodes.PlusRequired) await ReloadAsync(mode); }
+        }
+        finally { working = false; }
+    }
+
+    private async Task ApplyAsync(FilterPresetView preset)
+    {
+        if (working || Disabled) return;
+        working = true; var mode = ModeId;
+        try
+        {
+            var result = await Members.ApplyFilterPresetAsync(mode, preset.Id);
+            if (mode != loadedMode) return;
+            if (result.Value is { } applied)
+            {
+                await Applied.InvokeAsync(applied.Filter);
+                notices = applied.Notices.ToList();
+                open = false;
+                // DEFAULT (D538): anything that couldn't be applied as saved is listed; the rest is applied.
+                Say("applied", notices.Count == 0 ? $"“{preset.Name}” applied. Save to use these filters."
+                    : $"“{preset.Name}” applied with changes. Check them, then save to use these filters.");
+            }
+            else { notices = []; Say(result.Code ?? "failed", Problem(result.Code)); if (result.Code == ProblemCodes.NotAvailable) await ReloadAsync(mode); }
+        }
+        finally { working = false; }
+    }
+
+    private void StartRename(FilterPresetView preset) => (renaming, deleting, renameText) = (preset.Id, null, preset.Name);
+
+    private async Task RenameAsync(FilterPresetView preset)
+    {
+        if (working || string.IsNullOrWhiteSpace(renameText)) return;
+        working = true; var mode = ModeId;
+        try
+        {
+            var result = await Members.RenameFilterPresetAsync(mode, preset.Id, renameText, preset.Revision);
+            if (mode != loadedMode) return;
+            if (result.Ok) { renaming = null; Say("renamed", $"Renamed to “{result.Value!.Name}”."); await ReloadAsync(mode); }
+            else
+            {
+                Say(result.Code ?? "failed", Problem(result.Code));
+                if (result.Code is ProblemCodes.RevisionConflict or ProblemCodes.NotAvailable) { renaming = null; await ReloadAsync(mode); }
+            }
+        }
+        finally { working = false; }
+    }
+
+    private async Task DeleteAsync(FilterPresetView preset)
+    {
+        if (working) return;
+        working = true; var mode = ModeId;
+        try
+        {
+            var result = await Members.DeleteFilterPresetAsync(mode, preset.Id);
+            if (mode != loadedMode) return;
+            deleting = null;
+            if (result.Value is { } value) { list = value; Say("deleted", $"Deleted “{preset.Name}”."); }
+            else Say(result.Code ?? "failed", Problem(result.Code));
+        }
+        finally { working = false; }
+    }
+}

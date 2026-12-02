@@ -186,6 +186,8 @@ Swoovr.Api.Ticketing.TicketingWebhookEndpoints.Map(app);
 Swoovr.Api.Ticketing.TicketingEndpoints.Map(app);
 if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);
+// D538 (#837): private filter presets per mode.
+Swoovr.Api.Profiles.FilterPresetEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfilePrivacy.Map(app);
 Swoovr.Api.Media.MediaEndpoints.Map(app);
 Swoovr.Api.Safety.SafetyEndpoints.Map(app);
