@@ -116,9 +116,11 @@ public static class ReportAttachmentEndpoints
     private static IResult Unknown() => Problem(StatusCodes.Status404NotFound, ProblemCodes.ReportAttachmentInvalid, "That image isn't available.");
 
     /// <summary>
-    /// The images a new report names, checked while the reporter's lifecycle lease is held: each must be the reporter's own
-    /// report image, kept, uploaded within 24 hours, still checking or usable, and not already part of another report. Every
-    /// failure reads the same (never whether the image was blocked). Returns them in the order given.
+    /// The images a new report names, checked while the reporter's lifecycle lease is held. Every id must be the reporter's own
+    /// report image, not already part of another report, at most three and none repeated; anything else fails the report with
+    /// the neutral refusal. Of those, the ones that may go with it (<see cref="ReportEvidencePolicy.Linkable"/>: checking, usable
+    /// or blocked, kept, within 24 hours) are returned in the order given; the rest are silently left out (D518, Q213), so the
+    /// response never tells a blocked image from any other one that couldn't be used.
     /// </summary>
     public static async Task<(List<MediaItem>? Items, IResult? Error)> ForReportAsync(SwoovrDbContext db, Guid reporter, IReadOnlyList<Guid>? ids, DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -127,18 +129,28 @@ public static class ReportAttachmentEndpoints
         if (!ReportEvidencePolicy.ValidShape(ids)) return (null, Invalid());
         var found = await db.MediaItems.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(cancellationToken);
         var used = await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).AnyAsync(cancellationToken);
-        if (used || found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Linkable(i, reporter, now))) return (null, Invalid());
-        return (ids.Select(id => found.Single(i => i.Id == id)).ToList(), null);
+        if (used || found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Own(i, reporter))) return (null, Invalid());
+        return (ids.Select(id => found.Single(i => i.Id == id)).Where(i => ReportEvidencePolicy.Linkable(i, reporter, now)).ToList(), null);
     }
 
     private static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
         "One of the images can't be added. Remove it and try again, or send the report without it.");
 
-    /// <summary>The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it).</summary>
+    /// <summary>
+    /// The report's attachment rows and the case evidence that keeps them (retention, holds and sealing follow it). A blocked image
+    /// is linked like any other (staff read it as "withheld", D499, and never open it).
+    /// </summary>
     public static void Link(SwoovrDbContext db, Report report, Guid caseId, IReadOnlyList<MediaItem> items, DateTimeOffset now, System.Text.Json.JsonSerializerOptions json)
     {
         if (items.Count == 0) return;
         for (var n = 0; n < items.Count; n++) db.ReportAttachments.Add(new ReportAttachment { MediaId = items[n].Id, ReportId = report.Id, Position = n, LinkedAt = now });
+        // D518 (Q213): a blocked image is due for its known-content route at once, now on the reported member's case. The report
+        // runs it after committing (MediaPipeline.RecoverBlockedAsync); this makes the recovery sweep pick it up if that's interrupted.
+        foreach (var blocked in items.Where(i => i.Status == MediaStatus.Blocked))
+        {
+            var tracked = db.MediaItems.Local.FirstOrDefault(i => i.Id == blocked.Id) ?? db.MediaItems.Attach(blocked).Entity;
+            tracked.NextPreservationAt = now;
+        }
         db.CaseEvidence.Add(new CaseEvidence
         {
             Id = Guid.NewGuid(), CaseId = caseId, ReportId = report.Id, Kind = "report-attachments", CapturedAt = now, MediaIds = items.Select(i => i.Id).ToArray(),
