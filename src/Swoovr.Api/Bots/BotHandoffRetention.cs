@@ -10,6 +10,8 @@ namespace Swoovr.Api.Bots;
 /// D510/D511 (Q214 A until answered): a handed-off question's text is erased 90 days after the handoff is resolved or
 /// cancelled. The row stays with ids and times only, for counts. A member or bot under a legal hold, or named by evidence, keeps
 /// the text until the hold ends. Fails closed (returns false) when hold status can't be read.
+/// D527 (#860): the request's thread (follow-ups and team replies) goes with its question, in the same transaction. The sweep
+/// runs every time, so a thread an interrupted run left behind an erased question goes on the next run.
 /// </summary>
 public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation evidence)
 {
@@ -33,6 +35,7 @@ public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation
             await due.Where(h => !held.Contains(h.MemberAccountId) && !held.Contains(h.BotAccountId))
                 .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
         }
+        await db.BotHandoffMessages.Where(m => db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.QuestionErasedAt != null)).ExecuteDeleteAsync(token);
         await BotDraftScrub.SweepAsync(db, token);
         await transaction.CommitAsync(token);
         return true;

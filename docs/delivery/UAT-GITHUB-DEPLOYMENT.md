@@ -64,6 +64,7 @@ What a refresh still guarantees on the VM:
 | `UAT_ENTRA_CLIENT_SECRET` | `realms.env` `SWOOVR_UAT_ENTRA_CLIENT_SECRET` → Keycloak `entra` broker | re-applied by `keycloak-reconcile` on every deployment |
 | `UAT_DIDIT_API_KEY` | `api.env` `Didit__ApiKey` | |
 | `UAT_DIDIT_WEBHOOK_SECRET` | `api.env` `Didit__WebhookSecret` | same value as in the Didit console |
+| `UAT_GOOGLE_MAPS_API_KEY` | `api.env` `GoogleMaps__ApiKey` | D523: restricted server key (Places API (New) and Maps Experience agent tools only, the UAT server's outbound IP); see [GOOGLE-PLACES-PROVIDER.md](../architecture/GOOGLE-PLACES-PROVIDER.md) |
 | `UAT_R2_ACCESS_KEY_ID` | `api.env` `Media__R2__AccessKeyId` | |
 | `UAT_R2_SECRET_ACCESS_KEY` | `api.env` `Media__R2__SecretAccessKey` | |
 | `UAT_ARACHNID_USERNAME` | `image-moderation.env` `ARACHNID_API_USERNAME` | Project Arachnid Shield (known-content checks for photos). **Required**: without it every photo stays Pending |
@@ -93,6 +94,7 @@ The photo screening key between the API and the `image-moderation` container is 
 | `UAT_KEYCLOAK_ENABLED_REALMS` | `automation.env` `SWOOVR_KEYCLOAK_ENABLED_REALMS` | `swoovr-members,swoovr-staff` (default); venues can never be listed |
 | `UAT_DIDIT_WORKFLOW_ID` | `api.env` `Didit__WorkflowId` | |
 | `UAT_DIDIT_IMAGE_HOSTS` | `api.env` `Didit__IdImages__Hosts` | exact host names of Didit's document images, comma separated (#488); empty refuses every image and the API log names the host |
+| `UAT_GOOGLE_MAPS_ENABLED` | `api.env` `GoogleMaps__Enabled` | `false` (default). `true` turns on staff Google Maps previews (D523); production waits for owner/legal approval (#820) |
 | `UAT_R2_ENDPOINT`, `UAT_R2_BUCKET` | `api.env` `Media__R2__Endpoint`, `Media__R2__Bucket` | |
 | `UAT_TWILIO_SMS_FROM` | `api.env` `Sms__Twilio__From` | E.164 |
 | `UAT_MAIL_FROM`, `UAT_MAIL_FROM_NAME`, `UAT_MAIL_HELPDESK_FROM_NAME` | `mail.env` `SWOOVR_MAIL_FROM`, `_FROM_NAME`, `_HELPDESK_FROM_NAME` | `hello@repasscloud.com`, `Swoovr`, `Swoovr Helpdesk` (D358) |

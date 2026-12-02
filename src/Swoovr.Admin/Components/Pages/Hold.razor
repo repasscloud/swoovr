@@ -108,7 +108,9 @@ else
         <div class="media-review" data-preserved-photo>
             <input type="checkbox" id="reveal-preserved-photo" class="media-reveal" />
             <label for="reveal-preserved-photo" class="secondary">Reveal preserved photo</label>
-            <img src="/media/@preservedPhoto" alt="Preserved photo for authorised review" width="320" />
+            @* D525 (PR 870 review): a preserved voice introduction plays; it is never shown as an image. *@
+            @if (preservedKind == "voice") { <audio controls preload="none" src="/media/@preservedPhoto" aria-label="Preserved voice introduction for authorised review" data-preserved-audio></audio> }
+            else { <img src="/media/@preservedPhoto" alt="Preserved photo for authorised review" width="320" /> }
         </div>
     }
     <h2>Preserved items (@h.Items.Count)</h2>
@@ -168,12 +170,12 @@ else
 
     private async Task ReleaseAsync() => await Show(await Admin.ReleaseHoldAsync(Id, Field("reason"), Field("overlaps") == "true"), "Hold released. Evidence disposal follows its applicable retention schedule.");
 
-    private string? preservedPhoto;
+    private string? preservedPhoto, preservedKind;
     private async Task DispositionAsync() => await Show(await Admin.RetentionDispositionAsync(Id, Field("retentionReason"), Field("retentionConfirmed") == "true"), "Independent disposition recorded; any remaining preservation obligations still apply.");
     private async Task PreservedPhotoAsync(Guid media)
     {
         var result = await Admin.PreservedPhotoAsync(Id, media, Field("photoPurpose"));
-        preservedPhoto = result.Value?.Link.Split('/').Last();
+        (preservedPhoto, preservedKind) = (result.Value?.Link.Split('/').Last(), result.Value?.Kind);
         resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
         message = result.Ok ? "Photo link recorded for authorised review. Reveal only when ready." : HoldText.Refusal(result.Status, result.Code);
         await LoadAsync();

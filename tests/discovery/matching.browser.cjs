@@ -145,6 +145,20 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.photoVerifiedOnly, true); pass();
     assert.equal((await filters('oth', { photoVerifiedOnly: false })).body.photoVerifiedOnly, false); pass();
     await sql(`UPDATE member_profiles SET photo_status = 'NotStarted', photo_verified_until = NULL WHERE account_id IN ('${ids.hal}', '${ids.ivy}')`);
+    // D526 (Q210.3 A): Available now, every tier: only people whose "Available for…" status is on in this mode, gone at its
+    // end; a client that predates it keeps the saved choice.
+    assert.equal((await call(tokens.hal, '/api/me/availability', { method: 'PUT', body: { choice: 'two-hours', modes: ['friends'] } })).status, 200);
+    assert.equal((await call(tokens.ivy, '/api/me/availability', { method: 'PUT', body: { choice: 'until-midnight', modes: ['dating'] } })).status, 200);
+    r = await filters('oth', { availableNow: true });
+    assert.equal(r.status, 200); assert.equal(r.body.availableNow, true); pass();
+    people = ids_(await explore('oth'));
+    assert.ok(people.includes(pid.hal) && !people.includes(pid.ivy) && !people.includes(pid.gus), 'available in Friends only'); pass();
+    await filters('oth', {});
+    assert.equal((await call(tokens.oth, '/api/me/modes/friends/filters')).body.availableNow, true); pass();
+    await sql(`UPDATE member_availability SET until = now() - interval '1 second' WHERE account_id = '${ids.hal}'`);
+    assert.ok(!ids_(await explore('oth')).includes(pid.hal), 'gone at its end, before the sweep'); pass();
+    assert.equal((await filters('oth', { availableNow: false })).body.availableNow, false); pass();
+    await call(tokens.ivy, '/api/me/availability', { method: 'DELETE' });
 
     // Excluded chips work both ways in Explore, profiles and requests (D140).
     await filters('cal', { excludedChips: [Y] });
@@ -326,6 +340,12 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.waitForSelector('[data-filter-status=saved]'); pass();
     assert.equal(await sql(`SELECT photo_verified_only FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
     assert.equal(await sql(`SELECT hide_declined FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
+    // D526: Available now sits with them and saves the same way.
+    assert.equal(await page.locator('[data-filter-form] [data-available-now]').count(), 1); pass();
+    await page.check('[data-filter-form] [data-available-now]');
+    await Promise.all([page.waitForResponse(res => res.url().includes('/filters') && res.request().method() === 'PUT'), page.click('[data-filter-form] button[type=submit]')]);
+    await page.waitForSelector('[data-filter-status=saved]');
+    assert.equal(await sql(`SELECT available_now FROM mode_filters WHERE account_id = '${ids.fay}' AND mode_id = 'dating'`), 't'); pass();
     assert.equal(await page.locator('[data-plus-filters]').getAttribute('data-plus-filters'), 'off'); pass();
     if (output) await page.screenshot({ path: output + '/matching-390.png', fullPage: true });
     if (output) {
@@ -357,6 +377,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       assert.equal(await page.locator('[data-filter-layout=dialog] [data-detail-must], [data-filter-layout=dialog] [data-detail-must-not]').count(), 0, 'set on the page, not in the dialog'); pass();
       assert.equal(await page.getAttribute('[data-filter-details]', 'href'), '/me/matching'); pass();
       assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-photo-only]'), true, 'D486: the dialog shows the saved Photo Verified only'); pass();
+      assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-available-now]'), true, 'D526: the dialog shows the saved Available now'); pass();
       assert.equal(await page.isChecked('[data-filter-layout=dialog] [data-hide-declined]'), true, 'D536: the dialog shows the saved Hide people I\'ve declined'); pass();
       if (output)
         for (const [theme, width] of [['light', 390], ['dark', 390], ['light', 1280], ['dark', 1280]]) {
@@ -373,7 +394,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       if (output) await page.screenshot({ path: output + '/explore-filters-details-390.png' });
     }
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, Hide people I've declined (D536: viewer's own declines only, per mode, withdrawn kept, order unchanged, older clients keep it, page and dialog), detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, Available now (D526: this mode only, gone at its end, older clients keep it, page and dialog), Hide people I've declined (D536: viewer's own declines only, per mode, withdrawn kept, order unchanged, older clients keep it, page and dialog), detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge).`);
   } finally {
     await browser.close();
   }

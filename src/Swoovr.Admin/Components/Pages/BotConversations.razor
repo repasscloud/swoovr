@@ -3,7 +3,7 @@
 @* D510 (Issue 768): Admin → Bot conversations, for Support and Admin. The queue lists handed-off questions without their
    text; opening one (?id=) reads its question, which the API logs as sensitive access. Claim, release, reply (shown in the
    chat as "Swoovr team"), resolve and cancel each carry the revision this page loaded, so two staff never overwrite each
-   other. Everything is rendered as plain text. *@
+   other. Everything is rendered as plain text. D527 (Issue 860): the request reads as a chat window with its whole thread. *@
 <PageTitle>Bot conversations — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Bot conversations</h1>
@@ -48,23 +48,57 @@ else
 @if (detail is { } d)
 {
     var h = d.Handoff;
-    <section class="ui-card staff-form-card" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision">
-        <h2 id="handoff-heading">Question from @(h.MemberName ?? "a member") to @(h.BotName ?? "a bot")</h2>
+    var open = h.Status is "pending" or "assigned";
+    var thread = d.Thread ?? [];
+    @* D527 (Issue 860): the request as a chat window. The question and the rest of the request (the member's follow-ups and the
+       team's replies) read top to bottom, with the actions above and the reply box below, so whoever holds it sees the whole
+       history. While it is open, bot-conversations.js asks for its stamp (no text) and brings in new messages. *@
+    <section class="ui-card staff-form-card handoff-window" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision"
+             data-handoff-messages="@thread.Count" data-handoff-live="@(open ? "true" : "false")">
+        <header class="handoff-window-head">
+            <h2 id="handoff-heading">Request from @(h.MemberName ?? "a member") to @(h.BotName ?? "a bot")</h2>
+            @if (open)
+            {
+                <form method="post" @formname="handoff-action" @onsubmit="ActAsync" class="ui-form staff-form-actions handoff-window-actions">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="revision" value="@h.Revision" />
+                    @if (!h.Mine) { <button type="submit" name="op" value="claim" class="ui-button-primary" data-op="handoff-claim">@(h.AssigneeId is null ? "Claim" : "Take over")</button> }
+                    else { <button type="submit" name="op" value="release" class="ui-button-ghost" data-op="handoff-release" title="@BotHandoffText.ReleaseHelp">Release</button> }
+                    <button type="submit" name="op" value="resolve" class="ui-button-ghost" data-op="handoff-resolve">Resolve</button>
+                    <button type="submit" name="op" value="cancel" class="ui-button-ghost" data-op="handoff-cancel">Cancel</button>
+                </form>
+            }
+        </header>
         <dl class="ad-dl">
             @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
             <div><dt>Status</dt><dd data-handoff-detail-status="@h.Status">@BotHandoffText.Status(h.Status)</dd><dd></dd></div>
             <div><dt>Mode</dt><dd>@(h.ModeId is { } mode ? BotText.Mode(mode) : "—")</dd><dd></dd></div>
             <div><dt>Asked</dt><dd>@AccountLabels.When(h.CreatedAt)</dd><dd></dd></div>
-            <div><dt>Claimed by</dt><dd>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</dd><dd></dd></div>
+            <div><dt>Claimed by</dt><dd data-handoff-assignee>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</dd><dd></dd></div>
             @if (h.RepliedAt is { } repliedAt) { <div><dt>Last reply</dt><dd>@AccountLabels.When(repliedAt)</dd><dd></dd></div> }
         </dl>
         @if (d.QuestionErased)
         {
-            <p class="ui-help" data-handoff-question="erased">The question was erased under the retention schedule.</p>
+            <p class="ui-help" data-handoff-question="erased">The question and its conversation were erased under the retention schedule.</p>
         }
         else
         {
-            <blockquote class="handoff-question" data-handoff-question>@d.Question</blockquote>
+            <ol class="handoff-thread" data-handoff-thread aria-label="Conversation with @(h.MemberName ?? "the member")" tabindex="0">
+                <li class="handoff-line handoff-member" data-handoff-line="question">
+                    <span class="handoff-who">@(h.MemberName ?? "Member") · question</span>
+                    <p class="handoff-text" data-handoff-question>@d.Question</p>
+                    <span class="handoff-when">@AccountLabels.When(h.CreatedAt)</span>
+                </li>
+                @foreach (var line in thread)
+                {
+                    <li class="handoff-line @(line.FromTeam ? "handoff-team" : "handoff-member")" data-handoff-line="@(line.FromTeam ? "team" : "member")" data-handoff-line-id="@line.Id">
+                        <span class="handoff-who">@(line.FromTeam ? "Swoovr team" : h.MemberName ?? "Member")</span>
+                        <p class="handoff-text">@line.Text</p>
+                        <span class="handoff-when">@AccountLabels.When(line.SentAt)</span>
+                    </li>
+                }
+            </ol>
+            @if (open) { <p class="ui-help" data-handoff-conversation="@(d.Conversation ? "on" : "off")">@(d.Conversation ? BotHandoffText.ConversationOn : BotHandoffText.ConversationOff)</p> }
         }
         <p class="ui-help">@BotHandoffText.Safety <a href="/accounts/@h.MemberId">Open the member's account</a></p>
         @if (h.Status == "resolved" && !d.QuestionErased)
@@ -76,28 +110,23 @@ else
                 <button type="submit" class="ui-button-ghost" data-op="handoff-draft">Draft a flow answer from this question</button>
             </form>
         }
-        @if (h.Status is "pending" or "assigned")
+        @if (open)
         {
-            <form method="post" @formname="handoff-action" @onsubmit="ActAsync" class="ui-form staff-form-actions">
-                <AntiforgeryToken />
-                <input type="hidden" name="revision" value="@h.Revision" />
-                @if (!h.Mine) { <button type="submit" name="op" value="claim" class="ui-button-primary" data-op="handoff-claim">@(h.AssigneeId is null ? "Claim" : "Take over")</button> }
-                else { <button type="submit" name="op" value="release" class="ui-button-ghost" data-op="handoff-release">Release</button> }
-                <button type="submit" name="op" value="resolve" class="ui-button-ghost" data-op="handoff-resolve">Resolve</button>
-                <button type="submit" name="op" value="cancel" class="ui-button-ghost" data-op="handoff-cancel">Cancel</button>
-            </form>
             @if (h.Mine && h.ChatOpen)
             {
-                <form method="post" @formname="handoff-reply" @onsubmit="ReplyAsync" class="ui-form" data-handoff-reply-form>
+                <form method="post" @formname="handoff-reply" @onsubmit="ReplyAsync" class="ui-form handoff-composer" data-handoff-reply-form>
                     <AntiforgeryToken />
                     <input type="hidden" name="revision" value="@h.Revision" />
-                    <label class="ui-field"><span>Reply as Swoovr team</span><textarea name="reply" rows="4" maxlength="2000" required data-handoff-reply>@(replied ? "" : Field("reply"))</textarea></label>
+                    <label class="ui-field"><span>Reply as Swoovr team</span><textarea name="reply" rows="3" maxlength="2000" required data-handoff-reply>@(replied ? "" : Field("reply"))</textarea></label>
                     <p class="ui-help">The member sees this in the chat as “Swoovr team”, never as the bot, and gets the usual message notification. Your name isn't shown.</p>
-                    <label class="beta-check"><input type="checkbox" name="resolve" value="yes" />Resolve after sending</label>
-                    <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="handoff-reply">Send reply</button></div>
+                    <div class="handoff-composer-foot">
+                        <label class="beta-check"><input type="checkbox" name="resolve" value="yes" />Resolve after sending</label>
+                        <button type="submit" class="ui-button-primary" data-op="handoff-reply">Send reply</button>
+                    </div>
                 </form>
             }
             else if (!h.ChatOpen) { <p class="ui-help" data-handoff-chat="closed">The chat is closed, so no reply can be sent.</p> }
+            else { <p class="ui-help" data-handoff-claim-first>Claim it to reply.</p> }
         }
     </section>
 }
@@ -138,7 +167,7 @@ else
     {
         if (Id is not { } id || Field("op") is not ("claim" or "release" or "resolve" or "cancel") || Field("op") is not { } op) return;
         var result = await Admin.BotHandoffActionAsync(id, op, Revision);
-        Done(result.Ok, result.Status, result.Code, op switch { "claim" => "Claimed. You can reply now.", "release" => "Released.", "resolve" => "Resolved.", _ => "Cancelled." });
+        Done(result.Ok, result.Status, result.Code, op switch { "claim" => "Claimed. You can reply now.", "release" => "Released. It's back in the queue for someone else to pick up.", "resolve" => "Resolved.", _ => "Cancelled." });
         await LoadAsync();
     }
 

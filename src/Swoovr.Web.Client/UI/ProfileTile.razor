@@ -2,6 +2,8 @@
    Photo tile: photo 170 tall, then name + badges, intention chips and an optional detail line (the distance band). Photo-free tile: primary-colour block with the
    serif quote (data-font="quote"), name and intentions at the bottom. The whole tile is the name link's target. *@
 <article class="profile-tile person-card @(Photo is null ? "is-quote" : "is-photo")" data-tile="@(Photo is null ? "quote" : "photo")">
+    @* D526 (Q210, issue 59): a small "Available" pill at the top-right; the full wording is its label. *@
+    @if (!string.IsNullOrEmpty(Available)) { <span class="mc-pill tile-available" role="img" aria-label="@Available" title="@Available" data-tile-available><Icon Name="clock" Size="11" /><span aria-hidden="true">Available</span></span> }
     @if (Photo is not null)
     {
         <div class="tile-photo">@Photo</div>
@@ -33,4 +35,6 @@
     [Parameter] public RenderFragment? Photo { get; set; }
     [Parameter] public RenderFragment? Badges { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>D526: the "Available for…" wording (MemberText.Available); empty shows no pill.</summary>
+    [Parameter] public string? Available { get; set; }
 }

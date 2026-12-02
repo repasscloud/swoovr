@@ -84,6 +84,40 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         return (item, MediaUploadError.None);
     }
 
+    /// <summary>The audio processor (D525), or null when none is registered.</summary>
+    public IAudioProcessor? Audio => services.GetService<IAudioProcessor>();
+
+    /// <summary>
+    /// Q208 (D525, #449): a voice introduction. Malware is scanned first, on the original bytes, as for every upload; then the
+    /// pinned ffmpeg re-encodes it (<see cref="IAudioProcessor"/>). There is no automatic screening for audio, so the clip goes
+    /// straight to <see cref="MediaStatus.Uncertain"/> and waits in the photo review queue for staff to decide it (208.2 A).
+    /// Nobody else can hear it until it is approved. <paramref name="replaces"/> is the member's approved clip, which stays
+    /// until this one is approved and then leaves in the same save (the photo replacement path).
+    /// </summary>
+    public async Task<(MediaItem? Item, AudioUploadError Audio, MediaUploadError Scan)> UploadVoiceAsync(Guid account, byte[] upload, Guid? replaces, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (Audio is not { Available: true } audio) return (null, AudioUploadError.Unavailable, MediaUploadError.None);
+        if (upload.Length > VoiceIntroPolicy.MaxUploadBytes) return (null, AudioUploadError.TooBig, MediaUploadError.None);
+        if (await MalwareCheckAsync(account, upload, now, cancellationToken) is var refused and not MediaUploadError.None) return (null, AudioUploadError.None, refused);
+        var processed = await audio.ProcessAsync(upload, cancellationToken);
+        if (processed.Error != AudioUploadError.None) return (null, processed.Error, MediaUploadError.None);
+        var item = new MediaItem
+        {
+            Id = Guid.NewGuid(), AccountId = account, Status = MediaStatus.Uncertain, CreatedAt = now, Sha256 = MediaPolicy.Hash(processed.Data),
+            UploadSha256 = MediaPolicy.Hash(upload), ContentType = VoiceIntroPolicy.StoredContentType, Bytes = processed.Data.Length, ReplacesId = replaces,
+            Purpose = VoiceIntroPolicy.Purpose, ScreenedAt = now, Screener = VoiceIntroPolicy.Screener, PolicyVersion = null, KnownContentChecked = false,
+            Signals = JsonSerializer.Serialize(new { Reason = VoiceIntroPolicy.ReviewSignal, Seconds = Math.Round(processed.Seconds, 1) }, Json),
+        };
+        item.ObjectKey = MediaKeys.Quarantine(item.Id);
+        await Store!.PutAsync(item.ObjectKey, processed.Data, item.ContentType, cancellationToken);
+        db.MediaItems.Add(item);
+        Audit.Record(db, now, account, "account", "media.uploaded", "media", item.Id.ToString(), replaces is not null ? "voice-replacement" : "voice");
+        Audit.Record(db, now, null, "system", "media.uncertain", "media", item.Id.ToString(), VoiceIntroPolicy.ReviewSignal);
+        await db.SaveChangesAsync(cancellationToken);
+        return (item, AudioUploadError.None, MediaUploadError.None);
+    }
+
     /// <summary>
     /// The malware scan of an upload. Fails closed: no scanner, no answer or a failed scan refuses the upload (nothing is
     /// stored, the member can try again shortly); a detection is audited with ids only and the bytes are discarded.
@@ -286,7 +320,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if(refused)await db.MediaPlacements.Where(p=>p.MediaId==item.Id).ExecuteDeleteAsync(token);
         // #231: a refused photo leaves every album too (the owner still sees it in the library while it can be appealed).
         if(refused)await db.PhotoAlbumItems.Where(e=>e.MediaId==item.Id).ExecuteDeleteAsync(token);
-        if(refused)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationTransparencyRecorder>().StageMediaDecisionAsync(item,inspected,now,token);
+        // D532 (issue 828): a place photo is staff-added content, not a member's, so it has no member transparency record.
+        if(refused&&item.Purpose!=PlacePhotoPolicy.Purpose)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationTransparencyRecorder>().StageMediaDecisionAsync(item,inspected,now,token);
         if(inspected)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationInspectionRecorder>().CompletedAsync(
             Swoovr.Api.Moderation.ModerationInspectionRecorder.ImageDefinition,item.Id,false,candidate,token);
         await db.SaveChangesAsync(token);
@@ -346,7 +381,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
     {
         var data = await Store!.GetAsync(item.ObjectKey!, cancellationToken) ?? throw new IOException("Media object missing.");
         await PublicationBarrierAsync(item.Id, "after-read", cancellationToken);
-        var published = MediaKeys.Photo(item.Id);
+        // D525: an approved voice clip has its own place.
+        var published = item.Purpose == VoiceIntroPolicy.Purpose ? MediaKeys.Voice(item.Id) : MediaKeys.Photo(item.Id);
         // A removal can be staged without waiting for the lifecycle lease.
         if (await db.MediaItems.AnyAsync(i => i.Id == item.Id && i.RemovedAt != null, cancellationToken)
             || !await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Status == AccountStatus.Active, cancellationToken))
@@ -360,6 +396,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         (item.Status, item.ObjectKey, item.ScreenedAt, item.NextScreenAt, item.LastScreenError) = (MediaStatus.Passed, published, item.ScreenedAt ?? now, null, null);
         if (reviewer is not null) (item.ReviewedBy, item.ReviewedAt) = (reviewer, now);
         RecordReview(item,reviewer,review,now);
+        // D532 (issue 828): a place photo becomes its place's cover (Places/PlaceCoverEndpoints); it never goes on a profile.
+        if (item.Purpose == PlacePhotoPolicy.Purpose) return await PlaceCoverPassedAsync(item, reviewer, quarantined, published, now, inspectionCompleted, cancellationToken);
         if (item.Purpose == AttachmentPolicy.Purpose)
         {
             // A chat photo never goes on a profile; the recipient sees it from now on (#41).
@@ -389,7 +427,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         var retired = original is null ? new List<MediaItem>() : [original];
         // Issue 763 (D505): an official bot profile (no sign-in) has one photo, set by an Admin, shown in every mode. Its approval
         // makes it the main photo in each mode and retires any other approved photo, in this same save.
-        if (item.AlbumId is null && await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Issuer == BotProfiles.Issuer, cancellationToken))
+        if (item.AlbumId is null && item.Purpose is null && await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Issuer == BotProfiles.Issuer, cancellationToken))
             retired.AddRange(await BotPhotoAsync(item, original?.Id, cancellationToken));
         foreach (var gone in retired)
         {
@@ -452,6 +490,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             Audit.Record(db, now, actor, actor is null ? "system" : "account", "media.blocked", "media", item.Id.ToString(), reason);
             await Swoovr.Api.Verification.PhotoVerificationEndpoints.ClosedByScreeningAsync(db, item, now, cancellationToken);
             await SaveModerationAsync(item,inspectionCompleted,false,true,now,cancellationToken); // Source, fact and inspection total precede effects.
+            // PR 870 review: an approved photo or voice clip that is blocked leaves the profile at once; record that, as a rejection does.
+            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
         }
         await RecoverBlockedAsync(item.Id, now, cancellationToken);
     }
@@ -618,9 +658,13 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // #231: albums (their entries and modes cascade) and the explicit media choices go with the profile.
         await db.PhotoAlbums.Where(a => a.AccountId == account).ExecuteDeleteAsync(cancellationToken);
         await db.ExplicitMediaPreferences.Where(p => p.AccountId == account).ExecuteDeleteAsync(cancellationToken);
-        await db.MediaItems.Where(i => i.AccountId == account && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
+        // D525: where the voice introduction showed (the clip itself is a media item, below).
+        await db.VoiceIntroModes.Where(m => m.AccountId == account).ExecuteDeleteAsync(cancellationToken);
+        // D532 (PR 884 review): a place cover belongs to the place, not to the staff member who added it, so it stays when
+        // their account is deleted (staff remove covers on the place page).
+        await db.MediaItems.Where(i => i.AccountId == account && i.Purpose != PlacePhotoPolicy.Purpose && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Removed).SetProperty(i => i.RemovedAt, now).SetProperty(i => i.NextScreenAt, (DateTimeOffset?)null), cancellationToken);
-        await db.MediaItems.Where(i => i.AccountId == account && i.RemovedAt == null).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
+        await db.MediaItems.Where(i => i.AccountId == account && i.Purpose != PlacePhotoPolicy.Purpose && i.RemovedAt == null).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
     }
 
     /// <summary>D298: an independent Admin can clear a retained rejection only after a fresh complete screening pass.</summary>
@@ -640,7 +684,10 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         Audit.Record(db, now, actor, "account", "media.reconsider-requested", "media", item.Id.ToString()); await db.SaveChangesAsync(token);
         var data = await Store.GetAsync(item.ObjectKey, token);
         if (data is null) { if (transaction is not null) await transaction.CommitAsync(token); return false; }
-        var response = await screening.ScreenAsync(data, token); var decision = MediaScreeningPolicy.Decide(response, settings.RequireKnownContentCheck);
+        // D525: a voice clip has no automatic screening; the independent Admin's decision is the review.
+        var voice = item.Purpose == VoiceIntroPolicy.Purpose;
+        var decision = voice ? new ScreeningDecision(ScreeningVerdict.Passed, VoiceIntroPolicy.ReviewSignal, false, [])
+            : MediaScreeningPolicy.Decide(await screening.ScreenAsync(data, token), settings.RequireKnownContentCheck);
         now = services.GetService<TimeProvider>()?.GetUtcNow() ?? TimeProvider.System.GetUtcNow();
         if (decision.Verdict == ScreeningVerdict.Blocked)
         {
@@ -660,12 +707,23 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         { if (transaction is not null) await transaction.CommitAsync(token); return false; }
         // Keep the same private object key: source bytes cannot disappear between object operations and DB commit.
         // Approval restores the library item only; former mode placements are never silently republished.
-        item.Screener = screening.Name;
+        item.Screener = voice ? VoiceIntroPolicy.Screener : screening.Name;
         item.Status = MediaStatus.Passed; item.KnownContentChecked = decision.KnownContentChecked; item.ScreenedAt = now;
+        // D525: one voice clip per member. Any other approved clip leaves in this same save (the sweep deletes its object).
+        if (voice)
+            foreach (var other in await db.MediaItems.Where(i => i.AccountId == item.AccountId && i.Id != item.Id && i.Purpose == VoiceIntroPolicy.Purpose
+                         && i.Status == MediaStatus.Passed && i.RemovedAt == null).ToListAsync(token))
+            {
+                (other.Status, other.RemovedAt) = (MediaStatus.Removed, now);
+                Audit.Record(db, now, item.AccountId, "account", "media.removed", "media", other.Id.ToString(), "replaced");
+            }
         item.ReviewedBy = actor; item.ReviewedAt = now; item.RejectedRetainUntil = null;
         RecordReview(item, actor, new MediaReviewMetadata("APPROVED_AFTER_REVIEW", null), now);
         if (notifyOutcome) PhotoReviewWorkflows.Stage(db, item, actor, "reconsider-approved", "APPROVED_AFTER_REVIEW", null, now);
         await SaveModerationAsync(item, false, false, false, now, token);
+        // PR 870 review: a restored voice clip plays again in its chosen modes (and retires any other), so the profile version
+        // is captured in the same transaction. A restored photo returns to the library only, so its capture records no change.
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, token);
         if (transaction is not null) await transaction.CommitAsync(token);
         await AttachmentChangedAsync(item, now, token); return true;
     }
@@ -685,6 +743,9 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // D499 (#86): a reporter's image is only ever served to staff working its case, on a case link; never on a member,
         // shared-album, explicit, own-preview or any other link, so neither the reporter nor the reported member can load it.
         if (item.Purpose == ReportEvidencePolicy.Purpose && variant != "case") return null;
+        // D525 (Q208): a voice clip only on a voice link (approved, for members who may see it), its owner's own link, or a
+        // staff review, case or appeal link; never on a photo link. No photo is ever served on a voice link.
+        if (item.Purpose == VoiceIntroPolicy.Purpose ? variant is not ("voice" or "voice-own" or "review" or "case" or "appeal") : variant is "voice" or "voice-own") return null;
         var allowed = variant switch
         {
             // D423 (PR 606/607 review): the recipient's explicit chat photo, checked again on every request (below).
@@ -696,6 +757,10 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             "appeal" => item is { Status: MediaStatus.Rejected, RemovedAt: null, RejectedRetainUntil: not null } && item.RejectedRetainUntil > DateTimeOffset.UtcNow,
             // #231: the owner's own rejected photo while it can be appealed (the link is only issued to the owner).
             "own" => MediaPolicy.OwnerPreview(item, DateTimeOffset.UtcNow),
+            // D525: the member hears their own clip while it is checked, after it is approved, and while a refusal can be appealed.
+            "voice" => item is { Status: MediaStatus.Passed, RemovedAt: null },
+            "voice-own" => item is { RemovedAt: null, Status: MediaStatus.Uncertain or MediaStatus.Passed }
+                || item is { Status: MediaStatus.Rejected, RemovedAt: null, RejectedRetainUntil: { } until } && until > DateTimeOffset.UtcNow,
             _ => item is { Status: MediaStatus.Uncertain, RemovedAt: null },
         };
         if (allowed && variant == "explicit") allowed = await Swoovr.Api.Connections.ExplicitChat.ServableAsync(db, item, cancellationToken);
@@ -809,6 +874,11 @@ public static class MediaSetup
         }
         services.AddSingleton(new MediaSettings(requireKnown, simulated is null ? null : simulate, configured));
         services.AddSingleton<IPhotoProcessor, PhotoProcessor>();
+        // D525 (Q208): the pinned ffmpeg in the API image (containers/Dockerfile), or a configured absolute path. Without one, voice
+        // clips answer "unavailable"; nothing pretends to process them.
+        services.AddSingleton<IAudioProcessor>(new FfmpegAudioProcessor(new AudioProcessorOptions(AudioProcessorOptions.Find(configuration["Media:Audio:FfmpegPath"]),
+            TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("Media:Audio:TimeLimitSeconds", 20), 5, 120)),
+            Math.Clamp(configuration.GetValue("Media:Audio:MemoryLimitMb", 512), 64, 2048) * 1024L * 1024)));
         if (simulated is { } verdict) services.AddSingleton<IMediaScreening>(new SimulatedScreening(verdict));
         else
         {

@@ -131,6 +131,15 @@ static class TravelChecks
 
         // Names and labels (D111).
         Expect(PlaceNames.Key(" Zürich ") == "zurich" && PlaceNames.Key("SÃO PAULO") == PlaceNames.Key("são paulo"), "folded keys");
+        // D526 (owner, 1 December 2026): "until midnight" and "this weekend" use an active checked-in trip's destination,
+        // else the Home city, else UTC. At 14:00Z on Saturday 24 October, a member at home in Adelaide (already Sunday
+        // there) who is checked in to Los Angeles (still Saturday) is available until LA's Sunday night, not Adelaide's.
+        Expect(AvailabilityPolicy.ZoneFor(la, adelaide) == la && AvailabilityPolicy.ZoneFor(null, adelaide) == adelaide && AvailabilityPolicy.ZoneFor(null, null) == "UTC",
+            "trip, then Home city, then UTC");
+        Expect(AvailabilityPolicy.ZoneFor("Not/AZone", adelaide) == adelaide, "an unknown trip zone falls through to the Home city");
+        Expect(AvailabilityPolicy.EndsAt(AvailabilityChoice.ThisWeekend, la, now) == DateTimeOffset.Parse("2026-10-26T06:59:59Z"), "this weekend in the trip's zone (PDT)");
+        Expect(AvailabilityPolicy.EndsAt(AvailabilityChoice.ThisWeekend, adelaide, now) == DateTimeOffset.Parse("2026-10-25T13:29:59Z"), "this weekend at home (ACDT): Sunday already");
+        Expect(AvailabilityPolicy.EndsAt(AvailabilityChoice.UntilMidnight, la, now) == DateTimeOffset.Parse("2026-10-25T07:00:00Z"), "until midnight in the trip's zone");
         Expect(PlaceNames.Label(new GeoCity { Name = "Adelaide", Admin1Name = "South Australia", CountryName = "Australia" }) == "Adelaide, South Australia, Australia", "label");
         Expect(PlaceNames.Label(new GeoCity { Name = "Singapore", Admin1Name = null, CountryName = "Singapore" }) == "Singapore, Singapore", "no region");
         Expect(PlaceNames.Label(new GeoCity { Name = "Tokyo", Admin1Name = "Tokyo", CountryName = "Japan" }) == "Tokyo, Japan", "a region that repeats the city");

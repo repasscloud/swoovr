@@ -1,0 +1,99 @@
+@* D526 (Q210 A, issue 59): "Available for…". Three choices (2 hours, until midnight, this weekend), the modes it shows in
+   (none preselected, so it never shows in Dating unless the member picks Dating), and End now. The API works out the end
+   in the member's time zone (an active trip's destination, else the Home city, else UTC). *@
+@inject MemberClient Members
+<section class="rd-card availability-card" aria-labelledby="availability-heading" data-availability="@(Current is not null ? "on" : "off")">
+    <h2 id="availability-heading">Available for…</h2>
+    <p class="field-help">Let people know you're free to meet up. It shows on your card and profile in the modes you pick, and ends on its own.</p>
+    @if (Current is { } on)
+    {
+        <p class="availability-current" data-availability-current="@on.Choice"><Icon Name="clock" Size="16" /><span>@(MemberText.Available(new AvailableView(on.Choice!, on.Label!, on.Until!.Value), DateTimeOffset.UtcNow) ?? on.Label)</span>
+            <span class="field-help">· shown in @string.Join(", ", on.Modes.Select(Label))</span></p>
+    }
+    @if (Modes.Count == 0)
+    {
+        <p class="field-help" data-availability-no-modes>Switch on a connection mode first.</p>
+    }
+    else
+    {
+        <fieldset class="rd-group availability-fields" disabled="@busy">
+            <legend>How long</legend>
+            <div class="segmented" role="radiogroup" aria-label="How long">
+                @foreach (var (id, label) in Choices)
+                {
+                    <label class="segment"><input type="radio" name="availability-choice" checked="@(choice == id)" @onchange="() => choice = id" data-availability-choice="@id" />@label</label>
+                }
+            </div>
+        </fieldset>
+        <fieldset class="rd-group availability-fields" disabled="@busy">
+            <legend>Show it in</legend>
+            <div class="availability-modes">
+                @foreach (var (id, label) in Modes)
+                {
+                    <label class="check"><input type="checkbox" checked="@modes.Contains(id)" @onchange="e => Toggle(id, e)" data-availability-mode="@id" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> @label</label>
+                }
+            </div>
+        </fieldset>
+        <div class="rd-actions availability-actions">
+            <p role="status" aria-live="polite" class="field-help rd-status" data-availability-result>@message</p>
+            @if (Current is not null)
+            {
+                <button type="button" class="button button-secondary" disabled="@busy" @onclick="EndAsync" data-availability-end>End now</button>
+            }
+            <button type="button" class="button" disabled="@(busy || choice is null || modes.Count == 0)" @onclick="SaveAsync" data-availability-save>@(Current is null ? "Show I'm available" : "Update")</button>
+        </div>
+    }
+</section>
+@code {
+    /// <summary>The member's enabled modes (the API refuses any other).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Label)> Modes { get; set; } = [];
+    private static readonly (string Id, string Label)[] Choices = [("two-hours", "2 hours"), ("until-midnight", "Until midnight"), ("this-weekend", "This weekend")];
+    private AvailabilityView? view;
+    private string? choice, message;
+    private HashSet<string> modes = [];
+    private bool busy;
+
+    /// <summary>The active status; an ended one reads as none, even before the page reloads.</summary>
+    private AvailabilityView? Current => view is { Active: true, Until: { } until } && until > DateTimeOffset.UtcNow ? view : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { Apply((await Members.AvailabilityAsync()).Value); }
+        catch (HttpRequestException) { }
+    }
+
+    private void Apply(AvailabilityView? loaded)
+    {
+        view = loaded;
+        if (Current is { } on) (choice, modes) = (on.Choice, on.Modes.ToHashSet());
+    }
+
+    private string Label(string id) => Modes.FirstOrDefault(m => m.Id == id).Label ?? id;
+    private void Toggle(string id, ChangeEventArgs e) { if (e.Value is true) modes.Add(id); else modes.Remove(id); }
+
+    private async Task SaveAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.SaveAvailabilityAsync(new AvailabilityUpdate(choice, Modes.Select(m => m.Id).Where(modes.Contains).ToList()));
+            if (result.Value is { } saved) { Apply(saved); message = "Saved."; }
+            else message = result.Detail ?? "That wasn't saved. Try again.";
+        }
+        catch (HttpRequestException) { message = "That wasn't saved. Try again."; }
+        finally { busy = false; }
+    }
+
+    private async Task EndAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.EndAvailabilityAsync();
+            if (result.Value is { } ended) { view = ended; message = "Ended. You're no longer shown as available."; }
+            else message = "That didn't work. Try again.";
+        }
+        catch (HttpRequestException) { message = "That didn't work. Try again."; }
+        finally { busy = false; }
+    }
+}

@@ -1,0 +1,10 @@
+@* D528 (issue 823): the IANA time zones this server knows, once per page, for every place form's time zone field. Staff
+   choose the venue's zone; it is never inferred from the viewer. *@
+<datalist id="@ListId">
+    @foreach (var zone in Zones) { <option value="@zone"></option> }
+</datalist>
+@code {
+    public const string ListId = "place-time-zones";
+    private static readonly string[] Zones = TimeZoneInfo.GetSystemTimeZones().Where(z => z.HasIanaId && z.Id.Contains('/') && !z.Id.StartsWith("Etc/", StringComparison.Ordinal))
+        .Select(z => z.Id).Order(StringComparer.Ordinal).ToArray();
+}

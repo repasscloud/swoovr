@@ -11,6 +11,21 @@ namespace Swoovr.Contracts;
 public sealed record MyPhotoView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt, IReadOnlyList<string> Scopes, Guid? Replaces = null,
     bool AlbumOnly = false, Guid? AlbumId = null, string? Preview = null, string? Caption = null);
 
+/// <summary>
+/// D525 (Q208, #449): the member's voice introduction. Available is false while this host can't process clips (the page then
+/// says voice clips are unavailable). Clip is the newest clip (checking, in-review, approved or not-approved); Shown is the
+/// approved clip others can hear now, when a newer one is still being checked. Links are the owner's own short-lived links.
+/// Modes are where it shows; Text is the short written introduction shown with it.
+/// </summary>
+public sealed record MyVoiceView(bool Available, VoiceClipView? Clip, VoiceClipView? Shown, IReadOnlyList<string> Modes, string? Text, int MaxSeconds, int MaxBytes);
+public sealed record VoiceClipView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt);
+/// <summary>D525: the modes the voice introduction shows in (any of the member's available modes; none hides it).</summary>
+public sealed record VoiceModesUpdate(IReadOnlyList<string>? Modes);
+/// <summary>D525: the short written introduction shown with the clip; blank removes it.</summary>
+public sealed record VoiceTextUpdate(string? Text);
+/// <summary>D525: another member's approved voice introduction in a shown mode: a short-lived link and their written introduction.</summary>
+public sealed record VoiceIntroView(Guid Id, string Link, string? Text);
+
 /// <summary>D463 (#569): a profile photo's caption; blank removes it.</summary>
 public sealed record PhotoCaptionUpdate(string? Caption);
 
@@ -68,7 +83,11 @@ public sealed record MediaViewRequest(string? Purpose);
 public sealed record MediaCaseViewRequest(Guid? CaseId, string? Purpose);
 
 /// <summary>A review link (blurred until the reviewer chooses to look), valid for a few minutes.</summary>
-public sealed record MediaReviewLink(Guid Id, string Link, DateTimeOffset Expires);
+/// <param name="Kind">D525 (PR 870 review): "voice" for a voice introduction (an audio player, never an image); null for a photo.</param>
+public sealed record MediaReviewLink(Guid Id, string Link, DateTimeOffset Expires, string? Kind = null)
+{
+    public static string? KindOf(string? purpose) => purpose == "voice" ? "voice" : null;
+}
 
 /// <summary>`approve`, `reject` (with a reason the member never sees) or `escalate` (suspected child abuse material: blocked, procedure §4).</summary>
 public sealed record MediaDecision(string? Decision, string? Reason,string? ReasonCode=null);
@@ -101,11 +120,13 @@ public sealed record SignatureFreshness(string State, DateTimeOffset? LastCheckA
 /// <summary>Why photos are waiting: the last screening attempt's machine code (for example `http-404` or `unreachable`).</summary>
 public sealed record ImageProcessingReason(string Code, int Count, int Stalled);
 public sealed record PhotoWorkload(int ManualReview, int PendingScreening, int Specialist, int Appeals, int Rejected, int AwaitingOtherAdmin = 0);
+/// <param name="Kind">D525 (PR 870 review): "voice" when the decision was about the member's voice introduction; null for a photo.</param>
 public sealed record PhotoDecisionView(Guid Id, Guid MediaId, string Decision, string Reason, DateTimeOffset At, bool CanAppeal,
-    Guid? AppealId = null, string? AppealOutcome = null);
+    Guid? AppealId = null, string? AppealOutcome = null, string? Kind = null);
 public sealed record PhotoAppealRequest(string? Text);
 public sealed record PhotoAppealResolution(string? Outcome, string? Reason);
-public sealed record PhotoAppealView(Guid Id, Guid DecisionId, Guid MediaId, Guid AccountId, DateTimeOffset SubmittedAt, string Text, string? Outcome, DateTimeOffset? DecidedAt);
+/// <param name="Kind">D525 (PR 870 review): "voice" for an appeal about a voice introduction; null for a photo.</param>
+public sealed record PhotoAppealView(Guid Id, Guid DecisionId, Guid MediaId, Guid AccountId, DateTimeOffset SubmittedAt, string Text, string? Outcome, DateTimeOffset? DecidedAt, string? Kind = null);
 public sealed record PhotoAppealPage(IReadOnlyList<PhotoAppealView> Items, int Page, int Total, int PageSize = 25, int AwaitingOtherAdmin = 0);
 public sealed record PhotoDecisionHistory(Guid Id, Guid MediaId, Guid AccountId, Guid? ActorId, string Decision, string Code, DateTimeOffset At);
 public sealed record PhotoDecisionPage(IReadOnlyList<PhotoDecisionHistory> Items, int Page, int Total, int PageSize = 25);

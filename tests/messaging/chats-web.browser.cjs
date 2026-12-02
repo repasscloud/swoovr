@@ -280,8 +280,29 @@ const MODES = ['dating', 'friends', 'activities', 'business'];
     assert.ok((await list('me')).every(c => c.id !== withAda), 'the API main list leaves it out'); pass();
     assert.ok((await list('ada')).some(c => c.id === withAda), 'archiving is for this member only'); pass();
     await page.waitForSelector('[data-unread-badge=chats]', { state: 'detached', timeout: 8000 }); pass();
+    // Issue 772: the switch is a small button on the right of the title row, not a link under the title.
+    const switchPlace = async selector => page.evaluate(sel => {
+      const title = document.querySelector('[data-chats] h1').getBoundingClientRect(), button = document.querySelector(sel).getBoundingClientRect();
+      const list = document.querySelector('[data-chat-list]')?.getBoundingClientRect();
+      return { button: document.querySelector(sel).classList.contains('button'), sameRow: button.top < title.bottom && button.bottom > title.top,
+        right: button.left > title.right, aligned: !list || Math.abs(button.right - list.right) <= 1, height: button.height };
+    }, selector);
+    const switchShots = async name => {
+      if (!output) return;
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme });
+        for (const width of [1280, 390]) { await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(200); await page.screenshot({ path: `${output}/${name}-${scheme}-${width}.png` }); }
+      }
+      await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 1280, height: 900 });
+    };
+    const mainSwitch = await switchPlace('[data-chats-archived]');
+    await switchShots('chats-switch-main');
+    assert.ok(mainSwitch.button && mainSwitch.sameRow && mainSwitch.right && mainSwitch.aligned && mainSwitch.height <= 44, 'Archived chats is a small button right of the title: ' + JSON.stringify(mainSwitch)); pass();
     await page.click('[data-chats-archived]');
     await page.waitForSelector('[data-chats=ready][data-chats-view=archived]');
+    const backSwitch = await switchPlace('[data-chats-main]');
+    await switchShots('chats-switch-archived');
+    assert.ok(backSwitch.button && backSwitch.sameRow && backSwitch.right && backSwitch.aligned && backSwitch.height <= 44, 'Back to Chats is a small button right of the title: ' + JSON.stringify(backSwitch)); pass();
     // (Its unread count is read on opening; the Chats badge leaving out archived unread messages is a persistence check.)
     assert.equal(await page.locator(`[data-chat="${withAda}"]`).count(), 1, 'Archived chats lists it'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'archived chats accessibility floor'); pass();

@@ -160,6 +160,93 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(web + '/me/notifications'); await page.waitForSelector('[data-notification-privacy]');
     assert.match(await page.textContent('[data-notification-privacy]'), /only if you both turn on online status/); pass();
     assert.doesNotMatch(await page.textContent('[data-notification-privacy]'), /never shows anyone when you're online/); pass();
+
+    // D526 (Q210 A, issue 59): "Available for…" (API checks as out, who has searched little: Explore allows 60 searches an hour). The API works out the end; it shows only in a picked mode and only where the
+    // person is already shown, on the card and the profile; ended statuses vanish at once and the sweep deletes them.
+    const setAvailable = (who, body) => call(tokens[who], '/api/me/availability', { method: 'PUT', body });
+    const card = async (who, mode, n) => (await explore(who, mode)).find(p => p.id === pid[n]);
+    assert.deepEqual((await call(tokens.con, '/api/me/availability')).body, { active: false, choice: null, label: null, until: null, modes: [], timeZone: null }); pass();
+    for (const [body, code] of [[{ choice: 'forever', modes: ['friends'] }, 'invalid-request'], [{ choice: 'two-hours', modes: [] }, 'invalid-request'], [{ choice: 'two-hours' }, 'invalid-request'], [{ choice: 'two-hours', modes: ['travel'] }, 'unknown-mode']]) {
+      const refused = await setAvailable('con', body); assert.deepEqual([refused.status, refused.body.code], [400, code], JSON.stringify(body)); pass();
+    }
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.con}'`), '0', 'nothing stored on a refusal'); pass();
+    const outOrder = async () => (await explore('out', 'friends')).map(p => p.id);
+    const listedBefore = await outOrder();
+    const set = await setAvailable('con', { choice: 'until-midnight', modes: ['friends'] });
+    assert.equal(set.status, 200); assert.equal(set.body.active, true); assert.equal(set.body.label, 'Available until midnight'); assert.deepEqual(set.body.modes, ['friends']); pass();
+    // Adelaide (the Home city): the end is the next local midnight, worked out on the server.
+    assert.equal(set.body.timeZone, 'Australia/Adelaide'); pass();
+    assert.equal(new Date(set.body.until).toLocaleTimeString('en-AU', { timeZone: 'Australia/Adelaide', hour12: false }), '00:00:00'); pass();
+    assert.ok(new Date(set.body.until) > new Date() && new Date(set.body.until) - new Date() <= 24 * 3600e3); pass();
+    assert.deepEqual((await card('out', 'friends', 'con')).available, { choice: 'until-midnight', label: 'Available until midnight', until: set.body.until }); pass();
+    assert.equal((await card('out', 'dating', 'con')).available ?? null, null, 'only in a picked mode'); pass();
+    assert.ok(!JSON.stringify(await explore('out', 'friends')).includes('Australia/Adelaide'), 'never the time zone or modes'); pass();
+    assert.deepEqual(await outOrder(), listedBefore, 'the order does not change'); pass();
+    assert.equal((await setAvailable('non', { choice: 'this-weekend', modes: ['business'] })).status, 200);
+    assert.equal((await card('out', 'friends', 'non')).available ?? null, null); pass();
+    assert.equal((await card('out', 'business', 'non')).available.choice, 'this-weekend'); pass();
+    const profile = async (n, mode) => (await call(tokens.out, `/api/profiles/${pid[n]}?mode=${mode}`)).body;
+    assert.equal((await profile('non', 'business')).available.label, 'Available this weekend'); pass();
+    assert.equal((await profile('non', 'friends')).available ?? null, null, "a profile view that doesn't show Business"); pass();
+    // Hidden in the mode: not shown there at all, so no status either.
+    await call(tokens.non, '/api/me/modes/business', { method: 'PUT', body: { enabled: true, visible: false } });
+    assert.equal((await explore('out', 'business')).some(p => p.id === pid.non), false); pass();
+    await call(tokens.non, '/api/me/modes/business', { method: 'PUT', body: { enabled: true, visible: true } });
+    // A replacement keeps one row; an ended status is gone at once and the sweep deletes it.
+    assert.equal((await setAvailable('non', { choice: 'two-hours', modes: ['business', 'friends'] })).status, 200);
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.non}'`), '1'); pass();
+    assert.equal((await card('out', 'friends', 'non')).available.choice, 'two-hours'); pass();
+    await sql(`UPDATE member_availability SET until = now() - interval '1 second' WHERE account_id = '${ids.non}'`);
+    assert.equal((await card('out', 'friends', 'non')).available ?? null, null); pass();
+    assert.equal((await call(tokens.non, '/api/me/availability')).body.active, false); pass();
+    await cli('availability', 'purge');
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.non}'`), '0'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.con}'`), '1', 'the sweep keeps active ones'); pass();
+    // Bots never carry one.
+    await sql(`UPDATE member_profiles SET bot = true WHERE account_id = '${ids.con}'`);
+    assert.equal((await card('out', 'friends', 'con'))?.available ?? null, null, 'never for bots'); pass();
+    await sql(`UPDATE member_profiles SET bot = false WHERE account_id = '${ids.con}'`);
+
+    // The web: a pill on the card, a line on the profile, light and dark, phone and desktop.
+    for (const [theme, width] of [['light', 390], ['dark', 390], ['light', 1280], ['dark', 1280]]) {
+      await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
+      await page.goto(web + '/explore?mode=friends');
+      const at = page.locator(`.member-card:has(a[href^="/people/${pid.con}"])`); await at.waitFor({ timeout: 20000 });
+      assert.match(await at.locator('[data-tile-available]').getAttribute('aria-label'), /^Available until (midnight|\d{1,2}:\d\d [ap]m)$/); pass();
+      assert.equal(await at.locator('[data-tile-available]').innerText(), 'Available'); pass();
+      assert.equal(await page.locator('[data-tile-available]').count(), 1, 'only the person available in this mode'); pass();
+      assert.ok(await at.locator('[data-tile-available]').evaluate(e => { const p = e.getBoundingClientRect(), m = e.closest('.mc-media').getBoundingClientRect(); return p.left >= m.left && p.bottom <= m.bottom && p.right < m.left + m.width * 0.75; }), 'bottom-left of the media'); pass();
+      const sizes = await page.locator('.member-card').evaluateAll(els => new Set(els.map(e => Math.round(e.getBoundingClientRect().height))).size);
+      assert.equal(sizes, 1, 'one card size'); pass();
+      if (output) await page.screenshot({ path: `${output}/explore-available-${theme}-${width}.png`, fullPage: true });
+      await page.goto(web + `/people/${pid.con}?mode=friends`);
+      await page.waitForSelector('[data-person-available]', { timeout: 20000 });
+      assert.match(await page.textContent('[data-person-available]'), /^Available until (midnight|\d{1,2}:\d\d [ap]m)$/); pass();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); pass();
+      if (output) await page.screenshot({ path: `${output}/person-available-${theme}-${width}.png` });
+    }
+    // The setter: three choices, the member's enabled modes (none preselected), End now.
+    await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto(web + '/me/profile'); await page.waitForSelector('[data-availability=off]');
+    await page.locator('[data-availability]').scrollIntoViewIfNeeded();
+    assert.deepEqual(await page.locator('[data-availability-choice]').evaluateAll(es => es.map(e => e.getAttribute('data-availability-choice'))), ['two-hours', 'until-midnight', 'this-weekend']); pass();
+    assert.equal(await page.locator('[data-availability-mode]:checked').count(), 0, 'no mode preselected'); pass();
+    assert.ok(await page.isDisabled('[data-availability-save]'), 'needs a choice and a mode'); pass();
+    await page.check('[data-availability-choice=two-hours]'); await page.check('[data-availability-mode=friends]');
+    await page.click('[data-availability-save]'); await page.waitForSelector('[data-availability=on]');
+    assert.equal(await sql(`SELECT choice || ':' || array_to_string(modes, ',') FROM member_availability WHERE account_id = '${ids.viv}'`), 'TwoHours:friends'); pass();
+    assert.match(await page.textContent('[data-availability-current]'), /Available until \d{1,2}:\d\d [ap]m/); pass();
+    if (output) await page.locator('[data-availability]').screenshot({ path: output + '/availability-setter-on-390.png' });
+    await page.emulateMedia({ colorScheme: 'dark' }); await page.setViewportSize({ width: 1280, height: 900 });
+    if (output) await page.locator('[data-availability]').screenshot({ path: output + '/availability-setter-on-dark-1280.png' });
+    assert.equal((await card('con', 'friends', 'viv')).available.choice, 'two-hours'); pass();
+    await page.click('[data-availability-end]'); await page.waitForSelector('[data-availability=off]');
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.viv}'`), '0'); pass();
+    assert.equal((await card('con', 'friends', 'viv')).available ?? null, null); pass();
+    // A deletion request deletes it at once.
+    assert.equal((await setAvailable('non', { choice: 'two-hours', modes: ['friends'] })).status, 200);
+    assert.equal((await call(tokens.non, '/api/me/deletion', { method: 'POST', body: { confirm: true, immediately: false, deleteFounderToken: false } })).status < 300, true, 'deletion requested'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM member_availability WHERE account_id = '${ids.non}'`), '0'); pass();
     console.log(`PASS: Explore card information, ${passed} checks.`);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

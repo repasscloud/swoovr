@@ -28,7 +28,7 @@ public static class DataExportBuilder
         var modes = (await db.MemberModes.Where(m => m.AccountId == id).ToListAsync(cancellationToken))
             .Select(m => new { mode = m.ModeId, m.Enabled, m.Visible, m.DisplayName, intentions = chips.Where(c => c.ModeId == m.ModeId).Select(c => c.Label).ToList(), m.UpdatedAt });
         var filters = (await db.ModeFilters.Where(f => f.AccountId == id).ToListAsync(cancellationToken))
-            .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.Visitors, f.MaxDistanceKm, f.Sort,
+            .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.AvailableNow, f.Visitors, f.MaxDistanceKm, f.Sort,
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).
                 detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList(),
                 // D536 (#834): the member's own setting only; never who they declined (that is in their requests).
@@ -95,9 +95,13 @@ public static class DataExportBuilder
                 photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)null }).ToList();
 
         // D510 (#768): questions you passed from a bot chat to the Swoovr team, and what became of them (never who answered).
-        var botQuestions = await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt)
-            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt })
-            .ToListAsync(cancellationToken);
+        // D527 (#860): with the rest of each request, in order: your follow-ups and the team's replies ("Swoovr team", never a name).
+        var botThreads = (await db.BotHandoffMessages.Where(m => db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.MemberAccountId == id)).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
+            .ToListAsync(cancellationToken)).ToLookup(m => m.HandoffId);
+        var botQuestions = (await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt).ToListAsync(cancellationToken))
+            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt,
+                messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt }).ToList() })
+            .ToList();
 
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);
@@ -153,6 +157,8 @@ public static class DataExportBuilder
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.
             nearMe=(await db.MemberLocations.Where(l=>l.AccountId==id).Select(l=>(DateTimeOffset?)l.ObservedAt).SingleOrDefaultAsync(cancellationToken)) is {} storedAt?new{positionStoredAt=storedAt,usedUntil=storedAt+NearMePolicy.FreshFor,note="A rounded, encrypted position; it is never included here."}:null,
+            // D526 (Q210, #59): the "Available for…" status as stored (also while it waits for the sweep after ending).
+            availability=(await db.MemberAvailabilities.AsNoTracking().SingleOrDefaultAsync(a=>a.AccountId==id,cancellationToken)) is {} status?new{choice=AvailabilityPolicy.Wire(status.Choice),label=AvailabilityPolicy.Label(status.Choice),status.Modes,status.Until,status.TimeZone,status.SetAt}:null,
             // D349, #281: the Home City check's daily outcomes (no positions) and count-only results.
             homeCityCheck=new{
                 days=await db.HomeCityDays.Where(d=>d.AccountId==id).OrderBy(d=>d.Day).Select(d=>new{d.Day,outcome=d.Outcome.ToString()}).ToListAsync(cancellationToken),
