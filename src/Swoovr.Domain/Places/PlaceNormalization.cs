@@ -138,18 +138,22 @@ public static class PlaceAddressNormalizer
             ? new[] { "sublocality_level_2", "sublocality_level_3", "sublocality_level_4", "sublocality_level_5" }.Select(Long).OfType<string>()
                 .Concat(premise is null ? [] : [premise]).ToArray()
             : [];
+        var unitParts = new[] { Long("subpremise"), Long("floor"), Long("room") };
+        var linesFromPostal = false;
         if (BlockAddress.Contains(country) && route is not null && number is not null)
         {
             // A road-name address (Korea's 도로명주소, some Japanese and Chinese streets): keep the street and its number.
-            // Latin script writes "110 Sejong-daero"; the native script "세종대로 110". A building goes to line 2 as usual.
+            // Latin script writes "110 Sejong-daero"; the native script "세종대로 110". A building and any blocks (Korea's
+            // reference dong) go to line 2.
             line1 = Latin([route, number]) ? $"{number} {route}" : $"{route} {number}";
+            rest.AddRange(blocks.Where(b => b != premise));
         }
         else if (BlockAddress.Contains(country) && (postalLines.Length > 0 || blocks.Length > 0))
         {
-            // Block-style (Japan's chōme-ban-gō): the postal address lines are authoritative; otherwise the blocks, largest
-            // first. A route without a number is kept in front of the blocks, never dropped.
+            // Block-style (Japan's chōme-ban-gō): the postal address lines are authoritative (they already hold the blocks);
+            // otherwise the blocks, largest first. A route without a number is kept in front of the blocks, never dropped.
+            linesFromPostal = postalLines.Length > 0;
             line1 = postalLines.FirstOrDefault() ?? Join(" ", [route, Blocks(blocks)]);
-            if (postalLines.Length > 1) rest.AddRange(postalLines.Skip(1));
             premise = null;
         }
         else if (route is not null)
@@ -159,15 +163,27 @@ public static class PlaceAddressNormalizer
                 : NumberAfterStreet.Contains(country) ? $"{route} {number}"
                 : $"{number} {route}";
         }
+        else if (postalLines.Length > 0)
+        {
+            // No street component: the provider's postal lines (the street as the provider wrote it); a building goes to line 2.
+            linesFromPostal = true;
+            line1 = postalLines[0];
+        }
         else
         {
-            // No street: a named building, else the provider's first postal line. A lone house number is never a street.
-            line1 = premise ?? postalLines.FirstOrDefault();
+            // No street at all: a named building. A lone house number is never a street (it would read as a whole address).
+            line1 = premise;
             premise = null;
         }
 
-        // Address line 2: unit, floor, room and building name, as given (no "Unit"/"Level" is added).
-        rest.InsertRange(0, [Long("subpremise"), Long("floor"), Long("room"), premise is not null && premise != number ? premise : null]);
+        // Further postal lines (unit, floor, building as the provider wrote them): kept whenever line 1 came from the postal
+        // lines, and otherwise when the components gave no unit, floor or room of their own (so a unit isn't written twice).
+        if (postalLines.Length > 1 && (linesFromPostal || unitParts.All(u => u is null))) rest.AddRange(postalLines.Skip(1));
+
+        // Address line 2: unit, floor, room and building name, as given (no "Unit"/"Level" is added), then the rest.
+        // A building already written in the provider's postal line 1 isn't repeated.
+        if (premise is not null && (premise == number || (linesFromPostal && line1!.Contains(premise, StringComparison.Ordinal)))) premise = null;
+        rest.InsertRange(0, [.. unitParts, premise]);
         var line2 = Join(", ", rest.OfType<string>().Distinct(StringComparer.Ordinal).Where(s => s != line1).ToArray());
 
         // The town: the locality; the UK writes the post town. Sublocalities only when there is no locality. Never the council.
