@@ -13,7 +13,7 @@ namespace Swoovr.Api.Accounts;
 /// `/api/me/modes/{id}`, `/api/me/identity`), so nothing is duplicated; this records the two optional steps the member
 /// continued past and sets the completion flag once every step is done. `GET /api/me` reports the next step as
 /// `setupStep` until the flag is set, and the web keeps the member on /welcome until then. The API doesn't refuse
-/// other routes for these steps: the app (MAUI) has no onboarding screens yet (web first, M7).
+/// other routes for these steps: there is no mobile app yet (D520: Flutter, after the web).
 /// </summary>
 public static class OnboardingEndpoints
 {

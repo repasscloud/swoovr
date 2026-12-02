@@ -18,7 +18,7 @@ CONFIRMED, owner: **Swoovr** is the product name. Use `Swoovr` for display text,
 | Reply to local before arrival | CONFIRMED, owner 23 October 2026 (D60) | Travellers may reply to a local's conversation before arrival, not start one |
 | Venue voucher experiences | CONFIRMED direction | Commercial mechanics are defaults |
 | Apple/Google sign-in and social links | CONFIRMED direction | Specific other providers/links are defaults |
-| MAUI + Blazor + shared API | CONFIRMED direction | Eight projects since Web.Client (D59); validate vertical slice |
+| Blazor + shared API; Flutter mobile apps after the web | CONFIRMED direction (Q211, D520: MAUI removed) | Eight projects (Web.Client D59, Admin D136, Mobile removed D520); validate vertical slice |
 | Name | CONFIRMED, owner 22 October 2026 | Swoovr; publishing clearance remains OPEN |
 | Appearance | CONFIRMED | Eight free personal schemes, light/dark; Standard + System is the default (owner design handoff, 22 October 2026) |
 | Keycloak | CONFIRMED | Authentication backend; integration contract unverified |
@@ -40,8 +40,8 @@ Official sources inform platform/technical constraints, not invented market succ
 - Google Play Payments: https://support.google.com/googleplay/android-developer/answer/9858738?hl=en — digital services versus physical services and regional programmes.
 - Google Payments FAQ: https://support.google.com/googleplay/android-developer/answer/10281818?hl=en — consumption-only access and external purchase communications.
 - Microsoft Blazor render modes: https://learn.microsoft.com/en-us/aspnet/core/blazor/components/render-modes — SSR and Interactive WASM.
-- Microsoft MAUI billing sample: https://learn.microsoft.com/en-us/samples/dotnet/maui-samples/cross-platform-billing-service/ — implementation reference, verify maintenance/version compatibility before adoption.
-- Microsoft native interop: https://learn.microsoft.com/en-us/dotnet/maui/platform-integration/invoke-platform-code — native platform access from MAUI.
+- Microsoft MAUI billing sample (historical; MAUI removed by D520): https://learn.microsoft.com/en-us/samples/dotnet/maui-samples/cross-platform-billing-service/ — implementation reference, verify maintenance/version compatibility before adoption.
+- Microsoft native interop: https://learn.microsoft.com/en-us/dotnet/maui/platform-integration/invoke-platform-code — native platform access from MAUI (historical; MAUI removed by D520).
 - Breeze venue partners: https://www.breeze.social/become-partner — reference for organised meetings in partner locations, not the owner's confirmed comparator.
 - Breeze FAQ: https://www.breeze.social/faq — operational reference, not terms to copy.
 

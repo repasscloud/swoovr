@@ -123,7 +123,7 @@ async function confirmFictionalRegisteredNames(token) {
 
 /**
  * A member token through the app's own client (swoovr-mobile: public, code + PKCE, com.swoovr.app redirect), the token
- * the MAUI app sends as its bearer. The redirect never loads (the scheme is the app's), so the code is read from
+ * a mobile app sends as its bearer (D520: kept for the Flutter app). The redirect never loads (the scheme is the app's), so the code is read from
  * Keycloak's Location header.
  */
 async function appToken(browser, member) {

@@ -47,7 +47,8 @@ class ReleaseVersion(unittest.TestCase):
         self.assertIn("<SwoovrVersionMajor>2</SwoovrVersionMajor>", props)
         self.assertIn("<SwoovrVersionMinor>3</SwoovrVersionMinor>", props)
         self.assertIn("== ''\">7</SwoovrVersionBuild>", props)
-        self.assertEqual(re.findall(r"<SwoovrNativeBuild[^>]*>\d+<", props), re.findall(r"<SwoovrNativeBuild[^>]*>\d+<", before))
+        unchanged = lambda text: [line for line in text.splitlines() if not re.search(r"<SwoovrVersion(Major|Minor|Build)\b", line)]
+        self.assertEqual(unchanged(props), unchanged(before), "only the three version lines change")
         self.assertIn("\nswoovrVersion=2.3.7\n", "\n" + (self.dir / THEME).read_text())
         self.assertEqual(self.run_script("show")[0], "2.3.7")
         self.assertEqual(self.run_script("verify", "2.3.7")[0], "2.3.7")

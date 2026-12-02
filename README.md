@@ -2,7 +2,7 @@
 
 Adult human connection platform. **Swoovr** is the confirmed product name (owner, 22 October 2026). Engineering namespaces and projects use `Swoovr`; lowercase technical identifiers use `swoovr`.
 
-This repository contains the product definition and an integrated local prototype: Keycloak sign-in on web and MAUI, PostgreSQL profiles and discovery, connection requests and SignalR messaging, Didit verification in test mode, moderation and the separate Swoovr.Admin app, screened photos, deletion/export and labelled simulated SMS/push. It has no hosted deployment or validated real-device push delivery. The [current status](docs/delivery/STATUS.md) and [testing runbook](docs/delivery/TESTING.md) distinguish implemented slices from release readiness; older slice descriptions below preserve their original scope.
+This repository contains the product definition and an integrated local prototype: Keycloak sign-in on the web, PostgreSQL profiles and discovery, connection requests and SignalR messaging, Didit verification in test mode, moderation and the separate Swoovr.Admin app, screened photos, deletion/export and labelled simulated SMS/push. It has no hosted deployment or validated real-device push delivery. The MAUI mobile apps were removed (Q211, D520); the mobile apps will be built in Flutter, after the web. The [current status](docs/delivery/STATUS.md) and [testing runbook](docs/delivery/TESTING.md) distinguish implemented slices from release readiness; older slice descriptions below preserve their original scope.
 
 ## Start here
 
@@ -23,10 +23,9 @@ This repository contains the product definition and an integrated local prototyp
 ## Layout
 
 ```text
-Swoovr.sln                    Full solution; mobile workloads required
-Swoovr.Local.sln              Server/shared/checks; no mobile workloads
+Swoovr.sln                    Full solution; no mobile workloads (D520)
+Swoovr.Local.sln              The same projects, kept for existing commands
 src/
-  Swoovr.Mobile/              MAUI Android + iOS
   Swoovr.Web/                 Blazor Web App
   Swoovr.Admin/               Separate administration app (Blazor SSR, staff realm)
   Swoovr.Api/                 ASP.NET Core API
@@ -43,7 +42,7 @@ scripts/                       Local checks and design synchronization
 
 ## Local validation
 
-.NET SDK 10.0.400 with latest patch roll-forward, Python 3 and Node >=22 are required. Run `./scripts/check.sh`. Restore uses locally installed SDK assets for current non-mobile projects; no third-party packages or GitHub runner minutes are needed. First-time SDK/workload installation may require internet access. This is local execution, not an air-gapped dependency guarantee.
+.NET SDK 10.0.400 with latest patch roll-forward, Python 3 and Node >=22 are required. Run `./scripts/check.sh`. Restore uses locally installed SDK assets; no third-party packages or GitHub runner minutes are needed. First-time SDK installation may require internet access; no .NET workloads are needed. This is local execution, not an air-gapped dependency guarantee.
 
 Start API: `dotnet run --project src/Swoovr.Api --no-launch-profile --urls http://localhost:5080`.
 Start web separately: `ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/Swoovr.Web --no-launch-profile --urls http://localhost:5081`.
