@@ -48,6 +48,14 @@ static class VoiceIntroChecks
         Expect(After("-max_alloc") == (128L * 1024 * 1024).ToString() && !args.Any(a => a.Contains("http", StringComparison.OrdinalIgnoreCase)), "single allocations capped; no network anywhere");
         Expect(FfmpegAudioProcessor.Seconds("out_time_us=1000000\nprogress=continue\nout_time_us=12500000\nprogress=end\n") == 12.5 && FfmpegAudioProcessor.Seconds("") is null, "duration from the progress report");
 
+        // PR 870 review: every Admin place that opens a media item learns its kind and plays a voice clip instead of showing an image.
+        Expect(Swoovr.Contracts.MediaReviewLink.KindOf("voice") == "voice" && Swoovr.Contracts.MediaReviewLink.KindOf(null) is null
+            && Swoovr.Contracts.MediaReviewLink.KindOf("attachment") is null, "review links carry the voice kind");
+        var root = AppContext.BaseDirectory; while (!File.Exists(Path.Combine(root, "Swoovr.Local.sln"))) root = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar))!;
+        foreach (var (page, marker) in new[] { ("PhotoAppeals.razor", "data-appeal-audio"), ("Hold.razor", "data-preserved-audio"), ("Case.razor", "data-case-photo-audio"), ("Case.razor", "data-case-voice"), ("MediaReview.razor", "data-media-audio") })
+            Expect(File.ReadAllText(Path.Combine(root, "src/Swoovr.Admin/Components/Pages", page)).Contains("<audio controls") && File.ReadAllText(Path.Combine(root, "src/Swoovr.Admin/Components/Pages", page)).Contains(marker),
+                page + " plays a voice introduction (" + marker + ")");
+
         // No ffmpeg: a clear "unavailable", never a fake success. Size and type are refused before ffmpeg is needed.
         var none = new FfmpegAudioProcessor(new AudioProcessorOptions(null, TimeSpan.FromSeconds(5), 256L * 1024 * 1024));
         var ogg = Encoding.ASCII.GetBytes("OggS fictional");

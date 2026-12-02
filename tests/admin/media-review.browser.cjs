@@ -41,4 +41,15 @@ module.exports=async({page,base,sql})=>{
  assert.equal(await sql(`SELECT count(*) FROM media_review_views WHERE media_id='${voiceId}'`),'1','listening is audited like a reveal');
  await page.selectOption('[data-photo-decision]','APPROVED_STANDARD');await page.locator('[data-photo-decide]').click();await page.waitForSelector(`[data-media-item="${voiceId}"]`,{state:'detached'});
  assert.equal(await sql(`SELECT status||':'||object_key FROM media_items WHERE id='${voiceId}'`),'Passed:voice/'+voiceId.replaceAll('-',''),'an approved clip is published under voice/');
+ // PR 870 review: an appeal about a refused voice introduction plays it (never a broken image), and can be decided.
+ await page.goto(base+'/media/appeals');const appeal=page.locator('[data-appeal]').filter({has:page.locator('[data-appeal-kind=voice]')});
+ assert.equal(await appeal.count(),1,'the voice appeal is listed and labelled');
+ const appealId=await appeal.getAttribute('data-appeal');
+ await appeal.locator('.media-appeal-frame button[type=submit]').click();const appealAudio=page.locator(`[data-appeal-audio="${appealId}"]`);await appealAudio.waitFor();
+ assert.equal(await page.locator(`[data-appeal="${appealId}"] img`).count(),0,'no image for a voice appeal');
+ const appealServed=await page.request.get(new URL(await appealAudio.getAttribute('src'),base).toString());
+ assert.deepEqual([appealServed.status(),appealServed.headers()['content-type']],[200,'audio/mp4'],'the appeal link plays the clip');
+ const resolve=page.locator(`[data-appeal="${appealId}"] .media-appeal-decision`);await resolve.locator('input[value=uphold]').check();await resolve.locator('textarea[name=reason]').fill('Fictional independent outcome.');
+ await resolve.locator('button[type=submit]').click();await page.waitForSelector(`[data-appeal="${appealId}"]`,{state:'detached'});
+ assert.equal(await sql(`SELECT outcome FROM media_appeals WHERE id='${appealId}'`),'upheld','the voice appeal is decided');
 };

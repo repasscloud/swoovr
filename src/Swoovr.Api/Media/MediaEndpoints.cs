@@ -224,7 +224,7 @@ public static class MediaEndpoints
             db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = actor, Purpose = purpose, At = now });
             Audit.Record(db, now, actor, "account", "media.viewed", "media", item.Id.ToString());
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(link);
+            return Results.Ok(link with { Kind = MediaReviewLink.KindOf(item.Purpose) });
         });
         // #41: a reported chat photo (issue 467: or a reported profile photo), for an admin working the case: only a photo the case's evidence names, never a blocked
         // one, with a recorded purpose (media_review_views, the audit and the sensitive-access log), conflict rules applied.
@@ -255,7 +255,7 @@ public static class MediaEndpoints
             db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = actor, Purpose = purpose, At = now });
             Audit.Record(db, now, actor, "account", "media.viewed", "media", item.Id.ToString(), "case");
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(new MediaReviewLink(item.Id, link, now + MediaPolicy.LinkLifetime));
+            return Results.Ok(new MediaReviewLink(item.Id, link, now + MediaPolicy.LinkLifetime, MediaReviewLink.KindOf(item.Purpose)));
         });
         admin.MapPost("/{id:guid}/decision", async (Guid id, MediaDecision request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {

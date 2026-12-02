@@ -2200,3 +2200,17 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - No human screen-reader pass of the players.
   - The case page's voice player (`data-case-voice`) isn't exercised in a browser.
   - The Privacy Notice sentence is for the owner (Q219, #867).
+- **PR 870 review (Codex, P2: the Admin appeal page showed a voice clip as a broken image):**
+  - **Change:**
+    - `MediaReviewLink`, `PhotoAppealView` and `PhotoDecisionView` carry `Kind` (`voice` or null), set from the item's purpose by every producer: review, appeal, case and hold links, the appeal list, and member decisions.
+    - Every Admin place that opens a media item plays a voice clip with `<audio controls>` and never shows it as an image: media appeals (with a *Voice introduction* label), the case page's photo slot, and a hold's preserved media. Review already did this.
+    - The other Admin image views were checked: account media and public photos (photos only, `Purpose == null`), Photo Identified and Bots. None can reach a voice clip.
+    - On the member side, the Photos page's decisions read "A voice introduction wasn't approved", and the appeal outcomes name the voice introduction.
+  - **Evidence:**
+    - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1668 persistence cases. `VoiceIntroChecks` is now 41 checks: `KindOf`, and each Admin page plays voice with `<audio controls>`.
+    - `admin-media-review` (run-isolated, scenario `media`): PASS. It now also seeds a refused voice clip under appeal, decided by another account, and checks:
+      - the appeal is listed and labelled;
+      - Reveal plays it as `audio/mp4`, with no `<img>`;
+      - upholding it records `upheld`.
+    - `media-voice`: PASS 44.
+  - **Gap:** the hold and case-slot audio branches are covered by the source check only, not a browser run.
