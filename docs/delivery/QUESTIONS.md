@@ -3181,7 +3181,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q213 — A blocked report image: whose case
 
-- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: **ANSWERED** (owner, 30 November 2026): 213.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
+- Issue: [#759](https://github.com/repasscloud/swoovr/issues/759) (for #86, D499, D201, procedure §4). Status: **ANSWERED** (owner, 30 November 2026): 213.1 A. Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md). Built as **D518** (S2).
 - **Why:** a known-content match on an upload opens a Serious Safety Incident and a hold over the uploader. For a report image, the uploader is the reporter, who may be a victim sending evidence.
 - **213.1** **A (recommended):** the case and hold are about the reported member, with the reporter recorded as the source; the image is still sealed and never viewable; the reporter isn't restricted automatically. **B:** keep the standard route; staff decide by hand. #757 keeps B until answered.
 

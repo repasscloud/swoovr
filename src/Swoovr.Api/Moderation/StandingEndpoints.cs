@@ -93,8 +93,9 @@ public static class StandingEndpoints
         decisions.AddRange(reviews.Select(r => new StandingDecision(r.Outcome == DobReviewOutcome.Verified ? "dob-verified" : "dob-not-verified", r.ResolvedAt!.Value,
             null, null, null, null)));
         // D203: a photo that wasn't approved, dated by its upload; a blocked one reads exactly like a rejection, with no
-        // decision time that could tell an automatic match from a person's review (procedure §4).
-        var refused = await db.MediaItems.Where(i => i.AccountId == me && (i.Status == MediaStatus.Rejected || i.Status == MediaStatus.Blocked))
+        // decision time that could tell an automatic match from a person's review (procedure §4). D518 (Q213): never an image the
+        // member attached to a report: it isn't a decision about them, and listing it would tell a blocked one from the rest.
+        var refused = await db.MediaItems.Where(i => i.AccountId == me && i.Purpose != ReportEvidencePolicy.Purpose && (i.Status == MediaStatus.Rejected || i.Status == MediaStatus.Blocked))
             .OrderByDescending(i => i.CreatedAt).Take(50).Select(i => i.CreatedAt).ToListAsync(cancellationToken);
         decisions.AddRange(refused.Select(at => new StandingDecision("photo-not-approved", at, null, null, null, null)));
 
