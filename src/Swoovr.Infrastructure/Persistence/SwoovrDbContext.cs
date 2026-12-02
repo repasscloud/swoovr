@@ -59,6 +59,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<HomeCityDay> HomeCityDays => Set<HomeCityDay>();
     public DbSet<HomeCityCheck> HomeCityChecks => Set<HomeCityCheck>();
     public DbSet<MemberLocation> MemberLocations => Set<MemberLocation>();
+    public DbSet<MemberAvailability> MemberAvailabilities => Set<MemberAvailability>();
     public DbSet<DobReview> DobReviews => Set<DobReview>();
     public DbSet<DobReviewIdView> DobReviewIdViews => Set<DobReviewIdView>();
     public DbSet<AccountEscalation> AccountEscalations => Set<AccountEscalation>();
@@ -1133,6 +1134,18 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             location.Property(l => l.SealedCell).HasMaxLength(256);
             location.HasIndex(l => new { l.MarketId, l.ObservedAt });
             location.HasIndex(l => l.ObservedAt);
+        });
+        // D526 (Q210, #59): one "Available for…" status per member, replaced on each set, deleted with the account and by the
+        // sweep once it has ended (readers ignore it from its end on).
+        model.Entity<MemberAvailability>(status =>
+        {
+            status.ToTable("member_availability");
+            status.HasKey(a => a.AccountId);
+            status.HasOne<Account>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.Cascade);
+            status.Property(a => a.Choice).HasConversion<string>();
+            status.Property(a => a.TimeZone).HasMaxLength(64);
+            status.HasIndex(a => a.Until);
+            status.ToTable(t => t.HasCheckConstraint("ck_member_availability_modes", "cardinality(modes) >= 1"));
         });
         // D349, #281: one derived outcome per member per local day (no coordinates or places), kept 35 days.
         model.Entity<HomeCityDay>(day =>

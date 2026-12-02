@@ -5713,6 +5713,49 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MemberAvailability", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Choice")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("choice");
+
+                    b.PrimitiveCollection<List<string>>("Modes")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("modes");
+
+                    b.Property<DateTimeOffset>("SetAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("set_at");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("time_zone");
+
+                    b.Property<DateTimeOffset>("Until")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("until");
+
+                    b.HasKey("AccountId")
+                        .HasName("pk_member_availability");
+
+                    b.HasIndex("Until")
+                        .HasDatabaseName("ix_member_availability_until");
+
+                    b.ToTable("member_availability", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_availability_modes", "cardinality(modes) >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.MemberFavourite", b =>
                 {
                     b.Property<Guid>("AccountId")
@@ -6426,6 +6469,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
+
+                    b.Property<bool>("AvailableNow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("available_now");
 
                     b.Property<string>("DetailCriteria")
                         .IsRequired()
@@ -11847,6 +11894,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_member_appearances_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.MemberAvailability", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_member_availability_accounts_account_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.MemberFavourite", b =>

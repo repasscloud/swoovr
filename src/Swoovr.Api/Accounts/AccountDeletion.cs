@@ -41,6 +41,8 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.PushDevices.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
         // D348, #278: the stored Near me reading goes with the request, not at final deletion.
         await db.MemberLocations.Where(l => l.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
+        // D526 (Q210, #59): an "Available for…" status goes with the request too (the account is hidden at once).
+        await Swoovr.Api.Profiles.AvailabilityEndpoints.ForgetAsync(db, account.Id, cancellationToken);
         // D349: daily Home City outcomes go with the request too; no check runs for a member who is leaving.
         await db.HomeCityDays.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(cancellationToken);
         if(services.GetService<Swoovr.Api.Safety.MeetingSafetyStore>() is{}meetingSafety)await meetingSafety.RevokeAccountAsync(account.Id,now,cancellationToken);

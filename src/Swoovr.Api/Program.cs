@@ -69,6 +69,8 @@ if (persistence) builder.Services.AddScoped<Swoovr.Api.Bots.BotResponder>();
 if (persistence && builder.Configuration.GetValue("Bots:Responder:Worker", true)) builder.Services.AddHostedService<Swoovr.Api.Bots.BotResponderWorker>();
 // D348, #278: Near me readings are deleted within five minutes of their two-hour use.
 if (persistence && builder.Configuration.GetValue("Location:PurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Travel.NearMePurgeWorker>();
+// D526 (Q210, #59): ended "Available for…" statuses are deleted every 15 minutes (readers already ignore them).
+if (persistence && builder.Configuration.GetValue("Explore:AvailabilityPurgeWorker", true)) builder.Services.AddHostedService<Swoovr.Api.Profiles.AvailabilityPurgeWorker>();
 // D349, #281: the scheduled Home City check (hourly in hosted runs; `location home-city-check` on demand).
 if (persistence && builder.Configuration.GetValue("Location:HomeCityCheck:Worker", !builder.Environment.IsDevelopment()))
     builder.Services.AddHostedService<Swoovr.Api.Travel.HomeCityCheckWorker>();
@@ -166,6 +168,7 @@ Swoovr.Api.Connections.RequestEndpoints.Map(app);
 Swoovr.Api.Travel.TravelEndpoints.Map(app);
 Swoovr.Api.Travel.ArrivalEndpoints.Map(app);
 Swoovr.Api.Travel.NearMeEndpoints.Map(app);
+Swoovr.Api.Profiles.AvailabilityEndpoints.Map(app);
 Swoovr.Api.Travel.HomeCityCheckEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapMeetups(app);

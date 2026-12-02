@@ -71,6 +71,9 @@ public sealed class ModeFilter
     public bool IdVerifiedOnly { get; set; }
     /// <summary>D486 (DEFAULT, #718): only people whose Photo Verified badge is current (<see cref="MatchFacts.PhotoVerified"/>).</summary>
     public bool PhotoVerifiedOnly { get; set; }
+    /// <summary>D526 (Q210.3 A, #59): only people whose "Available for…" status is active in this mode (<see cref="MatchFacts.Available"/>).
+    /// Every tier. Viewer-only: never part of the reciprocal facts.</summary>
+    public bool AvailableNow { get; set; }
     public VisitorVisibility Visitors { get; set; }
     /// <summary>Distance between home cities, within the market (D347: Free up to 50 km, paid up to 500 km).</summary>
     public int? MaxDistanceKm { get; set; }
@@ -95,8 +98,9 @@ public enum FilterError { None, AgeRange, UnknownChip, TooManyChips, ChipBothWay
 /// Dating "show me" check doesn't apply to them (DEFAULT, D157). Excluded chips still do.</param>
 /// <param name="PhotoVerified">D486 (DEFAULT, #718): Photo Verified stands now (PhotoVerificationPolicy.Current: verified
 /// and before its 12-month end, D469).</param>
+/// <param name="Available">D526 (Q210, #59): an active "Available for…" status that includes this mode (AvailabilityPolicy.ShowsIn).</param>
 public sealed record MatchFacts(int? Age, IReadOnlySet<Guid> Chips, IReadOnlySet<Guid> Excluded, bool IdVerified, string? GenderId,
-    IReadOnlyCollection<string> ShowMe, double? Latitude, double? Longitude, bool Bot = false, bool PhotoVerified = false);
+    IReadOnlyCollection<string> ShowMe, double? Latitude, double? Longitude, bool Bot = false, bool PhotoVerified = false, bool Available = false);
 
 /// <summary>
 /// Discovery matching (D137–D140): reciprocal rules that decide whether two people may find and contact each other in
@@ -163,6 +167,8 @@ public static class MatchPolicy
         if (filter.IdVerifiedOnly && !person.IdVerified) return false;
         // D486 (DEFAULT, #718): an expired or revoked Photo Verified badge doesn't count.
         if (filter.PhotoVerifiedOnly && !person.PhotoVerified) return false;
+        // D526 (Q210.3 A): an expired status, or one set for other modes, doesn't count.
+        if (filter.AvailableNow && !person.Available) return false;
         if (filter.MaxDistanceKm is { } km && distanceKnown)
         {
             // #90: compared against the band the filter falls in, never a finer distance; D347: capped at the tier's maximum.

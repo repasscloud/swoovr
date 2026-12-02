@@ -86,6 +86,24 @@ static class DiscoveryPolicyChecks
             Check("invalid presence denies initiation", false, traveller with { Presence = invalid });
         foreach (var context in Enum.GetValues<DiscoveryContext>())
             Check("block across " + context, false, request with { Context = context, BlockedEitherDirection = true });
+        // D526 (Q210.2 A): an "Available for…" status shows only where the person is already shown (ShownIn) and only in
+        // the modes they picked; it never makes anyone discoverable.
+        var friendsMode = new ConnectionMode { Id = "friends", Available = true };
+        var candidate = new DiscoveryCandidate(AccountStatus.Active, AgeStatus.Attested, true, false, "Fictional member");
+        var status = new MemberAvailability { Modes = ["friends"], Until = now.AddHours(1) };
+        void Shows(string name, bool expected, bool shown, MemberAvailability? s)
+        {
+            if ((shown && AvailabilityPolicy.ShowsIn(s, "friends", now)) != expected) throw new Exception($"Discovery policy: {name}");
+            count++;
+        }
+        bool ShownIn(MemberMode person) => DiscoveryEligibility.ShownIn("friends", friendsMode, new MemberMode { ModeId = "friends", Enabled = true }, person, candidate);
+        Shows("available: shown in a picked mode", true, ShownIn(new MemberMode { ModeId = "friends", Enabled = true, Visible = true }), status);
+        Shows("available: hidden mode shows nothing", false, ShownIn(new MemberMode { ModeId = "friends", Enabled = true, Visible = false }), status);
+        Shows("available: not where the person isn't shown", false, DiscoveryEligibility.ShownIn("friends", friendsMode, new MemberMode { ModeId = "friends", Enabled = true },
+            new MemberMode { ModeId = "friends", Enabled = true, Visible = true }, candidate with { Status = AccountStatus.Suspended }), status);
+        Shows("available: not in a mode they didn't pick", false, true, new MemberAvailability { Modes = ["business"], Until = now.AddHours(1) });
+        Shows("available: ended at Until", false, true, new MemberAvailability { Modes = ["friends"], Until = now });
+        Shows("available: none set", false, true, null);
         Console.WriteLine($"PASS: {count} discovery policy cases (trusted hypothetical snapshots; no API/profile/provider access).");
     }
 }
