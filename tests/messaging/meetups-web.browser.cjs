@@ -314,6 +314,13 @@ const ADELAIDE = 2078025;
     if (output) await page.screenshot({ path: output + '/meetup-place-search-1280.png' });
     await page.click(`[data-meetup-place="${listedId}"]`);
     assert.match(await page.locator('[data-meetup-place-picked]').innerText(), /7 Fictional St, Norwood SA 5067, Australia/); pass();
+    // Issue 816: the floating "Where" label sits above the picked place, never over its name (the same 22px offset as typed
+    // text, so line boxes may touch by a fraction of a pixel).
+    const [label, name] = await page.evaluate(() => ['[data-meetup-where] > label', '[data-meetup-place-picked] strong']
+      .map(s => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+    assert.ok(label.bottom <= name.top + 1, `the Where label (bottom ${label.bottom}) clears the picked name (top ${name.top})`); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with a place picked'); pass();
+    if (output) await page.screenshot({ path: output + '/meetup-place-picked-1280.png' });
     await page.fill('[data-meetup-date]', day.toISOString().slice(0, 10));
     await page.fill('[data-meetup-time]', '10:30');
     await page.click('[data-meetup-send]');

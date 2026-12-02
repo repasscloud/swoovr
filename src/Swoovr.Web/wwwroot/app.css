@@ -249,6 +249,10 @@ button.segment:focus-visible { outline: 3px solid var(--text); outline-offset: 1
 .meetup-place-option > span, .meetup-place-picked > span { display: flex; flex-direction: column; min-width: 0; }
 .meetup-place-picked { margin: 0; }
 .meetup-place-picked .link-button { margin-inline-start: auto; }
+/* Issue 816: a picked place or city replaces the input, so it takes the input's box (56 tall, 22px top padding) and the
+   floating label sits above its text as it does above typed text, instead of over it. */
+.field > .meetup-place-picked, .field > .city-picked { min-height: 56px; margin: 0; padding: 22px 16px 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.city-search-bare > .city-picked { padding: 16px; }
 .meetup-address { display: block; color: var(--muted); font: var(--type-small); }
 .badges { display: inline-flex; align-items: center; gap: 4px; }
 
