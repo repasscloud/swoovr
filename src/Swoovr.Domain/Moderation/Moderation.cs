@@ -85,6 +85,71 @@ public sealed class ModerationCase
     /// already has an open case is added here (one open case per member), so it's never lost.
     /// </summary>
     public List<string> MatchSignals { get; set; } = [];
+    /// <summary>Q207 (D522): the reviewer who owns the case, by claim; released by them or an admin.</summary>
+    public Guid? AssignedTo { get; set; }
+    public DateTimeOffset? AssignedAt { get; set; }
+}
+
+public enum CaseSignOffState { Proposed, Approved, Rejected }
+
+/// <summary>
+/// Q207 (D522, #743): on a case about a staff member, a decision is proposed and takes effect only once a different admin
+/// with no conflict and the Trust and Safety Leader have approved it, neither of them the proposer. The request is kept
+/// as proposed (its member-facing reason and internal note included) so the approvers sign off exactly what runs.
+/// </summary>
+public sealed class CaseSignOff
+{
+    public Guid Id { get; set; }
+    public Guid CaseId { get; set; }
+    public Guid SubjectAccountId { get; set; }
+    /// <summary>dismiss, warn, restrict, suspend or terminate.</summary>
+    public string Action { get; set; } = "";
+    /// <summary>The ModerationActionRequest as proposed (JSON).</summary>
+    public string Request { get; set; } = "";
+    public Guid ProposedBy { get; set; }
+    public DateTimeOffset ProposedAt { get; set; }
+    public Guid? AdminApprovedBy { get; set; }
+    public DateTimeOffset? AdminApprovedAt { get; set; }
+    public Guid? LeaderApprovedBy { get; set; }
+    public DateTimeOffset? LeaderApprovedAt { get; set; }
+    public Guid? RejectedBy { get; set; }
+    public CaseSignOffState State { get; set; }
+    public DateTimeOffset? DecidedAt { get; set; }
+}
+
+public enum SignOffRefusal { None, NotPending, OwnProposal, AlreadyApproved, NotEligible }
+
+/// <summary>Q207 (D522): who may approve which part of a sign-off.</summary>
+public static class CaseSignOffPolicy
+{
+    /// <summary>A case about a staff member: the subject is marked as staff (D134) or is a staff member's linked member
+    /// account. The Admin queue alone isn't enough: serious incidents and returning-member matches are there too.</summary>
+    public static bool Required(bool subjectIsStaff) => subjectIsStaff;
+
+    /// <summary>
+    /// The approval this approver gives: the leader's part if they hold the leader role and it is open, else the admin part
+    /// if they are an admin and it is open. Never the proposer, never twice by one person, except that the leader also gives
+    /// the admin part when no other eligible admin exists (DEFAULT, D522).
+    /// </summary>
+    public static (SignOffRefusal Refusal, bool Admin, bool Leader) Approve(CaseSignOff signOff, Guid approver, bool isAdmin, bool isLeader, bool noOtherAdmin)
+    {
+        if (signOff.State != CaseSignOffState.Proposed) return (SignOffRefusal.NotPending, false, false);
+        if (signOff.ProposedBy == approver) return (SignOffRefusal.OwnProposal, false, false);
+        var leader = isLeader && signOff.LeaderApprovedBy is null;
+        var admin = isAdmin && signOff.AdminApprovedBy is null && (!leader || noOtherAdmin) && signOff.LeaderApprovedBy != approver;
+        if (leader && signOff.AdminApprovedBy == approver) leader = false;
+        if (!leader && !admin)
+            return (signOff.AdminApprovedBy == approver || signOff.LeaderApprovedBy == approver ? SignOffRefusal.AlreadyApproved : SignOffRefusal.NotEligible, false, false);
+        return (SignOffRefusal.None, admin, leader);
+    }
+
+    public static bool Complete(CaseSignOff signOff) => signOff.AdminApprovedBy is not null && signOff.LeaderApprovedBy is not null;
+
+    /// <summary>Rejecting needs the same standing as approving: an admin or the leader, never the proposer.</summary>
+    public static SignOffRefusal Reject(CaseSignOff signOff, Guid rejector, bool isAdmin, bool isLeader) =>
+        signOff.State != CaseSignOffState.Proposed ? SignOffRefusal.NotPending
+        : signOff.ProposedBy == rejector ? SignOffRefusal.OwnProposal
+        : isAdmin || isLeader ? SignOffRefusal.None : SignOffRefusal.NotEligible;
 }
 
 /// <summary>

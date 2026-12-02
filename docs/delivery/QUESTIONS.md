@@ -3201,3 +3201,10 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 - Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: **ANSWERED** (owner, 2 December 2026): 216.1 A; this batch is approved for the design and mock-only tests. Recorded as **D514**.
 - **216.1** **A (recommended):** a design and threat model (#770) reviewed by the owner, then a separate approval for each step: building against mocks, any credentials or network calls, UAT, and production. Privacy Notice wording first, and "AI" returns to bot copy only then. **B:** another gate.
+
+### Q218 — Trust and Safety Leader: who else holds it, and a proposal by the leader
+
+- Issue: [#857](https://github.com/repasscloud/swoovr/issues/857) (follows Q207 / #743, D304, D522). Status: **OPEN**. D522's defaults apply until answered.
+- **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
+- **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
+- **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.

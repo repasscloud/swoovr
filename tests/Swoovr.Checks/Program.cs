@@ -89,6 +89,7 @@ TravelChecks.Run();
 MarketChecks.Run();
 VerificationChecks.Run();
 ModerationChecks.Run();
+CaseSignOffChecks.Run();
 MatchingChecks.Run();
 AppParityChecks.Run();
 PhotoGuardChecks.Run();

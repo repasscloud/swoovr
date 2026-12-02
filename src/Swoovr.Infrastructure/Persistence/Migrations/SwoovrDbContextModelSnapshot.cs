@@ -221,6 +221,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("subject");
 
+                    b.Property<bool>("TrustSafetyLeader")
+                        .HasColumnType("boolean")
+                        .HasColumnName("trust_safety_leader");
+
                     b.HasKey("Id")
                         .HasName("pk_accounts");
 
@@ -1980,6 +1984,84 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_case_evidence_content", "snapshot IS NOT NULL OR evidence_item_id IS NOT NULL");
                         });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.CaseSignOff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset?>("AdminApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("admin_approved_at");
+
+                    b.Property<Guid?>("AdminApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("admin_approved_by");
+
+                    b.Property<Guid>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<DateTimeOffset?>("LeaderApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("leader_approved_at");
+
+                    b.Property<Guid?>("LeaderApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("leader_approved_by");
+
+                    b.Property<DateTimeOffset>("ProposedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("proposed_at");
+
+                    b.Property<Guid>("ProposedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposed_by");
+
+                    b.Property<Guid?>("RejectedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("rejected_by");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("request");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.Property<Guid>("SubjectAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_account_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_case_sign_offs");
+
+                    b.HasIndex("State")
+                        .HasDatabaseName("ix_case_sign_offs_state");
+
+                    b.HasIndex(new[] { "CaseId" }, "ix_case_sign_offs_one_proposed")
+                        .IsUnique()
+                        .HasDatabaseName("ix_case_sign_offs_one_proposed")
+                        .HasFilter("state = 'Proposed'");
+
+                    b.ToTable("case_sign_offs");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ConnectionMode", b =>
@@ -6791,6 +6873,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("acknowledged_by");
 
+                    b.Property<DateTimeOffset?>("AssignedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at");
+
+                    b.Property<Guid?>("AssignedTo")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to");
+
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at");
@@ -11162,6 +11252,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_case_evidence_reports_report_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.CaseSignOff", b =>
+                {
+                    b.HasOne("Swoovr.Domain.ModerationCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_case_sign_offs_moderation_cases_case_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.ConnectionRequest", b =>

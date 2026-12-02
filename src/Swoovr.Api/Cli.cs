@@ -181,6 +181,26 @@ public static class Cli
                 Console.WriteLine(args[1] == "grant" ? "Legal role granted." : "Legal role revoked.");
                 return 0;
             }
+            // Q207 (D522): the Trust and Safety Leader, who signs off decisions on cases about staff. CLI only (like the root admin,
+            // D36), and only for a staff account that holds the Admin role, so it can see the Admin queue. A root admin holds Admin
+            // without a role grant (AccountResolver), so qualifies too (PR 858 review).
+            case ["ts-leader", "grant" or "revoke", var leaderSubject]:
+            {
+                var staff = await db.Accounts.Where(a => a.Realm == AccountRealm.Staff && a.Subject == leaderSubject).ToListAsync();
+                if (staff.Count != 1) { Console.Error.WriteLine("No single staff-realm account has that subject; sign in once first."); return 1; }
+                await using var leaderAuthority = await Accounts.AccountLifecycleLease.AcquireAsync(db, staff[0].Id, CancellationToken.None);
+                await db.Entry(staff[0]).ReloadAsync();
+                var grant = args[1] == "grant";
+                if (grant && (staff[0].Status != AccountStatus.Active
+                    || !staff[0].IsRootAdmin && !await db.RoleGrants.AnyAsync(g => g.AccountId == staff[0].Id && g.Role == AccountRole.Admin)))
+                { Console.Error.WriteLine("The Trust and Safety Leader must be an active staff account with the Admin role."); return 1; }
+                staff[0].TrustSafetyLeader = grant;
+                staff[0].StaffRevision++;
+                Audit.Record(db, now, null, "cli", "ts-leader." + (grant ? "granted" : "revoked"), "account", staff[0].Id.ToString());
+                await db.SaveChangesAsync();
+                Console.WriteLine(grant ? "Trust and Safety Leader granted." : "Trust and Safety Leader revoked.");
+                return 0;
+            }
             // D322: grant or revoke Support, Trust & Safety or Admin on a staff-realm account that has signed in once (local and
             // operator use; the admin app's invitations remain the normal path). Legal keeps its own command above (D189).
             case ["staff-role", "grant" or "revoke", var subject, var roleName, ..]:
