@@ -135,15 +135,15 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const day = (d, state, times) => editor.locator(`[data-place-hours-day=${d}] [data-place-hours-state]`).selectOption(state)
       .then(() => times === undefined ? null : editor.locator(`[data-place-hours-day=${d}] [data-place-hours-times]`).fill(times));
     await day('monday', 'open', '7-11, 17:00-23:00'); await day('tuesday', 'same'); await day('wednesday', 'same');
-    await day('thursday', 'closed'); await day('friday', 'open', '12:00-02:00'); await day('saturday', 'open-24h');
+    await day('thursday', 'open-24h'); await day('friday', 'open', '12:00-02:00'); await day('saturday', 'closed');
     await editor.locator('[data-place-time-zone]').fill('Australia/Adelaide'); await editor.locator('[data-place-price]').selectOption('inexpensive');
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the editor open'); pass();
     if (output) await page.screenshot({ path: `${output}/places-hours-editor-light-1440.png`, fullPage: true });
     await editor.locator('[data-place-save]').click(); await page.waitForSelector('[data-result=ok]');
     const park = (await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional park ' + tag)}`)).body[0];
     assert.deepEqual(park.hours.days.map(d => [d.day, d.state, (d.intervals ?? []).map(i => `${i.opens}-${i.closes}${i.nextDay ? '+' : ''}`).join(' ')]),
-      [['monday', 'open', '07:00-11:00 17:00-23:00'], ['tuesday', 'open', '07:00-11:00 17:00-23:00'], ['wednesday', 'open', '07:00-11:00 17:00-23:00'], ['thursday', 'closed', ''],
-        ['friday', 'open', '12:00-02:00+'], ['saturday', 'open-24h', '']],
+      [['monday', 'open', '07:00-11:00 17:00-23:00'], ['tuesday', 'open', '07:00-11:00 17:00-23:00'], ['wednesday', 'open', '07:00-11:00 17:00-23:00'], ['thursday', 'open-24h', ''],
+        ['friday', 'open', '12:00-02:00+'], ['saturday', 'closed', '']],
       'copied days, closed, overnight, 24 hours; Sunday left unknown'); pass();
     assert.deepEqual([park.timeZone, park.priceLevel], ['Australia/Adelaide', 'inexpensive']); pass();
     assert.match(await page.locator(`[data-place="${parkId}"] [data-place-details]`).innerText(), /Hours for 6 of 7 days · \$ · Australia\/Adelaide/); pass();
@@ -162,6 +162,8 @@ const output = process.env.SWOOVR_SCREENSHOTS;
       await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
       const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-place-hours-day]')].some(r => r.scrollWidth > r.clientWidth + 1));
       assert.equal(overflow, false, `hours rows fit (${scheme} ${width})`); pass();
+      const narrowest = await page.evaluate(() => Math.min(...[...document.querySelectorAll('[data-place-hours-times]')].filter(i => getComputedStyle(i).visibility === 'visible' && i.offsetWidth > 0).map(i => i.offsetWidth)));
+      assert.ok(narrowest >= 150, `times fields wide enough to read (${scheme} ${width}): ${narrowest}`); pass();
       if (output) await page.screenshot({ path: `${output}/places-hours-editor-${scheme}-${width}.png`, fullPage: true });
     }
     await context.close();

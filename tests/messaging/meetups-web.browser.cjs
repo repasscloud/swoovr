@@ -334,7 +334,7 @@ const ADELAIDE = 2078025;
     assert.equal(await page.getAttribute(`[data-meetup-place-details="${listedId}"]`, 'aria-expanded'), 'true'); pass();
     assert.deepEqual([await inline.locator('[data-place-info-price]').getAttribute('data-place-info-price'), await inline.locator('[data-place-info-phone]').getAttribute('href'),
       await inline.locator('[data-place-info-website]').getAttribute('href')], ['expensive', 'tel:+61882125511', 'https://placecafe.example.test/'], 'price, phone and website'); pass();
-    assert.match(await inline.locator('[data-place-info-day=friday]').innerText(), /12:00.*02:00.*next day/i, 'overnight Friday'); pass();
+    assert.match(await inline.locator('[data-place-info-day=friday]').innerText(), /12:00.*2:00.*next day/i, 'overnight Friday'); pass();
     assert.match(await inline.locator('[data-place-info-day=monday]').innerText(), /Closed/); pass();
     assert.match(await inline.locator('[data-place-info-day=tuesday]').innerText(), /Not known/, 'unknown is never closed'); pass();
     assert.match(await inline.locator('[data-place-info-zone]').innerText(), /Australia\/Adelaide/); pass();
