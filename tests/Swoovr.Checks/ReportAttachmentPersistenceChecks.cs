@@ -372,6 +372,17 @@ static class ReportAttachmentPersistenceChecks
         check("D518 blocked before the report, then named: the case and hold are on the reported member, the record sealed",
             await OnSubject(earlyLinked, earlySubject, earlyCase.Id, earlyReport.Id, earlyReporter) && earlyLinked.PreservationCompletedAt is not null && earlyLinked.PreservationError is null);
         check("D518 blocked before the report, then named: nothing on the reporter", await Untouched(earlyReporter));
+        // PR 855 review: what follows never tells the blocked image (now in a report) from the refused or removed ones either.
+        async Task<bool> SameAgain(Guid image) => (await ReportAttachmentEndpoints.ForReportAsync(db, earlyReporter, [image], now, token)) is { Error: null, Items.Count: 0 };
+        check("PR 855 naming the linked blocked image again is left out, like naming a refused or removed one again",
+            await SameAgain(earlyBlocked.Id) && await SameAgain(earlyRefused.Id) && await SameAgain(earlyRemoved.Id));
+        async Task<ReportAttachmentEndpoints.RemoveOutcome> Remove(Guid image) => await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, earlyReporter, image, TimeProvider.System, token);
+        check("PR 855 removing reads the same for each: the linked blocked one, an already removed one, and a refused one (twice)",
+            await Remove(earlyBlocked.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed && await Remove(earlyRemoved.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed
+            && await Remove(earlyRefused.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed && await Remove(earlyRefused.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed);
+        db.ChangeTracker.Clear();
+        check("PR 855 the linked blocked image stays in its report, unchanged", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == earlyBlocked.Id && i.RemovedAt == null && i.CaseId == earlyCase.Id)
+            && await db.ReportAttachments.AnyAsync(a => a.MediaId == earlyBlocked.Id && a.ReportId == earlyReport.Id));
 
         // Never linked (DEFAULT): escalated with ids only once the window and its margin pass; no case, no subject, nothing on the reporter.
         var lost = await Block((await Upload(lostReporter, null)).Id);

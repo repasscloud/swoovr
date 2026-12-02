@@ -90,7 +90,9 @@ public static class ReportAttachmentEndpoints
     public enum RemoveOutcome { Removed, InReport, Unknown }
 
     /// <summary>
-    /// The reporter removes one of their own report images before sending (PR 757 review). It holds the reporter's lifecycle
+    /// The reporter removes one of their own report images before sending (PR 757 review). PR 855 review (D518): an image they
+    /// read as unusable always answers "removed", whether a report already carries it (a blocked one stays as evidence), it was
+    /// removed before, or it is removed now, so removing never tells a blocked image from any other refusal. It holds the reporter's lifecycle
     /// lease, the same one a report submission holds while it checks and links its images, from the linked check through the
     /// removal: a removal that overlaps a submission waits for it, then finds the image linked and refuses. Once a report
     /// names an image it is case evidence and stays.
@@ -98,11 +100,13 @@ public static class ReportAttachmentEndpoints
     public static async Task<RemoveOutcome> RemoveUnlinkedAsync(SwoovrDbContext db, MediaPipeline pipeline, Guid me, Guid id, TimeProvider clock, CancellationToken cancellationToken)
     {
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
-        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose && i.RemovedAt == null, cancellationToken);
+        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && i.AccountId == me && i.Purpose == ReportEvidencePolicy.Purpose, cancellationToken);
         if (item is null) return RemoveOutcome.Unknown;
         await db.Entry(item).ReloadAsync(cancellationToken);
-        if (item.RemovedAt is not null) return RemoveOutcome.Unknown;
-        if (await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken)) return RemoveOutcome.InReport;
+        var unusable = ReportEvidencePolicy.ReporterState(item) == "unusable";
+        var linked = await db.ReportAttachments.AnyAsync(a => a.MediaId == id, cancellationToken);
+        if (unusable && (linked || item.RemovedAt is not null)) return RemoveOutcome.Removed;
+        if (linked) return RemoveOutcome.InReport;
         await pipeline.RemoveAsync(item, me, clock.GetUtcNow(), cancellationToken);
         return RemoveOutcome.Removed;
     }
@@ -128,9 +132,12 @@ public static class ReportAttachmentEndpoints
         if (ids is null || ids.Count == 0) return ([], null);
         if (!ReportEvidencePolicy.ValidShape(ids)) return (null, Invalid());
         var found = await db.MediaItems.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync(cancellationToken);
-        var used = await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).AnyAsync(cancellationToken);
-        if (used || found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Own(i, reporter))) return (null, Invalid());
-        return (ids.Select(id => found.Single(i => i.Id == id)).Where(i => ReportEvidencePolicy.Linkable(i, reporter, now)).ToList(), null);
+        var used = (await db.ReportAttachments.AsNoTracking().Where(a => ids.Contains(a.MediaId)).Select(a => a.MediaId).ToListAsync(cancellationToken)).ToHashSet();
+        if (found.Count != ids.Count || !found.All(i => ReportEvidencePolicy.Own(i, reporter))) return (null, Invalid());
+        // PR 855 review: an image the reporter reads as unusable that a report already carries (a blocked one) is left out again,
+        // never refused, so naming it twice reads exactly like naming a refused or removed one twice.
+        if (found.Any(i => used.Contains(i.Id) && ReportEvidencePolicy.ReporterState(i) != "unusable")) return (null, Invalid());
+        return (ids.Select(id => found.Single(i => i.Id == id)).Where(i => !used.Contains(i.Id) && ReportEvidencePolicy.Linkable(i, reporter, now)).ToList(), null);
     }
 
     private static IResult Invalid() => Problem(StatusCodes.Status400BadRequest, ProblemCodes.ReportAttachmentInvalid,
