@@ -23,7 +23,7 @@ BFF API/issuer trust continues to derive from explicit configuration. Cookies re
 
 Universal SSL covers the single-level public names in a full Cloudflare zone; verify actual issuance before traffic. Origin TLS still requires a valid certificate on the selected origin. [EDGE-UAT.md](EDGE-UAT.md) separates portable TLS/DNS requirements from optional Azure certificate bindings and `asuid` ownership TXT records. Worker custom domains need no Azure TXT records.
 
-Historical decisions and dated records retain their text with pointers. [KEYCLOAK-UAT.md](KEYCLOAK-UAT.md), [NATIVE-UAT.md](NATIVE-UAT.md), [DEPLOYMENT-UAT.md](DEPLOYMENT-UAT.md) and the Worker handoff describe the current configuration. Separate #261 work supplies API staging settings/migration; this change does not enable delivery.
+Historical decisions and dated records retain their text with pointers. [KEYCLOAK-UAT.md](KEYCLOAK-UAT.md), `NATIVE-UAT.md` (removed by D520), [DEPLOYMENT-UAT.md](DEPLOYMENT-UAT.md) and the Worker handoff describe the current configuration. Separate #261 work supplies API staging settings/migration; this change does not enable delivery.
 
 ## Validation evidence and deployment checks
 

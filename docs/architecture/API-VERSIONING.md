@@ -19,7 +19,7 @@ Missing-header compatibility supports browser image loads and external provider 
 
 ## Clients and relays
 
-All Swoovr typed HTTP clients pin Current explicitly through `ApiContractClient.Configure`; an explicitly configured date is preserved. This covers WebAssembly/BFF, native MAUI, server-side member/status/safety and Admin clients, including downloads. Keycloak OIDC and other provider HTTP clients do not receive this configuration.
+All Swoovr typed HTTP clients pin Current explicitly through `ApiContractClient.Configure`; an explicitly configured date is preserved. This covers WebAssembly/BFF, server-side member/status/safety and Admin clients (the native MAUI client was removed by D520), including downloads. Keycloak OIDC and other provider HTTP clients do not receive this configuration.
 
 The member BFF keeps its existing route allow-list, session and `X-Swoovr-Bff` requirements. It forwards an explicit date unchanged and returns the API's selected date; malformed/unsupported dates are not silently replaced. Its server-side requests pin Current when the browser omits a date. Media uses the pinned server client. No admin route is added to the member relay.
 

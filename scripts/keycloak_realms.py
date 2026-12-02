@@ -15,8 +15,8 @@ web = 'http://localhost:5081'
 # D136: the separate administration app (Swoovr.Admin) signs staff in on its own host.
 admin_web = 'http://localhost:5082'
 api_audience = 'swoovr-api'
-# DEFAULT (owner 23 October 2026): the MAUI app returns through a private-use URI scheme (RFC 8252 7.1)
-# named after its application id. Verified universal/app links on swoovr.app replace it once hosted.
+# DEFAULT (owner 23 October 2026): the mobile app returns through a private-use URI scheme (RFC 8252 7.1)
+# named after its application id. D520: the MAUI app was removed; the Flutter app (after the web) reuses this client. Verified universal/app links on swoovr.app replace it once hosted.
 mobile_scheme = 'com.swoovr.app'
 mobile_redirect = mobile_scheme + ':/oauth2redirect'
 mobile_signed_out = mobile_scheme + ':/signedout'

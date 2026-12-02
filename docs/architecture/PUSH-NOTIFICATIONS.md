@@ -37,9 +37,9 @@ Each device attempt has durable intent/outcome and an attempt id. Explicit 429/5
 
 Account/security notices retain their independent centre/email/incident channels; push must not be the only security path. No acceptance or retry status establishes that a person saw a message.
 
-## Native builds and acceptance gates
+## Mobile app requirements and acceptance gates
 
-Default Debug remains labelled simulation; default Release never manufactures a token. EnableApnsPush opts into iOS permission request, APNs callback, SecureStorage token, registration/rotation and guarded notification navigation. Set ApnsEnvironment to development or production to match the signing profile. EnableFcmPush opts into the Android binding/service/permission/channel; supply an external SwoovrGoogleServicesJson file for Release. The 124.1.2 binding implements the owner-approved token/HTTP-v1 contract; upgrading to Firebase's newer installation-registration API is a separate compatibility change. No analytics SDK is intentionally enabled by this feature.
+D520 (Q211): the MAUI app, which held the first native push client, was removed. The server side stays: `IPushSender`, the APNs/FCM senders, `POST`/`DELETE /api/me/devices`, `MemberClient.RegisterDeviceAsync`/`RemoveDeviceAsync`, the Firebase projects and the package names below. The mobile apps will be built in Flutter, after the web, and must meet the client behaviour below. Default development builds never manufacture a token and no analytics SDK is enabled by this feature.
 
 The member requests OS permission using Enable notifications on this device. Sign-in retries saved registration; callbacks rotate it. Logout attempts owned API removal before forgetting the session, clears local token/id, and attempts OS/provider unregistration. Offline removal is best effort, not a guarantee; provider invalidation and later token ownership transfer also apply. Cold-start taps wait for the shell/sign-in; only known member destinations open and ordinary API authorization remains in force. Distinct Android intent identities preserve each notification's destination.
 
@@ -54,16 +54,9 @@ Owner gates: APNs key/team/app entitlement/profile, Firebase project/service acc
 
 The UAT package installs beside the production app and never replaces it. `SwoovrGoogleServicesJson` overrides the client file. The build fails if that file isn't registered for the package being built. The sign-in and callback URL scheme (`com.swoovr.app:/...`) is unchanged. iOS stays `com.swoovr.app` (APNs).
 
-Android device test (#127), Samsung Galaxy A14 with USB debugging on:
+Android device test (#127), Samsung Galaxy A14 with USB debugging on: the MAUI build used for it was removed (D520); the Flutter app will document its own build. The API needs `Push:Provider=providers`, `Push:Fcm:Enabled=true` and the `swoovr-uat` service-account values. Device delivery is confirmed only on the phone.
 
-```sh
-dotnet build src/Swoovr.Mobile -t:Run -f net10.0-android -p:EnableFcmPush=true
-adb shell pm list packages | grep swoovr     # expect package:com.swoovr.app.uat
-```
-
-The API needs `Push:Provider=providers`, `Push:Fcm:Enabled=true` and the `swoovr-uat` service-account values. Device delivery is confirmed only on the phone.
-
-**Physical-device evidence, 5 November 2026** (owner's Samsung Galaxy A14 5G, Android 15; build `com.swoovr.app.uat` from PR #209; local API with real FCM on `swoovr-uat`; fictional member). Each test was a public staff reply posted in Zammad, which went through the signed webhook and became a Support notice, then FCM `accepted`:
+**Physical-device evidence, 5 November 2026, from the removed MAUI app** (owner's Samsung Galaxy A14 5G, Android 15; build `com.swoovr.app.uat` from PR #209; local API with real FCM on `swoovr-uat`; fictional member). Each test was a public staff reply posted in Zammad, which went through the signed webhook and became a Support notice, then FCM `accepted`:
 
 | Check | Result |
 | --- | --- |
@@ -116,10 +109,10 @@ Not yet tested on the device:
 
 ## Primary references
 
-[Apple request protocol](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns), [Apple response rules](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns), [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api), [Firebase errors](https://firebase.google.com/docs/cloud-messaging/error-codes), [Google service-account OAuth](https://developers.google.com/identity/protocols/oauth2/service-account), [Microsoft MAUI native hooks](https://learn.microsoft.com/dotnet/maui/data-cloud/push-notifications?view=net-maui-10.0), [token-compatible Android binding](https://www.nuget.org/packages/Xamarin.Firebase.Messaging/124.1.2).
+[Apple request protocol](https://developer.apple.com/documentation/usernotifications/sending-notification-requests-to-apns), [Apple response rules](https://developer.apple.com/documentation/usernotifications/handling-notification-responses-from-apns), [Firebase HTTP v1](https://firebase.google.com/docs/cloud-messaging/send/v1-api), [Firebase errors](https://firebase.google.com/docs/cloud-messaging/error-codes), [Google service-account OAuth](https://developers.google.com/identity/protocols/oauth2/service-account).
 
 Physical credentials/device acceptance is tracked separately in [issue127](https://github.com/repasscloud/wanderconnect/issues/127) (Q83 answered; operational work remains). Local Android simulation screenshot: [settings](../delivery/evidence/2026-10-29-push/android-notifications-simulated.png).
 
 ## UAT native configuration (D280 DEFAULT)
 
-UAT is an explicit native build target with hosted HTTPS endpoints. A provider-disabled UAT binary does not generate/register simulated tokens, and rejects a leftover simulated token. Optional FCM/APNs configuration remains external; UAT Release APNs requires production entitlements. Device deletion returns204, so the shared member client returns status without parsing JSON; local logout remains best effort for server deregistration. Actual local Android sign-in/save/device-removal/logout/guest-restoration and compilation evidence is recorded separately from physical APNs/FCM delivery. See [native build configuration](../delivery/NATIVE-UAT.md).
+UAT is an explicit native build target with hosted HTTPS endpoints. A provider-disabled UAT binary does not generate/register simulated tokens, and rejects a leftover simulated token. Optional FCM/APNs configuration remains external; UAT Release APNs requires production entitlements. Device deletion returns204, so the shared member client returns status without parsing JSON; local logout remains best effort for server deregistration. Actual local Android sign-in/save/device-removal/logout/guest-restoration and compilation evidence is recorded separately from physical APNs/FCM delivery. The MAUI UAT build targets and their guide were removed with the app (D520); the Flutter app keeps the rules above.
