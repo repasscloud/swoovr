@@ -4,8 +4,9 @@
 // is a file made on the device; I'm meeting someone is offered, never started. Owned stack; every person is fictional.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, createStaff, memberToken, staffToken, rootAdminToken, caseEvidence, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
+const { api, web, createMember, createStaff, memberToken, staffToken, rootAdminToken, caseEvidence, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
+const { synthetic } = require('../media/synthetic-images.cjs');
 const fieldGaps = require('../accessibility/field-gaps.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
@@ -328,6 +329,25 @@ const ADELAIDE = 2078025;
     await sql(`UPDATE swoovr_places SET time_zone = 'Australia/Adelaide', price_level = 'Expensive', phone = '+61 8 8212 5511', phone_e164 = '+61882125511', phone_country_code = '+61',
       phone_area_code = '8', phone_subscriber = '8212 5511', website = 'https://placecafe.example.test',
       opening_hours = '{"days":[{"day":"monday","state":"closed"},{"day":"friday","state":"open","intervals":[{"opens":"12:00:00","closes":"02:00:00","nextDay":true}]}]}'::jsonb WHERE id = '${listedId}'`);
+    // D532 (issue 828): the place's cover photo, uploaded by staff with a credit, checked (flagged here, so photo review approves it)
+    // and only then on the member card with its credit. Fictional photo. Root uploads, so the Admin can approve (four-eyes).
+    const canvas = await browser.newPage();
+    const coverBytes = await synthetic(canvas, { kind: 'gradient', seed: 828, width: 800, height: 600, type: 'image/jpeg' }); await canvas.close();
+    const coverForm = new FormData(); coverForm.append('file', new Blob([coverBytes], { type: 'image/jpeg' }), 'fictional-cover.jpg');
+    coverForm.append('alt', 'The front of the fictional café'); coverForm.append('credit', 'Photo: Fictional Studio');
+    const coverPut = await fetch(`${api}/api/admin/swoovr-places/${listedId}/cover`, { method: 'PUT', body: coverForm, headers: { 'Swoovr-Version': '2026-10-28', Authorization: 'Bearer ' + root } });
+    assert.equal(coverPut.status, 202, await coverPut.text()); pass();
+    assert.equal((await call(tokens.me, `/api/swoovr-places/${listedId}`)).body.cover ?? null, null, 'no cover before it passes'); pass();
+    assert.equal((await call(st, '/api/admin/media/safety-ack', { method: 'POST', body: { version: '2026-11-02', confirmed: true } })).status, 200);
+    let coverMedia = null;
+    for (let i = 0; i < 90 && !coverMedia; i++) {
+      coverMedia = await sql(`SELECT p.media_id FROM swoovr_place_photos p JOIN media_items m ON m.id = p.media_id WHERE p.place_id = '${listedId}' AND m.status = 'Uncertain'`) || null;
+      if (!coverMedia) await new Promise(r => setTimeout(r, 500));
+    }
+    assert.ok(coverMedia, 'the cover waits for photo review');
+    assert.equal((await call(st, `/api/admin/media/${coverMedia}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_FALSE_POSITIVE' } })).status, 200); pass();
+    const coverCard = (await call(tokens.me, `/api/swoovr-places/${listedId}`)).body.cover;
+    assert.deepEqual([coverCard?.altText, coverCard?.attribution], ['The front of the fictional café', 'Photo: Fictional Studio'], 'the member card has the approved cover'); pass();
     await page.click(`[data-meetup-place-details="${listedId}"]`);
     const inline = page.locator(`[data-place-info="${listedId}"][data-place-info-state=ready]`);
     await inline.waitFor();
@@ -338,6 +358,11 @@ const ADELAIDE = 2078025;
     assert.match(await inline.locator('[data-place-info-day=monday]').innerText(), /Closed/); pass();
     assert.match(await inline.locator('[data-place-info-day=tuesday]').innerText(), /Not known/, 'unknown is never closed'); pass();
     assert.match(await inline.locator('[data-place-info-zone]').innerText(), /Australia\/Adelaide/); pass();
+    const shownCover = inline.locator('[data-place-info-cover] img');
+    await shownCover.waitFor();
+    assert.ok(await shownCover.evaluate(img => img.complete ? img.naturalWidth > 0 : new Promise(r => { img.onload = () => r(img.naturalWidth > 0); img.onerror = () => r(false); })), 'the cover photo loads'); pass();
+    assert.equal(await shownCover.getAttribute('alt'), 'The front of the fictional café'); pass();
+    assert.equal(await inline.locator('[data-place-info-credit]').innerText(), 'Photo: Fictional Studio', 'the credit is shown with the photo'); pass();
     assert.doesNotMatch(await inline.innerText(), /rating|review|★|owner/i, 'no ratings, reviews or owner details'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the place card open in the form'); pass();
     if (output) await page.screenshot({ path: output + '/meetup-place-info-form-1280.png' });

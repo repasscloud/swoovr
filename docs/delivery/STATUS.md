@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Place cover photos — 3 December 2026
+
+D532 (#828, epic #820): a place can have one cover photo. Support and Admin upload a photo they're authorised to use (with optional credit and description), replace it or remove it on the place page; it's checked by the media pipeline (ClamAV, re-encoding, screening, photo review as **Place cover**) and stored in R2, and the current cover stays until a new one passes. A Google Maps preview now lists up to 10 photos as lazy thumbnails (opaque, caller-bound tokens; proxied no-store; nothing stored), selectable with **No photo** on Add a place and on the place page. Keeping a Google photo needs `Places__Photos__GoogleRehostAllowed=true` (default `false`: refused with a clear message). Members see the cover and its credit on the place card. Migration `PlacePhotos`.
+
 ## Admin › Places tabs and Add a place — 3 December 2026
 
 D529 (#824, epic #820, also #815): Admin › Places has underline tabs (All places, Add a place, Needs attention), search with status and kind filters, pages, and a page for each place (`/places/{id}`) to edit, retire or restore it, with back navigation to the list as it was. Needs attention lists places missing a postcode, map point, hours or time zone, and possible duplicates, from saved data only. Add a place can retrieve a Google Maps preview into the form (never published on its own; typed values kept and asked before overwriting; duplicates linked); with Google Maps off by default it is manual only. Saving prefilled values waits for the #820 legal gate.

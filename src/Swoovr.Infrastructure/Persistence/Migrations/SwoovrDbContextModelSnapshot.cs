@@ -9921,6 +9921,89 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("swoovr_places");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.SwoovrPlacePhoto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<Guid>("AddedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("added_by");
+
+                    b.Property<string>("AltText")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("alt_text");
+
+                    b.Property<string>("Attribution")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("attribution");
+
+                    b.Property<bool>("IsCover")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_cover");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<Guid>("PlaceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("place_id");
+
+                    b.Property<DateTimeOffset?>("RemovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("removed_at");
+
+                    b.Property<Guid?>("RemovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("removed_by");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_swoovr_place_photos");
+
+                    b.HasIndex("MediaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_swoovr_place_photos_media_id");
+
+                    b.HasIndex("PlaceId", "State")
+                        .HasDatabaseName("ix_swoovr_place_photos_place_id_state");
+
+                    b.HasIndex(new[] { "PlaceId" }, "ix_swoovr_place_photos_one_cover")
+                        .IsUnique()
+                        .HasDatabaseName("ix_swoovr_place_photos_one_cover")
+                        .HasFilter("is_cover = true");
+
+                    b.ToTable("swoovr_place_photos");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.TerminatedEmailHold", b =>
                 {
                     b.Property<byte[]>("EmailHash")
@@ -12386,6 +12469,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_staff_member_links_accounts_staff_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SwoovrPlacePhoto", b =>
+                {
+                    b.HasOne("Swoovr.Domain.SwoovrPlace", null)
+                        .WithMany()
+                        .HasForeignKey("PlaceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_swoovr_place_photos_swoovr_places_place_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.TextHarmReview", b =>

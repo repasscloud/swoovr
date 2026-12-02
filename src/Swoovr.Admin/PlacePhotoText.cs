@@ -48,7 +48,7 @@ public static partial class PlacePhotoText
     };
 
     /// <summary>The neutral tile Admin shows when a preview photo can't be loaded (expired, limited, or Google failed).</summary>
-    public const string UnavailableSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="gray" fill-opacity=".14"/><text x="160" y="126" text-anchor="middle" font-family="system-ui, sans-serif" font-size="16" fill="gray">Photo unavailable</text></svg>""";
+    public const string UnavailableSvg = """<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240"><rect width="320" height="240" fill="gray" fill-opacity=".14"/><text x="160" y="126" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="16" fill="gray">Photo unavailable</text></svg>""";
 
     [GeneratedRegex("^[A-Za-z0-9_-]+$")]
     private static partial Regex Token();

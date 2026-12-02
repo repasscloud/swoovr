@@ -1085,3 +1085,42 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
   table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4) { display: none; }
   table[data-places] .place-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* D532 (issue 828): place photos. The Google photo grid (compact tiles, the selection mark, the chosen photo's larger preview
+   below the grid, CSS only) and the place page's cover card. */
+.place-photos { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+.place-photos > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-photos > .ui-help { margin: 0; }
+.place-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.place-photo-option { position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; margin: 0; cursor: pointer; }
+.place-photo-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.place-photo-option img, .place-photo-none-label { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 8px; border: 2px solid transparent; background: var(--soft); box-sizing: border-box; }
+.place-photo-none-label { display: grid; place-items: center; font-size: .8125rem; font-weight: 600; color: var(--muted); border: 1px dashed var(--border); }
+.place-photo-option:has(input:checked) img, .place-photo-option:has(input:checked) .place-photo-none-label { border: 2px solid var(--primary); }
+.place-photo-option:has(input:focus-visible) img, .place-photo-option:has(input:focus-visible) .place-photo-none-label, .place-photo-option a:focus-visible img { outline: 2px solid var(--primary); outline-offset: 2px; }
+.place-photo-mark { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--surface); background: var(--surface); opacity: .9; }
+.place-photo-option:has(input:checked) .place-photo-mark { background: var(--primary); }
+.place-photo-option:has(input:checked) .place-photo-mark::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.place-photo-credit { font-size: .6875rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-photo-large { display: none; gap: 4px; margin: 4px 0 0; }
+.place-photo-large img { width: 100%; max-width: 640px; max-height: 420px; object-fit: contain; border-radius: 8px; background: var(--soft); }
+.place-photo-large figcaption { font-size: .75rem; color: var(--muted); }
+.place-photos:has(input[value="0"]:checked) [data-place-photo-large="0"],
+.place-photos:has(input[value="1"]:checked) [data-place-photo-large="1"],
+.place-photos:has(input[value="2"]:checked) [data-place-photo-large="2"],
+.place-photos:has(input[value="3"]:checked) [data-place-photo-large="3"],
+.place-photos:has(input[value="4"]:checked) [data-place-photo-large="4"],
+.place-photos:has(input[value="5"]:checked) [data-place-photo-large="5"],
+.place-photos:has(input[value="6"]:checked) [data-place-photo-large="6"],
+.place-photos:has(input[value="7"]:checked) [data-place-photo-large="7"],
+.place-photos:has(input[value="8"]:checked) [data-place-photo-large="8"],
+.place-photos:has(input[value="9"]:checked) [data-place-photo-large="9"] { display: grid; }
+.place-cover-current { display: grid; gap: 8px; margin-bottom: 12px; }
+.place-cover-figure { margin: 0; display: grid; gap: 6px; max-width: 360px; }
+.place-cover-figure img { width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; border-radius: 12px; background: var(--soft); }
+.place-cover-figure figcaption { display: grid; gap: 2px; font-size: .75rem; color: var(--muted); }
+.place-cover-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px 16px; align-items: end; }
+.place-cover-form > .ui-help, .place-cover-form > .staff-form-actions { grid-column: 1 / -1; margin: 0; }
+.place-cover-google { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.place-cover-google h3 { margin: 0; font-size: .875rem; }
+@media (max-width: 600px) { .place-photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

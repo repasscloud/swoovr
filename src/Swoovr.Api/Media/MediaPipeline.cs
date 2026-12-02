@@ -286,7 +286,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if(refused)await db.MediaPlacements.Where(p=>p.MediaId==item.Id).ExecuteDeleteAsync(token);
         // #231: a refused photo leaves every album too (the owner still sees it in the library while it can be appealed).
         if(refused)await db.PhotoAlbumItems.Where(e=>e.MediaId==item.Id).ExecuteDeleteAsync(token);
-        if(refused)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationTransparencyRecorder>().StageMediaDecisionAsync(item,inspected,now,token);
+        // D532 (issue 828): a place photo is staff-added content, not a member's, so it has no member transparency record.
+        if(refused&&item.Purpose!=PlacePhotoPolicy.Purpose)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationTransparencyRecorder>().StageMediaDecisionAsync(item,inspected,now,token);
         if(inspected)await services.GetRequiredService<Swoovr.Api.Moderation.ModerationInspectionRecorder>().CompletedAsync(
             Swoovr.Api.Moderation.ModerationInspectionRecorder.ImageDefinition,item.Id,false,candidate,token);
         await db.SaveChangesAsync(token);

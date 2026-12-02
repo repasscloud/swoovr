@@ -18,6 +18,8 @@ services:
       # D523 (issue 821): Google Maps place previews for staff. Off unless enabled and keyed in .local/docker.env.
       GoogleMaps__Enabled: ${SWOOVR_GOOGLE_MAPS_ENABLED:-false}
       GoogleMaps__ApiKey: ${SWOOVR_GOOGLE_MAPS_API_KEY:-}
+      # D532 (issue 828): whether a previewed Google photo may be kept as a place cover (only where the Google agreement permits).
+      Places__Photos__GoogleRehostAllowed: ${SWOOVR_PLACES_GOOGLE_REHOST_ALLOWED:-false}
       # Issue 438: where Didit returns the member (UAT sets its own address in deploy/vultr-uat/compose.yaml).
       Didit__Callbacks__Web: http://localhost:5081/me/verification/return
       # D136: fictional local password support/admin users (Development only; hosted staff use Entra SSO).

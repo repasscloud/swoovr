@@ -279,7 +279,7 @@ static class UncoveredRoutePersistenceChecks
         check("routes: a refused link has no suggestion", (await Send(HttpMethod.Post, preview, "support", new { url = "https://example.test/x" })).Body.GetProperty("prefill").ValueKind == JsonValueKind.Null);
         var availability = await Send(HttpMethod.Get, preview, "support");
         check("routes: Support reads whether previews can run, uncached, without calling Google", availability.Status == HttpStatusCode.OK && availability.NoStore
-            && availability.Body.GetProperty("available").GetBoolean() && availability.Body.GetProperty("status").GetString() == "ready" && Same(Keys(availability.Body), "available", "status", "message"));
+            && availability.Body.GetProperty("available").GetBoolean() && availability.Body.GetProperty("status").GetString() == "ready" && Same(Keys(availability.Body), "available", "status", "message", "photoImport") && !availability.Body.GetProperty("photoImport").GetBoolean());
         check("routes: members and Business staff can't read preview availability", (await Send(HttpMethod.Get, preview, "memberA")).Status == HttpStatusCode.Forbidden
             && (await Send(HttpMethod.Get, preview, "business")).Status == HttpStatusCode.Forbidden && (await Send(HttpMethod.Get, preview, null)).Status == HttpStatusCode.Unauthorized);
         // A saved place with the same name (accents aside) at the same map point: the preview warns and links to it, and Needs
