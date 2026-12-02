@@ -1,7 +1,7 @@
 @* D499 (#86): optional images for a report, in the report dialog and on the serious-incident page. Each image uploads as soon
    as it's picked (POST /api/me/report-attachments), then shows its state: checking, ready, or couldn't be used. Only the
    reporter's own small preview is shown; the API never sends the image back. An image can be removed before sending. Up
-   to three; the report sends the ids of those that are still checking or ready, and works without any. *@
+   to three; the report sends the ids of all that uploaded and weren't removed (D518), and works without any. *@
 @inject MemberClient Members
 @implements IDisposable
 <div class="report-images" data-report-images="@images.Count">
@@ -53,8 +53,12 @@
     /// <summary>True while an image is still uploading (the report waits for it).</summary>
     public bool Uploading => images.Any(i => i.State == "uploading");
 
-    /// <summary>The ids to send: images still checking or ready, in the order they were added.</summary>
-    public List<Guid>? Ids => images.Where(i => i.Id is not null && i.State is "checking" or "ready").Select(i => i.Id!.Value).ToList() is { Count: > 0 } ids ? ids : null;
+    /// <summary>
+    /// The ids to send, in the order they were added: every uploaded image the reporter didn't remove, the ones that couldn't be
+    /// used included (D518, Q213). The API decides which go with the report and silently leaves out the rest; the reporter reads
+    /// only "couldn't be used" either way.
+    /// </summary>
+    public List<Guid>? Ids => images.Where(i => i.Id is not null).Select(i => i.Id!.Value).ToList() is { Count: > 0 } ids ? ids : null;
 
     private async Task AddAsync(InputFileChangeEventArgs e)
     {

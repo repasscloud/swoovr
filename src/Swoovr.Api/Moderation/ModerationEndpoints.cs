@@ -379,6 +379,16 @@ public static class ModerationEndpoints
         await Connections.MessagingEndpoints.PushClosedAsync(hub, closed, cancellationToken);
         if (escalate)
             await EscalateAsync(db, item, category.Id, category.Serious, configuration, email, now, logs, cancellationToken);
+        // D518 (Q213): a blocked image the report named now opens or joins the case and hold on the reported member, with the
+        // reporter recorded as the source; nothing is placed on the reporter. The report stands whatever happens here: the
+        // media recovery sweep retries (Link made it due) and the response is the same as for any report.
+        foreach (var blocked in attachments!.Where(a => a.Status == MediaStatus.Blocked).Select(a => a.Id).ToList())
+            try { await accounts.Services.GetRequiredService<Swoovr.Api.Media.MediaPipeline>().RecoverBlockedAsync(blocked, now, cancellationToken); }
+            catch (Exception error) when (error is DbUpdateException or InvalidOperationException or IOException or HttpRequestException)
+            {
+                logs.CreateLogger("Swoovr.Api.Moderation").LogWarning("Report {Report}: a report image's preservation is left to the recovery sweep ({Error}).", report.Id, error.GetType().Name);
+                db.ChangeTracker.Clear();
+            }
         return Results.Created($"/api/me/reports/{report.Id}", new MyReportView(report.Id, Wire(subjectType), category.Id, ReportPolicy.ReporterStatus(item.Status), now,
             null, category.Serious, report.SupportReference));
     }

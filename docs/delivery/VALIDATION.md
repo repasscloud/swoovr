@@ -2049,6 +2049,28 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - `name-check` fails at its API step "ID Verified stays" (line 62, before any UI). This is unrelated to this change and is reported for follow-up.
   - No human screen-reader pass.
 
+## D518 A blocked report image opens the case on the reported member (Q213, #759) — 2 December 2026
+
+- **Change:**
+  - `MediaPipeline.RecoverBlockedAsync` branches on the report-evidence purpose. A blocked report image that a report names opens or joins the case and hold on the report's subject, never the reporter, and records the reporter as the source (`media.known-content-source`, ids only). One no report names yet is only sealed and waits. One no report can name any more is escalated with ids only, with no case.
+  - `ReportAttachmentEndpoints.ForReportAsync` links a blocked image and silently leaves out the reporter's other unusable ones. The web's `ReportImages.Ids` sends every kept upload, whatever its state.
+  - The reporter's account deletion no longer waits on a blocked report image, and Account standing no longer lists report images.
+- **Evidence:**
+  - `SWOOVR_TEST_DATABASE=… ./scripts/check.sh`: exit 0, Release build with 0 warnings and 0 errors, 1609 persistence cases against PostgreSQL (after the PR 855 review fix). `ReportAttachmentPersistenceChecks` covers each case with the real media pipeline, a local store and fake screening:
+    - blocked after linking;
+    - blocked before the report, then named in it;
+    - a refused and a removed image named in a report: left out, the report goes, the same answer as for a blocked one;
+    - never linked, through the recovery sweep and through the reporter removing it;
+    - in each case: no sanction, case or hold on the reporter; the image sealed under `evidence/`; staff read "withheld"; the escalation email has ids only.
+    - PR 855 review: naming the linked blocked image again, or removing it, answers exactly as for a refused or removed image (left out; 204), and it stays in its report.
+    - It also checks that a blocked profile photo still opens the case and hold on its uploader. D499's checks "never one uploaded more than 24 hours ago" and "never one the reporter removed" (a 400) now expect them to be left out (D518). "Never a blocked image" now expects a blocked one to link for its own reporter and never for anyone else.
+  - `ReportAttachmentChecks`: 51 checks, covering the new `Linkable`, `Own` and `NeverLinked` rules and the picker's `Ids` sending every kept upload regardless of state.
+  - `report-dialog` (owned runner, Release): PASS, 71 checks. The new checks cover an upload the API reads as unusable: the dialog shows "Couldn't be used" and the same status line as any refusal, the `POST /api/reports` body still carries its id, the report is sent, and no `report_attachments` row names it. Report images were on: S1's switch wasn't on `main` when this ran.
+- **Gaps:**
+  - No browser run blocks a real image through the known-content route: the owned stack's screening simulation flags every image. That route is covered by the persistence checks.
+  - The media-decision transparency fact for a blocked report image still names its uploader (the reporter), as for every blocked upload. It isn't shown to members and restricts nothing (noted in D518).
+  - Once S1's `Reports:Attachments:Enabled` switch lands, `report-dialog` needs to run again with the switch on.
+
 ## D520 MAUI apps removed (Q211, #747) — 2 December 2026
 
 - **Change:** `src/Swoovr.Mobile` (68 files), `tests/mobile` (3), `MOBILE-TOOLING-SETUP.md`, `NATIVE-UAT.md`, `NativeSignIn.cs` and `NativeSignInChecks.cs` deleted; the `Swoovr.sln` entry, `SwoovrNativeBuild`, the MAUI outputs and checks in `check_design.py`, `check_version.py` and `check_naming.py`, the MAUI comparisons in `AppParityChecks`, the two mobile browser suites and the meeting runner's emulator branch (and fixed port 5400) removed. Docs describe the current state; history keeps its text.

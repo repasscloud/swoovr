@@ -25,6 +25,10 @@ using Swoovr.Infrastructure.Persistence;
 /// library); a blocked one is withheld. A report names only the reporter's own, unused, recent, kept images (up to 3, no
 /// repeats); staff see each one's state. Unused uploads are purged after 25 hours, named ones once the case content's
 /// retention ends, never while a hold covers the reporter; a serious report's hold seals the images with the case.
+/// D518 (Q213): a blocked report image opens or joins the case and hold on the reported member, with the reporter recorded
+/// as the source, whether it was blocked after the report named it or before; until a report names it, it is only sealed;
+/// one never named is escalated with ids only; the reporter's other unusable images are silently left out of the report; and
+/// the reporter never gets a case, hold or restriction. A blocked profile photo still opens them on its uploader.
 /// </summary>
 static class ReportAttachmentPersistenceChecks
 {
@@ -55,6 +59,7 @@ static class ReportAttachmentPersistenceChecks
             ["ConnectionStrings:Swoovr"] = connection,
             ["Founders:Secrets:1"] = Convert.ToHexString(Enumerable.Repeat((byte)23, 32).ToArray()),
             ["Media:Store"] = "local", ["Media:Local:Path"] = folder, ["Media:Screening:Worker"] = "false",
+            ["Moderation:EscalationEmail"] = "fictional-safety@example.test",
         }).Build();
         var environment = new DevelopmentEnvironment();
         var services = new ServiceCollection();
@@ -63,6 +68,8 @@ static class ReportAttachmentPersistenceChecks
         services.AddSwoovrPersistence(config.GetConnectionString("Swoovr")); services.AddSwoovrEmail(null, 0, "fictional@example.test");
         services.AddSwoovrMedia(config, environment, true);
         services.AddSingleton<IAttachmentMalwareScanner>(new CleanScanner());
+        var mail = new CapturingEmail();
+        services.AddSingleton<IEmailSender>(mail);
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
@@ -73,8 +80,9 @@ static class ReportAttachmentPersistenceChecks
         var token = CancellationToken.None;
 
         Guid reporter = Guid.NewGuid(), subject = Guid.NewGuid(), stranger = Guid.NewGuid(), flagger = Guid.NewGuid(), held = Guid.NewGuid(), victim = Guid.NewGuid(), offender = Guid.NewGuid(), staff = Guid.NewGuid(), leaver = Guid.NewGuid(), leaverSubject = Guid.NewGuid();
+        Guid lateReporter = Guid.NewGuid(), lateSubject = Guid.NewGuid(), earlyReporter = Guid.NewGuid(), earlySubject = Guid.NewGuid(), lostReporter = Guid.NewGuid(), photoOwner = Guid.NewGuid();
         var n = 0;
-        foreach (var id in new[] { reporter, subject, stranger, flagger, held, victim, offender, leaver, leaverSubject })
+        foreach (var id in new[] { reporter, subject, stranger, flagger, held, victim, offender, leaver, leaverSubject, lateReporter, lateSubject, earlyReporter, earlySubject, lostReporter, photoOwner })
         {
             db.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "report-images-" + id, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
             db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional report images person " + n++, AgeStatus = AgeStatus.Attested, DateOfBirth = new DateOnly(1990, 1, 1) });
@@ -113,7 +121,7 @@ static class ReportAttachmentPersistenceChecks
         var flagged = await Upload(reporter, ScreeningVerdict.Uncertain);
         check("D499 a flagged image is kept for staff in the same private place, still flagged", flagged.Status == MediaStatus.Uncertain && flagged.ObjectKey == MediaKeys.ReportEvidence(flagged.Id)
             && ReportEvidencePolicy.ReporterState(flagged) == "ready" && ReportEvidencePolicy.StaffState(flagged) == "flagged");
-        // Its own account: the known-content route opens a case and a hold over whoever uploaded it.
+        // D518: blocked before any report names it, so it is only sealed (see the Q213 checks below).
         var blocked = await Upload(flagger, ScreeningVerdict.Blocked);
         check("D499 a known-content match is blocked like any upload, withheld from staff and unusable to the reporter",
             blocked.Status == MediaStatus.Blocked && ReportEvidencePolicy.StaffState(blocked) == "withheld" && ReportEvidencePolicy.ReporterState(blocked) == "unusable"
@@ -145,7 +153,8 @@ static class ReportAttachmentPersistenceChecks
         check("D499 none is fine", await Accepted());
         var theirs = await Upload(stranger, ScreeningVerdict.Passed);
         check("D499 never someone else's image", !await Accepted(theirs.Id) && !await Accepted(passed.Id, theirs.Id));
-        check("D499 never a blocked image, even the uploader's own", (await ReportAttachmentEndpoints.ForReportAsync(db, flagger, [blocked.Id], now, token)).Error is not null);
+        check("D518 a blocked image may be named by its own reporter (D499 refused it)", (await ReportAttachmentEndpoints.ForReportAsync(db, flagger, [blocked.Id], now, token)).Items?.SingleOrDefault()?.Id == blocked.Id);
+        check("D518 never someone else's blocked image", (await ReportAttachmentEndpoints.ForReportAsync(db, reporter, [blocked.Id], now, token)).Error is not null);
         check("D499 never more than three, or one twice", !await Accepted(passed.Id, flagged.Id, pending.Id, Guid.NewGuid()) && !await Accepted(passed.Id, passed.Id));
         check("D499 never an unknown id", !await Accepted(Guid.NewGuid()));
         var chatPhoto = new MediaItem { Id = Guid.NewGuid(), AccountId = reporter, Status = MediaStatus.Passed, Purpose = AttachmentPolicy.Purpose, CreatedAt = now, Sha256 = [1], UploadSha256 = [1], ScreenedAt = now };
@@ -156,10 +165,11 @@ static class ReportAttachmentPersistenceChecks
         check("D499 never a chat or profile photo", !await Accepted(chatPhoto.Id) && !await Accepted(profilePhoto.Id));
         var stale = await Upload(reporter, ScreeningVerdict.Passed);
         await db.MediaItems.Where(i => i.Id == stale.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-24).AddMinutes(-1)));
-        check("D499 never one uploaded more than 24 hours ago", !await Accepted(stale.Id));
+        async Task<bool> LeftOut(params Guid[] ids) => (await ReportAttachmentEndpoints.ForReportAsync(db, reporter, ids, now, token)) is { Error: null, Items.Count: 0 };
+        check("D518 one uploaded more than 24 hours ago is silently left out (D499 refused the report)", await LeftOut(stale.Id));
         var removed = await Upload(reporter, ScreeningVerdict.Passed);
         await pipeline.RemoveAsync(removed, reporter, now, token);
-        check("D499 never one the reporter removed", !await Accepted(removed.Id));
+        check("D518 one the reporter removed is silently left out (D499 refused the report)", await LeftOut(removed.Id));
 
         // Linking: the rows, the case evidence, the staff view, and no second use.
         var item = new ModerationCase { Id = Guid.NewGuid(), SubjectAccountId = subject, Status = CaseStatus.Open, Queue = CaseQueue.Support, Priority = ReportPriority.Normal, CreatedAt = now, UpdatedAt = now };
@@ -285,6 +295,124 @@ static class ReportAttachmentPersistenceChecks
         await pipeline.SweepAsync(now, token);
         check("PR 757 once the case content's retention ends the retained image goes", await Fresh(leaverImage.Id) is null or { ObjectKey: null }
             && await store.GetAsync(MediaKeys.ReportEvidence(leaverImage.Id), token) is null);
+
+        // D518 (Q213): a blocked report image never puts a case, hold or restriction on the reporter.
+        async Task<bool> Untouched(Guid account) => !await db.Sanctions.AnyAsync(x => x.AccountId == account)
+            && !await db.ModerationCases.AnyAsync(c => c.SubjectAccountId == account)
+            && !await db.LegalHoldScopes.AnyAsync(x => x.Kind == HoldScopeKind.Account && x.TargetId == account);
+        async Task<MediaItem> Block(Guid id)
+        {
+            screener.Next = ScreeningVerdict.Blocked;
+            await pipeline.ScreenAsync(id, now, token);
+            db.ChangeTracker.Clear();
+            return await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == id);
+        }
+        (ModerationCase Case, Report Report) Reported(Guid by, Guid about)
+        {
+            var open = new ModerationCase { Id = Guid.NewGuid(), SubjectAccountId = about, Status = CaseStatus.Open, Queue = CaseQueue.Support, Priority = ReportPriority.Normal, CreatedAt = now, UpdatedAt = now };
+            var made = new Report { Id = Guid.NewGuid(), ReporterAccountId = by, SubjectAccountId = about, SubjectType = ReportSubject.Profile, SubjectRef = Guid.NewGuid().ToString(),
+                CategoryId = "harassment", Priority = ReportPriority.Normal, CaseId = open.Id, CreatedAt = now };
+            db.ModerationCases.Add(open); db.Reports.Add(made);
+            return (open, made);
+        }
+        async Task<bool> OnSubject(MediaItem image, Guid reportedMember, Guid caseId, Guid reportId, Guid reporterId)
+        {
+            var hold = image.HoldId is { } h ? await db.LegalHolds.AsNoTracking().SingleOrDefaultAsync(x => x.Id == h) : null;
+            List<Guid> scopes = hold is null ? [] : await db.LegalHoldScopes.AsNoTracking().Where(x => x.HoldId == hold.Id).Select(x => x.TargetId).ToListAsync();
+            var @case = await db.ModerationCases.AsNoTracking().SingleAsync(c => c.Id == caseId);
+            return image.CaseId == caseId && @case is { Queue: CaseQueue.Admin, Priority: ReportPriority.Urgent } && @case.SubjectAccountId == reportedMember
+                && hold is { CaseId: not null, Source: "media-screening" } && hold.CaseId == caseId && hold.SourceMediaId == image.Id && scopes.SequenceEqual([reportedMember])
+                && await db.AuditEntries.AnyAsync(a => a.Action == "media.known-content-source" && a.TargetId == caseId.ToString()
+                    && a.Detail == $"media:{image.Id:N};report:{reportId:N};reporter:{reporterId:N}")
+                && await db.EvidenceItems.AnyAsync(e => e.HoldId == hold.Id && e.Kind == "media-item" && e.RecordId == image.Id.ToString());
+        }
+
+        // Blocked after the report named it: the case and hold are on the reported member.
+        var lateImage = await Upload(lateReporter, null);
+        var (lateCase, lateReport) = Reported(lateReporter, lateSubject);
+        var (lateItems, _) = await ReportAttachmentEndpoints.ForReportAsync(db, lateReporter, [lateImage.Id], now, token);
+        ReportAttachmentEndpoints.Link(db, lateReport, lateCase.Id, lateItems!, now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await db.SaveChangesAsync();
+        var lateBlocked = await Block(lateImage.Id);
+        check("D518 blocked after linking: the case and hold are on the reported member, the reporter recorded as the source, the record sealed",
+            await OnSubject(lateBlocked, lateSubject, lateCase.Id, lateReport.Id, lateReporter));
+        check("D518 blocked after linking: its image is sealed in the evidence store, never viewable", lateBlocked.ObjectKey == MediaKeys.Evidence(lateBlocked.Id)
+            && await store.GetAsync(MediaKeys.Quarantine(lateBlocked.Id), token) is null && await pipeline.ServeAsync(lateBlocked, "case", token) is null
+            && (await ReportAttachmentEndpoints.ForCaseAsync(db, [lateReport.Id], token))[lateReport.Id].Single().State == "withheld");
+        check("D518 blocked after linking: escalated (ids only) and complete", lateBlocked.PreservationCompletedAt is not null
+            && mail.Sent.Any(m => m.Text.Contains(lateCase.Id.ToString())) && !mail.Sent.Any(m => m.Text.Contains(lateReporter.ToString()) || m.Text.Contains(lateSubject.ToString())));
+        check("D518 blocked after linking: nothing on the reporter", await Untouched(lateReporter));
+
+        // Blocked before the report: sealed, nothing on anyone, waiting; then a report names it and the route runs on the reported member.
+        var earlyBlocked = await Block((await Upload(earlyReporter, null)).Id);
+        check("D518 blocked before any report: sealed now, with no case and no hold", earlyBlocked is { Status: MediaStatus.Blocked, CaseId: null, HoldId: null, PreservationCompletedAt: null, PreservationError: "awaiting-report" }
+            && earlyBlocked.ObjectKey == MediaKeys.Evidence(earlyBlocked.Id) && await store.GetAsync(MediaKeys.Quarantine(earlyBlocked.Id), token) is null);
+        check("D518 it waits for a report until the link window and its margin pass", earlyBlocked.NextPreservationAt > now + ReportEvidencePolicy.PurgeAfter - TimeSpan.FromMinutes(5));
+        check("D518 blocked before any report: nothing on the reporter, nothing escalated yet", await Untouched(earlyReporter) && !mail.Sent.Any(m => m.Text.Contains(earlyBlocked.Id.ToString())));
+        var earlyRefused = await Upload(earlyReporter, ScreeningVerdict.Passed);
+        await db.MediaItems.Where(i => i.Id == earlyRefused.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Rejected));
+        var earlyRemoved = await Upload(earlyReporter, ScreeningVerdict.Passed);
+        await pipeline.RemoveAsync(earlyRemoved, earlyReporter, now, token);
+        db.ChangeTracker.Clear();
+        var onlyBlocked = await ReportAttachmentEndpoints.ForReportAsync(db, earlyReporter, [earlyBlocked.Id], now, token);
+        var onlyRefused = await ReportAttachmentEndpoints.ForReportAsync(db, earlyReporter, [earlyRefused.Id, earlyRemoved.Id], now, token);
+        check("D518 a refused or removed image named in a report is silently left out and the report still goes, the same as with a blocked one",
+            onlyBlocked.Error is null && onlyRefused is { Error: null, Items.Count: 0 } && onlyBlocked.Items!.Single().Id == earlyBlocked.Id);
+        var (earlyItems, earlyError) = await ReportAttachmentEndpoints.ForReportAsync(db, earlyReporter, [earlyRefused.Id, earlyBlocked.Id, earlyRemoved.Id], now, token);
+        check("D518 of several, only the blocked one goes with the report", earlyError is null && earlyItems!.Select(i => i.Id).SequenceEqual([earlyBlocked.Id]));
+        var (earlyCase, earlyReport) = Reported(earlyReporter, earlySubject);
+        ReportAttachmentEndpoints.Link(db, earlyReport, earlyCase.Id, earlyItems!, now, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        check("D518 linking makes it due at once for the recovery sweep", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == earlyBlocked.Id && i.NextPreservationAt <= now)
+            && (await db.ReportAttachments.AsNoTracking().Where(a => a.ReportId == earlyReport.Id).Select(a => a.MediaId).ToListAsync()).SequenceEqual([earlyBlocked.Id]));
+        await pipeline.RecoverBlockedAsync(earlyBlocked.Id, now, token);
+        db.ChangeTracker.Clear();
+        var earlyLinked = await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == earlyBlocked.Id);
+        check("D518 blocked before the report, then named: the case and hold are on the reported member, the record sealed",
+            await OnSubject(earlyLinked, earlySubject, earlyCase.Id, earlyReport.Id, earlyReporter) && earlyLinked.PreservationCompletedAt is not null && earlyLinked.PreservationError is null);
+        check("D518 blocked before the report, then named: nothing on the reporter", await Untouched(earlyReporter));
+        // PR 855 review: what follows never tells the blocked image (now in a report) from the refused or removed ones either.
+        async Task<bool> SameAgain(Guid image) => (await ReportAttachmentEndpoints.ForReportAsync(db, earlyReporter, [image], now, token)) is { Error: null, Items.Count: 0 };
+        check("PR 855 naming the linked blocked image again is left out, like naming a refused or removed one again",
+            await SameAgain(earlyBlocked.Id) && await SameAgain(earlyRefused.Id) && await SameAgain(earlyRemoved.Id));
+        async Task<ReportAttachmentEndpoints.RemoveOutcome> Remove(Guid image) => await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, earlyReporter, image, TimeProvider.System, token);
+        check("PR 855 removing reads the same for each: the linked blocked one, an already removed one, and a refused one (twice)",
+            await Remove(earlyBlocked.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed && await Remove(earlyRemoved.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed
+            && await Remove(earlyRefused.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed && await Remove(earlyRefused.Id) == ReportAttachmentEndpoints.RemoveOutcome.Removed);
+        db.ChangeTracker.Clear();
+        check("PR 855 the linked blocked image stays in its report, unchanged", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == earlyBlocked.Id && i.RemovedAt == null && i.CaseId == earlyCase.Id)
+            && await db.ReportAttachments.AnyAsync(a => a.MediaId == earlyBlocked.Id && a.ReportId == earlyReport.Id));
+
+        // Never linked (DEFAULT): escalated with ids only once the window and its margin pass; no case, no subject, nothing on the reporter.
+        var lost = await Block((await Upload(lostReporter, null)).Id);
+        await db.MediaItems.Where(i => i.Id == lost.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now - ReportEvidencePolicy.PurgeAfter - TimeSpan.FromMinutes(5)));
+        check("D518 the recovery sweep picks it up when due", (await pipeline.RecoverBlockedSweepAsync(now + ReportEvidencePolicy.PurgeAfter + TimeSpan.FromMinutes(2), token)).Completed > 0);
+        db.ChangeTracker.Clear();
+        var lostDone = await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == lost.Id);
+        var lostMail = mail.Sent.Where(m => m.Text.Contains(lost.Id.ToString())).ToList();
+        check("D518 never linked: escalated with ids only and complete, with no case and no hold", lostDone is { CaseId: null, HoldId: null, PreservationCompletedAt: not null }
+            && lostMail.Count == 1 && lostMail[0].Text.Contains("report-image-known-content") && !lostMail[0].Text.Contains(lostReporter.ToString())
+            && lostMail[0].Html!.Contains(lost.Id.ToString()) && await db.AuditEntries.AnyAsync(a => a.Action == "media.escalated" && a.TargetId == lost.Id.ToString()));
+        check("D518 never linked: its image stays sealed", lostDone.ObjectKey == MediaKeys.Evidence(lost.Id) && await store.GetAsync(lostDone.ObjectKey!, token) is not null);
+        var dropped = await Block((await Upload(lostReporter, null)).Id);
+        check("D518 one the reporter removes is never linked: escalated at once", await ReportAttachmentEndpoints.RemoveUnlinkedAsync(db, pipeline, lostReporter, dropped.Id, TimeProvider.System, token)
+            == ReportAttachmentEndpoints.RemoveOutcome.Removed);
+        await pipeline.RecoverBlockedAsync(dropped.Id, now, token);
+        db.ChangeTracker.Clear();
+        check("D518 removed then escalated with ids only, with no case", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == dropped.Id && i.CaseId == null && i.HoldId == null && i.PreservationCompletedAt != null)
+            && mail.Sent.Count(m => m.Text.Contains(dropped.Id.ToString())) == 1);
+        check("D518 never linked: nothing on the reporter", await Untouched(lostReporter) && await Untouched(flagger));
+
+        // A blocked profile photo still opens the case and hold on whoever uploaded it.
+        var (profileUpload, profileError) = await pipeline.UploadAsync(photoOwner, photo, null, now, token, deferScreening: true);
+        check("D518 a profile photo uploads", profileError == MediaUploadError.None && profileUpload is { Purpose: null });
+        var profileBlocked = await Block(profileUpload!.Id);
+        var ownerCase = await db.ModerationCases.AsNoTracking().SingleOrDefaultAsync(c => c.Id == profileBlocked.CaseId);
+        var ownerHold = await db.LegalHoldScopes.AsNoTracking().Where(x => x.HoldId == profileBlocked.HoldId).Select(x => x.TargetId).ToListAsync();
+        check("D518 a blocked profile photo still opens the case and hold on its uploader", ownerCase is { SystemFlag: "media-known-content" } && ownerCase.SubjectAccountId == photoOwner
+            && ownerHold.SequenceEqual([photoOwner]) && profileBlocked.PreservationCompletedAt is not null
+            && !await db.AuditEntries.AnyAsync(a => a.Action == "media.known-content-source" && a.TargetId == ownerCase.Id.ToString()));
     }
 
     private sealed class SwitchScreening : IMediaScreening
@@ -297,6 +425,13 @@ static class ReportAttachmentPersistenceChecks
             ScreeningVerdict.Uncertain => new ScreeningResponse(null, EngineState.Completed, [], EngineState.Completed, true, EngineState.Completed, "no-known-match"),
             _ => new ScreeningResponse(null, EngineState.Completed, [], EngineState.Completed, false, EngineState.Completed, "no-known-match"),
         });
+    }
+
+    private sealed class CapturingEmail : IEmailSender
+    {
+        public readonly List<EmailMessage> Sent = [];
+        public Task<bool> SendAsync(EmailMessage message, CancellationToken cancellationToken) { lock (Sent) Sent.Add(message); return Task.FromResult(true); }
+        public Task<EmailOutcome> SendOutcomeAsync(EmailMessage message, CancellationToken cancellationToken) { lock (Sent) Sent.Add(message); return Task.FromResult(new EmailOutcome("accepted")); }
     }
 
     private sealed class CleanScanner : IAttachmentMalwareScanner

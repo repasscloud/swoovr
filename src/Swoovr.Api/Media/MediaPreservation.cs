@@ -21,7 +21,12 @@ public sealed partial class MediaPipeline
             && services.GetRequiredService<IConfiguration>()["Media:Preservation:Fault"] == stage) throw new PreservationPause();
     }
 
-    /// <summary>Recover committed refusal/work without ever asking the screener to inspect blocked/sealed bytes.</summary>
+    /// <summary>
+    /// Recover committed refusal/work without ever asking the screener to inspect blocked/sealed bytes. The case and hold are
+    /// about the uploader, except for a report image (D518, Q213): its uploader is the reporter, who may be the victim, so the
+    /// case and hold are about the member the report names, with the reporter recorded as the source; until a report names it,
+    /// it is only sealed, and one no report can name any more is escalated with ids only. Nothing is ever placed on the reporter.
+    /// </summary>
     public async Task RecoverBlockedAsync(Guid id, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var initial = await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
@@ -39,21 +44,34 @@ public sealed partial class MediaPipeline
             item.NextPreservationAt = MediaRecoveryPolicy.NextAttempt(item.PreservationAttempts.Value, now);
             item.PreservationError = null;
             await db.SaveChangesAsync(cancellationToken);
+            Report? source = null;
+            if (item.Purpose == ReportEvidencePolicy.Purpose)
+            {
+                source = await (from a in db.ReportAttachments.AsNoTracking() where a.MediaId == item.Id
+                                join r in db.Reports.AsNoTracking() on a.ReportId equals r.Id select r).SingleOrDefaultAsync(cancellationToken);
+                if (source is null) { await UnlinkedReportImageAsync(item, coverage, now, cancellationToken); return; }
+            }
+            // Whom the case and hold are about: the uploader, or for a report image the member the report names (never the reporter).
+            var target = source?.SubjectAccountId ?? item.AccountId;
             try
             {
                 PausePreservation("blocked-save");
                 var @case = item.CaseId is { } caseId ? await db.ModerationCases.FindAsync([caseId], cancellationToken) : null;
                 if (@case is null)
                 {
-                    @case = await db.ModerationCases.SingleOrDefaultAsync(c => c.SubjectAccountId == item.AccountId
+                    @case = await db.ModerationCases.SingleOrDefaultAsync(c => c.SubjectAccountId == target
                         && (c.Status == CaseStatus.Open || c.Status == CaseStatus.UnderReview), cancellationToken);
                     if (@case is null) db.ModerationCases.Add(@case = new ModerationCase
                     {
-                        Id = Guid.NewGuid(), SubjectAccountId = item.AccountId, Status = CaseStatus.Open, CreatedAt = now, SystemFlag = "media-known-content",
+                        Id = Guid.NewGuid(), SubjectAccountId = target, Status = CaseStatus.Open, CreatedAt = now, SystemFlag = "media-known-content",
                     });
                     (@case.Queue, @case.Priority, @case.UpdatedAt) = (CaseQueue.Admin, ReportPriority.Urgent, now);
                     (@case.EscalatedAt, @case.AcknowledgedAt, @case.AcknowledgedBy) = (null, null, null);
                     item.CaseId = @case.Id;
+                    // D518: the reporter is recorded as the source of a report image, with ids only (the report names them both).
+                    if (source is not null)
+                        Audit.Record(db, now, null, "system", "media.known-content-source", "moderation-case", @case.Id.ToString(),
+                            $"media:{item.Id:N};report:{source.Id:N};reporter:{source.ReporterAccountId:N}");
                     await db.SaveChangesAsync(cancellationToken);
                 }
                 var captured = false;
@@ -72,7 +90,7 @@ public sealed partial class MediaPipeline
                             // Old BlockAsync used the identical timestamp for the block and its new hold.
                             // Do not adopt an unrelated earlier hold merely because its case/account matches.
                             var legacy = await db.LegalHolds.Where(h => h.SourceMediaId == null && h.CaseId == @case.Id && h.Source == "media-screening" && (h.PlacedAt == item.ScreenedAt || h.PlacedAt == item.ReviewedAt)
-                                && db.LegalHoldScopes.Any(s => s.HoldId == h.Id && s.Kind == HoldScopeKind.Account && s.TargetId == item.AccountId))
+                                && db.LegalHoldScopes.Any(s => s.HoldId == h.Id && s.Kind == HoldScopeKind.Account && s.TargetId == target))
                                 .Take(2).ToListAsync(cancellationToken);
                             if (legacy.Count > 1) throw new PreservationReview("hold-origin-ambiguous");
                             hold = legacy.SingleOrDefault();
@@ -83,7 +101,8 @@ public sealed partial class MediaPipeline
                         if (hold is null)
                         {
                             hold = await Evidence.LegalHoldEndpoints.PlaceAsync(db, evidence, AccountRole.Unknown, null,
-                                $"Known-content match on an uploaded photo, case {@case.Id}", [item.AccountId], [], null, null, null,
+                                source is null ? $"Known-content match on an uploaded photo, case {@case.Id}" : $"Known-content match on an image attached to a report, case {@case.Id}",
+                                [target], [], null, null, null,
                                 "Release only after legal review of the reporting and preservation obligations.", @case.Id, "media-screening", now, cancellationToken, deferCapture: true, sourceMediaId: item.Id);
                             PausePreservation("hold-create");
                         }
@@ -91,7 +110,7 @@ public sealed partial class MediaPipeline
                         await db.SaveChangesAsync(cancellationToken);
                     }
                     if (hold.CaseId != @case.Id || hold.SourceMediaId is { } origin && origin != item.Id
-                        || !await db.LegalHoldScopes.AnyAsync(s => s.HoldId == hold.Id && s.Kind == HoldScopeKind.Account && s.TargetId == item.AccountId, cancellationToken))
+                        || !await db.LegalHoldScopes.AnyAsync(s => s.HoldId == hold.Id && s.Kind == HoldScopeKind.Account && s.TargetId == target, cancellationToken))
                         throw new PreservationReview("hold-scope-mismatch");
                     if (hold.Status == LegalHoldStatus.Released)
                     {
@@ -150,6 +169,53 @@ public sealed partial class MediaPipeline
         }
     }
 
+    /// <summary>
+    /// D518 (Q213): a blocked report image no report names yet (screening can finish before the report is sent). It is sealed
+    /// now and nothing is set on the reporter: no case, no hold, no restriction. It then waits for a report to name it (the
+    /// report runs the known-content route on the reported member). DEFAULT: once no report can name it any more (removed, or
+    /// past the link window and its purge margin) it is escalated with ids only, with no case and no subject.
+    /// </summary>
+    private async Task UnlinkedReportImageAsync(MediaItem item, Retention.PreservationLease coverage, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        await coverage.DisposeAsync(); // Never upgrade a shared barrier: sealing takes its own.
+        try
+        {
+            PausePreservation("blocked-save");
+            await SealBlockedAsync(item, cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (PreservationPause)
+        {
+            item.PreservationError = "development-pause"; item.NextPreservationAt = now.AddMinutes(2);
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException or CryptographicException or FormatException or DbUpdateException)
+        {
+            item.PreservationError = "seal-unavailable";
+            log.LogWarning("Media {Id} preservation remains pending at {Stage} ({Error}).", item.Id, "seal-unavailable", error.GetType().Name);
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+        if (!ReportEvidencePolicy.NeverLinked(item, now))
+        {
+            // Checked again when the window and its margin have passed, or at once when a report names it or the reporter removes it.
+            var due = item.CreatedAt + ReportEvidencePolicy.PurgeAfter + TimeSpan.FromMinutes(1);
+            (item.NextPreservationAt, item.PreservationError) = (due > now ? due : now.AddMinutes(1), "awaiting-report");
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
+        var alerts = await EscalateBlockedAsync(item, null, now, cancellationToken);
+        if (alerts == "accepted")
+        {
+            item.PreservationCompletedAt = now; item.NextPreservationAt = null; item.PreservationError = null;
+            Audit.Record(db, now, null, "system", "media.preservation-completed", "media", item.Id.ToString(), "report-image-unlinked");
+        }
+        else if (alerts is "unknown" or "rejected") { item.NextPreservationAt = null; item.PreservationError = "alert-" + alerts; }
+        else item.PreservationError = "alert-unavailable";
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task SealBlockedAsync(MediaItem item, CancellationToken cancellationToken)
     {
         if (Store is null) throw new InvalidOperationException("store-unavailable");
@@ -186,15 +252,16 @@ public sealed partial class MediaPipeline
             if (!await Store.DeleteAsync(clear, cancellationToken)) throw new IOException("clear-copy-delete-failed");
     }
 
-    private async Task<string> EscalateBlockedAsync(MediaItem item, ModerationCase @case, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>The escalation email (ids only). With no case (D518: a report image no report named) it names the image instead.</summary>
+    private async Task<string> EscalateBlockedAsync(MediaItem item, ModerationCase? @case, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var config = services.GetRequiredService<IConfiguration>();
         var addresses = new[] { (Slot: "primary", Address: config["Moderation:EscalationEmail"]), (Slot: "backup", Address: config["Moderation:EscalationBackupEmail"]) }
             .Where(a => !string.IsNullOrWhiteSpace(a.Address)).Select(a => (a.Slot, Address: a.Address!.Trim()))
             .DistinctBy(a => a.Address, StringComparer.OrdinalIgnoreCase).ToList();
         if (addresses.Count == 0) return "retry";
-        var legacyRecorded = item.PreservationLegacy == true && @case.EscalatedAt is not null
-            && await db.AuditEntries.AnyAsync(a => a.Action == "case.escalated" && a.TargetId == @case.Id.ToString(), cancellationToken);
+        var legacyRecorded = item.PreservationLegacy == true && @case?.EscalatedAt is not null
+            && await db.AuditEntries.AnyAsync(a => a.Action == "case.escalated" && a.TargetId == @case!.Id.ToString(), cancellationToken);
         var outcomes = new List<string>();
         foreach (var (slot, address) in addresses)
         {
@@ -212,11 +279,16 @@ public sealed partial class MediaPipeline
                 EmailOutcome outcome;
                 try
                 {
-                    outcome = await services.GetRequiredService<IEmailSender>().SendOutcomeAsync(new EmailMessage(address,
+                    var branding = EmailBranding.Read(key => config[key]);
+                    outcome = await services.GetRequiredService<IEmailSender>().SendOutcomeAsync(@case is null
+                        ? new EmailMessage(address, "Swoovr serious safety incident: acknowledgement needed",
+                            $"A Serious Safety Incident needs review. If anyone may be in immediate danger, act before routine work.\n\nMedia: {item.Id}\nCategory: report-image-known-content\nQueue: Admin\n\nAn image attached while making a report matched known content, and no report included it, so no case was opened. It is sealed. Review its preservation status with the media recovery tools. No image or member details are included.",
+                            UnlinkedEscalationHtml(branding, item.Id))
+                        : new EmailMessage(address,
                         "Swoovr serious safety incident: acknowledgement needed",
                         $"A Serious Safety Incident needs review. If anyone may be in immediate danger, act before routine work.\n\nCase: {@case.Id}\nCategory: media-known-content\nQueue: Admin\n\nReview preservation status in the Swoovr admin app and acknowledge the case. No image or member details are included.",
                         // Issue 355 (12-staff-urgent-report, media preservation variant).
-                        Swoovr.Api.Moderation.ModerationEndpoints.EscalationHtml(EmailBranding.Read(key => config[key]), true, @case.Id, "media-known-content", "Admin", "No image or member details are included.")), cancellationToken);
+                        Swoovr.Api.Moderation.ModerationEndpoints.EscalationHtml(branding, true, @case.Id, "media-known-content", "Admin", "No image or member details are included.")), cancellationToken);
                 }
                 catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or OperationCanceledException) { outcome = new("unknown"); }
                 delivery.Status = outcome.Status is "accepted" or "retry" or "rejected" ? outcome.Status : "unknown";
@@ -225,7 +297,15 @@ public sealed partial class MediaPipeline
             }
             outcomes.Add(delivery.Status);
         }
-        if (outcomes.Any(s => s is "accepted" or "legacy-recorded") && @case.EscalatedAt is null)
+        if (@case is null)
+        {
+            if (outcomes.Contains("accepted") && !await db.AuditEntries.AnyAsync(a => a.Action == "media.escalated" && a.TargetId == item.Id.ToString(), cancellationToken))
+            {
+                Audit.Record(db, now, null, "system", "media.escalated", "media", item.Id.ToString(), "report-image-unlinked");
+                await db.SaveChangesAsync(cancellationToken);
+            }
+        }
+        else if (outcomes.Any(s => s is "accepted" or "legacy-recorded") && @case.EscalatedAt is null)
         {
             @case.EscalatedAt = now;
             Audit.Record(db, now, null, "system", "case.escalated", "moderation-case", @case.Id.ToString(), "media-preservation");
@@ -233,6 +313,14 @@ public sealed partial class MediaPipeline
         }
         return outcomes.All(s => s == "accepted") ? "accepted" : outcomes.Any(s => s is "unknown" or "legacy-recorded") ? "unknown" : outcomes.Contains("rejected") ? "rejected" : "retry";
     }
+
+    /// <summary>Issue 355 (12-staff-urgent-report, D518 variant): a report image no report named; ids only, no case.</summary>
+    public static string UnlinkedEscalationHtml(EmailBranding branding, Guid media) =>
+        EmailHtml.Page(branding, "Review the sealed report image's preservation status.", "Serious safety incident: acknowledgement needed",
+            EmailHtml.Note("A Serious Safety Incident needs review. If anyone may be in immediate danger, act before routine work.", strong: true)
+            + EmailHtml.Facts(("Media", media.ToString()), ("Category", "report-image-known-content"), ("Queue", "Admin"))
+            + EmailHtml.P("An image attached while making a report matched known content, and no report included it, so no case was opened. It is sealed. Review its preservation status with the media recovery tools. No image or member details are included."),
+            EmailHtml.StaffFooter);
 
     /// <summary>Trusted operator command only: reconcile an uncertain result from independent provider evidence.</summary>
     public async Task<bool> ResolveMediaAlertAsync(Guid id, string slot, bool accepted, string note, DateTimeOffset now, CancellationToken cancellationToken)
