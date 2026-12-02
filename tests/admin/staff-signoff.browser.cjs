@@ -39,6 +39,13 @@ const ADELAIDE = 2078025;
     let r = await lead(sid.lead, true);
     assert.deepEqual([r.status, r.body.trustSafetyLeader], [200, true]); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'staff.ts-leader-granted' AND target_id = '${sid.lead}'`), '1'); pass();
+    // PR 858 review: the CLI appoints a root admin, who holds Admin without a role grant, then the test revokes it again.
+    const rootId = await sql(`SELECT id FROM accounts WHERE subject = '${claims(root).sub}'`);
+    assert.equal(await sql(`SELECT count(*) FROM role_grants WHERE account_id = '${rootId}' AND role = 'Admin'`), '0', 'the root admin has no Admin grant'); pass();
+    await cli('ts-leader', 'grant', claims(root).sub);
+    assert.equal(await sql(`SELECT trust_safety_leader FROM accounts WHERE id = '${rootId}'`), 't'); pass();
+    await cli('ts-leader', 'revoke', claims(root).sub);
+    assert.equal(await sql(`SELECT trust_safety_leader FROM accounts WHERE id = '${rootId}'`), 'f'); pass();
     // A fresh token for the leader, so the new flag is read on their next request (it is read from the account each time).
     st.lead = await staffToken(browser, staff.lead); await call(st.lead, '/api/session');
 

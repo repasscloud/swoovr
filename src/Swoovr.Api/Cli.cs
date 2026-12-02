@@ -182,7 +182,8 @@ public static class Cli
                 return 0;
             }
             // Q207 (D522): the Trust and Safety Leader, who signs off decisions on cases about staff. CLI only (like the root admin,
-            // D36), and only for a staff account that holds the Admin role, so it can see the Admin queue.
+            // D36), and only for a staff account that holds the Admin role, so it can see the Admin queue. A root admin holds Admin
+            // without a role grant (AccountResolver), so qualifies too (PR 858 review).
             case ["ts-leader", "grant" or "revoke", var leaderSubject]:
             {
                 var staff = await db.Accounts.Where(a => a.Realm == AccountRealm.Staff && a.Subject == leaderSubject).ToListAsync();
@@ -190,7 +191,8 @@ public static class Cli
                 await using var leaderAuthority = await Accounts.AccountLifecycleLease.AcquireAsync(db, staff[0].Id, CancellationToken.None);
                 await db.Entry(staff[0]).ReloadAsync();
                 var grant = args[1] == "grant";
-                if (grant && (staff[0].Status != AccountStatus.Active || !await db.RoleGrants.AnyAsync(g => g.AccountId == staff[0].Id && g.Role == AccountRole.Admin)))
+                if (grant && (staff[0].Status != AccountStatus.Active
+                    || !staff[0].IsRootAdmin && !await db.RoleGrants.AnyAsync(g => g.AccountId == staff[0].Id && g.Role == AccountRole.Admin)))
                 { Console.Error.WriteLine("The Trust and Safety Leader must be an active staff account with the Admin role."); return 1; }
                 staff[0].TrustSafetyLeader = grant;
                 staff[0].StaffRevision++;
