@@ -11,6 +11,8 @@ public static class MediaText
     {
         "album" => ("Private album", "album"),
         "chat" => ("Chat", "chat"),
+        // D525 (Q208): a voice introduction, heard only in the modes the member picks once approved.
+        "voice" => ("Voice introduction (profile)", null),
         _ => ("Photo library", signal == "nudity-signal" ? "library" : null),
     };
 
@@ -63,7 +65,7 @@ public static class MediaText
 
     public static string Signal(string signal) => signal;
 
-    public static string Kind(string? purpose) => purpose == "attachment" ? "Chat attachment" : "Profile photo";
+    public static string Kind(string? purpose) => purpose switch { "attachment" => "Chat attachment", "voice" => "Voice introduction", _ => "Profile photo" };
 
     /// <summary>Issue 232: appeals against this Admin's own decision, which a different Admin decides (D298).</summary>
     public static string AwaitingOtherAdmin(int count) => count == 1 ? "1 appeal waiting for another Admin" : $"{count} appeals waiting for another Admin";

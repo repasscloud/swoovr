@@ -131,6 +131,8 @@
                 {
                     <ul id="person-safety-menu" class="safety-menu-list" data-safety-menu-list>
                         <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Report)" data-report-open><Icon Name="flag" Size="16" />Report member</button></li>
+                        @* D525 (Q208): their voice introduction in the viewed mode can be reported on its own. *@
+                        @if (!IsBot && Viewed?.Voice is not null) { <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.ReportVoice)" data-report-voice-open><Icon Name="flag" Size="16" />Report voice introduction</button></li> }
                         <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Block)" data-block-open><Icon Name="ban" Size="16" />Block member</button></li>
                         @* D190: the separate Serious Safety Incident pathway, its own page. D441 (issue 591): every row has an icon and says
                            "member", never the name; the dialogs they open keep the name. *@
@@ -181,6 +183,16 @@
                 @if (SameAbout) { <p class="person-about" data-about="@person.Modes[0].Id">@about</p> }
                 else { <p class="person-about" data-about-mode="@Viewed!.Id">@about</p> }
             </div>
+        }
+        @* D525 (Q208, Issue 449): their approved voice introduction, only in a mode they chose for it, with their written
+           introduction as its text alternative. The audio element brings its own accessible play control. *@
+        @if (!IsBot && Viewed?.Voice is { } voice)
+        {
+            <figure class="person-hero-block person-voice" data-person-voice="@voice.Id">
+                <figcaption class="person-hero-title" id="voice-heading">Voice introduction</figcaption>
+                <audio controls preload="none" src="@PhotoText.Web(voice.Link)" aria-labelledby="voice-heading" aria-describedby="@(voice.Text is null ? null : "voice-text")" data-person-voice-audio></audio>
+                @if (voice.Text is { } said) { <p class="person-about" id="voice-text" data-person-voice-text>@said</p> }
+            </figure>
         }
         @* Issue 568/638: the key facts, only what the person chose to show. Orientation is Dating's (D175), shown only when returned. *@
         @if (!IsBot && Basics is { Count: > 0 } basics)
@@ -300,6 +312,10 @@
     <ReportDialog Kind="report-photo" Title="@($"Report {person.DisplayName}'s photo")" Open="@(dialog == Dialogs.ReportPhoto && reportPhoto is not null)" Closed="Close" ReturnFocus="PhotoOpener"
                   SubjectType="photo" SubjectId="@(reportPhoto?.ToString() ?? "")" Name="@person.DisplayName"
                   Submitted="() => reportSent = true" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
+    @* D525 (Q208): Report voice introduction uses the same report dialog; the report records which clip it was. *@
+    <ReportDialog Kind="report-voice" Title="@($"Report {person.DisplayName}'s voice introduction")" Open="@(dialog == Dialogs.ReportVoice && Viewed?.Voice is not null)" Closed="Close" ReturnFocus="safetyButton"
+                  SubjectType="voice" SubjectId="@(Viewed?.Voice?.Id.ToString() ?? "")" Name="@person.DisplayName"
+                  Submitted="() => reportSent = true" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
     <ReportDialog Title="@($"Report {person.DisplayName}")" Open="@(dialog == Dialogs.Report)" Closed="Close" ReturnFocus="safetyButton"
                   SubjectType="@(person.Badges.Any(b => b.Badge == "bot") ? "bot" : "profile")" SubjectId="@Id.ToString()" Name="@person.DisplayName"
                   Submitted="() => reportSent = true" Blocked="() => { person = null; blockedNow = true; dialog = null; }" />
@@ -316,7 +332,7 @@
     [Parameter] public string? Mode { get; set; }
     private string? confirmDisconnect;
     private bool loaded, busy, blockedNow, reportSent, safetyOpen;
-    private enum Dialogs { Connect, Block, Report, ReportPhoto }
+    private enum Dialogs { Connect, Block, Report, ReportPhoto, ReportVoice }
     private Dialogs? dialog;
     private int connectFocus;
     private string? messageStatus, messageError;

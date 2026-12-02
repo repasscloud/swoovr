@@ -11,6 +11,21 @@ namespace Swoovr.Contracts;
 public sealed record MyPhotoView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt, IReadOnlyList<string> Scopes, Guid? Replaces = null,
     bool AlbumOnly = false, Guid? AlbumId = null, string? Preview = null, string? Caption = null);
 
+/// <summary>
+/// D525 (Q208, #449): the member's voice introduction. Available is false while this host can't process clips (the page then
+/// says voice clips are unavailable). Clip is the newest clip (checking, in-review, approved or not-approved); Shown is the
+/// approved clip others can hear now, when a newer one is still being checked. Links are the owner's own short-lived links.
+/// Modes are where it shows; Text is the short written introduction shown with it.
+/// </summary>
+public sealed record MyVoiceView(bool Available, VoiceClipView? Clip, VoiceClipView? Shown, IReadOnlyList<string> Modes, string? Text, int MaxSeconds, int MaxBytes);
+public sealed record VoiceClipView(Guid Id, string State, string? Link, DateTimeOffset CreatedAt);
+/// <summary>D525: the modes the voice introduction shows in (any of the member's available modes; none hides it).</summary>
+public sealed record VoiceModesUpdate(IReadOnlyList<string>? Modes);
+/// <summary>D525: the short written introduction shown with the clip; blank removes it.</summary>
+public sealed record VoiceTextUpdate(string? Text);
+/// <summary>D525: another member's approved voice introduction in a shown mode: a short-lived link and their written introduction.</summary>
+public sealed record VoiceIntroView(Guid Id, string Link, string? Text);
+
 /// <summary>D463 (#569): a profile photo's caption; blank removes it.</summary>
 public sealed record PhotoCaptionUpdate(string? Caption);
 

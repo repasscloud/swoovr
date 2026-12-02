@@ -302,6 +302,9 @@ public static class ProfileEndpoints
             // D203, #91: the main photo, and each shown mode's own photos (never another mode's).
             var photos = await Media.MediaEndpoints.PhotosAsync(db, accounts.Services.GetRequiredService<Media.MediaLinks>(), [person.Profile.AccountId], shownIds,
                 clock.GetUtcNow(), cancellationToken);
+            // D525 (Q208): the approved voice introduction, only in the shown modes the person chose for it.
+            var voices = await Media.VoiceIntroEndpoints.ShownAsync(db, configuration, accounts.Services.GetRequiredService<Media.MediaLinks>(), person.Profile.AccountId,
+                shownIds, clock.GetUtcNow(), cancellationToken);
             // Issue 448 (D457): each shown mode's published details only.
             // D468 (#644): measurements in the viewer's own units.
             // D473 (#663): restricted details only while the release flag is on, and only where published in a shown mode.
@@ -343,7 +346,7 @@ public static class ProfileEndpoints
                           MainPhoto = photos.Main.GetValueOrDefault((person.Profile.AccountId, m.Id)),
                           Photos = photos.Modes.GetValueOrDefault((person.Profile.AccountId, m.Id)) ?? [],
                           Orientation = OrientationIn(m.Id, identity, orientations), Details = details.GetValueOrDefault(m.Id) is { Count: > 0 } d ? d : null,
-                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id) };
+                          SharedInterests = viewer == person.Profile.AccountId ? null : SharedIn(m.Id), Voice = voices.GetValueOrDefault(m.Id) };
                 }).ToList(),
                 Badges(person.Profile, await BadgeOrderAsync(db, cancellationToken), clock.GetUtcNow()), shownAs.Age, shownAs.Gender, shownAs.Pronouns,
                 photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])),

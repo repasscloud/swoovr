@@ -10,6 +10,8 @@ async function helpdeskSettings(){if(process.env.SWOOVR_OWNED_ZAMMAD!=='1')retur
  if(!data.identity_token||!data.staff_directory_token||!data.home_city_check_token)throw Error('Provision the local helpdesk first: python3 scripts/zammad_local.py provision.');
  return {Ticketing__Zammad__BaseUrl:process.env.SWOOVR_OWNED_ZAMMAD_URL||'http://127.0.0.1:8095/',Ticketing__Zammad__IdentityToken:data.identity_token,Ticketing__Zammad__StaffDirectoryToken:data.staff_directory_token,Ticketing__Zammad__HomeCityCheckToken:data.home_city_check_token};}
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+// D525: this machine's ffmpeg for voice introductions (SWOOVR_FFMPEG, else the first on PATH); none leaves voice clips unavailable.
+const ffmpegPath=()=>{const fsSync=require('node:fs'),found=[process.env.SWOOVR_FFMPEG,...(process.env.PATH||'').split(path.delimiter).map(d=>d&&path.join(d,'ffmpeg'))].find(f=>f&&path.isAbsolute(f)&&fsSync.existsSync(f));return found||null;};
 const command=(name,args,options={})=>new Promise((resolve,reject)=>execFile(name,args,{cwd:root,maxBuffer:8e6,...options},(error,stdout,stderr)=>error?reject(Object.assign(Error(name+' failed (private runner logs contain details).'),{privateOutput:stderr})):resolve(stdout.trim())));
 function selectedSuites(value){const selected=value?.split(',');if(!selected?.length||new Set(selected).size!==selected.length||selected.some(key=>!Object.hasOwn(suites,key)))throw Error('Set SWOOVR_OWNED_SUITES to explicit unique names: '+Object.keys(suites).join(','));if(selected.includes('deletion')&&selected.length!==1)throw Error('Run deletion alone: its owned hosts use a shorter reauthentication window.');return selected;}
 // A plainly synthetic 320x200 grey PNG with a darker band: no text, face or document design.
@@ -110,6 +112,10 @@ async function main(){
    // Development-only simulation (flagged), with the worker on. Issue 763: admin-bots uploads a bot's photo the same way and
    // approves it in photo review. Every other suite keeps the blocked simulation and no worker.
    ...(selected.includes('report-dialog')||selected.includes('admin-bots')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
+   // D525 (Q208, #449): voice introductions on, as locally and in UAT (D321), with this machine's ffmpeg (the API image pins
+   // its own); media-voice uploads real clips, so its API skips the (absent) ClamAV. SWOOVR_OWNED_VOICE=0 runs with them off.
+   ...(process.env.SWOOVR_OWNED_VOICE==='0'?{}:{Profiles__Voice__Enabled:'true',...(ffmpegPath()?{Media__Audio__FfmpegPath:ffmpegPath()}:{})}),
+   ...(selected.includes('media-voice')?{Attachments__Scanning__Enabled:'false'}:{}),
    Email__Smtp__Host:'127.0.0.1',Email__Smtp__Port:'1025',Email__Provider:'smtp',Sms__Provider:'simulated',Push__Provider:'simulated',Retention__Worker:'false',MeetingSafety__Worker:'false',Notifications__Worker:'false',TextHarm__Enabled:'false',PolicyNotices__Enabled:'false',
    SWOOVR_OWNED_RUN_MANIFEST:manifestPath,SWOOVR_TEST_API_BASE:manifest.api,SWOOVR_TEST_APP_DATABASE:manifest.database,SWOOVR_TEST_WEB_BASE:manifest.web,SWOOVR_TEST_ADMIN_BASE:manifest.admin,SWOOVR_TEST_ENV_PATH:manifest.envPath,
    SWOOVR_TEST_PG_CONTAINER:manifest.pgContainer,SWOOVR_TEST_PG_PORT:String(manifest.pgPort),SWOOVR_TEST_ROOT_FIXTURE:manifest.rootFixture,SWOOVR_TEST_MEMBER_CLIENT:manifest.memberClient,SWOOVR_TEST_STAFF_CLIENT:manifest.staffClient,

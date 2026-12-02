@@ -37,6 +37,13 @@ public static class PrivacyNoticeVersion
     /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
     public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
 
+    /// <summary>Q219 (D525, #449): the notice revision that must add the voice-introduction sentence (recommended: 0.26, with
+    /// Q217's report-images sentence). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version VoiceIntroductionsFrom = new(0, 26);
+
+    /// <summary>Q219 (D525): voice introductions only once the notice that mentions them is in force.</summary>
+    public static bool CoversVoiceIntroductions(string version, DateOnly today) => InForce(version, today, VoiceIntroductionsFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

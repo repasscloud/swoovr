@@ -46,6 +46,9 @@ static class SafetyRetentionChecks
         Expect(MediaPolicy.CaseReviewable(new MediaItem { Status = MediaStatus.Rejected, ScreenedAt = closed }), "Refusal does not erase authorised case evidence.");
         Expect(!MediaPolicy.CaseReviewable(new MediaItem { Status = MediaStatus.Removed }), "An unchecked removed upload never becomes viewable.");
         Expect(!MediaPolicy.CaseReviewable(new MediaItem { Status = MediaStatus.Blocked, ScreenedAt = closed }), "Blocked material stays unviewable under every retained-evidence path.");
+        // D525 (Q208): a reported voice introduction is kept like a profile photo: reviewable after removal, never once blocked.
+        Expect(MediaPolicy.CaseReviewable(new MediaItem { Purpose = VoiceIntroPolicy.Purpose, Status = MediaStatus.Removed, ScreenedAt = closed }), "A removed, reviewed voice clip stays available to authorised case review.");
+        Expect(!MediaPolicy.CaseReviewable(new MediaItem { Purpose = VoiceIntroPolicy.Purpose, Status = MediaStatus.Removed }), "An unchecked voice clip never becomes reviewable.");
         Console.WriteLine($"PASS: safety retention calendar/closure/referral/hold policy ({checks} checks; proposed legal-review periods).");
     }
 }

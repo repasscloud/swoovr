@@ -250,6 +250,8 @@ services:
       Bots__Handoff__Enabled: "true"
       # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.26, HostingPolicy).
       Reports__Attachments__Enabled: "true"
+      # D525 (Q208, #449): voice introductions are on locally and in UAT (D321). Production needs the notice revision that mentions them (Q219, HostingPolicy).
+      Profiles__Voice__Enabled: "true"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

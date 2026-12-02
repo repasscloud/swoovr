@@ -87,6 +87,13 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("attach", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("image", StringComparison.OrdinalIgnoreCase) && p.Contains("report", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens report images (D517) must mention images attached to a report");
+        // Q219 (D525, #449): voice introductions reach production only with a revision that mentions them (0.26 proposed).
+        Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.25, 2 December 2026", new(2027, 1, 1))
+            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 9))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 10)), "voice introductions wait for notice 0.26 in force (D525)");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.VoiceIntroductionsFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("voice", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens voice introductions (D525, Q219) must mention them");
         Console.WriteLine($"PASS: approved privacy notice 0.25 ({checks}).");
     }
 }

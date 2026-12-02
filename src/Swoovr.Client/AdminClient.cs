@@ -504,6 +504,15 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<MediaDecisionResult>> DecideMediaAsync(Guid id,MediaDecision request,CancellationToken token=default) =>
         SendAsync<MediaDecisionResult>(HttpMethod.Post,$"api/admin/media/{id}/decision",request,token);
 
+    /// <summary>D525: the media behind a review link with the type the API served (image/jpeg, or audio/mp4 for a voice clip), or null.</summary>
+    public async Task<(byte[] Data, string ContentType)?> MediaFileAsync(string link, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync(link, cancellationToken);
+        if (!response.IsSuccessStatusCode) return null;
+        var type = response.Content.Headers.ContentType?.MediaType == "audio/mp4" ? "audio/mp4" : "image/jpeg";
+        return (await response.Content.ReadAsByteArrayAsync(cancellationToken), type);
+    }
+
     /// <summary>The image behind a review link, or null.</summary>
     public async Task<byte[]?> MediaAsync(string link, CancellationToken cancellationToken = default)
     {

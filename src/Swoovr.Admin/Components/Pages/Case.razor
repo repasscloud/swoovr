@@ -129,6 +129,17 @@ else
         </form>
         @if (photoLink is not null) { <img src="/media/@photoLink" alt="Reported photo" width="320" data-case-photo /> }
     }
+    @if (ReportedVoices.Count > 0)
+    {
+        @* D525 (Q208): a reported voice introduction the evidence names, for admins, with a recorded purpose (the same case view as photos). *@
+        <form method="post" @formname="voice" @onsubmit="VoiceAsync" class="row" data-case-voice-form data-enhance="true">
+            <AntiforgeryToken />
+            <select name="VoiceForm.MediaId">@foreach (var v in ReportedVoices) { <option value="@v">@v</option> }</select>
+            <input name="VoiceForm.Purpose" placeholder="Why you need to listen" maxlength="500" required />
+            <button type="submit" class="secondary" data-case-voice-open>Play reported voice introduction</button>
+        </form>
+        @if (voiceLink is not null) { <audio controls preload="none" src="/media/@voiceLink" aria-label="Reported voice introduction" data-case-voice></audio> }
+    }
     @if (shownAtReport is { } shown)
     {
         @* #91: what others could see of the subject when the first report was made, mode by mode. *@
@@ -230,6 +241,19 @@ else
     [SupplyParameterFromForm(FormName = "photo")] public PhotoModel? PhotoForm { get; set; }
     public sealed class PhotoModel { public Guid? MediaId { get; set; } public string? Purpose { get; set; } }
     private string? photoLink;
+    [SupplyParameterFromForm(FormName = "voice")] public PhotoModel? VoiceForm { get; set; }
+    private string? voiceLink;
+    // D525: voice introductions named in this case's evidence snapshots (media ids only).
+    private List<Guid> ReportedVoices => detail?.Evidence.SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Snapshot, "\"voice\":\"([0-9a-f-]{36})\"")
+        .Select(m => Guid.Parse(m.Groups[1].Value))).Distinct().ToList() ?? [];
+
+    private async Task VoiceAsync()
+    {
+        var result = await Admin.CaseMediaAsync(VoiceForm?.MediaId ?? Guid.Empty, Id, VoiceForm?.Purpose);
+        voiceLink = result.Value?.Link.Split('/').Last();
+        Show(result.Status, result.Code, "Your listen is recorded.");
+        await LoadAsync();
+    }
 
     // #41: chat photos named in this case's evidence snapshots (media ids only). D499: a report image only while it can be opened.
     private List<Guid> ReportedPhotos => detail?.Evidence.SelectMany(e => System.Text.RegularExpressions.Regex.Matches(e.Snapshot, "\"photo\":\"([0-9a-f-]{36})\"")

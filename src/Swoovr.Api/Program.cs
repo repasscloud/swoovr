@@ -188,6 +188,7 @@ if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);
 Swoovr.Api.Profiles.ProfilePrivacy.Map(app);
 Swoovr.Api.Media.MediaEndpoints.Map(app);
+Swoovr.Api.Media.VoiceIntroEndpoints.Map(app);
 Swoovr.Api.Safety.SafetyEndpoints.Map(app);
 if(persistence) Swoovr.Api.Safety.MeetingSafetyEndpoints.Map(app);
 Swoovr.Api.Notifications.NotificationEndpoints.Map(app);

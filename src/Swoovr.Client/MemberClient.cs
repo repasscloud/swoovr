@@ -570,6 +570,24 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MyPhotosView>> DeletePhotoAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/photos/{id}"), cancellationToken);
 
+    /// <summary>D525 (Q208, #449): the member's voice introduction; 404 while the feature is off for this host.</summary>
+    public Task<ApiResult<MyVoiceView>> VoiceAsync(CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Get, "api/me/voice"), token);
+    public Task<ApiResult<MyVoiceView>> UploadVoiceAsync(byte[] data, string fileName, string contentType, CancellationToken token = default)
+    {
+        var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(data);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType);
+        form.Add(file, "file", string.IsNullOrWhiteSpace(fileName) ? "voice" : fileName);
+        return SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Post, "api/me/voice") { Content = form }, token);
+    }
+    public Task<ApiResult<MyVoiceView>> DeleteVoiceAsync(CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Delete, "api/me/voice"), token);
+    public Task<ApiResult<MyVoiceView>> SaveVoiceModesAsync(IReadOnlyList<string> modes, CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Put, "api/me/voice/modes") { Content = JsonContent.Create(new VoiceModesUpdate(modes)) }, token);
+    public Task<ApiResult<MyVoiceView>> SaveVoiceTextAsync(string? text, CancellationToken token = default) =>
+        SendAsync<MyVoiceView>(new HttpRequestMessage(HttpMethod.Put, "api/me/voice/text") { Content = JsonContent.Create(new VoiceTextUpdate(text)) }, token);
+
     /// <summary>A full mode gallery replacement. Legacy callers choose no main; use PlaceModePhotosAsync for an explicit main.</summary>
     public Task<ApiResult<MyPhotosView>> PlacePhotosAsync(string scope, IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Put, "api/me/photos/placement") { Content = JsonContent.Create(new PhotoPlacementUpdate(scope, ids)) }, cancellationToken);

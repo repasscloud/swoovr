@@ -85,6 +85,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
    await fs.writeFile(path.join(ownedMedia,key),bytes,{mode:0o600});
    await sql(`INSERT INTO media_items(id,account_id,status,object_key,sha256,upload_sha256,content_type,width,height,bytes,created_at,screen_attempts,screened_at,screener,policy_version,known_content_checked) VALUES('${media}','${account}','Uncertain','${key}',decode('${hash}','hex'),decode('${hash}','hex'),'image/jpeg',320,240,${bytes.length},now()+${i}*interval '1 second',1,now(),'synthetic-safe-fixture','fixture-only',true)`);
   }
+  // D525 (Q208): one voice introduction waiting for staff (synthetic bytes in an MP4 box; never a real voice).
+  const voice=crypto.randomUUID(),voiceKey='quarantine/'+voice.replaceAll('-',''),clip=Buffer.concat([Buffer.from([0,0,0,0x18]),Buffer.from('ftypM4A '),Buffer.alloc(12),Buffer.from('synthetic fixture audio')]),clipHash=crypto.createHash('sha256').update(clip).digest('hex');
+  await fs.writeFile(path.join(ownedMedia,voiceKey),clip,{mode:0o600});
+  await sql(`INSERT INTO media_items(id,account_id,status,object_key,sha256,upload_sha256,content_type,width,height,bytes,created_at,screen_attempts,screened_at,screener,known_content_checked,purpose,signals) VALUES('${voice}','${account}','Uncertain','${voiceKey}',decode('${clipHash}','hex'),decode('${clipHash}','hex'),'audio/mp4',0,0,${clip.length},now()+10*interval '1 second',0,now(),'manual-review',false,'voice','{"reason":"voice-review","seconds":5}')`);
  }
  const out=process.env.SWOOVR_ADMIN_SCREENSHOTS||root+'/.local/admin-design-evidence';await fs.mkdir(out,{recursive:true});
  if(process.env.SWOOVR_ADMIN_BASELINE_PUBLISH){await login(15883);await page.reload();await page.screenshot({path:out+'/before-queue-1440.png',fullPage:true});

@@ -2714,3 +2714,39 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Rejecting (PR 858 review):** Reject shows whenever this person may reject (any eligible admin but the proposer, including one who already approved), separately from Approve.
 - **Storage (PR 858 review):** the proposed request is stored as `text`: a valid request with a non-ASCII reason and note JSON-escapes past any fixed size. Only the one-open-proposal index reads as "already waiting for sign-off"; any other save failure is a real error.
 - **Open (Q218, #857):** who else holds Trust and Safety Leader. If the leader proposes or is conflicted, nobody else can give the leader approval until a second leader exists.
+
+### D525 — Voice introductions (Q208 A, #449, 3 December 2026)
+
+**CONFIRMED (owner, Q208 / #744, 1 December 2026):** 208.1–208.4 A.
+- **The clip:** one voice introduction per member, at most 30 seconds and 2 MB. It is uploaded as m4a, mp3, webm or ogg and re-encoded by a pinned ffmpeg.
+- **Who hears it:** shown only in the modes the member picks. Staff approve each clip in the photo review queue before anyone else can hear it.
+- **Rules:** reportable, free, and kept like profile photos.
+- **Where ffmpeg runs:** inside the API image, not as a separate service. It runs with a time limit, a memory limit, no network and no shell, allows only the needed demuxers and decoders, strips metadata and normalises loudness.
+- **Without ffmpeg:** a clear "voice clips unavailable" answer, never a fake success.
+- **Not in this slice:** transcription and Flutter.
+
+**DEFAULT (builder):**
+- **Switch:** `Profiles:Voice:Enabled`, off by default. It is on in `compose.local.yaml` and UAT (D321). Privacy Notice 0.25 doesn't mention voice, so production refuses to start with it on (`notice-required:Profiles:Voice:Enabled`) until a revision that does is in force: 0.26 as proposed in **Q219 ([#867](https://github.com/repasscloud/swoovr/issues/867))**. A check fails if the notice reaches 0.26 without the word "voice". With the switch off, `/api/me/voice` answers 404 and nothing shows.
+- **Storage:** a `media_items` row with purpose `voice`. The bytes go to `quarantine/` and, once approved, to `voice/`. A new table `voice_intro_modes` (account, mode) records where the clip plays (migration `VoiceIntroduction`). The written introduction reuses the photo caption: 100 characters, text-harm screened as a caption. It is the clip's text alternative.
+- **Pipeline:**
+  - The upload size is checked first, then the ClamAV malware scan (fails closed, as for photos).
+  - ffmpeg (`FfmpegAudioProcessor`) runs in a private 0700 temporary folder with an argument list and a cleared environment.
+  - **Limits:** a 20 s time limit and a 512 MB working-set watchdog (both configurable under `Media:Audio:*`) plus `-max_alloc`. The process tree is killed when a limit is hit.
+  - **Input:** `-protocol_whitelist file` (no network), one demuxer chosen from the bytes (`mov`, `mp3`, `matroska` or `ogg`), and audio decoders only (AAC, MP3, Opus, Vorbis).
+  - **Output:** the first audio track; tags, chapters and cover art dropped, and bitexact (no encoder name); EBU R128 `loudnorm` (I −16, TP −1.5); AAC-LC mono 44.1 kHz at 64 kb/s in MP4 (`audio/mp4`, which plays in every current browser including Safari).
+  - **Too long:** the encode is cut at 30.5 s and anything over 30.3 s is refused, so the length is measured from the decoded audio, not from the container's claim.
+- **No automatic screening for audio:** a clip goes straight to `Uncertain` (signal `voice-review`) and waits for staff in the photo review queue (type filter *Voice introduction*). Approve, reject, escalate and appeals work as for photos. A reconsideration approves without image screening.
+- **Replacing:** a new upload keeps the approved clip playing until the new one is approved, then retires it in the same save. Older pending or refused clips are removed on a new upload. 10 uploads an hour.
+- **Restrictions:** a restriction that pauses photo uploads also pauses new voice clips.
+- **Links:** signed `voice` links (approved clips, for viewers the profile is already shown to) and `voice-own` links (the owner, while in review, approved, or refused within the appeal window). Photo links never serve a clip and voice links never serve a photo. The API, web and Admin proxies serve `audio/mp4` with range requests.
+- **Where it plays:** the profile view adds the clip to each shown mode the member chose (`VoiceIntroPolicy.ShownIn`). The profile version records the clip id, hash and text only in those modes, so earlier hashes don't change.
+- **Reporting:** *Report voice introduction* on the person page's menu (subject `voice`, appended to `ReportSubject`). The report's sealed snapshot holds the clip id, hash and text; the case retains the clip (D521) and staff can play it on the case page. Content removal can remove the written introduction.
+- **Retention and export:** kept, removed and swept like profile photos (rejected clips for the appeal window; removed ones while a case needs them). Deleting the profile removes the clip and its modes. The data export lists it with the photos (`voiceIntroduction: true`, modes, text, audio).
+- **Image:** `mwader/static-ffmpeg:9.1`, pinned by digest and by the binary's own SHA-256 per platform, at `/usr/local/bin/ffmpeg` in the API stage only. Licence GPL-3.0-or-later, internal use: [`supply-chain/ffmpeg-9.1`](supply-chain/ffmpeg-9.1/README.md).
+- **Web:** Photos → *Voice introduction* lets the member:
+  - record in the browser (MediaRecorder, stops itself at 30 s) or upload a clip;
+  - preview their own copy, or remove it;
+  - choose modes and write the text;
+  - see the clip's state (waiting for approval, approved, not approved), or "unavailable" when ffmpeg is missing.
+
+  The person page has a native `<audio controls>` player labelled "Voice introduction", with the written introduction as its description.

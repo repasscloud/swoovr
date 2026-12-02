@@ -1541,3 +1541,7 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* D510 (Issue 768): a Swoovr team reply in a bot chat carries its own label so it never reads as the bot. */
 .chat-thread .bubble.staff-reply { border: 1px solid var(--border); }
 .staff-reply-label { margin: 0 0 4px; font: var(--type-small); font-weight: 700; color: var(--muted); }
+
+/* D525 (Q208, Issue 449): a person's voice introduction in the profile header. */
+.person-voice { margin: 0; display: grid; gap: 6px; }
+.person-voice audio { width: 100%; max-width: 360px; }
