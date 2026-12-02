@@ -244,7 +244,13 @@ public sealed class EvidencePreservation(IServiceProvider services, EvidenceKeys
                 Add("beta-journey","beta_journey_days",id+"/"+observation.Day.ToString("yyyy-MM-dd")+"/"+observation.Dataset,id,observation);
             // D510 (PR 787 review): a question handed to the team, with its consent, assignment and resolution, before deletion removes it.
             foreach(var handoff in await db.BotHandoffs.AsNoTracking().Where(h=>h.MemberAccountId==id||h.BotAccountId==id).ToListAsync(cancellationToken))
-                if(InPeriod(handoff.CreatedAt))Add("bot-handoff","bot_handoffs",handoff.Id.ToString(),handoff.MemberAccountId,handoff);
+            {
+                if(!InPeriod(handoff.CreatedAt))continue;
+                Add("bot-handoff","bot_handoffs",handoff.Id.ToString(),handoff.MemberAccountId,handoff);
+                // D527 (#860): the request's thread (follow-ups and team replies) is captured with its question.
+                foreach(var message in await db.BotHandoffMessages.AsNoTracking().Where(m=>m.HandoffId==handoff.Id).OrderBy(m=>m.SentAt).ToListAsync(cancellationToken))
+                    Add("bot-handoff-message","bot_handoff_messages",message.Id.ToString(),handoff.MemberAccountId,message);
+            }
             if(await Accounts.AdviceAcknowledgements.ReadAsync(db,id,cancellationToken) is{}advice && advice.AcknowledgedAt is{}acknowledgedAt && InPeriod(acknowledgedAt))
                 Add("safety-advice-acknowledgement","safety_advice_acknowledgements",id+"/"+advice.Revision,id,new{accountId=id,advice.Revision,advice.AcknowledgedAt});
             foreach(var acceptance in await db.Set<PolicyAcceptance>().AsNoTracking().Where(p=>p.AccountId==id).ToListAsync(cancellationToken))

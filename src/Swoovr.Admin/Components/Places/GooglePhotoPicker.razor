@@ -1,0 +1,89 @@
+@* D532 (issue 828): the photos a Google Maps preview found, as a compact grid of lazy thumbnails served through Admin's own
+   no-store image route (/places/google-photos/{token}; the token is opaque and expires). Every thumbnail shows its photographers
+   (Google's attribution rules). Where this server may keep Google photos (Selectable), each is a radio with a selection mark,
+   "No photo" comes first and is the default, and the chosen photo's larger preview shows below the grid (CSS only, so the
+   keyboard works with the radios: arrow keys move, the focus ring is on the tile). Otherwise the thumbnails open a larger
+   preview in a new tab and the note says to upload an authorised photo instead. A tile that fails to load shows Admin's
+   neutral "Photo unavailable" image; nothing here blocks adding the place by hand. *@
+<fieldset class="place-photos" data-place-photos="@Photos.Count" data-place-photos-selectable="@(Selectable ? "true" : "false")">
+    <legend>Photos from Google Maps</legend>
+    @if (Photos.Count == 0)
+    {
+        <p class="ui-help" data-place-photos-none>Google Maps has no photos for this place. A place doesn't need one; you can upload a photo you're authorised to use from the place's page.</p>
+    }
+    else
+    {
+        @if (!Selectable)
+        {
+            <p class="ui-help" data-place-photos-import-off>@PlacePhotoText.GooglePhotoImportOff</p>
+        }
+        else
+        {
+            <p class="ui-help">Choose one as the cover, or No photo. It's checked like any upload before members see it.</p>
+        }
+        <div class="place-photo-grid">
+            @if (Selectable)
+            {
+                <label class="place-photo-option place-photo-none">
+                    <input type="radio" name="@Name" value="" checked="@string.IsNullOrEmpty(Selected)" data-place-photo-choice="none" />
+                    <span class="place-photo-none-label">No photo</span>
+                    <span class="place-photo-mark" aria-hidden="true"></span>
+                </label>
+            }
+            @for (var i = 0; i < Photos.Count; i++)
+            {
+                var photo = Photos[i];
+                var index = i;
+                var label = $"Photo {index + 1} of {Photos.Count} from Google Maps";
+                @if (Selectable)
+                {
+                    <label class="place-photo-option" data-place-photo="@index">
+                        <input type="radio" name="@Name" value="@index" checked="@(Selected == index.ToString())" data-place-photo-choice="@index" />
+                        <img src="@PlacePhotoText.GooglePhotoUrl(photo.Token, "thumb")" alt="@label" loading="lazy" decoding="async" width="160" height="120" />
+                        <span class="place-photo-mark" aria-hidden="true"></span>
+                        <span class="place-photo-credit">@PlacePhotoText.PhotoCredit(photo.Authors)</span>
+                    </label>
+                }
+                else
+                {
+                    <div class="place-photo-option" data-place-photo="@index">
+                        <a href="@PlacePhotoText.GooglePhotoUrl(photo.Token, "large")" target="_blank" rel="noopener noreferrer" data-place-photo-open="@index">
+                            <img src="@PlacePhotoText.GooglePhotoUrl(photo.Token, "thumb")" alt="@($"{label}: open a larger preview in a new tab")" loading="lazy" decoding="async" width="160" height="120" />
+                        </a>
+                        <span class="place-photo-credit">@PlacePhotoText.PhotoCredit(photo.Authors)</span>
+                    </div>
+                }
+            }
+        </div>
+        @if (Selectable)
+        {
+            @for (var i = 0; i < Photos.Count; i++)
+            {
+                var photo = Photos[i];
+                <figure class="place-photo-large" data-place-photo-large="@i">
+                    <img src="@PlacePhotoText.GooglePhotoUrl(photo.Token, "large")" alt="@($"Larger preview of photo {i + 1}")" loading="lazy" decoding="async" />
+                    <figcaption>
+                        @if (photo.Authors.Count == 0) { <span>Photo from Google Maps</span> }
+                        else
+                        {
+                            <span>Photo: </span>
+                            @for (var a = 0; a < photo.Authors.Count; a++)
+                            {
+                                var author = photo.Authors[a];
+                                @if (a > 0) { <span>, </span> }
+                                @if (author.Uri is { } uri) { <a href="@uri" target="_blank" rel="noopener noreferrer">@author.Name</a> } else { <span>@author.Name</span> }
+                            }
+                            <span> · Google Maps</span>
+                        }
+                    </figcaption>
+                </figure>
+            }
+        }
+    }
+</fieldset>
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<GooglePlacePhoto> Photos { get; set; } = [];
+    [Parameter] public bool Selectable { get; set; }
+    [Parameter] public string? Selected { get; set; }
+    [Parameter] public string Name { get; set; } = "google-photo";
+}

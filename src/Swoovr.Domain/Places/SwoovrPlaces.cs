@@ -1,7 +1,10 @@
 namespace Swoovr.Domain;
 
-/// <summary>D491 (issue 712, Q204.2 A): what kind of place a Swoovr place is.</summary>
-public enum SwoovrPlaceKind { Cafe, Bar, Restaurant, Park, Venue, Landmark, EventSpace }
+/// <summary>
+/// D491 (issue 712, Q204.2 A): what kind of place a Swoovr place is. D524 (issue 822) appends five kinds; existing names and
+/// positions never change (the column stores the name, so adding kinds needs no migration).
+/// </summary>
+public enum SwoovrPlaceKind { Cafe, Bar, Restaurant, Park, Venue, Landmark, EventSpace, Cinema, Entertainment, SportRecreation, MuseumGallery, Shopping }
 
 /// <summary>
 /// D491: Listed (added by Swoovr, teal mark), Claimed (a business runs it, violet mark), Retired (hidden from members;
@@ -12,7 +15,7 @@ public enum SwoovrPlaceStatus { Listed, Claimed, Retired }
 /// <summary>
 /// D491 (issue 712, Q204 A): a place staff add so members can pick it for a meet-up, with a real address for the card and
 /// the calendar file. Not a GeoNames city (that's GeoCity, /api/places). Built to grow: a business claims it through the
-/// venue portal later (ClaimedByVenueId), and Swoovr Offers will hang off it in their own record.
+/// venue portal later (ClaimedByVenueId, D531's approved claim), and Swoovr Offers will hang off it in their own record.
 /// </summary>
 public sealed class SwoovrPlace
 {
@@ -34,13 +37,44 @@ public sealed class SwoovrPlace
     public double? Longitude { get; set; }
     public string? Phone { get; set; }
     public string? Website { get; set; }
+    // D528 (issue 823): structured details, all optional and independently sourced or staff-entered (never stored provider
+    // data unless the epic 820 release gate approves it). Existing rows have none of them.
+    /// <summary>A village or district inside the town (UK dependent locality), as D524's canonical address.</summary>
+    public string? DependentLocality { get; set; }
+    /// <summary>The state or region's full name ("South Australia") when State holds its short form.</summary>
+    public string? RegionName { get; set; }
+    /// <summary>The phone number's parts (D524, libphonenumber), set from Phone when it is a valid number; else all null.</summary>
+    public string? PhoneE164 { get; set; }
+    public string? PhoneCountryCode { get; set; }
+    public string? PhoneAreaCode { get; set; }
+    public string? PhoneSubscriber { get; set; }
+    public string? PhoneExtension { get; set; }
+    /// <summary>Usual weekly opening hours in the venue's local time; null when unknown.</summary>
+    public PlaceOpeningHours? OpeningHours { get; set; }
+    /// <summary>The venue's IANA time zone ("Australia/Adelaide"), chosen by staff; never inferred from a viewer.</summary>
+    public string? TimeZone { get; set; }
+    /// <summary>Relative price level; null is unknown (never free).</summary>
+    public SwoovrPlacePriceLevel? PriceLevel { get; set; }
     public SwoovrPlaceStatus Status { get; set; }
-    /// <summary>Hook for the venue portal (#42, #196): the business that claimed it. Nothing sets it yet.</summary>
+    /// <summary>
+    /// D531 (issue 826): the owning <see cref="VenueOrganisation"/>, a copy of the place's one approved <see cref="PlaceClaim"/>.
+    /// Only the ownership service sets or clears it (with the claim, in one transaction); null is unclaimed.
+    /// </summary>
     public Guid? ClaimedByVenueId { get; set; }
     public Guid AddedBy { get; set; }
     public DateTimeOffset AddedAt { get; set; }
     public Guid UpdatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    // D530 (issue 825): provider linkage, the last re-run check and per-field sources. Small internal metadata only.
+    /// <summary>The Google Place ID this place is linked to (Google's Place ID storage exemption); unique where set.</summary>
+    public string? GooglePlaceId { get; set; }
+    /// <summary>When the provider was last asked about this place (a link or a re-run check), and what it said.</summary>
+    public DateTimeOffset? LastCheckedAt { get; set; }
+    public PlaceCheckOutcome? LastCheckOutcome { get; set; }
+    /// <summary>Where each canonical field's value came from (PlaceProvenance.Fields); a field not listed is not known.</summary>
+    public Dictionary<string, PlaceFieldSource>? FieldSources { get; set; }
+    /// <summary>The row's version (PostgreSQL xmin): any change to the row moves it, so a stale re-run apply is refused.</summary>
+    public uint Revision { get; set; }
 }
 
 public static class SwoovrPlacePolicy
@@ -51,13 +85,18 @@ public static class SwoovrPlacePolicy
     public static string Wire(SwoovrPlaceKind kind) => kind switch
     {
         SwoovrPlaceKind.Cafe => "cafe", SwoovrPlaceKind.Bar => "bar", SwoovrPlaceKind.Restaurant => "restaurant", SwoovrPlaceKind.Park => "park",
-        SwoovrPlaceKind.Venue => "venue", SwoovrPlaceKind.Landmark => "landmark", _ => "event-space",
+        SwoovrPlaceKind.Venue => "venue", SwoovrPlaceKind.Landmark => "landmark", SwoovrPlaceKind.EventSpace => "event-space",
+        SwoovrPlaceKind.Cinema => "cinema", SwoovrPlaceKind.Entertainment => "entertainment", SwoovrPlaceKind.SportRecreation => "sport-recreation",
+        SwoovrPlaceKind.MuseumGallery => "museum-gallery", SwoovrPlaceKind.Shopping => "shopping",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     public static SwoovrPlaceKind? Kind(string? value) => value switch
     {
         "cafe" => SwoovrPlaceKind.Cafe, "bar" => SwoovrPlaceKind.Bar, "restaurant" => SwoovrPlaceKind.Restaurant, "park" => SwoovrPlaceKind.Park,
-        "venue" => SwoovrPlaceKind.Venue, "landmark" => SwoovrPlaceKind.Landmark, "event-space" => SwoovrPlaceKind.EventSpace, _ => null,
+        "venue" => SwoovrPlaceKind.Venue, "landmark" => SwoovrPlaceKind.Landmark, "event-space" => SwoovrPlaceKind.EventSpace,
+        "cinema" => SwoovrPlaceKind.Cinema, "entertainment" => SwoovrPlaceKind.Entertainment, "sport-recreation" => SwoovrPlaceKind.SportRecreation,
+        "museum-gallery" => SwoovrPlaceKind.MuseumGallery, "shopping" => SwoovrPlaceKind.Shopping, _ => null,
     };
 
     public static string Wire(SwoovrPlaceStatus status) => status.ToString().ToLowerInvariant();

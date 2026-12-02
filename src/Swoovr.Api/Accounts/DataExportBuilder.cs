@@ -93,9 +93,13 @@ public static class DataExportBuilder
                 photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)null }).ToList();
 
         // D510 (#768): questions you passed from a bot chat to the Swoovr team, and what became of them (never who answered).
-        var botQuestions = await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt)
-            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt })
-            .ToListAsync(cancellationToken);
+        // D527 (#860): with the rest of each request, in order: your follow-ups and the team's replies ("Swoovr team", never a name).
+        var botThreads = (await db.BotHandoffMessages.Where(m => db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.MemberAccountId == id)).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
+            .ToListAsync(cancellationToken)).ToLookup(m => m.HandoffId);
+        var botQuestions = (await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt).ToListAsync(cancellationToken))
+            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt,
+                messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt }).ToList() })
+            .ToList();
 
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);

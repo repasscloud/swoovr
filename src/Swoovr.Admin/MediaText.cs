@@ -13,6 +13,8 @@ public static class MediaText
         "chat" => ("Chat", "chat"),
         // D525 (Q208): a voice introduction, heard only in the modes the member picks once approved.
         "voice" => ("Voice introduction (profile)", null),
+        // D532 (issue 828): a place's cover photo, added by staff; members see it on the place card once approved.
+        "place" => ("Place cover", null),
         _ => ("Photo library", signal == "nudity-signal" ? "library" : null),
     };
 

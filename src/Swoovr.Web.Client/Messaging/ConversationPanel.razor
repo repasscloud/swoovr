@@ -121,10 +121,11 @@
                 }
                 else if (m.Kind == "meetup")
                 {
-                    @* Issue 545 (D430): the invitation's card; its note is part of the card. *@
+                    @* Issue 545 (D430): the invitation's card; its note is part of the card. PR 872 review: keyed by the meet-up, so an
+                       open place card never moves to another invitation. *@
                     @if (m.Meetup is { } plan)
                     {
-                        <MeetupCard Meetup="plan" Busy="busy" Answer="a => AnswerMeetupAsync(plan, a)" Suggest="() => OpenPlan(plan)" Calendar="() => CalendarAsync(plan)" />
+                        <MeetupCard @key="plan.Id" Meetup="plan" Busy="busy" Answer="a => AnswerMeetupAsync(plan, a)" Suggest="() => OpenPlan(plan)" Calendar="() => CalendarAsync(plan)" />
                     }
                     else { <p class="field-help" data-meetup-gone>This meet-up is no longer available.</p> }
                 }

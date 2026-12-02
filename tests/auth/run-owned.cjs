@@ -102,7 +102,8 @@ async function main(){
    // The suites read Bots__Handoff__Enabled from their own environment and assert per configuration.
    // D517 (Q212, #758): report images on for the report dialog, as locally and in UAT (D321); SWOOVR_OWNED_REPORT_IMAGES=0 runs it with them off.
    ...(selected.includes('report-dialog')&&process.env.SWOOVR_OWNED_REPORT_IMAGES!=='0'?{Reports__Attachments__Enabled:'true'}:{}),
-   ...((selected.includes('bot-chat-web')||selected.includes('admin-bot-handoff'))&&process.env.SWOOVR_OWNED_BOT_HANDOFF!=='0'?{Bots__Handoff__Enabled:'true'}:{}),
+   // D527 (#860): and an open request is a conversation with the team (SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION=0 runs D510's question-only handoff).
+   ...((selected.includes('bot-chat-web')||selected.includes('admin-bot-handoff'))&&process.env.SWOOVR_OWNED_BOT_HANDOFF!=='0'?{Bots__Handoff__Enabled:'true',...(process.env.SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION==='0'?{}:{Bots__Handoff__Conversation__Enabled:'true'})}:{}),
    ...(selected.includes('button-widths')||selected.includes('meetups-web')?{MeetingSafety__Enabled:'true',MeetingSafety__PublicBaseUrl:manifest.web+'/'}:{}),...await helpdeskSettings(),...(process.env.SWOOVR_OWNED_ONLINE_STATUS==='0'?{}:{Explore__OnlineStatus:'true'}),...(process.env.SWOOVR_OWNED_RESTRICTED_DETAILS==='0'?{}:{Profiles__RestrictedDetails__Enabled:'true'}),...(process.env.SWOOVR_OWNED_INTIMATE_DETAILS==='0'?{}:{Profiles__IntimateDetails__Enabled:'true'}),
    Keycloak__BaseUrl:'http://localhost:8180',Keycloak__RequireHttpsMetadata:'false',Mfa__StaffClientId:manifest.staffClient,Staff__LocalPasswords:'true',Phone__Required:'false',Founders__Secrets__1:synthetic.SWOOVR_FOUNDER_SECRET_V1,
    MemberAdmin__ClientSecret:synthetic.SWOOVR_MEMBERS_API_ADMIN_SECRET,MemberAdmin__ContactRetirementEnabled:'false',MemberAdmin__ContactRetirementWorker:'false',
@@ -111,7 +112,8 @@ async function main(){
    // D499: report-dialog uploads real report images, so its API skips the (absent) ClamAV and screens with the labelled
    // Development-only simulation (flagged), with the worker on. Issue 763: admin-bots uploads a bot's photo the same way and
    // approves it in photo review. Every other suite keeps the blocked simulation and no worker.
-   ...(selected.includes('report-dialog')||selected.includes('admin-bots')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
+   // D532 (issue 828): swoovr-places and meetups-web upload a place's cover the same way and approve it in photo review.
+   ...(selected.includes('report-dialog')||selected.includes('admin-bots')||selected.includes('swoovr-places')||selected.includes('meetups-web')?{Attachments__Scanning__Enabled:'false',Media__Screening__Simulate:'uncertain',Media__Screening__Worker:'true'}:{}),
    // D525 (Q208, #449): voice introductions on, as locally and in UAT (D321), with this machine's ffmpeg (the API image pins
    // its own); media-voice uploads real clips, so its API skips the (absent) ClamAV. SWOOVR_OWNED_VOICE=0 runs with them off.
    ...(process.env.SWOOVR_OWNED_VOICE==='0'?{}:{Profiles__Voice__Enabled:'true',...(ffmpegPath()?{Media__Audio__FfmpegPath:ffmpegPath()}:{})}),

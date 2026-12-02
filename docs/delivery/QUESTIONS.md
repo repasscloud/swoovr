@@ -3219,7 +3219,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q219 — Privacy Notice: the voice-introduction sentence
 
-- Issue: [#867](https://github.com/repasscloud/swoovr/issues/867) (follows Q208 / #449, #744, D525). Status: **OPEN**. Voice introductions stay off in production until answered and in force; local and UAT keep them on (D321).
+- Issue: [#867](https://github.com/repasscloud/swoovr/issues/867) (follows Q208 / #449, #744, D525). Status: **ANSWERED** (owner, 3 December 2026): 219.1 A; the sentence goes into Privacy Notice 0.26 (added by its own PR; Q217's report-images sentence is not part of 0.26 while Q217 is open). Recorded in **D525**. Voice introductions stay off in production until 0.26 is in force; local and UAT keep them on (D321).
 - **Why:** Q208 A asked for voice introductions:
   - one clip of up to 30 seconds;
   - approved by staff before anyone else can hear it;
@@ -3228,3 +3228,10 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
   Notice 0.25 doesn't mention voice or audio, so the switch (`Profiles:Voice:Enabled`) waits for a revision that does.
 - **219.1** **A (recommended):** approve "If you add a voice introduction, we check it for malware, our team listens to it before anyone else can hear it, we play it only in the modes you choose, and we keep and delete it like your photos." Add it to notice **0.26**, together with Q217's report-images sentence (#851). **B:** other wording or another revision.
+
+### Q220 — Privacy Notice: a bot request as a conversation with the team
+
+- Issue: [#865](https://github.com/repasscloud/swoovr/issues/865) (for #860, D527; follows Q214 / D512, with Q217 / #851). Status: **ANSWERED** (owner, 3 December 2026, legal approved): 220.1 A, 220.2 A; the wording goes into Privacy Notice 0.26 (added by its own PR). Production keeps `Bots:Handoff:Conversation:Enabled` off until 0.26 is in force; local and UAT run it (D321). Recorded in **D527**. Whether a member's deleted follow-up should also go from the team's thread was asked on #865 and not answered, so the D527 default stands.
+- **Why:** #860 makes an open request a conversation: what the member types in that bot chat while it's open goes to the team too. Notice 0.25 says only the question is shared, "not the rest of your bot conversation". Before saying yes, the member is told in the chat that messages sent while the request is open go to the team too.
+- **220.1 Wording.** **A (recommended):** "We also share the mode in which you asked the question, and any messages you send in that bot chat while your request is open, but not the rest of your bot conversation. Staff replies are labelled Swoovr team." In Retention: "For bot handoffs, we delete the shared question text, and any messages sent while the request was open, 90 days after the handoff is resolved or cancelled. We keep only counts, without question text, for 13 months." **B:** other wording.
+- **220.2 When.** **A (recommended):** in notice 0.26 with Q217, in force with the next release after legal approval. **B:** a later revision; production keeps D510's question-only handoff until then.

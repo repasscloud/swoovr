@@ -10,7 +10,7 @@ using Swoovr.Infrastructure.Persistence;
 /// </summary>
 static class PersistenceChecks
 {
-    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false)
+    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false, bool placesOnly=false)
     {
         var admin = Environment.GetEnvironmentVariable("SWOOVR_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(admin))
@@ -30,6 +30,8 @@ static class PersistenceChecks
         {
             var connection = new NpgsqlConnectionStringBuilder(admin) { Database = name, Pooling = false }.ConnectionString;
             DbContextOptions<SwoovrDbContext> options = new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
+            // D532 (issue 828): the place photo and cover checks on their own (--place-photo-checks), with D531's ownership checks.
+            if(placesOnly) { await SwoovrPlacePersistenceChecks.Run(options,Check); await PlaceOwnershipPersistenceChecks.Run(options,Check); await PlaceCoverPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped Swoovr place, ownership and place cover PostgreSQL checks (owned disposable database).");return; }
             if(routesOnly) { await UncoveredRoutePersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped API route PostgreSQL checks (owned disposable database).");return; }
             if(staffOnly) { await StaffManagementPersistenceChecks.Run(options,Check); await MfaPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped staff management PostgreSQL checks.");return; }
             if(ticketingOnly)
@@ -136,6 +138,8 @@ static class PersistenceChecks
             await DetailFilterPersistenceChecks.Run(options, Check);
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
+            await PlaceCoverPersistenceChecks.Run(options, Check);
+            await PlaceOwnershipPersistenceChecks.Run(options, Check);
             await BotWelcomePersistenceChecks.Run(options, Check);
             await BotProfileDetailsPersistenceChecks.Run(options, Check);
             await BotTurnPersistenceChecks.Run(options, Check);
