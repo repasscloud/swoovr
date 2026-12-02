@@ -126,6 +126,7 @@ static class PersistenceChecks
             await Extra(options, Check);
             await Modes(options, Check);
             await ModeNamePersistenceChecks.Run(options, Check);
+            await RequestPausePersistenceChecks.Run(options, Check);
             await PhotoReviewPersistenceChecks.Run(options, Check);
             await ImageProcessingChecks.RunPersistence(options, Check);
             await MediaCopyProvenanceChecks.Run(options, Check);

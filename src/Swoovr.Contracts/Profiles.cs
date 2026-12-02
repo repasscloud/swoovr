@@ -10,7 +10,9 @@ public sealed record ConnectionModeView(string Id, string Label, IReadOnlyList<I
 /// <summary>The member's own setting for one mode.</summary>
 /// <param name="About">D175: this mode's own about.</param>
 /// <param name="ShareCoreAbout">#91: without a mode about, the core about shows in this mode only when this is true (asked, never assumed).</param>
-public sealed record MyModeView(string Id, bool Enabled, bool Visible, IReadOnlyList<Guid> Intentions, string? About = null, bool ShareCoreAbout = false, string? DisplayName = null);
+/// <param name="RequestsPaused">D534 (issue 833): the member paused new requests in this mode (off unless they turn it on).</param>
+public sealed record MyModeView(string Id, bool Enabled, bool Visible, IReadOnlyList<Guid> Intentions, string? About = null, bool ShareCoreAbout = false, string? DisplayName = null,
+    bool RequestsPaused = false);
 
 /// <summary>The member's own profile: shared core fields plus every available mode's setting. HomeCity is private to the
 /// member (D110, D120); it decides which market they are local to. MarketInterest says whether they asked to hear when
@@ -39,6 +41,12 @@ public sealed record ProfileUpdate(string? DisplayName, string? About, int? Home
 /// core about show here when this mode has no about of its own. Q118 DisplayName: null/omitted keeps the override;
 /// an empty or whitespace string clears it to the main public name.</summary>
 public sealed record ModeUpdate(bool Enabled, bool Visible, IReadOnlyList<Guid>? Intentions, string? About = null, bool? ShareCoreAbout = null, string? DisplayName = null);
+
+/// <summary>
+/// D534 (issue 833): pause or resume new requests in one mode (PUT /api/me/modes/{mode}/requests). Separate from
+/// <see cref="ModeUpdate"/>, so an older client saving the mode never changes it.
+/// </summary>
+public sealed record ModeRequestsUpdate(bool Paused);
 
 /// <summary>One person in Explore for one mode, with the public badges the API decided (Q11). No age, email or account id.</summary>
 /// <remarks>Age, Gender and Pronouns only as the person allows (D138, D139) and the mode does (issue 495: Dating and Friends);
@@ -84,9 +92,11 @@ public sealed record ExploreResult(string Mode, IReadOnlyList<ProfileCard> Peopl
 /// <param name="About">The person's about in this mode (their mode about, else their core about if they agreed to show it here, #91).</param>
 /// <param name="ConnectionId">The accepted connection in this mode, for disconnecting (D176); null otherwise.</param>
 /// <param name="Orientation">Issue 447, D175: Dating only, and only when the person chose to show it; null everywhere else.</param>
+/// <param name="RequestsUnavailable">D534 (issue 833): new requests can't be sent in this mode right now. Neutral: it never
+/// says why. CanRequest is false with it.</param>
 public sealed record SharedModeView(string Id, string Label, IReadOnlyList<string> Intentions, string Connection, Guid? RequestId, bool CanRequest = true,
     bool ArrivalRequired = false, string? About = null, Guid? ConnectionId = null, IReadOnlyList<PhotoView>? Photos = null, string? DisplayName = null, PhotoView? MainPhoto = null, string? Orientation = null,
-    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null);
+    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, bool RequestsUnavailable = false);
 
 /// <summary>Issue 448 (D457): one published profile detail as a viewer reads it in a mode: its labels, never option ids or unpublished values.</summary>
 public sealed record ProfileDetailView(string Id, string Category, string Label, IReadOnlyList<string> Values, string CategoryLabel = "");

@@ -115,7 +115,15 @@
                             <span class="request-person"><a href="@($"/people/{person.Id}?mode={visitorMode}")">@person.DisplayName</a><BadgeRow Badges="person.Badges" /></span>
                             <span><span class="visiting" data-visit-state="@(person.Visiting.Upcoming == true ? "upcoming" : "visiting")">@(person.Visiting.Upcoming == true ? "Upcoming visit" : "Visiting")</span> @person.Visiting.City, @person.Visiting.Country · @Dates(person.Visiting.Arrival, person.Visiting.Departure)</span>
                             @if (person.Intentions.Count > 0) { <span class="field-help">@string.Join(" · ", person.Intentions)</span> }
-                            <span class="request-actions"><button type="button" class="button" disabled="@busy" @onclick="() => RequestAsync(person)">Send request</button></span>
+                            @if (person.RequestsUnavailable)
+                            {
+                                @* D534 (issue 833): neutral; it never says why. *@
+                                <span class="request-actions"><span class="field-help" data-request-unavailable="requests">@MemberText.RequestsUnavailable</span></span>
+                            }
+                            else
+                            {
+                                <span class="request-actions"><button type="button" class="button" disabled="@busy" @onclick="() => RequestAsync(person)">Send request</button></span>
+                            }
                         </li>
                     }
                 </ul>
@@ -241,6 +249,7 @@
             ProblemCodes.AlreadyConnected => "You're already connected in this mode.",
             ProblemCodes.TooManyRequests => "You've sent a lot of requests today. Try again later.",
             ProblemCodes.Restricted => MemberText.RequestProblem(result.Code, result.Restriction), // D495
+            ProblemCodes.RequestsUnavailable => MemberText.RequestsUnavailable, // D534
             _ => "That request couldn't be sent.",
         });
         busy = false;

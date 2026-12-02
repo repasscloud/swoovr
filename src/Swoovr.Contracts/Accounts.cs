@@ -135,6 +135,8 @@ public static class ProblemCodes
     public const string StaleSession = "stale-session";
     public const string AccountDeletionPending = "account-deletion-pending";
     public const string RecentlyDisconnected = "recently-disconnected";
+    /// <summary>D534 (issue 833): new requests can't be sent to this person in this mode right now; never says why.</summary>
+    public const string RequestsUnavailable = "requests-unavailable";
     public const string InvalidPhone = "invalid-phone";
     public const string PhoneCodeCooldown = "phone-code-cooldown";
     public const string PhoneCodeLimit = "phone-code-limit";

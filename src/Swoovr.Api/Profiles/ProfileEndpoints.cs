@@ -172,6 +172,21 @@ public static class ProfileEndpoints
             await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
             return Results.Ok(await OwnAsync(db, profile, cancellationToken));
         });
+        // D534 (issue 833): pause or resume new requests in one mode. Only this setting changes: the profile stays shown,
+        // pending requests stay answerable both ways, connections and chats are untouched, and other modes keep their own.
+        api.MapPut("/me/modes/{modeId}/requests", async (string modeId, ModeRequestsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
+            CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            var (profile, db, now) = (current!.Profile!, accounts.Db!, clock.GetUtcNow());
+            if (!await db.ConnectionModes.AnyAsync(m => m.Id == modeId && m.Available, cancellationToken))
+                return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
+            var setting = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == profile.AccountId && m.ModeId == modeId, cancellationToken);
+            if (setting is null) db.MemberModes.Add(setting = new MemberMode { AccountId = profile.AccountId, ModeId = modeId, UpdatedAt = now });
+            if (Connections.RequestEndpoints.SetRequestsPaused(db, setting, update.Paused, now)) await db.SaveChangesAsync(cancellationToken);
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+        });
         // Issue 389 (D382, Q181.5 A): "What would you like your picture to say?" Moderated like the about (text-harm queue,
         // content removal); contact details are refused here. Blank removes it.
         api.MapPut("/me/picture-text", async (PictureTextUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -297,7 +312,7 @@ public static class ProfileEndpoints
             var orientations = identity is { ShowOrientation: true, OrientationId: not null }
                 ? await db.ProfileOptions.Where(o => o.Kind == "orientation").ToDictionaryAsync(o => o.Id, o => o.Label, cancellationToken) : [];
             var abouts = await db.MemberModes.Where(m => m.AccountId == person.Profile.AccountId && shownIds.Contains(m.ModeId))
-                .ToDictionaryAsync(m => m.ModeId, m => new { m.About, m.ShareCoreAbout, m.DisplayName }, cancellationToken);
+                .ToDictionaryAsync(m => m.ModeId, m => new { m.About, m.ShareCoreAbout, m.DisplayName, m.RequestsPausedAt }, cancellationToken);
             string? AboutIn(string modeId) => abouts.GetValueOrDefault(modeId) is { } a ? ModePrivacy.About(a.About, person.Profile.About, a.ShareCoreAbout) : null;
             // D203, #91: the main photo, and each shown mode's own photos (never another mode's).
             var photos = await Media.MediaEndpoints.PhotosAsync(db, accounts.Services.GetRequiredService<Media.MediaLinks>(), [person.Profile.AccountId], shownIds,
@@ -337,8 +352,11 @@ public static class ProfileEndpoints
                 {
                     var may = MarketAccess.MayRequest(reach.SameMarket && reach.MarketModes.Contains(m.Id), between.Any(r => r.Status == ConnectionRequestStatus.Accepted),
                         reach.VisitingModes.Contains(m.Id), travel.ArrivedTrips.ContainsKey(m.Id));
-                    return ModeView(m, chips.GetValueOrDefault((person.Profile.AccountId, m.Id), []), viewer, between, may) with
-                        { ArrivalRequired = !may && travel.SearchModes.Contains(m.Id), About = AboutIn(m.Id), DisplayName = ModePrivacy.DisplayName(abouts.GetValueOrDefault(m.Id)?.DisplayName, person.Profile.DisplayName),
+                    // D534 (issue 833): the person paused new requests in this mode. The profile shows as usual; the request
+                    // action reads as unavailable without saying why. The send checks it again (RequestEndpoints).
+                    var paused = abouts.GetValueOrDefault(m.Id)?.RequestsPausedAt is not null;
+                    return ModeView(m, chips.GetValueOrDefault((person.Profile.AccountId, m.Id), []), viewer, between, may && !paused) with
+                        { RequestsUnavailable = may && paused, ArrivalRequired = !may && travel.SearchModes.Contains(m.Id), About = AboutIn(m.Id), DisplayName = ModePrivacy.DisplayName(abouts.GetValueOrDefault(m.Id)?.DisplayName, person.Profile.DisplayName),
                           ConnectionId = between.FirstOrDefault(r => r.ModeId == m.Id && r.Status == ConnectionRequestStatus.Accepted)?.Id,
                           MainPhoto = photos.Main.GetValueOrDefault((person.Profile.AccountId, m.Id)),
                           Photos = photos.Modes.GetValueOrDefault((person.Profile.AccountId, m.Id)) ?? [],
@@ -941,7 +959,8 @@ public static class ProfileEndpoints
                             select i).ToListAsync(cancellationToken);
         var home = profile.HomeGeoNameId is { } id ? await db.GeoCities.FindAsync([id], cancellationToken) : null;
         return new(profile.PublicId, profile.DisplayName, profile.About, modes.Select(m => settings.GetValueOrDefault(m.Id) is { } s
-            ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName)
+            ? new MyModeView(m.Id, s.Enabled, s.Visible, chosen.Where(i => i.ModeId == m.Id).Select(i => i.IntentionId).ToList(), s.About, s.ShareCoreAbout == true, s.DisplayName,
+                s.RequestsPausedAt is not null)
             : new MyModeView(m.Id, false, false, [])).ToList(), home is null ? null : Swoovr.Api.Travel.TravelEndpoints.Place(home),
             await db.MarketInterests.AnyAsync(i => i.AccountId == profile.AccountId, cancellationToken), profile.PictureText,
             profile.ExploreNoticeDismissedAt is not null, profile.Units, Layout(profile).Order, Layout(profile).Accent);

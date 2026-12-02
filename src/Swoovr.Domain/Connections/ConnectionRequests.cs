@@ -47,10 +47,11 @@ public static class BlockPolicy
         blocks.Any(x => x.BlockerAccountId == a && x.BlockedAccountId == b || x.BlockerAccountId == b && x.BlockedAccountId == a);
 }
 
-public enum RequestRefusal { None, SenderIsBot, NotAvailable, AlreadyConnected, AlreadyPending, RecentlyDeclined, RateLimited, RecentlyDisconnected }
+public enum RequestRefusal { None, SenderIsBot, NotAvailable, AlreadyConnected, AlreadyPending, RecentlyDeclined, RateLimited, RecentlyDisconnected, RequestsPaused }
 
 /// <summary>Trusted facts about a would-be request, gathered by the API from application records.</summary>
-/// <remarks>DisconnectedBySenderOf: when the recipient last disconnected the sender in this mode (D176), if they did.</remarks>
+/// <remarks>DisconnectedBySenderOf: when the recipient last disconnected the sender in this mode (D176), if they did.
+/// RecipientPausedRequests: the recipient paused new requests in this mode (D534).</remarks>
 public sealed record RequestFacts(
     bool SenderIsBot,
     bool SameAccount,
@@ -60,7 +61,8 @@ public sealed record RequestFacts(
     bool Pending,
     DateTimeOffset? DeclinedAt,
     int SentInWindow,
-    DateTimeOffset? DisconnectedBySenderOf = null);
+    DateTimeOffset? DisconnectedBySenderOf = null,
+    bool RecipientPausedRequests = false);
 
 /// <summary>
 /// Who may send a connection request (D112, D117). DEFAULT limits: 20 requests per sender in a rolling 24 hours, and
@@ -81,11 +83,17 @@ public static class ConnectionRequestPolicy
         if (facts.SameAccount || facts.Separated || !facts.RecipientShownToSender) return RequestRefusal.NotAvailable;
         if (facts.Connected) return RequestRefusal.AlreadyConnected;
         if (facts.Pending) return RequestRefusal.AlreadyPending;
+        // D534 (issue 833): the recipient paused new requests in this mode. Nothing is created, so the sender's daily
+        // limit is untouched, and there is no way around it (no plan or payment changes it).
+        if (facts.RecipientPausedRequests) return RequestRefusal.RequestsPaused;
         if (facts.DeclinedAt is { } declined && now - declined < AfterDecline) return RequestRefusal.RecentlyDeclined;
         // D176: the member who was disconnected waits 30 days in that mode; the one who disconnected may ask any time.
         if (facts.DisconnectedBySenderOf is { } ended && now - ended < AfterDisconnect) return RequestRefusal.RecentlyDisconnected;
         return facts.SentInWindow >= PerDay ? RequestRefusal.RateLimited : RequestRefusal.None;
     }
+
+    /// <summary>D534: whether the member takes new requests in a mode. No row (never set up) reads as open.</summary>
+    public static bool TakesRequests(MemberMode? recipient) => recipient?.RequestsPausedAt is null;
 
     public enum Answer { Accept, Decline, Withdraw }
 

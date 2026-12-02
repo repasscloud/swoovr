@@ -26,7 +26,7 @@ public static class DataExportBuilder
         var chips = await (from c in db.MemberModeIntentions join i in db.ModeIntentions on c.IntentionId equals i.Id
                            where c.AccountId == id select new { c.ModeId, i.Label }).ToListAsync(cancellationToken);
         var modes = (await db.MemberModes.Where(m => m.AccountId == id).ToListAsync(cancellationToken))
-            .Select(m => new { mode = m.ModeId, m.Enabled, m.Visible, m.DisplayName, intentions = chips.Where(c => c.ModeId == m.ModeId).Select(c => c.Label).ToList(), m.UpdatedAt });
+            .Select(m => new { mode = m.ModeId, m.Enabled, m.Visible, m.DisplayName, m.RequestsPausedAt, intentions = chips.Where(c => c.ModeId == m.ModeId).Select(c => c.Label).ToList(), m.UpdatedAt });
         var filters = (await db.ModeFilters.Where(f => f.AccountId == id).ToListAsync(cancellationToken))
             .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.Visitors, f.MaxDistanceKm, f.Sort,
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).

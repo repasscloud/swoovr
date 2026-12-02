@@ -130,6 +130,7 @@ public static class MemberText
         ProblemCodes.RecentlyDeclined => "You can't ask again in this mode yet.",
         ProblemCodes.BotCannotInitiate => "This account can't send requests.",
         ProblemCodes.ArrivalRequired => "You can send requests here once you've confirmed you've arrived.",
+        ProblemCodes.RequestsUnavailable => RequestsUnavailable, // D534
         _ => "That request couldn't be sent.",
     };
 
@@ -220,6 +221,10 @@ public static class MemberText
     };
 
     public const string RequestUnavailable = "Requests open when you're in the same Swoovr market.";
+    /// <summary>D534 (issue 833): the person paused new requests in this mode. Neutral: never says why.</summary>
+    public const string RequestsUnavailable = "Requests aren't available in this mode right now.";
+    /// <summary>D534: the member's own switch and what it does (and doesn't) change.</summary>
+    public const string PauseRequestsHelp = "People can still see your profile here. Requests you already have stay open, and your chats carry on. Anyone who tries to send one sees that requests aren't available, not why.";
     public const string BlockExplained = "You won't see each other anywhere on Swoovr, and any requests between you are cancelled. They aren't told.";
     public const string Blocked = "Blocked. You won't see each other. You can unblock from Connections.";
 

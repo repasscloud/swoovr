@@ -207,6 +207,10 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<FilterView>> SaveFiltersAsync(string modeId, FilterUpdate update, CancellationToken cancellationToken = default) =>
         SendAsync<FilterView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/filters") { Content = JsonContent.Create(update) }, cancellationToken);
 
+    /// <summary>D534 (issue 833): pause or resume new requests in one mode; returns the member's profile with every mode.</summary>
+    public Task<ApiResult<MyProfileView>> SaveModeRequestsAsync(string modeId, bool paused, CancellationToken cancellationToken = default) =>
+        SendAsync<MyProfileView>(new HttpRequestMessage(HttpMethod.Put, $"api/me/modes/{Uri.EscapeDataString(modeId)}/requests") { Content = JsonContent.Create(new ModeRequestsUpdate(paused)) }, cancellationToken);
+
     /// <summary>The connection modes as configured (D92), in display order, with their intention chips.</summary>
     public Task<ApiResult<List<ConnectionModeView>>> ModesAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<ConnectionModeView>>(new HttpRequestMessage(HttpMethod.Get, "api/modes"), cancellationToken);
