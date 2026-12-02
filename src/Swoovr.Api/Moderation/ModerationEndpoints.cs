@@ -25,12 +25,14 @@ public static class ModerationEndpoints
     {
         var api = app.MapGroup("/api").RequireAuthorization();
         // D190: `kind=serious` lists the Serious Safety Incident categories; otherwise the routine ones.
-        api.MapGet("/report-categories", async (string? kind, ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        // Q212 (D517): each category also says whether report images can be added, so the web shows the picker only then.
+        api.MapGet("/report-categories", async (string? kind, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, CancellationToken cancellationToken) =>
         {
             var (_, denied) = await MemberAsync(user, accounts, cancellationToken,policyExempt:true);
             var serious = kind == "serious";
+            var attachments = ReportAttachmentEndpoints.Enabled(configuration);
             return denied ?? Results.Ok(await accounts.Db!.ReportCategories.Where(c => c.Available && c.Serious == serious).OrderBy(c => c.SortOrder)
-                .Select(c => new ReportCategoryView(c.Id, c.Label)).ToListAsync(cancellationToken));
+                .Select(c => new ReportCategoryView(c.Id, c.Label, attachments)).ToListAsync(cancellationToken));
         });
         api.MapPost("/reports", ReportAsync);
         // D499 (#86): images a reporter uploads first, then names in the report.
@@ -168,6 +170,8 @@ public static class ModerationEndpoints
         await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
         await using var barrier = await Retention.PreservationLease.ExclusiveAsync(db, cancellationToken);
         if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
+        // Q212 (D517): no report images while the switch is off; the same neutral refusal as any image that can't be added.
+        if (request.AttachmentIds is { Count: > 0 } && !ReportAttachmentEndpoints.Enabled(configuration)) return ReportAttachmentEndpoints.Invalid();
         // D499 (#86): the reporter's own images (up to 3), checked under the reporter's lifecycle lease so none is used twice.
         var (attachments, attachmentError) = await ReportAttachmentEndpoints.ForReportAsync(db, me, request.AttachmentIds, now, cancellationToken);
         if (attachmentError is not null) return attachmentError;

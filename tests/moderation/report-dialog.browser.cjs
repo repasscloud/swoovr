@@ -103,6 +103,30 @@ const REFERENCE = /^SW-[ABCDEFGHJKMNPQRSTUVWXYZ2-9]{6}$/;
     assert.equal(await page.getAttribute(`${dialog} [data-report-serious]`, 'href'), `/me/safety/report?type=message&id=${sent.body.id}`); pass();
     await page.click(`${dialog} [data-report-category=spam]`);
     await page.fill(`${dialog} #report-text`, 'Fictional report note');
+    // Q212 (D517, #758): report images only while Reports__Attachments__Enabled is on. run-owned sets it, as locally and in
+    // UAT (D321), unless SWOOVR_OWNED_REPORT_IMAGES=0; production stays off until the notice that mentions them is in force.
+    const imagesOn = process.env.Reports__Attachments__Enabled === 'true';
+    const reasons = await call(tokens.me, '/api/report-categories');
+    assert.ok(reasons.body.length > 0 && reasons.body.every(c => c.attachments === imagesOn), 'every reason says whether images can be added'); pass();
+    if (!imagesOn) {
+      assert.equal(await page.locator(`${dialog} [data-report-images], ${dialog} [data-report-image-input]`).count(), 0, 'no image picker while report images are off'); pass();
+      const unknown = '00000000-0000-4000-8000-000000000086';
+      assert.equal((await call(tokens.me, '/api/me/report-attachments', { method: 'POST', body: {} })).status, 404, 'no upload'); pass();
+      assert.equal((await call(tokens.me, `/api/me/report-attachments/${unknown}`)).status, 404); pass();
+      assert.equal((await call(tokens.me, `/api/me/report-attachments/${unknown}`, { method: 'DELETE' })).status, 404); pass();
+      const named = await call(tokens.me, '/api/reports', { method: 'POST', body: { subjectType: 'conversation', subjectId: chat, category: 'spam', block: false, attachmentIds: [unknown] } });
+      assert.deepEqual([named.status, named.body?.code], [400, 'report-attachment-invalid'], 'a report naming images is refused, neutrally'); pass();
+      // The report itself still goes without them.
+      await page.click(`${dialog} [data-report-next]`);
+      await page.waitForSelector(`${dialog} [data-report-form][data-report-step="3"]`);
+      await page.click(`${dialog} [data-report-send]`);
+      await page.waitForSelector(`${dialog} [data-report=sent]`); pass();
+      const sentWithout = await page.getAttribute(`${dialog} [data-report-done]`, 'data-report-reference');
+      assert.equal(await sql(`SELECT count(*) FROM report_attachments a JOIN reports r ON r.id = a.report_id WHERE r.support_reference = '${sentWithout}'`), '0'); pass();
+      await context.close();
+      console.log(`PASS: report dialog with report images off (Q212, D517), ${passed} checks.`);
+      return;
+    }
     // D499 (#86): optional images. Two are picked (uploaded at once, each with its own state), one is removed with the
     // keyboard, and the other goes with the report. Synthetic images only.
     assert.equal(await page.textContent(`${dialog} [data-report-images-privacy]`), "Only Swoovr's safety team sees these images, never the person you're reporting."); pass();

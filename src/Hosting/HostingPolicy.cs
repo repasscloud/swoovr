@@ -106,6 +106,10 @@ public static class HostingPolicy
         // run it as D321 does.
         if(Flag("Bots:Handoff:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Bots:Handoff:Enabled");
+        // D517 (Q212 A, #758): report images only once the notice revision that mentions them (0.26) is in force. Local and UAT
+        // run them as D321 does.
+        if(Flag("Reports:Attachments:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Reports:Attachments:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

@@ -98,6 +98,8 @@ async function main(){
    ...(selected.includes('deletion')?{Accounts__ReauthSeconds:'45',SWOOVR_REAUTH_SECONDS:'45'}:{}),...(selected.includes('photo-verified')?{Verification__PhotoVerified__Enabled:'true'}:{}),...(selected.includes('name-check')?{Verification__NameReviewIdCheck__Enabled:'true'}:{}),
    // D510 (#768): bot suites run with handoff on, as locally and in UAT (D321); SWOOVR_OWNED_BOT_HANDOFF=0 runs them with it off.
    // The suites read Bots__Handoff__Enabled from their own environment and assert per configuration.
+   // D517 (Q212, #758): report images on for the report dialog, as locally and in UAT (D321); SWOOVR_OWNED_REPORT_IMAGES=0 runs it with them off.
+   ...(selected.includes('report-dialog')&&process.env.SWOOVR_OWNED_REPORT_IMAGES!=='0'?{Reports__Attachments__Enabled:'true'}:{}),
    ...((selected.includes('bot-chat-web')||selected.includes('admin-bot-handoff'))&&process.env.SWOOVR_OWNED_BOT_HANDOFF!=='0'?{Bots__Handoff__Enabled:'true'}:{}),
    ...(selected.includes('button-widths')||selected.includes('meetups-web')?{MeetingSafety__Enabled:'true',MeetingSafety__PublicBaseUrl:manifest.web+'/'}:{}),...await helpdeskSettings(),...(process.env.SWOOVR_OWNED_ONLINE_STATUS==='0'?{}:{Explore__OnlineStatus:'true'}),...(process.env.SWOOVR_OWNED_RESTRICTED_DETAILS==='0'?{}:{Profiles__RestrictedDetails__Enabled:'true'}),...(process.env.SWOOVR_OWNED_INTIMATE_DETAILS==='0'?{}:{Profiles__IntimateDetails__Enabled:'true'}),
    Keycloak__BaseUrl:'http://localhost:8180',Keycloak__RequireHttpsMetadata:'false',Mfa__StaffClientId:manifest.staffClient,Staff__LocalPasswords:'true',Phone__Required:'false',Founders__Secrets__1:synthetic.SWOOVR_FOUNDER_SECRET_V1,

@@ -52,7 +52,8 @@
                     </select></div>
                 <div class="field"><label for="serious-text">Details (optional)</label>
                     <textarea id="serious-text" maxlength="2000" rows="5" @bind="text"></textarea></div>
-                <ReportImages @ref="images" InputId="serious-images" Changed="StateHasChanged" />
+                @* Q212 (D517): only while report images are switched on. *@
+                @if (categories.Any(c => c.Attachments)) { <ReportImages @ref="images" InputId="serious-images" Changed="StateHasChanged" /> }
                 <fieldset><legend>Police</legend>
                     @foreach (var answer in new[] { "contacted", "will-contact", "not-now" })
                     {

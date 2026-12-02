@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Swoovr.Client;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -24,6 +25,12 @@ static class ReportAttachmentChecks
             return item;
         }
 
+        // Q212 (D517, #758): off unless switched on; the contract's flag defaults to off too.
+        IConfiguration Config(string? value) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { [Swoovr.Api.Moderation.ReportAttachmentEndpoints.Switch] = value }).Build();
+        Expect(Swoovr.Api.Moderation.ReportAttachmentEndpoints.Switch == "Reports:Attachments:Enabled", "D517: the switch name");
+        Expect(!Swoovr.Api.Moderation.ReportAttachmentEndpoints.Enabled(Config(null)) && !Swoovr.Api.Moderation.ReportAttachmentEndpoints.Enabled(Config("false"))
+            && Swoovr.Api.Moderation.ReportAttachmentEndpoints.Enabled(Config("true")), "D517: report images are off unless switched on");
+        Expect(!new ReportCategoryView("spam", "Spam").Attachments, "D517: a reason says no images unless the API says otherwise");
         Expect(ReportEvidencePolicy.Purpose == "report-evidence" && ReportEvidencePolicy.MaxPerReport == 3, "D499: the purpose and up to 3 images per report");
         Expect(ReportEvidencePolicy.PerDay == 10 && ReportEvidencePolicy.Day == TimeSpan.FromDays(1), "DEFAULT: 10 report images a day");
         Expect(ReportEvidencePolicy.LinkWindow == TimeSpan.FromHours(24) && ReportEvidencePolicy.PurgeAfter == TimeSpan.FromHours(25), "DEFAULT: used within 24 hours, purged after 25");

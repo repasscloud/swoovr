@@ -2049,6 +2049,21 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - `name-check` fails at its API step "ID Verified stays" (line 62, before any UI). This is unrelated to this change and is reported for follow-up.
   - No human screen-reader pass.
 
+## D517 Report images switched off until the notice mentions them (Q212) — 2 December 2026
+
+- **Change:**
+  - `Reports:Attachments:Enabled` (default off). While off, `/api/me/report-attachments` answers 404, a report naming images is refused with `report-attachment-invalid`, and the dialog and serious-incident page show no picker (`attachments` on each reason from `/api/report-categories`).
+  - `PrivacyNoticeVersion.CoversReportImages` (0.26) and a `HostingPolicy` guard: no hosted API outside UAT starts with the switch on before 0.26 is in force. On in local and UAT compose (D321).
+- **Evidence:**
+  - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 1585 persistence cases against PostgreSQL. New checks in `HostingPolicyChecks` (refused with 0.25, allowed with 0.26 in force, UAT before the notice, nothing needed when off), `PrivacyNoticeChecks` (the 0.26 gate, and 0.26 must mention images attached to a report), `ReportAttachmentChecks` (switch name, off unless set, contract default off).
+  - `report-dialog` (owned runner, Release) with images on: PASS, 66 checks; every reason says `attachments: true` and the D499 image checks run unchanged.
+  - `report-dialog` with `SWOOVR_OWNED_REPORT_IMAGES=0`: PASS, 32 checks; no picker, the three routes answer 404, a report naming an image is refused (400 `report-attachment-invalid`), and the report still sends without images.
+  - `dotnet build Swoovr.Local.sln -c Release`: succeeded.
+- **Gaps:**
+  - The serious-incident page's picker is hidden by the same condition but has no browser run with images off.
+  - The notice sentence and the date 0.26 comes into force are for the owner (Q217, #851).
+  - The image-moderation Python tests were skipped (no local venv); this change doesn't touch them.
+
 ## D518 A blocked report image opens the case on the reported member (Q213, #759) — 2 December 2026
 
 - **Change:**
@@ -2113,4 +2128,3 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Round 2 (P1 + two P2 at 08742475):** root admins count as another admin; `CaseDetailView.CanReject` shows Reject apart from Approve; `case_sign_offs.request` is `text` (migration `StaffCaseSignOff` changed in place: unmerged and never deployed), and only the unique index maps to the "already waiting" conflict. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 0 warnings, 1648 persistence cases (new: a root admin without a grant counts; a conflicted one doesn't; a 12,000+ character escaped request is stored whole). `admin-staff-signoff` PASS 42 (new: after approving, the admin's case view has `canApprove` false and `canReject` true).
   - **Round 3 (P2 at 9aa639f8):** `ts-leader grant` accepts a root admin without an Admin grant. Evidence: `check.sh` with `SWOOVR_TEST_DATABASE` exit 0, 1648 persistence cases; `admin-staff-signoff` PASS 45 (new: the owned root admin has no Admin grant, the CLI appoints it leader, then revokes it).
   - **Gap:** no browser run proposes a restriction or termination, so the new panel rows (`data-sign-off-scopes`, `data-sign-off-reporting`) aren't exercised in a browser; the suite proposes a warning.
-
