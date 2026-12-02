@@ -1065,7 +1065,7 @@ Reversible: `TicketingEmail` (Domain) holds the rule; `ZammadWorkspaceProvider.R
 **CONFIRMED** by the owner in [issue 355](https://github.com/repasscloud/wanderconnect/issues/355), 17 November 2026 ("Approved for use"): the 13 previews in `docs/ui-gallery/email-templates/` (PR #356) are the design and wording.
 - **Keycloak (01–04):** a `swoovr` email theme (`containers/keycloak/themes/swoovr/email`) for the verification, password-reset, set-up (execute actions) and change-of-email emails, with HTML and plain-text versions. All three realms use it (`emailTheme`, realm generator and the reconcile job's `email-theme=`, so an upgrade switches existing realms). Link lifetimes are printed from Keycloak, so they always match the realm.
 - **API (05–13):** each email keeps its plain-text body and now also sends the branded HTML (`EmailHtml`; `EmailMessage.Html`). Every sender (Postmark, Twilio, MailerSend, SMTP) sends it, falling back to the escaped text when there is none. All text is HTML-encoded.
-- The meeting-safety update now says "If needed, use local emergency services (000 in Australia)" in both the text and HTML (template 11, approved).
+- The meeting-safety update now says "If needed, use local emergency services (000 in Australia)" in both the text and HTML (template 11, approved). D519 (2 December 2026) replaces that one sentence with the member's country's number.
 
 DEFAULT:
 - The logo is a PNG of the official lockup (`src/Swoovr.Web/wwwroot/email/swoovr-logo.png`, 258×80 from `docs/brand/swoovr-logo.svg`) served by the member web app, because Gmail and Outlook do not display SVG.
@@ -2632,3 +2632,16 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 - **Swoovr team replies in bot chats (D510) follow the same rule.** They are Message notifications ("New message from Swoovr team"), so a member who is online gets none and sees the reply in the chat and its unread count; offline, they are notified as before.
 - **Only chat messages are affected.** Requests, connections, travel, account, support and report notices are unchanged. A notification already waiting for a push retry that finds the member online is recorded as suppressed.
 - **`/me/notifications/all`** ("All notifications") lists everything the centre returns, ten per page with Previous/Next, as in D329. That is up to the existing 50 most recent items (`NotificationPolicy.PageSize`); older items aren't reachable, as before. The settings stay on `/me/notifications`. The unread count and badges are unchanged.
+
+### D519 — The local emergency number in the meeting-safety message (Q209, #745, 2 December 2026)
+
+**CONFIRMED (owner, Q209 209.1 A with a note, 30 November 2026):** the meeting-safety update no longer says "(000 in Australia)". It names the emergency number for the member's country, which comes from their Home city, and each country's number lives in that country's Safety & Support pack. This amends one sentence of D370 (template 11); the rest of D370 is unchanged.
+- **Wording** (email text, email HTML and SMS): with a number, "If needed, call local emergency services ({number})."; without one, "If needed, contact local emergency services." The rest of the note is unchanged.
+- **Country:** `MemberProfile.HomeGeoNameId` → `GeoCity.CountryCode`, the same join the transparency recorder uses. No Home city, or a placeholder country (XX, ZZ), means no country.
+- **Number:** D487's rule, now one copy shared by the report dialog and the API: `SafetyEmergency.Number` in `Swoovr.Contracts` (moved from `ReportFollowUpText.EmergencyNumber` in Client; Contracts is the only project both the API and the web reference, and the rule reads the `SafetyPack` contract). Only a ready, current (not stale) pack's verified emergency entry counts. Swoovr never guesses a number.
+- **Expansion needs no code change:** adding a verified emergency number to a country's pack and making the pack ready is what makes the message name it. Today only Australia's pack is ready (000); New Zealand's is not ready and the United Kingdom's is a demo, so members there get the generic sentence. A pack past its review date also gives the generic sentence until it is reviewed.
+
+**DEFAULT (builder):**
+- **The member's country is used for every trusted contact.** A trusted contact has no country of its own (Swoovr stores only the channel and an encrypted destination, and an email address has none), so every contact of a member is told the same number. This differs from 209.1 A's "the contact's country, falling back to the member's", because the contact's country can't be known; the Q209 reply recorded the same point.
+- The country and pack are looked up once per update, when it is sent, so a Home city or pack change applies to the next update.
+- Policy and guideline text that names "000 in Australia" (`PublicPolicies.cs`, section 4 of the Community Guidelines, in force under D310) is unchanged; Q209 is about the meeting-safety message only.

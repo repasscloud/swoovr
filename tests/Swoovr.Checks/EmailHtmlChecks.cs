@@ -47,7 +47,7 @@ static class EmailHtmlChecks
             ["08-account-notice"] = ModerationEndpoints.NoticeHtml(branding),
             ["09-security-changed"] = MfaEndpoints.SecurityChangedHtml(branding, "Multi-factor authentication was disabled on your Swoovr account. If this wasn't you, contact Swoovr support straight away."),
             ["10-trusted-contact-invite"] = MeetingSafetyDelivery.InviteHtml(branding, "Sam", new Uri("https://uat.example.test/safety/contact/confirm-token"), new Uri("https://uat.example.test/safety/contact/manage-token")),
-            ["11-meeting-safety-update"] = MeetingSafetyDelivery.UpdateHtml(branding, "Sam", "missed", "A check-in is missed/unconfirmed. This is not proof of an emergency.", new Uri("https://uat.example.test/safety/meeting/link-token"), new Uri("https://uat.example.test/safety/contact/link-token")),
+            ["11-meeting-safety-update"] = MeetingSafetyDelivery.UpdateHtml(branding, "Sam", "missed", "A check-in is missed/unconfirmed. This is not proof of an emergency.", new Uri("https://uat.example.test/safety/meeting/link-token"), new Uri("https://uat.example.test/safety/contact/link-token"), "000"),
             ["12-staff-urgent-report"] = ModerationEndpoints.EscalationHtml(branding, true, Guid.Parse("3f2a9c1e-5b7d-4e8a-9c2f-1a2b3c4d5e6f"), "threats-of-violence", "TrustSafety"),
             ["13-staff-security-alert"] = Swoovr.Api.Security.SecurityAlerts.SecurityAlertHtml(branding, Guid.Parse("9b1c7d2e-4f6a-4b8c-8d9e-0f1a2b3c4d5e"), "High", "privileged-access-failures", null),
         };
@@ -60,8 +60,15 @@ static class EmailHtmlChecks
         Check("Security alert links Security incidents", emails["13-staff-security-alert"].Contains("https://admin-uat.example.test/security", StringComparison.Ordinal));
         // PR 368 review: each update kind gets its own heading, with the member's name in front.
         foreach (var (kind, title) in new[] { ("missed", "Sam: a check-in is missed"), ("help", "Sam: asked for help"), ("closed", "Sam: monitoring has ended"), ("shared", "Sam: shared a meeting safety plan") })
-            Check("Meeting safety heading for " + kind, MeetingSafetyDelivery.UpdateHtml(branding, "Sam", kind, "status", new Uri("https://uat.example.test/m"), new Uri("https://uat.example.test/w")).Contains(">" + title + "</h1>", StringComparison.Ordinal));
-        Check("Meeting safety update names 000", emails["11-meeting-safety-update"].Contains("(000 in Australia)", StringComparison.Ordinal));
+            Check("Meeting safety heading for " + kind, MeetingSafetyDelivery.UpdateHtml(branding, "Sam", kind, "status", new Uri("https://uat.example.test/m"), new Uri("https://uat.example.test/w"), null).Contains(">" + title + "</h1>", StringComparison.Ordinal));
+        // D519 (Q209): the number comes from the member's Home city country's ready pack; none without one, never a guess.
+        Check("Meeting safety update for an Australian member names 000", emails["11-meeting-safety-update"].Contains("If needed, call local emergency services (000).", StringComparison.Ordinal)
+            && !emails["11-meeting-safety-update"].Contains("in Australia", StringComparison.Ordinal));
+        var generic = MeetingSafetyDelivery.UpdateHtml(branding, "Sam", "help", "status", new Uri("https://uat.example.test/m"), new Uri("https://uat.example.test/w"), null);
+        Check("Meeting safety update without a ready pack names no number", generic.Contains("If needed, contact local emergency services.", StringComparison.Ordinal)
+            && !generic.Contains("000", StringComparison.Ordinal) && !generic.Contains("in Australia", StringComparison.Ordinal));
+        Check("Meeting safety text line matches the email", MeetingSafetyDelivery.SafetyNote("111").Contains("If needed, call local emergency services (111). Never treat", StringComparison.Ordinal)
+            && MeetingSafetyDelivery.SafetyNote(null).Contains("If needed, contact local emergency services. Never treat", StringComparison.Ordinal));
         Check("Staff escalation without admin address has no button", !ModerationEndpoints.EscalationHtml(EmailBranding.None, false, Guid.Empty, "c", "q").Contains("Open Swoovr Admin", StringComparison.Ordinal));
         foreach (var (name, html) in emails)
             Check("Every email is a full branded page: " + name, html.StartsWith("<!doctype html>", StringComparison.Ordinal) && html.Contains("swoovr.com/support", StringComparison.Ordinal) && html.Length < 131072);

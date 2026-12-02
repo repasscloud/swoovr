@@ -3160,6 +3160,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - Issue: [#745](https://github.com/repasscloud/swoovr/issues/745) (D487; issue 355 wording). Status: **ANSWERED** (owner, 30 November 2026): 209.1 A, with a note (below). Build plan: [WORK-PLAN-2026-12-01-Q206-Q213.md](WORK-PLAN-2026-12-01-Q206-Q213.md).
 - **209.1** **A (recommended):** name the emergency line for the contact's country (falling back to the member's), as D487 does. **B:** keep the approved "(000 in Australia)". The Community Guidelines text is unchanged either way.
 - **Owner note (30 November 2026):** "We need to change the wording, but as we expand to more countries, this would need to be expanded. Does that mean we need to capture the country the user is from from the home city detail? I think the language should be able to pull from the country the user is enabled from. And the emergency number would be added on a per-country basis and marry up with the Home city value." Reply: no new capture is needed. The member's Home city already gives a country (`GeoCity.CountryCode`), and each country's emergency number already lives in its Safety & Support pack, so adding a country's number to its pack is all expansion needs. A contact's own country can't be known, so the member's Home city country is used.
+- **Built:** D519 (feature/745-local-emergency-number).
 
 ### Q210 — "Available for…" status
 

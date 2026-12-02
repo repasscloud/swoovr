@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Swoovr.Api.Accounts;
 using Swoovr.Api.Notifications;
 using Swoovr.Api.Retention;
+using Swoovr.Contracts;
 using Swoovr.Domain;
 using Swoovr.Infrastructure.Email;
 using Swoovr.Infrastructure.Messaging;
@@ -27,13 +28,30 @@ public sealed class MeetingSafetyDelivery(SwoovrDbContext db,MeetingSafetyStore 
     /// <summary>The heading after the member's name, per update kind. Its own method (PR 368 review) so the name and the
     /// kind can never be mixed up by operator precedence.</summary>
     public static string UpdateTitle(string kind)=>kind switch{"missed"=>"a check-in is missed","help"=>"asked for help","closed"=>"monitoring has ended",_=>"shared a meeting safety plan"};
-    /// <summary>Issue 355 (11-meeting-safety-update, approved, including "(000 in Australia)").</summary>
-    public static string UpdateHtml(EmailBranding branding,string name,string kind,string status,Uri meeting,Uri withdraw)=>
+    /// <summary>
+    /// D519 (Q209, amends D370's one sentence): the emergency line names the number from the member's Home city country's
+    /// ready, current Safety &amp; Support pack (D487's rule); without one it names none, because Swoovr never guesses.
+    /// </summary>
+    public static string EmergencyLine(string? number)=>number is null?"If needed, contact local emergency services.":$"If needed, call local emergency services ({number}).";
+    public static string SafetyNote(string? number)=>"Swoovr does not monitor emergencies or dispatch responders. Alerts are not guaranteed to arrive. "+EmergencyLine(number)+" Never treat a missing alert as proof of safety.";
+    /// <summary>
+    /// D519 (Q209): the member's country is their Home city's, and every trusted contact gets it (DEFAULT: a contact has no
+    /// country of its own). XX/ZZ placeholders and a missing Home city mean no country, so no number.
+    /// </summary>
+    public static async Task<string?> EmergencyNumberAsync(SwoovrDbContext db,Guid member,DateTimeOffset now,CancellationToken token)
+    {
+        var country=await (from profile in db.MemberProfiles.AsNoTracking() join city in db.GeoCities.AsNoTracking()
+            on profile.HomeGeoNameId equals (int?)city.GeoNameId where profile.AccountId==member select city.CountryCode).SingleOrDefaultAsync(token);
+        if(SafetyPolicy.Normalise(country) is not{} code||code=="ZZ")return null;
+        return SafetyEmergency.Number(await SafetyEndpoints.PackAsync(db,new(code,"home"),now,token));
+    }
+    /// <summary>Issue 355 (11-meeting-safety-update, approved); D519 replaces "(000 in Australia)" with the member's country's number.</summary>
+    public static string UpdateHtml(EmailBranding branding,string name,string kind,string status,Uri meeting,Uri withdraw,string? emergency)=>
         EmailHtml.Page(branding,$"{name}: {status}",$"{name}: "+UpdateTitle(kind),
             EmailHtml.P($"**{name}:** {status}")
             +EmailHtml.Small("Member-provided, not independently verified. Verify with a short-lived code before viewing meeting times or a shared place.")
             +EmailHtml.Button("View meeting status",meeting)
-            +EmailHtml.Note("Swoovr does not monitor emergencies or dispatch responders. Alerts are not guaranteed to arrive. If needed, use local emergency services (000 in Australia). Never treat a missing alert as proof of safety.",strong:true)
+            +EmailHtml.Note(SafetyNote(emergency),strong:true)
             +EmailHtml.LinkLine("Withdraw or unsubscribe:",withdraw),
             "You got this email because you agreed to be a Swoovr trusted contact.");
 
@@ -88,9 +106,10 @@ public sealed class MeetingSafetyDelivery(SwoovrDbContext db,MeetingSafetyStore 
                     {row.Status="suppressed";row.CompletedAt=now;await StatusAsync(row,token);await transaction.CommitAsync(token);continue;}
                     var expires=MeetingSafetyPolicy.TokenExpiry(session,now);if(expires<=now){row.Status="suppressed";row.CompletedAt=now;await StatusAsync(row,token);await transaction.CommitAsync(token);continue;}
                     var raw=MeetingSafetyPolicy.Token();db.MeetingSafetyLinks.Add(new(){Id=Guid.NewGuid(),RecipientId=recipient.Id,TokenHash=MeetingSafetyPolicy.TokenHash(raw),CreatedAt=now,ExpiresAt=expires});
+                    var emergency=await EmergencyNumberAsync(db,row.MemberId,now,token);
                     var status=row.Kind switch{"missed"=>"A check-in is missed/unconfirmed. This is not proof of an emergency.","help"=>"The member requested help. Contact them directly using your usual contact details.","closed"=>session.Status==MeetingSafetyStatus.HomeSafe?"The member marked home safe; monitoring has ended.":"Monitoring has ended without an assertion of safety.",_=>"The member has shared a voluntary meeting safety plan."};
-                    body=$"{session.PreferredFirstName}: {status}\nMember-provided, not independently verified. Verify with a short-lived code before viewing meeting times or a shared place.\n\nRead-only meeting status: {new Uri(origin,"safety/meeting/"+raw)}\nSwoovr does not monitor emergencies or dispatch responders. Alerts are not guaranteed to arrive. If needed, use local emergency services (000 in Australia). Never treat a missing alert as proof of safety.\nWithdraw/unsubscribe: {new Uri(origin,"safety/contact/"+raw)}";
-                    html=UpdateHtml(EmailBranding.Read(key=>config[key]),session.PreferredFirstName,row.Kind,status,new Uri(origin,"safety/meeting/"+raw),new Uri(origin,"safety/contact/"+raw));
+                    body=$"{session.PreferredFirstName}: {status}\nMember-provided, not independently verified. Verify with a short-lived code before viewing meeting times or a shared place.\n\nRead-only meeting status: {new Uri(origin,"safety/meeting/"+raw)}\n{SafetyNote(emergency)}\nWithdraw/unsubscribe: {new Uri(origin,"safety/contact/"+raw)}";
+                    html=UpdateHtml(EmailBranding.Read(key=>config[key]),session.PreferredFirstName,row.Kind,status,new Uri(origin,"safety/meeting/"+raw),new Uri(origin,"safety/contact/"+raw),emergency);
                     recipient.NotificationStatus="attempting";
                 }
                 row.Status="attempting";row.Attempts++;row.AttemptedAt=now;row.NextAttemptAt=now;await db.SaveChangesAsync(token);await transaction.CommitAsync(token);

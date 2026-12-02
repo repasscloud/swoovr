@@ -114,7 +114,7 @@
             catch (Exception error) when (error is JSException or InvalidOperationException) { }
             var home = SafetyText.Manual(remembered) is null ? SafetyText.HomeCountry((await Members.ProfileAsync()).Value?.HomeCity) : null;
             if (SafetyText.Choose(remembered, home, null, "unknown").Country is not { } country) return null;
-            return ReportFollowUpText.EmergencyNumber((await Members.SafetyAsync(country)).Value);
+            return Swoovr.Contracts.SafetyEmergency.Number((await Members.SafetyAsync(country)).Value);
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException) { return null; }
     }

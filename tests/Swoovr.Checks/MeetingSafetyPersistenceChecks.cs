@@ -51,6 +51,21 @@ static class MeetingSafetyPersistenceChecks
             var shared=sink.Messages.Where(m=>m.Text.Contains("/safety/meeting/")).ToList();
             string Link(EmailMessage message)=>Regex.Match(message.Text,@"/safety/meeting/([A-Za-z0-9_-]{43})").Groups[1].Value;
             var firstLink=Link(shared.Single(m=>m.To=="trusted-a@example.test"));var secondLink=Link(shared.Single(m=>m.To=="trusted-b@example.test"));
+            // D519 (Q209): no Home city, no country, so no number; never "000 in Australia".
+            check("a member without a Home city gets the generic emergency line",shared.Count==2&&shared.All(m=>m.Text.Contains("If needed, contact local emergency services.")&&!m.Text.Contains("000")&&m.Html!.Contains("If needed, contact local emergency services.")));
+            // From here the member's Home city is in Australia. The seeded AU pack's review dates are moved past the clock so the check doesn't age out.
+            var today=DateOnly.FromDateTime(now.UtcDateTime);
+            await db.SafetyCountries.Where(c=>c.Code=="AU").ExecuteUpdateAsync(u=>u.SetProperty(c=>c.LastReviewedOn,today).SetProperty(c=>c.ReviewDueOn,today.AddDays(90)));
+            await db.SafetyResources.Where(r=>r.CountryCode=="AU").ExecuteUpdateAsync(u=>u.SetProperty(r=>r.LastVerifiedOn,today).SetProperty(r=>r.ReviewDueOn,today.AddDays(90)));
+            db.GeoCities.AddRange(new GeoCity{GeoNameId=990001,Name="Fictional AU",AsciiName="Fictional AU",CountryCode="AU",CountryName="Australia",TimeZone="UTC"},
+                new GeoCity{GeoNameId=990002,Name="Fictional NZ",AsciiName="Fictional NZ",CountryCode="NZ",CountryName="New Zealand",TimeZone="UTC"},
+                new GeoCity{GeoNameId=990003,Name="Fictional XX",AsciiName="Fictional XX",CountryCode="XX",CountryName="Unknown",TimeZone="UTC"});
+            db.MemberProfiles.Add(new(){AccountId=member,PublicId=Guid.NewGuid(),HomeGeoNameId=990001,AgeStatus=AgeStatus.Attested});
+            db.MemberProfiles.Add(new(){AccountId=other,PublicId=Guid.NewGuid(),HomeGeoNameId=990002,AgeStatus=AgeStatus.Attested});await db.SaveChangesAsync();
+            check("an Australian Home city gives the ready pack's 000",await MeetingSafetyDelivery.EmergencyNumberAsync(db,member,now,default)=="000");
+            check("a Home city whose pack isn't ready gives no number",await MeetingSafetyDelivery.EmergencyNumberAsync(db,other,now,default)==null);
+            await db.MemberProfiles.Where(p=>p.AccountId==other).ExecuteUpdateAsync(u=>u.SetProperty(p=>p.HomeGeoNameId,990003));
+            check("a placeholder country gives no number",await MeetingSafetyDelivery.EmergencyNumberAsync(db,other,now,default)==null);
             check("shared tokens are independent random per-recipient capabilities",firstLink.Length==43&&secondLink.Length==43&&firstLink!=secondLink);
             check("shared summary omits unapproved place and private note",(await store.SharedAsync(firstLink,default)) is{VenueOrArea:null} summary&&summary.TimeZoneId=="Australia/Adelaide"&&!shared.Any(m=>m.Text.Contains("Private note")||m.Text.Contains("Fictional public cafe")));
             check("shared summary uses the chosen zone and visible offset",(await store.SharedAsync(firstLink,default))!.StartDisplay.Contains("Australia/Adelaide")&&(await store.SharedAsync(firstLink,default))!.StartDisplay.Contains(TimeZoneInfo.ConvertTime(now.AddMinutes(1),TimeZoneInfo.FindSystemTimeZoneById("Australia/Adelaide")).ToString("zzz")));
@@ -65,6 +80,7 @@ static class MeetingSafetyPersistenceChecks
             check("missed check-in never downgrades an unresolved explicit help request",(await store.SessionViewAsync(await db.MeetingSafetySessions.SingleAsync(s=>s.Id==plan.Id),default)).Status=="help_requested");
             check("server escalation queues each selected contact once",await db.MeetingSafetyOutbox.CountAsync(o=>o.Kind=="missed")==2);
             await delivery.RunAsync(default);var count=sink.Messages.Count;await delivery.RunAsync(default);check("accepted escalation retries do not duplicate sends",sink.Messages.Count==count);
+            check("every trusted contact of an Australian member is told 000",sink.Messages.Where(m=>m.Text.Contains("missed/unconfirmed")).ToList() is{Count:2} missed&&missed.All(m=>m.Text.Contains("If needed, call local emergency services (000).")&&!m.Text.Contains("in Australia")&&m.Html!.Contains("If needed, call local emergency services (000).")));
             check("missed check in is labelled unconfirmed rather than emergency proof",sink.Messages.Any(m=>m.Text.Contains("missed/unconfirmed")&&m.Text.Contains("not proof of an emergency")));
             clock.Now=now.AddMinutes(33);var response=await store.ActAsync(member,plan.Id,new(Guid.NewGuid(),"ok",early.Id),default);
             check("late member check in retains escalation history",response.CheckIns.First(c=>c.Id==early.Id) is{RespondedAt:not null,EscalatedAt:not null});
