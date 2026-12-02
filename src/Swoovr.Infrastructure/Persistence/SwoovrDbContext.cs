@@ -1268,7 +1268,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         {
             signOff.HasOne<ModerationCase>().WithMany().HasForeignKey(s => s.CaseId).OnDelete(DeleteBehavior.Cascade);
             signOff.Property(s => s.Action).HasMaxLength(16);
-            signOff.Property(s => s.Request).HasMaxLength(8192);
+            // PR 858 review: text, not a fixed size; a valid request with non-ASCII reason and note JSON-escapes past 8192 characters.
+            signOff.Property(s => s.Request).HasColumnType("text");
             // Q207 (D522): one open proposal per case.
             signOff.Property(s => s.State).HasConversion<string>().HasMaxLength(16);
             signOff.HasIndex(s => s.CaseId, "ix_case_sign_offs_one_proposed").IsUnique().HasFilter("state = 'Proposed'");

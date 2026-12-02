@@ -95,7 +95,7 @@ public sealed record SanctionView(Guid Id, Guid AccountId, Guid? CaseId, string 
     string? ReasonCode = null, string? InternalNote = null, bool NoPhotoUploads = false);
 public sealed record CaseDetailView(CaseSummaryView Case, bool StaffAffiliatedSubject, IReadOnlyList<CaseReportView> Reports,
     IReadOnlyList<CaseEvidenceView> Evidence, IReadOnlyList<SanctionView> Sanctions, DateTimeOffset? EvidencePurgedAt = null,
-    bool SignOffRequired = false, CaseSignOffView? SignOff = null, bool CanApprove = false);
+    bool SignOffRequired = false, CaseSignOffView? SignOff = null, bool CanApprove = false, bool CanReject = false);
 /// <summary>
 /// Q207 (D522): a decision proposed on a case about staff. It takes effect once an admin (adminApprovedBy) and the Trust
 /// and Safety Leader (leaderApprovedBy) have approved it, neither of them the proposer. State: proposed, approved, rejected.

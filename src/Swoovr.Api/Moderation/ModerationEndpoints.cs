@@ -1052,7 +1052,8 @@ public static class ModerationEndpoints
         item.UpdatedAt = now;
         Audit.Record(db, now, me, "account", "case.sign-off-proposed", "moderation-case", item.Id.ToString(), $"{request.Action}:{proposal.Id}");
         try { await db.SaveChangesAsync(cancellationToken); }
-        catch (DbUpdateException) { return Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "A decision on this case is already waiting for sign-off."); }
+        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation, ConstraintName: "ix_case_sign_offs_one_proposed" })
+        { return Problem(StatusCodes.Status409Conflict, ProblemCodes.SignOffRequired, "A decision on this case is already waiting for sign-off."); }
         return Results.Json(SignOffView(proposal), statusCode: StatusCodes.Status202Accepted);
     }
 
@@ -1095,9 +1096,10 @@ public static class ModerationEndpoints
     public static async Task<bool> NoOtherAdminAsync(SwoovrDbContext db, Guid proposer, Guid leader, Guid caseId, Guid subject, CancellationToken cancellationToken)
     {
         var people = await Retention.SafetyRetention.CaseAccountsAsync(db, caseId, cancellationToken);
-        var admins = await (from g in db.RoleGrants join a in db.Accounts on g.AccountId equals a.Id
-                            where g.Role == AccountRole.Admin && a.Realm == AccountRealm.Staff && a.Status == AccountStatus.Active && a.Id != proposer && a.Id != leader && a.Id != subject
-                            select a.Id).Distinct().ToListAsync(cancellationToken);
+        // A root admin holds Admin without a role grant (AccountResolver), so counts too (PR 858 review).
+        var admins = await db.Accounts.Where(a => a.Realm == AccountRealm.Staff && a.Status == AccountStatus.Active && a.Id != proposer && a.Id != leader && a.Id != subject
+                && (a.IsRootAdmin || db.RoleGrants.Any(g => g.AccountId == a.Id && g.Role == AccountRole.Admin)))
+            .Select(a => a.Id).ToListAsync(cancellationToken);
         foreach (var admin in admins)
             if (!await StaffAccessEndpoints.ExcludedAsync(db, admin, people, cancellationToken)) return false;
         return true;
@@ -1147,12 +1149,14 @@ public static class ModerationEndpoints
         var isAdmin = current.Allows(AccountRole.Admin);
         var canApprove = signOff is not null && CaseSignOffPolicy.Approve(signOff, me, isAdmin, isAdmin && current.Account.TrustSafetyLeader,
             isAdmin && current.Account.TrustSafetyLeader && await NoOtherAdminAsync(db, signOff.ProposedBy, me, item.Id, item.SubjectAccountId, cancellationToken)).Refusal == SignOffRefusal.None;
+        // PR 858 review: an admin who already approved (or can't approve) may still reject while it waits.
+        var canReject = signOff is not null && CaseSignOffPolicy.Reject(signOff, me, isAdmin, isAdmin && current.Account.TrustSafetyLeader) == SignOffRefusal.None;
         return new((await SummariesAsync(db, [item], cancellationToken))[0], subject?.Employee == true,
             reports.Select(r => new CaseReportView(r.Id, r.ReporterAccountId, Wire(r.SubjectType), r.SubjectRef, r.CategoryId, Wire(r.Priority), r.Text, r.CreatedAt, r.Police, r.SupportReference,
                 attachments.TryGetValue(r.Id, out var images) ? images : [])).ToList(),
             evidence.Select(e => new CaseEvidenceView(e.ReportId, e.Kind, e.Snapshot ?? "", e.CapturedAt)).ToList(),
             sanctions.Select(s => View(s, now)).ToList(), item.EvidencePurgedAt,
-            CaseSignOffPolicy.Required(await AboutStaffAsync(db, item.SubjectAccountId, cancellationToken)), signOff is null ? null : SignOffView(signOff), canApprove);
+            CaseSignOffPolicy.Required(await AboutStaffAsync(db, item.SubjectAccountId, cancellationToken)), signOff is null ? null : SignOffView(signOff), canApprove, canReject);
     }
 
     public static async Task<AccountAdminSummary> SummaryAsync(SwoovrDbContext db, Guid id, DateTimeOffset now, CancellationToken cancellationToken)

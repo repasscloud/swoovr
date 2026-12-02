@@ -100,6 +100,9 @@ const ADELAIDE = 2078025;
     assert.deepEqual([r.status, r.body.signOff.state, r.body.signOff.adminApprovedBy, r.body.signOff.leaderApprovedBy], [200, 'proposed', sid.adm2, null]); pass();
     assert.equal(await warnings(), '0'); pass();
     assert.deepEqual(code(await decide('adm2', signOff, 'approve')), [409, 'sign-off-refused']); pass();
+    // PR 858 review: having approved, the admin can no longer approve but can still reject while it waits.
+    r = await call(st.adm2, `/api/admin/cases/${caseId}`);
+    assert.deepEqual([r.status, r.body.canApprove, r.body.canReject], [200, false, true]); pass();
 
     // ---- The leader signs it off on the case page; the decision runs.
     const page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();

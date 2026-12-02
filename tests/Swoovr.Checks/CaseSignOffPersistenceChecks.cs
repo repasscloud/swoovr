@@ -98,6 +98,16 @@ static class CaseSignOffPersistenceChecks
         await db.SaveChangesAsync();
         check("PR 858 review: an admin conflicted with the case's reporter doesn't count as another admin",
             await ModerationEndpoints.NoOtherAdminAsync(db, proposer, leader, item.Id, subject, CancellationToken.None));
+        // PR 858 review: a root admin holds Admin without a role grant, so counts as another admin.
+        var root = Guid.NewGuid();
+        db.Accounts.Add(new Account { Id = root, Issuer = "https://issuer.example.test/realms/staff", Subject = "sign-off-root-" + root, Realm = AccountRealm.Staff, Status = AccountStatus.Active, IsRootAdmin = true, CreatedAt = now, LastSeenAt = now });
+        await db.SaveChangesAsync();
+        check("PR 858 review: a root admin without an Admin grant counts as another admin",
+            !await ModerationEndpoints.NoOtherAdminAsync(db, proposer, leader, item.Id, subject, CancellationToken.None));
+        db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = root, SubjectAccountId = subject, Reason = "Fictional conflict", CreatedBy = leader, CreatedAt = now });
+        await db.SaveChangesAsync();
+        check("PR 858 review: a conflicted root admin doesn't count",
+            await ModerationEndpoints.NoOtherAdminAsync(db, proposer, leader, item.Id, subject, CancellationToken.None));
         db.ChangeTracker.Clear();
 
         await RetentionAsync(db, subject, proposer, now, check);
@@ -118,6 +128,16 @@ static class CaseSignOffPersistenceChecks
             && redacted.Reporting == full.Reporting);
         check("PR 858 review: an expired proposal loses its reason and internal note",
             redacted.Note is null && redacted.Reason == "Historical enforcement decision; detailed record retention ended.");
+
+        // PR 858 review: the largest valid request (1000-character reason and note, every character JSON-escaped) is stored.
+        var escaped = JsonSerializer.Serialize(full with { Reason = new string('\u4E2D', 1000), Note = new string('\u6587', 1000) }, json);
+        var large = new CaseSignOff { Id = Guid.NewGuid(), CaseId = (await db.ModerationCases.Select(c => c.Id).FirstAsync()), SubjectAccountId = subject, Action = "restrict",
+            Request = escaped, ProposedBy = proposer, ProposedAt = now, State = CaseSignOffState.Rejected, DecidedAt = now };
+        db.CaseSignOffs.Add(large);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        check("PR 858 review: a proposal over 8192 characters once JSON-escaped is stored whole",
+            escaped.Length > 12000 && (await db.CaseSignOffs.AsNoTracking().SingleAsync(o => o.Id == large.Id)).Request == escaped);
 
         var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
         using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(config).AddSingleton<IHostEnvironment>(new Development())

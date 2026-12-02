@@ -59,13 +59,13 @@ else
                     <div><dt>Trust and Safety Leader</dt><dd data-sign-off-leader="@(o.LeaderApprovedBy is null ? "waiting" : "done")">@(o.LeaderApprovedBy is null ? "Waiting" : "Approved")</dd></div>
                     <div><dt>State</dt><dd>@(o.State switch { "proposed" => "Awaiting sign-off", "approved" => "Signed off and applied", _ => "Rejected" })</dd></div>
                 </dl>
-                @if (o.State == "proposed" && detail.CanApprove)
+                @if (o.State == "proposed" && (detail.CanApprove || detail.CanReject))
                 {
                     <form method="post" @formname="signoff" @onsubmit="SignOffAsync" class="row" data-enhance="true">
                         <AntiforgeryToken />
                         <input type="hidden" name="SignOffForm.Id" value="@o.Id" />
-                        <button name="SignOffForm.Decision" value="approve" type="submit" data-sign-off-approve>Approve</button>
-                        <button name="SignOffForm.Decision" value="reject" type="submit" class="secondary" data-sign-off-reject>Reject</button>
+                        @if (detail.CanApprove) { <button name="SignOffForm.Decision" value="approve" type="submit" data-sign-off-approve>Approve</button> }
+                        @if (detail.CanReject) { <button name="SignOffForm.Decision" value="reject" type="submit" class="secondary" data-sign-off-reject>Reject</button> }
                     </form>
                 }
             }

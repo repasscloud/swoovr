@@ -38,7 +38,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     case_id = table.Column<Guid>(type: "uuid", nullable: false),
                     subject_account_id = table.Column<Guid>(type: "uuid", nullable: false),
                     action = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
-                    request = table.Column<string>(type: "character varying(8192)", maxLength: 8192, nullable: false),
+                    request = table.Column<string>(type: "text", nullable: false),
                     proposed_by = table.Column<Guid>(type: "uuid", nullable: false),
                     proposed_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     admin_approved_by = table.Column<Guid>(type: "uuid", nullable: true),

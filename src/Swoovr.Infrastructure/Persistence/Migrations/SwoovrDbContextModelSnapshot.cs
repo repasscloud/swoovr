@@ -2037,8 +2037,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Request")
                         .IsRequired()
-                        .HasMaxLength(8192)
-                        .HasColumnType("character varying(8192)")
+                        .HasColumnType("text")
                         .HasColumnName("request");
 
                     b.Property<string>("State")
