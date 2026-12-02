@@ -11,6 +11,8 @@ public static class MediaText
     {
         "album" => ("Private album", "album"),
         "chat" => ("Chat", "chat"),
+        // D532 (issue 828): a place's cover photo, added by staff; members see it on the place card once approved.
+        "place" => ("Place cover", null),
         _ => ("Photo library", signal == "nudity-signal" ? "library" : null),
     };
 

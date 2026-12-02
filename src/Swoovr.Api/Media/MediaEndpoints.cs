@@ -195,7 +195,7 @@ public static class MediaEndpoints
             var inAlbums = (await db.PhotoAlbumItems.Where(e => itemIds.Contains(e.MediaId)).Select(e => new { e.AlbumId, e.MediaId }).ToListAsync(cancellationToken))
                 .Select(e => (e.AlbumId, e.MediaId)).ToHashSet();
             // D423 (#546): a photo sent straight to chat has its own destination.
-            string Destination(MediaItem i) => i.Purpose == AttachmentPolicy.Purpose ? "chat" : i.AlbumId is { } home && inAlbums.Contains((home, i.Id)) ? "album" : "library";
+            string Destination(MediaItem i) => i.Purpose == AttachmentPolicy.Purpose ? "chat" : i.Purpose == PlacePhotoPolicy.Purpose ? "place" : i.AlbumId is { } home && inAlbums.Contains((home, i.Id)) ? "album" : "library";
             return Results.Ok(new MediaReviewQueue(items.Select(i => new MediaReviewItem(i.Id, i.AccountId, i.CreatedAt, SignalReason(i.Signals), Signals(i.Signals), i.Screener ?? "unknown", i.KnownContentChecked, i.Purpose,
                 Destination(i), verified.Contains(i.AccountId))).ToList(),
                 await pending.CountAsync(cancellationToken), await pending.CountAsync(i => i.CreatedAt < now.AddHours(-1), cancellationToken), MediaReviewReasons.All.Select(ReasonView).ToList(), counts, since, p, total, 25,

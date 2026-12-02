@@ -52,7 +52,8 @@ public sealed record SwoovrPlaceToday(string Date, SwoovrPlaceDayHours Hours, Sw
 /// details are null (PriceLevel "unknown"). No provider data, ratings, reviews or owner contact details.
 /// </summary>
 public sealed record SwoovrPlaceDetails(Guid Id, string Name, string Kind, bool Claimed, string Address, string Country, string? Phone,
-    SwoovrPlacePhone? PhoneParts, string? Website, SwoovrPlaceHours? Hours, string? TimeZone, string PriceLevel, SwoovrPlaceToday? Today);
+    SwoovrPlacePhone? PhoneParts, string? Website, SwoovrPlaceHours? Hours, string? TimeZone, string PriceLevel, SwoovrPlaceToday? Today,
+    SwoovrPlaceCover? Cover = null);
 /// <summary>D523 (issue 821): a Google Maps link to preview. Posted so the link stays out of URLs and access logs.</summary>
 public sealed record GooglePlacePreviewRequest(string? Url);
 
@@ -77,14 +78,16 @@ public sealed record GooglePlacePrefill(string? Name, string Kind, string KindSo
 /// <summary>D529: a saved place a preview may repeat (same name in the same suburb or close by). Status: listed, claimed or retired.</summary>
 public sealed record SwoovrPlaceDuplicate(Guid Id, string Name, string Address, string Status);
 
-/// <summary>D529: whether Google Maps previews can run on this server (without calling Google). Status: ready, disabled or missing-key.</summary>
-public sealed record GooglePlaceAvailability(bool Available, string Status, string Message);
+/// <summary>D529: whether Google Maps previews can run on this server (without calling Google). Status: ready, disabled or missing-key.
+/// D532 (issue 828): PhotoImport says whether a previewed Google photo may be kept as a cover here (Places:Photos:GoogleRehostAllowed).</summary>
+public sealed record GooglePlaceAvailability(bool Available, string Status, string Message, bool PhotoImport = false);
 
 /// <summary>D523: the place as Google returned it, typed (never the raw response). Attribution must be shown with it.</summary>
 public sealed record GooglePlaceDetails(string PlaceId, string? Name, string? PrimaryType, IReadOnlyList<string> Types, string? FormattedAddress,
     IReadOnlyList<GooglePlaceAddressPart> AddressParts, GooglePlacePostalAddress? PostalAddress, double? Latitude, double? Longitude,
     string? InternationalPhone, string? NationalPhone, string? Website, IReadOnlyList<GooglePlaceOpeningPeriod> OpeningPeriods,
-    IReadOnlyList<string> WeekdayHours, string? BusinessStatus, string? PriceLevel, string? GoogleMapsUri, int? UtcOffsetMinutes, string Attribution);
+    IReadOnlyList<string> WeekdayHours, string? BusinessStatus, string? PriceLevel, string? GoogleMapsUri, int? UtcOffsetMinutes, string Attribution,
+    IReadOnlyList<GooglePlacePhoto>? Photos = null);
 
 public sealed record GooglePlaceAddressPart(string? LongText, string? ShortText, IReadOnlyList<string> Types);
 

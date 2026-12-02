@@ -64,6 +64,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<AccountEscalation> AccountEscalations => Set<AccountEscalation>();
     public DbSet<SiteBanner> SiteBanners => Set<SiteBanner>();
     public DbSet<SwoovrPlace> SwoovrPlaces => Set<SwoovrPlace>();
+    public DbSet<SwoovrPlacePhoto> SwoovrPlacePhotos => Set<SwoovrPlacePhoto>();
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
     public DbSet<Broadcast> Broadcasts => Set<Broadcast>();
     public DbSet<NameChangeReview> NameChangeReviews => Set<NameChangeReview>();
@@ -957,6 +958,19 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
+        });
+        // D532 (issue 828): place photos. The image and its moderation live in media_items (purpose place-cover); this row holds
+        // the place, source, credit, alt text and state. At most one cover per place. No provider name or address is stored.
+        model.Entity<SwoovrPlacePhoto>(photo =>
+        {
+            photo.HasOne<SwoovrPlace>().WithMany().HasForeignKey(p => p.PlaceId).OnDelete(DeleteBehavior.Cascade);
+            photo.Property(p => p.Source).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.State).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.Attribution).HasMaxLength(PlacePhotoPolicy.CreditMax);
+            photo.Property(p => p.AltText).HasMaxLength(PlacePhotoPolicy.AltMax);
+            photo.HasIndex(p => p.PlaceId, "ix_swoovr_place_photos_one_cover").IsUnique().HasFilter("is_cover = true");
+            photo.HasIndex(p => new { p.PlaceId, p.State });
+            photo.HasIndex(p => p.MediaId).IsUnique();
         });
         model.Entity<SiteBanner>(banner =>
         {

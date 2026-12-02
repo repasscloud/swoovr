@@ -1,12 +1,21 @@
 @* D528 (issue 823): the place information card a member opens from a meet-up's listed Swoovr place: name, kind, the address
    in the country's own order, phone, website, price level ($ to $$$$, relative), weekly hours and, when the venue's time zone
    and today's hours are known, today's hours on the venue's own date. Unknown details are left out. Everything comes from
-   Swoovr's own place record (staff-entered); no provider call, no ratings or reviews, no owner contact details. *@
+   Swoovr's own place record (staff-entered); no provider call, no ratings or reviews, no owner contact details.
+   D532 (issue 828): the approved cover photo when the place has one, from Swoovr's own media store, with its credit; otherwise
+   the kind mark alone (no empty or broken image). *@
 @using System.Globalization
 @inject MemberClient Members
 <div class="place-info" data-place-info="@PlaceId" data-place-info-state="@(place is not null ? "ready" : gone ? "gone" : failed ? "failed" : "loading")">
     @if (place is { } p)
     {
+        @if (p.Cover is { } cover)
+        {
+            <figure class="place-info-cover" data-place-info-cover>
+                <img src="@PhotoText.Web(cover.Link)" alt="@(cover.AltText ?? $"Photo of {p.Name}")" width="@cover.Width" height="@cover.Height" loading="lazy" decoding="async" />
+                @if (cover.Attribution is { } credit) { <figcaption data-place-info-credit>@credit</figcaption> }
+            </figure>
+        }
         <p class="place-info-kind"><PlaceMark Claimed="p.Claimed" /><span data-place-info-kind>@PlaceDetailsText.KindLabel(p.Kind)@(p.Claimed ? " · run by the business" : "")</span></p>
         @if (ShowName) { <p class="place-info-name" data-place-info-name>@p.Name</p> }
         <dl class="place-info-list">

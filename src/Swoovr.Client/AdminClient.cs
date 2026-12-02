@@ -308,6 +308,34 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<GooglePlacePreview>(HttpMethod.Post, "api/admin/swoovr-places/google-preview", new GooglePlacePreviewRequest(url), cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> RetireSwoovrPlaceAsync(Guid id, bool retire, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/{(retire ? "retire" : "restore")}", null, cancellationToken);
+    // D532 (issue 828): a place's cover photo (Support and Admin).
+    public Task<ApiResult<SwoovrPlaceCoverView>> PlaceCoverAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Get, $"api/admin/swoovr-places/{id}/cover", null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceCoverView>> RemovePlaceCoverAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Delete, $"api/admin/swoovr-places/{id}/cover", null, cancellationToken);
+    /// <summary>D532: imports a previewed Google photo (server-side fetch, then the media pipeline). Use a client that allows long transfers.</summary>
+    public Task<ApiResult<SwoovrPlaceCoverView>> ImportGooglePlaceCoverAsync(Guid id, string token, string? altText, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceCoverView>(HttpMethod.Post, $"api/admin/swoovr-places/{id}/cover/google", new GooglePlacePhotoImport(token, altText), cancellationToken);
+    /// <summary>D532: an authorised staff upload (multipart: file, alt, credit). Use a client that allows long transfers.</summary>
+    public async Task<ApiResult<SwoovrPlaceCoverView>> SetPlaceCoverAsync(Guid id, byte[] data, string filename, string? altText, string? credit, CancellationToken cancellationToken = default)
+    {
+        var content = new ByteArrayContent(data);
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        using var form = new MultipartFormDataContent { { content, "file", string.IsNullOrWhiteSpace(filename) ? "photo" : filename } };
+        if (!string.IsNullOrWhiteSpace(altText)) form.Add(new StringContent(altText), "alt");
+        if (!string.IsNullOrWhiteSpace(credit)) form.Add(new StringContent(credit), "credit");
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"api/admin/swoovr-places/{id}/cover") { Content = form };
+        using var response = await http.SendAsync(request, cancellationToken);
+        return await ReadAsync<SwoovrPlaceCoverView>(response, cancellationToken);
+    }
+    /// <summary>D532: a previewed Google photo's bytes and type (thumb or large), or null with the API's status. Never cached.</summary>
+    public async Task<(int Status, byte[]? Body, string? ContentType)> GooglePlacePhotoAsync(string token, string size, CancellationToken cancellationToken = default)
+    {
+        using var response = await http.GetAsync($"api/admin/swoovr-places/google-photos/{Uri.EscapeDataString(token)}?size={Uri.EscapeDataString(size)}", cancellationToken);
+        return response.IsSuccessStatusCode
+            ? ((int)response.StatusCode, await response.Content.ReadAsByteArrayAsync(cancellationToken), response.Content.Headers.ContentType?.MediaType)
+            : ((int)response.StatusCode, null, null);
+    }
     public Task<ApiResult<SiteBannerView>> SwitchSiteBannerAsync(Guid id, bool on, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Post, $"api/admin/site-banners/{id}/{(on ? "enable" : "disable")}", null, cancellationToken);
 

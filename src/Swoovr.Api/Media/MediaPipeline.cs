@@ -360,6 +360,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         (item.Status, item.ObjectKey, item.ScreenedAt, item.NextScreenAt, item.LastScreenError) = (MediaStatus.Passed, published, item.ScreenedAt ?? now, null, null);
         if (reviewer is not null) (item.ReviewedBy, item.ReviewedAt) = (reviewer, now);
         RecordReview(item,reviewer,review,now);
+        // D532 (issue 828): a place photo becomes its place's cover (Places/PlaceCoverEndpoints); it never goes on a profile.
+        if (item.Purpose == PlacePhotoPolicy.Purpose) return await PlaceCoverPassedAsync(item, reviewer, quarantined, published, now, inspectionCompleted, cancellationToken);
         if (item.Purpose == AttachmentPolicy.Purpose)
         {
             // A chat photo never goes on a profile; the recipient sees it from now on (#41).

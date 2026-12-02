@@ -53,7 +53,9 @@ public sealed class GooglePlaceLimits : IDisposable
 /// organisation-scoped policy with its own caller key, never staff privileges). Nothing is stored or audited with
 /// provider content; there is no automatic publishing.
 /// </summary>
-public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, GooglePlaceLimits limits, TimeProvider clock)
+/// <remarks>D532 (issue 828): a found place also lists up to ten photos, each as an opaque, caller-bound preview token
+/// (GooglePlacePhotoTokens) with its size and photographers; without a token service (or a media link key) no photos are listed.</remarks>
+public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, GooglePlaceLimits limits, TimeProvider clock, GooglePlacePhotoTokens? photos = null)
 {
     public const string Attribution = "Google Maps";
 
@@ -70,13 +72,13 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
         PlaceLookup result;
         try { result = await provider.LookupAsync(check.Url!, deadline.Token); }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return Outcome(PlaceLookupStatus.Timeout); }
-        return result is { Status: PlaceLookupStatus.Found, Place: { } place } ? Found(place) : Outcome(result.Status == PlaceLookupStatus.Found ? PlaceLookupStatus.UpstreamError : result.Status);
+        return result is { Status: PlaceLookupStatus.Found, Place: { } place } ? Found(place, caller) : Outcome(result.Status == PlaceLookupStatus.Found ? PlaceLookupStatus.UpstreamError : result.Status);
     }
 
     private GooglePlacePreview Outcome(PlaceLookupStatus status) =>
         new(PlaceLookupStatuses.Wire(status), PlaceLookupStatuses.Message(status), null, [], [], clock.GetUtcNow());
 
-    private GooglePlacePreview Found(ProviderPlace p)
+    private GooglePlacePreview Found(ProviderPlace p, string caller)
     {
         var missing = new List<string>();
         void Need(string field, bool present) { if (!present) missing.Add(field); }
@@ -109,9 +111,15 @@ public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, Go
             p.Latitude, p.Longitude, p.InternationalPhone, p.NationalPhone, p.Website,
             (p.OpeningHours?.Periods ?? []).Select(o => new GooglePlaceOpeningPeriod(o.OpenDay, o.OpenHour, o.OpenMinute, o.CloseDay, o.CloseHour, o.CloseMinute)).ToList(),
             p.OpeningHours?.WeekdayDescriptions ?? [], p.BusinessStatus, p.PriceLevel is "PRICE_LEVEL_UNSPECIFIED" ? null : p.PriceLevel, p.GoogleMapsUri,
-            p.UtcOffsetMinutes, Attribution);
+            p.UtcOffsetMinutes, Attribution, Photos(p, caller));
         return new(PlaceLookupStatuses.Wire(PlaceLookupStatus.Found), PlaceLookupStatuses.Message(PlaceLookupStatus.Found), details, missing, warnings, clock.GetUtcNow());
     }
+
+    /// <summary>D532: the preview's photos as caller-bound tokens; a photo whose token can't be made is left out.</summary>
+    private List<GooglePlacePhoto> Photos(ProviderPlace p, string caller) => photos is null ? [] : (p.Photos ?? []).Take(Domain.GooglePlacePhotos.MaxPhotos)
+        .Select(photo => photos.Issue(photo, caller) is { } token
+            ? new GooglePlacePhoto(token, photo.Width, photo.Height, photo.Authors.Select(a => new GooglePlacePhotoAuthor(a.Name, a.Uri)).ToList()) : null)
+        .OfType<GooglePlacePhoto>().ToList();
 }
 
 /// <summary>D523: configuration and registration (GoogleMaps__Enabled default false; GoogleMaps__ApiKey an operator secret).</summary>
@@ -127,6 +135,15 @@ public static class GooglePlaceSetup
         services.AddSingleton(new GooglePlaceLimits(configuration.GetValue("GoogleMaps:RateLimit:PerCallerPerMinute", 10),
             configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60), TimeSpan.FromSeconds(configuration.GetValue("GoogleMaps:PreviewDeadlineSeconds", 20))));
         services.AddScoped<GooglePlacePreviewService>();
+        // D532 (issue 828): photos. The same Google client fetches them (same key, same no-redirect, no-logging handler); the
+        // tokens hide photo names from browsers; Places:Photos:GoogleRehostAllowed (DEFAULT false) decides whether a Google
+        // photo may be kept as a cover here. Authorised staff uploads work either way.
+        services.TryAddTransient<IPlacePhotoProvider>(sp => sp.GetRequiredService<IPlaceDetailsProvider>() as IPlacePhotoProvider ?? new UnavailablePlacePhotoProvider());
+        services.AddScoped<GooglePlacePhotoTokens>();
+        services.AddSingleton(new GooglePlacePhotoLimits(configuration.GetValue("Places:Photos:RateLimit:PerCallerPerMinute", 60),
+            configuration.GetValue("Places:Photos:RateLimit:GlobalPerMinute", 300), TimeSpan.FromSeconds(configuration.GetValue("Places:Photos:DeadlineSeconds", 8))));
+        services.AddScoped<GooglePlacePhotoService>();
+        services.AddSingleton(new PlacePhotoSettings(configuration.GetValue("Places:Photos:GoogleRehostAllowed", false)));
         // D529 (issue 824): a found preview's suggested form values use D524's normaliser (the phone port is registered by the API).
         services.TryAddSingleton<IPlacePhoneNormalizer, LibPhonePlacePhoneNormalizer>();
         services.AddSingleton<PlaceDetailsNormalizer>();
