@@ -1422,6 +1422,14 @@ body:has(.public-layout) { padding-bottom: 0; }
 .cx-row-link .cx-name:focus-visible::after { outline: 3px solid var(--text); outline-offset: -3px; border-radius: 12px; }
 .cx-row-link:hover .cx-name { text-decoration: underline; }
 .cx-row-link .cx-actions { position: relative; z-index: 1; }
+/* D533 (Issue 838): a request's introduction, under the row (above the row link, so it can be read, selected and reported). */
+.cx-intro { flex-basis: 100%; position: relative; z-index: 1; display: grid; justify-items: start; gap: 4px; }
+.cx-intro-report { font-size: var(--type-small); }
+.request-intro { margin: 0; padding: 6px 12px; border-left: 3px solid var(--border); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; max-width: 65ch; }
+.member-dialog .connect-modes .request-intro { flex-basis: 100%; }
+.request-intro-compose { display: grid; gap: 8px; margin-top: 8px; }
+.request-intro-compose p { margin: 0; max-width: none; }
+.request-intro-compose .dialog-actions { margin-top: 8px; }
 /* Issue 541: a chat row is one link (thumbnail, who, mode and badges, last updated, unread count). */
 .chat-row { border-top: 1px solid var(--border); }
 .chat-row:first-child { border-top: 0; }

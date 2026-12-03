@@ -879,7 +879,8 @@ public static class ProfileEndpoints
     private static SharedModeView ModeView(ConnectionMode mode, IReadOnlyList<string> chips, Guid viewer, List<ConnectionRequest> between, bool canRequest)
     {
         var request = between.Where(r => r.ModeId == mode.Id).OrderBy(r => r.Status).FirstOrDefault();
-        return new(mode.Id, mode.Label, chips, ConnectionState(request, viewer) ?? "none", request is { Status: ConnectionRequestStatus.Pending } ? request.Id : null, canRequest);
+        return new(mode.Id, mode.Label, chips, ConnectionState(request, viewer) ?? "none", request is { Status: ConnectionRequestStatus.Pending } ? request.Id : null, canRequest)
+            { Introduction = request is null ? null : RequestIntroductionPolicy.Shown(request) }; // D533
     }
 
     /// <summary>The available modes in which the person is shown to the viewer (DiscoveryEligibility.ShownIn), in order.</summary>

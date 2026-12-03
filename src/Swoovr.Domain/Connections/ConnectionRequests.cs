@@ -25,6 +25,9 @@ public sealed class ConnectionRequest
     /// <summary>When an accepted connection was disconnected (D176), and by whom; null otherwise.</summary>
     public DateTimeOffset? EndedAt { get; set; }
     public Guid? EndedBy { get; set; }
+    /// <summary>D533 (issue 838): the sender's optional short introduction, null without one. Shown only while the request is
+    /// pending; kept with the request record (export, holds, final deletion), and cleared if staff remove it.</summary>
+    public string? Introduction { get; set; }
 
     public static (Guid Low, Guid High) Pair(Guid a, Guid b) => a.CompareTo(b) <= 0 ? (a, b) : (b, a);
 }
@@ -129,6 +132,38 @@ public static class ConnectionRequestPolicy
         Answer.Decline => ConnectionRequestStatus.Declined,
         _ => ConnectionRequestStatus.Withdrawn,
     };
+}
+
+/// <summary>
+/// D533 (issue 838): the optional introduction a member may send with a connection request. DEFAULT: up to 280 characters
+/// after trimming, a few lines at most (new lines allowed, no other control characters), and no contact details (email
+/// addresses, links, handles, phone numbers), refused with the same rule and words as profile text and captions
+/// (<see cref="PictureTextPolicy.ContactDetails"/>), because the recipient hasn't agreed to anything yet. Screened like a chat
+/// message (the text-harm queue, source <see cref="TextHarmSource.RequestIntroduction"/>). Both members see it only while
+/// the request is pending: once it's withdrawn, declined, cancelled (a block or a deletion request) or answered it's gone
+/// from both sides' lists. A reply is never required; accepting or declining works as before.
+/// </summary>
+public static class RequestIntroductionPolicy
+{
+    public const int Max = 280, MaxLines = 5;
+
+    /// <summary>Trimmed, Windows line endings made plain; null when blank (no introduction).</summary>
+    public static string? Clean(string? text)
+    {
+        var trimmed = text?.Replace("\r\n", "\n").Trim();
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
+
+    public static PictureTextError Check(string? text)
+    {
+        if (text is null) return PictureTextError.None;
+        if (text.Any(c => char.IsControl(c) && c != '\n') || text.Count(c => c == '\n') >= MaxLines) return PictureTextError.ControlCharacters;
+        if (text.Length > Max) return PictureTextError.TooLong;
+        return PictureTextPolicy.ContactDetails(text) ? PictureTextError.ContactDetails : PictureTextError.None;
+    }
+
+    /// <summary>What either member of the request reads: the introduction only while the request is pending.</summary>
+    public static string? Shown(ConnectionRequest request) => request.Status == ConnectionRequestStatus.Pending ? request.Introduction : null;
 }
 
 /// <summary>

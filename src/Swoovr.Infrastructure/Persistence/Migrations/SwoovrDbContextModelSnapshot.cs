@@ -2199,6 +2199,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("from_account_id");
 
+                    b.Property<string>("Introduction")
+                        .HasMaxLength(280)
+                        .HasColumnType("character varying(280)")
+                        .HasColumnName("introduction");
+
                     b.Property<string>("ModeId")
                         .IsRequired()
                         .HasMaxLength(32)

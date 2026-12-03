@@ -42,6 +42,14 @@
                                         <button type="button" class="button cx-button" disabled="@busy" @onclick='() => AnswerAsync(request, "accept")'>Accept</button>
                                         <button type="button" class="button button-secondary cx-button" disabled="@busy" @onclick='() => AnswerAsync(request, "decline")'>Decline</button>
                                     </span>
+                                    @* D533 (Issue 838): their introduction, reportable through the one report dialog (subject: this request). No reply needed. *@
+                                    @if (request.Introduction is { } intro)
+                                    {
+                                        <div class="cx-intro" data-request-intro>
+                                            <blockquote class="request-intro">@intro</blockquote>
+                                            <button type="button" class="link-button cx-intro-report" @onclick="() => OpenReport(request)" data-report-intro>Report this introduction</button>
+                                        </div>
+                                    }
                                 </li>
                             }
                         </ul>
@@ -59,6 +67,7 @@
                                 <li class="cx-row cx-row-link" data-request="@request.Id" data-request-mode="@request.Mode">
                                     @Person(request)
                                     <span class="cx-actions"><button type="button" class="button button-secondary cx-button" disabled="@busy" @onclick='() => AnswerAsync(request, "withdraw")'>Withdraw</button></span>
+                                    @if (request.Introduction is { } intro) { <div class="cx-intro" data-request-intro><blockquote class="request-intro">@intro</blockquote></div> }
                                 </li>
                             }
                         </ul>
@@ -113,8 +122,14 @@
             }
         </section>
     </div>
+    <ReportDialog Kind="report-request" Title="@($"Report {reporting?.Person.DisplayName ?? "this request"}")" Open="reporting is not null" Closed="CloseReport"
+        SubjectType="request" SubjectId="@(reporting?.Id.ToString() ?? "")" Name="@(reporting?.Person.DisplayName ?? "them")" Blocked="LoadAsync" />
 }
 @code {
+    // D533 (Issue 838): the received request whose introduction is being reported.
+    private ConnectionRequestView? reporting;
+    private void OpenReport(ConnectionRequestView request) => reporting = request;
+    private void CloseReport() => reporting = null;
     private bool loaded, busy, moreReceived, moreSent, moreConnected;
     private int pageReceived = 1, pageSent = 1, pageConnected = 1;
     private string? refused, status, message;

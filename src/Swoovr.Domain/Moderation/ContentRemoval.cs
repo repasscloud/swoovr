@@ -36,7 +36,7 @@ public static class ContentRemovalPolicy
         try{return CryptographicOperations.FixedTimeEquals(Convert.FromHexString(Hash(source)),Convert.FromHexString(expected));}
         catch(FormatException){return false;}
     }
-    public static bool ValidTarget(string field,string? mode,Guid? message,string? target=null)=>(target is null||field is "profile-detail" or "photo-caption")&&field switch
+    public static bool ValidTarget(string field,string? mode,Guid? message,string? target=null)=>(target is null||field is "profile-detail" or "photo-caption" or "request-introduction")&&field switch
     {
         "about"=>mode is null&&message is null,
         // D463 (#448): one free-text profile detail, named by its catalogue id.
@@ -49,6 +49,8 @@ public static class ContentRemovalPolicy
         "message"=>mode is null&&message is{}id&&id!=Guid.Empty,
         // Issue 586 (D444): a meet-up's place, named by the message that carries the meet-up card.
         "meetup-venue"=>mode is null&&message is{}plan&&plan!=Guid.Empty,
+        // D533 (issue 838): a connection request's introduction, named by the request.
+        "request-introduction"=>mode is null&&message is null&&Guid.TryParse(target,out var request)&&request!=Guid.Empty&&target==request.ToString("D"),
         _=>false,
     };
     // DEFAULT under D133: ordinary support queue/non-affiliated content; admins also handle admin/affiliated cases.

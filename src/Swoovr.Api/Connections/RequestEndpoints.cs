@@ -33,6 +33,24 @@ public static class RequestEndpoints
             // D133: a targeted restriction stops new requests; existing connections stay.
             if (current.Enforcement.NoNewRequests)
                 return RestrictedProblem(current.Enforcement, "requests", "You can't send new requests right now.");
+            // D533 (issue 838): an optional introduction. Checked before anything about the other person, so a refusal here
+            // says nothing about them. A member who can't send messages can't send one either; contact details are refused
+            // with the profile-text words, because the recipient hasn't agreed to anything yet.
+            var introduction = RequestIntroductionPolicy.Clean(request.Introduction);
+            if (introduction is not null)
+            {
+                if (current.Enforcement.NoMessages)
+                    return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+                switch (RequestIntroductionPolicy.Check(introduction))
+                {
+                    case PictureTextError.None: break;
+                    case PictureTextError.ContactDetails:
+                        return Problem(StatusCodes.Status400BadRequest, ProblemCodes.ProfileTextContact, "Remove phone numbers, email addresses, links and handles, then try again.");
+                    default:
+                        return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidIntroduction,
+                            $"Keep an introduction to {RequestIntroductionPolicy.Max} characters and a few lines.");
+                }
+            }
             var mode = await db.ConnectionModes.SingleOrDefaultAsync(m => m.Id == request.Mode && m.Available, cancellationToken);
             if (mode is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
             var target = await ProfileEndpoints.Candidates(db, configuration, me.AccountId).SingleOrDefaultAsync(c => c.Profile.PublicId == request.To, cancellationToken);
@@ -113,10 +131,13 @@ public static class RequestEndpoints
                     await db.SaveChangesAsync(cancellationToken);
                     return Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.TooManyRequests, "You've sent a lot of requests today. Try again later.");
             }
+            // D533: an official bot accepts at once and never reads anything, so an introduction to one is refused rather than kept.
+            if (introduction is not null && target!.Profile.Bot)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidIntroduction, "Official bots don't read introductions. Send the request without one.");
             var created = new ConnectionRequest
             {
                 Id = Guid.NewGuid(), FromAccountId = me.AccountId, ToAccountId = other, PairLow = low, PairHigh = high, ModeId = mode.Id,
-                Status = ConnectionRequestStatus.Pending, CreatedAt = now, TripId = trip,
+                Status = ConnectionRequestStatus.Pending, CreatedAt = now, TripId = trip, Introduction = introduction,
             };
             // D534 (issue 833): the pause is checked again inside the transaction that creates the request, holding a share
             // lock on the recipient's mode row. A pause saved at the same moment either commits first (this send is refused)
@@ -125,6 +146,9 @@ public static class RequestEndpoints
             {
                 if (!await TakesRequestsLockedAsync(db, other, mode.Id, cancellationToken)) return RequestsUnavailable();
                 db.ConnectionRequests.Add(created);
+                // D533: screened like a chat message, in the same save (the request's id is its revision; it never changes).
+                if (introduction is not null)
+                    accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>().Enqueue(me.AccountId, TextHarmSource.RequestIntroduction, created.Id, null, introduction, now);
                 Audit.Record(db, now, me.AccountId, "account", "request.sent", "connection-request", created.Id.ToString(), mode.Id);
                 try
                 {
@@ -429,7 +453,9 @@ public static class RequestEndpoints
             var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(aliases.GetValueOrDefault((other.AccountId, request.ModeId)), other.DisplayName),
                 ProfileEndpoints.Badges(other, order, now));
             var visit = request.TripId is { } tripId ? visits.GetValueOrDefault(tripId) : null;
-            return new ConnectionRequestView(request.Id, request.ModeId, request.FromAccountId == me ? "sent" : "received", Wire(request.Status), person, request.CreatedAt, visit);
+            // D533 (issue 838): the introduction only while the request is pending, for either member.
+            return new ConnectionRequestView(request.Id, request.ModeId, request.FromAccountId == me ? "sent" : "received", Wire(request.Status), person, request.CreatedAt, visit,
+                RequestIntroductionPolicy.Shown(request));
         }).ToList();
     }
 }

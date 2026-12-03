@@ -6,7 +6,8 @@ namespace Swoovr.Domain;
 /// <summary>Issue 586 (D444): MeetupVenue is a meet-up's free-text place, apart from its note (a Message).</summary>
 /// <summary>D463 (#448, #569): ProfileDetail is a free-text profile detail (SourceId: ProfileAttributes.TextSourceId of the
 /// account and detail); PhotoCaption is a photo's caption (SourceId: the photo). Values are stored as ints: append only.</summary>
-public enum TextHarmSource { ProfileAbout, ModeAbout, Message, ProfilePicture, MeetupVenue, ProfileDetail, PhotoCaption }
+/// <summary>D533 (issue 838): RequestIntroduction is a connection request's optional introduction (SourceId: the request).</summary>
+public enum TextHarmSource { ProfileAbout, ModeAbout, Message, ProfilePicture, MeetupVenue, ProfileDetail, PhotoCaption, RequestIntroduction }
 /// <summary>Actual server history only, excluding the current write. Missing history must not imply zero.</summary>
 public sealed record TextHarmHistory(bool Complete, int SameTextMessagesLastHour, int DistinctRecipientsLastHour);
 public sealed record TextHarmInput(Guid AccountId, TextHarmSource Source, string Text, TextHarmHistory History);

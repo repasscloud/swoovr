@@ -116,9 +116,11 @@ public sealed record ExploreResult(string Mode, IReadOnlyList<ProfileCard> Peopl
 /// <param name="Voice">D525 (Q208): their approved voice introduction, only in a mode they chose for it.</param>
 /// <param name="RequestsUnavailable">D534 (issue 833): new requests can't be sent in this mode right now. Neutral: it never
 /// says why. CanRequest is false with it.</param>
+/// <param name="Introduction">D533 (issue 838): the introduction on the pending request in this mode, either way; null otherwise.</param>
 public sealed record SharedModeView(string Id, string Label, IReadOnlyList<string> Intentions, string Connection, Guid? RequestId, bool CanRequest = true,
     bool ArrivalRequired = false, string? About = null, Guid? ConnectionId = null, IReadOnlyList<PhotoView>? Photos = null, string? DisplayName = null, PhotoView? MainPhoto = null, string? Orientation = null,
-    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, VoiceIntroView? Voice = null, bool RequestsUnavailable = false);
+    IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, VoiceIntroView? Voice = null, bool RequestsUnavailable = false,
+    string? Introduction = null);
 
 /// <summary>Issue 448 (D457): one published profile detail as a viewer reads it in a mode: its labels, never option ids or unpublished values.</summary>
 public sealed record ProfileDetailView(string Id, string Category, string Label, IReadOnlyList<string> Values, string CategoryLabel = "");

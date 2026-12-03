@@ -161,6 +161,7 @@ static class PersistenceChecks
             await ProfileLayoutPersistenceChecks.Run(options, Check);
             await UncoveredRoutePersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);
+            await RequestIntroductionPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
             await FreshnessGatePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);

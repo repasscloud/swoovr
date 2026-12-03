@@ -133,6 +133,9 @@ public static class MemberText
         ProblemCodes.ArrivalRequired => "You can send requests here once you've confirmed you've arrived.",
         ProblemCodes.RequestsUnavailable => RequestsUnavailable, // D534
         ProblemCodes.ModePaused => "You've paused this mode. Resume it under Me > Profile to send requests here.", // D535
+        // D533 (issue 838): the introduction's refusals, in the API's words.
+        ProblemCodes.ProfileTextContact => "Remove phone numbers, email addresses, links and handles, then try again.",
+        ProblemCodes.InvalidIntroduction => $"Keep an introduction to {RequestIntroductionLimits.Max} characters and a few lines.",
         _ => "That request couldn't be sent.",
     };
 
