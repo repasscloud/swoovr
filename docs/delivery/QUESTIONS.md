@@ -3204,12 +3204,12 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - Issue: [#777](https://github.com/repasscloud/swoovr/issues/777) (for #770, D503, D506). Status: **ANSWERED** (owner, 2 December 2026): 216.1 A; this batch is approved for the design and mock-only tests. Recorded as **D514**.
 - **216.1** **A (recommended):** a design and threat model (#770) reviewed by the owner, then a separate approval for each step: building against mocks, any credentials or network calls, UAT, and production. Privacy Notice wording first, and "AI" returns to bot copy only then. **B:** another gate.
 
-### Q217 — Privacy Notice 0.26: the report-images sentence and when it comes into force
+### Q217 — Privacy Notice 0.27: the report-images sentence and when it comes into force
 
 - Issue: [#851](https://github.com/repasscloud/swoovr/issues/851) (follows Q212 / #758, D499, D517). Status: **OPEN**. Report images stay off in production until answered and in force; local and UAT keep them on (D321).
-- **Why:** Q212 A asked for one sentence at the next notice revision. Notice 0.25 (bot handoff) came first without it, so the switch now waits for 0.26.
-- **217.1** **A (recommended):** approve "If you attach images to a report, we check them for malware and harmful content, only our safety team can see them, and we keep them with the report." for notice 0.26. **B:** other wording.
-- **217.2** **A (recommended):** 0.26 comes into force with the next release after legal approval, with any other pending notice changes. **B:** a specific date.
+- **Why:** Q212 A asked for one sentence at the next notice revision. Notice 0.25 (bot handoff) came first without it, and then 0.26 (D540, 3 December 2026: voice, bot request conversations, request introductions and social links) went ahead without it while this question was open. The sentence now goes into **0.27**, and the switch waits for 0.27 (`PrivacyNoticeVersion.ReportImagesFrom`). The question is otherwise unchanged.
+- **217.1** **A (recommended):** approve "If you attach images to a report, we check them for malware and harmful content, only our safety team can see them, and we keep them with the report." for notice 0.27. **B:** other wording.
+- **217.2** **A (recommended):** 0.27 comes into force with the next release after legal approval, with any other pending notice changes. **B:** a specific date.
 
 ### Q218 — Trust and Safety Leader: who else holds it, and a proposal by the leader
 
