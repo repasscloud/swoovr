@@ -106,6 +106,7 @@
                 }
             </nav>
             @if (visitorState == "off") { <p class="field-help">Turn on a mode in <a class="link" href="/me/profile">your profile</a> to see who's visiting.</p> }
+            else if (visitorState == "paused") { <p class="field-help" data-visitors-paused>@MemberText.ModePausedNotice(Label(visitorMode)) <a class="link" href="/me/profile">Resume it</a></p> }
             else if (visitors.Count == 0) { <p class="field-help" data-visitors-empty>No one is visiting in @Label(visitorMode) yet.</p> }
             else
             {
@@ -234,6 +235,7 @@
         {
             ProblemCodes.NotLocal => ("not-local", [], null),
             ProblemCodes.ModeNotEnabled => ("off", [], market),
+            ProblemCodes.ModePaused => ("paused", [], market), // D535
             _ => ("ready", (IReadOnlyList<VisitorCard>?)result.Value?.People ?? [], result.Value?.Market),
         };
     }

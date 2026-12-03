@@ -681,6 +681,15 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-mode-body .field-help { margin: 0; }
 /* D534 (issue 833): the mode's "Pause new requests" switch and what it changes. */
 .rd-requests { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+/* D535 (issue 832): pausing a whole mode, its preview and the paused state. */
+.rd-mode-name .rd-tag { justify-self: start; }
+.rd-pause { display: grid; gap: 8px; justify-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.rd-pause p { margin: 0; }
+.rd-pause .button { width: auto; }
+.rd-pause-preview { display: grid; gap: 8px; width: 100%; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--soft); }
+.rd-pause-preview h3 { margin: 0; font-size: 1rem; }
+.rd-pause-preview ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.rd-pause-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Notification centre rows. */
 .rd-notes { list-style: none; margin: 0; padding: 0; }

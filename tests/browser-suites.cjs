@@ -23,6 +23,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'mode-photos', path: 'tests/media/mode-photos.browser.cjs', owned: true, meeting: 5 }),
   Object.freeze({ name: 'person-profile', path: 'tests/profiles/person-profile.browser.cjs', owned: true }),
   Object.freeze({ name: 'request-pause', path: 'tests/connections/request-pause.browser.cjs', owned: true }),
+  Object.freeze({ name: 'mode-pause', path: 'tests/profiles/mode-pause.browser.cjs', owned: true }),
   Object.freeze({ name: 'discovery-guidance', path: 'tests/discovery/guidance.browser.cjs', owned: true, meeting: 25 }),
   Object.freeze({ name: 'review-workflows', path: 'tests/media/review-workflows.browser.cjs', owned: true }),
   Object.freeze({ name: 'accounts', path: 'tests/auth/accounts.browser.cjs', owned: true, meeting: 1 }),

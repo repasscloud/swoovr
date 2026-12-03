@@ -237,6 +237,14 @@ static class DeclinedFilterPersistenceChecks
             await db.SaveChangesAsync();
         }
 
+        // D535 mode pause in Near me: members who paused this mode are left out before the nearest window is capped too.
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => crowd.Contains(m.AccountId) && m.ModeId == friends).ExecuteUpdateAsync(u => u.SetProperty(m => m.PausedAt, now));
+        var nearPaused = await NearMe();
+        check("D535 Near me: paused people are left out before the nearest window is capped, so nearby is found", nearPaused.Contains(nearby) && !crowd.Any(nearPaused.Contains));
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => crowd.Contains(m.AccountId) && m.ModeId == friends).ExecuteUpdateAsync(u => u.SetProperty(m => m.PausedAt, (DateTimeOffset?)null));
+
         var other = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {

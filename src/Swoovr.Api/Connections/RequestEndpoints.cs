@@ -87,7 +87,9 @@ public static class RequestEndpoints
                 DisconnectedBySenderOf: between.Where(r => r.Status == ConnectionRequestStatus.Disconnected && r.EndedBy == other).Max(r => r.EndedAt),
                 // D534 (issue 833): the recipient paused new requests in this mode (checked again under a row lock below).
                 RecipientPausedRequests: shown && !ConnectionRequestPolicy.TakesRequests(
-                    await db.MemberModes.AsNoTracking().SingleOrDefaultAsync(m => m.AccountId == other && m.ModeId == mode.Id, cancellationToken)));
+                    await db.MemberModes.AsNoTracking().SingleOrDefaultAsync(m => m.AccountId == other && m.ModeId == mode.Id, cancellationToken)),
+                // D535 (issue 832): the sender paused this mode.
+                SenderModePaused: await db.MemberModes.AnyAsync(m => m.AccountId == me.AccountId && m.ModeId == mode.Id && m.PausedAt != null, cancellationToken));
             switch (ConnectionRequestPolicy.CanSend(facts, now))
             {
                 case RequestRefusal.SenderIsBot:
@@ -104,6 +106,8 @@ public static class RequestEndpoints
                     return Problem(StatusCodes.Status409Conflict, ProblemCodes.RecentlyDisconnected, "You can't ask again in this mode yet.");
                 case RequestRefusal.RequestsPaused:
                     return RequestsUnavailable();
+                case RequestRefusal.SenderModePaused:
+                    return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModePaused, $"{mode.Label} is paused. Resume it to send requests here.");
                 case RequestRefusal.RateLimited:
                     Audit.Record(db, now, me.AccountId, "account", "request.rate-limited", "account", me.AccountId.ToString(), mode.Id);
                     await db.SaveChangesAsync(cancellationToken);
@@ -284,12 +288,12 @@ public static class RequestEndpoints
         Problem(StatusCodes.Status409Conflict, ProblemCodes.RequestsUnavailable, "Requests aren't available in this mode right now.");
 
     /// <summary>
-    /// D534: whether the member takes new requests in the mode, read with a share lock on their mode row, so it must run
-    /// inside the caller's transaction. A pause being saved is waited for; other sends are not. No row reads as open.
+    /// D534: whether the member takes new requests in the mode (D535: and hasn't paused the mode), read with a share lock on
+    /// their mode row, so it must run inside the caller's transaction. A pause being saved is waited for; other sends are not. No row reads as open.
     /// </summary>
     public static async Task<bool> TakesRequestsLockedAsync(SwoovrDbContext db, Guid account, string modeId, CancellationToken cancellationToken) =>
         (await db.Database.SqlQuery<DateTimeOffset?>(
-            $"SELECT requests_paused_at AS \"Value\" FROM member_modes WHERE account_id = {account} AND mode_id = {modeId} FOR SHARE")
+            $"SELECT COALESCE(paused_at, requests_paused_at) AS \"Value\" FROM member_modes WHERE account_id = {account} AND mode_id = {modeId} FOR SHARE")
             .ToListAsync(cancellationToken)).All(paused => paused is null);
 
     /// <summary>

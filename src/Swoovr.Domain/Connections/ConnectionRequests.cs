@@ -47,11 +47,12 @@ public static class BlockPolicy
         blocks.Any(x => x.BlockerAccountId == a && x.BlockedAccountId == b || x.BlockerAccountId == b && x.BlockedAccountId == a);
 }
 
-public enum RequestRefusal { None, SenderIsBot, NotAvailable, AlreadyConnected, AlreadyPending, RecentlyDeclined, RateLimited, RecentlyDisconnected, RequestsPaused }
+public enum RequestRefusal { None, SenderIsBot, NotAvailable, AlreadyConnected, AlreadyPending, RecentlyDeclined, RateLimited, RecentlyDisconnected, RequestsPaused, SenderModePaused }
 
 /// <summary>Trusted facts about a would-be request, gathered by the API from application records.</summary>
 /// <remarks>DisconnectedBySenderOf: when the recipient last disconnected the sender in this mode (D176), if they did.
-/// RecipientPausedRequests: the recipient paused new requests in this mode (D534).</remarks>
+/// RecipientPausedRequests: the recipient paused new requests in this mode (D534), or paused the whole mode (D535).
+/// SenderModePaused: the sender paused this mode themselves (D535).</remarks>
 public sealed record RequestFacts(
     bool SenderIsBot,
     bool SameAccount,
@@ -62,7 +63,8 @@ public sealed record RequestFacts(
     DateTimeOffset? DeclinedAt,
     int SentInWindow,
     DateTimeOffset? DisconnectedBySenderOf = null,
-    bool RecipientPausedRequests = false);
+    bool RecipientPausedRequests = false,
+    bool SenderModePaused = false);
 
 /// <summary>
 /// Who may send a connection request (D112, D117). DEFAULT limits: 20 requests per sender in a rolling 24 hours, and
@@ -80,6 +82,8 @@ public static class ConnectionRequestPolicy
     {
         // Q11 rules 50–52: official bots never initiate.
         if (facts.SenderIsBot) return RequestRefusal.SenderIsBot;
+        // D535 (issue 832): a member who paused this mode resumes it before starting anything new here.
+        if (facts.SenderModePaused) return RequestRefusal.SenderModePaused;
         if (facts.SameAccount || facts.Separated || !facts.RecipientShownToSender) return RequestRefusal.NotAvailable;
         if (facts.Connected) return RequestRefusal.AlreadyConnected;
         if (facts.Pending) return RequestRefusal.AlreadyPending;
@@ -92,8 +96,9 @@ public static class ConnectionRequestPolicy
         return facts.SentInWindow >= PerDay ? RequestRefusal.RateLimited : RequestRefusal.None;
     }
 
-    /// <summary>D534: whether the member takes new requests in a mode. No row (never set up) reads as open.</summary>
-    public static bool TakesRequests(MemberMode? recipient) => recipient?.RequestsPausedAt is null;
+    /// <summary>D534: whether the member takes new requests in a mode. No row (never set up) reads as open. D535: a paused
+    /// mode takes none either, whatever the request switch says.</summary>
+    public static bool TakesRequests(MemberMode? recipient) => recipient?.RequestsPausedAt is null && recipient?.PausedAt is null;
 
     public enum Answer { Accept, Decline, Withdraw }
 

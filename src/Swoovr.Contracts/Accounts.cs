@@ -137,6 +137,8 @@ public static class ProblemCodes
     public const string RecentlyDisconnected = "recently-disconnected";
     /// <summary>D534 (issue 833): new requests can't be sent to this person in this mode right now; never says why.</summary>
     public const string RequestsUnavailable = "requests-unavailable";
+    /// <summary>D535 (issue 832): the member paused this mode themselves; they resume it to discover or send requests here.</summary>
+    public const string ModePaused = "mode-paused";
     public const string InvalidPhone = "invalid-phone";
     public const string PhoneCodeCooldown = "phone-code-cooldown";
     public const string PhoneCodeLimit = "phone-code-limit";

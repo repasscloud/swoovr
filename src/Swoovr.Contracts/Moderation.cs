@@ -140,7 +140,8 @@ public sealed record AccountAdminSummary(Guid Id, string Realm, string Status, s
 public sealed record StaffAgeAssurance(Guid AccountId,int? Age,bool DateOfBirthPresent,bool DateOfBirthVerified,string AgeAssurance);
 public sealed record StaffDateOfBirth(DateOnly? DateOfBirth,bool Verified);
 /// <param name="RequestsPaused">D534 (issue 833): the member paused new requests in this mode.</param>
-public sealed record StaffModePreview(string Id,string Label,bool Enabled,bool Visible,ProfileCard? PublicProfile,IReadOnlyList<PhotoView> Photos,bool RequestsPaused=false);
+/// <param name="Paused">D535 (issue 832): the member paused this whole mode.</param>
+public sealed record StaffModePreview(string Id,string Label,bool Enabled,bool Visible,ProfileCard? PublicProfile,IReadOnlyList<PhotoView> Photos,bool RequestsPaused=false,bool Paused=false);
 public sealed record StaffCaseLink(Guid Id,string Status);
 public sealed record StaffProfilePreview(Guid AccountId,IReadOnlyList<StaffModePreview> Modes,IReadOnlyList<StaffCaseLink> Cases,bool CanInspectPrivatePhotos);
 public sealed record StaffProfilePhoto(Guid Id,string State,DateTimeOffset CreatedAt,IReadOnlyList<string> Scopes,IReadOnlyList<string>? MainScopes=null);
