@@ -435,6 +435,8 @@ public static class SwoovrPlaceEndpoints
         if (r.GooglePlaceId is not null && !PlaceProvenance.ValidPlaceId(r.GooglePlaceId)) return "That Google Maps place ID isn't valid.";
         if (r.ProviderFields is { } kept && (kept.Count > PlaceProvenance.Fields.Count || kept.Any(f => !PlaceProvenance.Fields.Contains(f))))
             return "Provider fields are name, kind, address, map-point, phone, website, hours or price-level.";
+        if (r.PhoneExtension is { } ext && (ext.Length is 0 or > PlaceRechecks.PhoneExtensionMax || !ext.All(char.IsAsciiDigit)))
+            return $"A phone extension is 1 to {PlaceRechecks.PhoneExtensionMax} digits.";
         if (SwoovrPlaceDetailsMapping.Hours(r.Hours).Problem is { } hours) return hours;
         if (SwoovrPlacePolicy.Clean(r.TimeZone) is not null && !PlaceDetailsPolicy.ValidTimeZone(r.TimeZone?.Trim()))
             return "Choose the venue's time zone by its IANA name, for example Australia/Adelaide.";
@@ -460,7 +462,12 @@ public static class SwoovrPlaceEndpoints
         // D528: the phone's parts follow the number as saved (the place's country reads a national form); one libphonenumber
         // can't read leaves them empty, and the card shows the number as entered.
         // D530 (PR 879 review): an extension already known for the same number (from an applied check) is kept.
-        PlaceRechecks.SetPhone(place, phones, place.PhoneE164, place.PhoneExtension);
+        // D530 (PR 879 review): a prefilled save that kept the suggested phone also keeps the preview's structured extension
+        // (the phone field has no room for one). A phone staff typed or changed is parsed as usual.
+        if (r.Source == SwoovrPlaceSources.GoogleMapsPrefill && r.ProviderFields?.Contains(PlaceProvenance.Phone) == true && r.PhoneExtension is { } extension
+            && phones.Normalize(place.Phone, place.CountryCode) is { } kept)
+            PlaceRechecks.SetPhone(place, phones, kept.E164, extension);
+        else PlaceRechecks.SetPhone(place, phones, place.PhoneE164, place.PhoneExtension);
         // D528: optional details; left out they keep what is saved (older clients), blank clears.
         if (r.Hours is not null) place.OpeningHours = SwoovrPlaceDetailsMapping.Hours(r.Hours).Hours is { Days.Count: > 0 } hours ? hours : null;
         if (r.TimeZone is not null) place.TimeZone = SwoovrPlacePolicy.Clean(r.TimeZone);
