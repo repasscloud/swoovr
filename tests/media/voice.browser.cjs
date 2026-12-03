@@ -171,6 +171,42 @@ const ffmpeg = process.env.Media__Audio__FfmpegPath;
     await page.unroute('**/bff/api/me/voice');
     assert.equal(await voiceOf('friends'), null, 'removed: nothing plays'); pass();
     assert.equal((await adaPage.request.get(web + playedSrc)).status(), 404, 'its old link stops working'); pass();
+
+    // PR 878 review: a recording that reaches the time limit is stopped by the panel's own timer (outside Blazor's event
+    // handling) and sent; the panel must leave "Sending your clip…" when the upload finishes or fails. The microphone is a
+    // synthetic tone (an oscillator), and the panel's read is answered with a 2-second limit so the timer fires quickly.
+    const rec = await context.newPage();
+    await rec.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => {
+        const audio = new AudioContext(); await audio.resume().catch(() => {});
+        const tone = audio.createOscillator(); const out = audio.createMediaStreamDestination();
+        tone.connect(out); tone.start(); return out.stream;
+      };
+    });
+    await rec.route('**/bff/api/me/voice', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      return route.fulfill({ response, json: { ...(await response.json()), maxSeconds: 2 } });
+    });
+    const recordToLimit = async () => {
+      await rec.goto(web + '/me/photos');
+      await rec.waitForSelector('[data-voice-record]:not([disabled])');
+      await rec.click('[data-voice-record]');
+      await rec.waitForSelector('[data-voice-recording]');
+      // Nobody presses Stop: the timer stops and sends it.
+      await rec.waitForFunction(() => { const s = document.querySelector('[data-voice-status]')?.getAttribute('data-voice-status'); return s && s !== 'uploading'; }, null, { timeout: 30000 });
+      return rec.getAttribute('[data-voice-status]', 'data-voice-status');
+    };
+    assert.equal(await recordToLimit(), 'checking', 'the time limit sends the clip and the panel shows it saved'); pass();
+    assert.equal(await rec.locator('[data-voice-recording]').count(), 0, 'the recording state is gone'); pass();
+    assert.equal(await rec.locator('[data-voice-record][disabled]').count(), 0, 'the panel is usable again'); pass();
+    await rec.route('**/bff/api/me/voice', route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'voice-unavailable', detail: 'Voice clips are unavailable right now. Try again later.' }) })
+      : route.fallback());
+    assert.equal(await recordToLimit(), 'voice-unavailable', 'a refused upload at the time limit shows its answer'); pass();
+    const refusedText = (await rec.textContent('[data-voice-status]')).trim();
+    assert.ok(refusedText.length > 0 && !/Sending your clip/.test(refusedText), 'the panel shows the refusal, not the sending state: ' + refusedText); pass();
+    await rec.close();
     console.log(`PASS media-voice: ${passed} checks.`);
   } finally {
     await browser.close();
