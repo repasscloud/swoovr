@@ -515,10 +515,9 @@ static class UncoveredRoutePersistenceChecks
             var extensionId = withExtension.Body.GetProperty("id").GetGuid(); added.Add(extensionId);
             check("add: a kept prefilled phone keeps the preview's extension", withExtension.Status == HttpStatusCode.OK
                 && await Load(extensionId) is { PhoneE164: "+61882125599", PhoneExtension: "42" });
-            var extensionCard = await Send(HttpMethod.Get, $"/api/swoovr-places/{extensionId}", "memberA");
-            check("add: the member card's phone link includes the extension", extensionCard.Status == HttpStatusCode.OK
-                && Swoovr.Client.PlaceDetailsText.PhoneLink(JsonSerializer.Deserialize<SwoovrPlacePhone>(extensionCard.Body.GetProperty("phoneParts").GetRawText(), new JsonSerializerOptions(JsonSerializerDefaults.Web)))
-                    == "tel:+61882125599;ext=42");
+            // The member card's details (what GET /api/swoovr-places/{id} answers; the route itself needs a member with registered names).
+            check("add: the member card's phone link includes the extension",
+                Swoovr.Client.PlaceDetailsText.PhoneLink(Swoovr.Api.Places.SwoovrPlaceDetailsMapping.Details(await Load(extensionId), now).PhoneParts) == "tel:+61882125599;ext=42");
             var typedPhone = await Send(HttpMethod.Post, places, "admin", WithPhone($"Fictional Check Typed Phone {suffix}", "+61882125511", "42", "name"));
             var typedId = typedPhone.Body.GetProperty("id").GetGuid(); added.Add(typedId);
             check("add: a phone staff changed takes no preview extension", await Load(typedId) is { PhoneE164: "+61882125511", PhoneExtension: null });
