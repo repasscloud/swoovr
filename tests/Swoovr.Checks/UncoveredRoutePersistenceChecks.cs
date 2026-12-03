@@ -614,6 +614,22 @@ static class UncoveredRoutePersistenceChecks
             var sources = (await Load(freshId)).FieldSources!;
             check("add: kept fields are provider-prefill-approved, the rest manual", sources["name"] == PlaceFieldSource.ProviderPrefillApproved && sources["address"] == PlaceFieldSource.ProviderPrefillApproved
                 && sources["website"] == PlaceFieldSource.Manual && sources["kind"] == PlaceFieldSource.Manual && sources["map-point"] == PlaceFieldSource.Manual && !sources.ContainsKey("hours"));
+            // PR 879 review: a prefilled save that kept the suggested phone keeps the preview's structured extension (the phone
+            // field has no room for one), and the member card's phone link carries it. A phone staff typed is parsed as usual.
+            object WithPhone(string name, string phone, string? extension, params string[] kept) => new SwoovrPlaceRequest(name, "cafe", "8 Fictional Rd", null, "Adelaide", "SA",
+                "5000", "AU", null, null, phone, null, Source: SwoovrPlaceSources.GoogleMapsPrefill, GooglePlaceId: null, ProviderFields: kept, PhoneExtension: extension);
+            var withExtension = await Send(HttpMethod.Post, places, "admin", WithPhone($"Fictional Check Extension {suffix}", "+61882125599", "42", "name", "phone"));
+            var extensionId = withExtension.Body.GetProperty("id").GetGuid(); added.Add(extensionId);
+            check("add: a kept prefilled phone keeps the preview's extension", withExtension.Status == HttpStatusCode.OK
+                && await Load(extensionId) is { PhoneE164: "+61882125599", PhoneExtension: "42" });
+            // The member card's details (what GET /api/swoovr-places/{id} answers; the route itself needs a member with registered names).
+            check("add: the member card's phone link includes the extension",
+                Swoovr.Client.PlaceDetailsText.PhoneLink(Swoovr.Api.Places.SwoovrPlaceDetailsMapping.Details(await Load(extensionId), now).PhoneParts) == "tel:+61882125599;ext=42");
+            var typedPhone = await Send(HttpMethod.Post, places, "admin", WithPhone($"Fictional Check Typed Phone {suffix}", "+61882125511", "42", "name"));
+            var typedId = typedPhone.Body.GetProperty("id").GetGuid(); added.Add(typedId);
+            check("add: a phone staff changed takes no preview extension", await Load(typedId) is { PhoneE164: "+61882125511", PhoneExtension: null });
+            check("add: an extension that isn't digits is refused", (await Send(HttpMethod.Post, places, "admin", WithPhone($"Fictional Check Bad Extension {suffix}", "+61882125599", "4a", "phone"))).Status
+                == HttpStatusCode.BadRequest);
             var manual = await Send(HttpMethod.Post, places, "admin", new SwoovrPlaceRequest($"Fictional Check Manual {suffix}", "cafe", "6 Fictional Rd", null, "Adelaide", null, null, "AU", null, null, null, null,
                 Source: SwoovrPlaceSources.Manual, GooglePlaceId: Id("Manual"), ProviderFields: ["name"]));
             var manualId = manual.Body.GetProperty("id").GetGuid(); added.Add(manualId);
