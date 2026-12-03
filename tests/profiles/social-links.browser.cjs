@@ -174,8 +174,22 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     for (const who of ['con', 'str']) assert.equal((await put(who, 'instagram', 'fictional.social.' + who, [{ mode: 'friends' }])).status, 200);
     const waiting = (await call(st1, '/api/admin/social-links?view=pending')).body;
     const waitingLink = who => { const l = waiting.find(r => r.accountId === id[who] && r.platform === 'instagram'); assert.ok(l, who + ' waits'); return l; };
+    // Issue 889: the navigation badge and the tab counts come from the workspace summary.
+    const before = (await call(st1, '/api/admin/workspace')).body.socialLinks;
+    assert.ok(before.waiting >= 3 && before.total >= before.waiting, 'three links waiting'); pass();
+    await page.goto(admin + '/social-links?view=pending'); await page.waitForSelector('table[data-social-queue]', { timeout: 20000 });
+    assert.equal(Number(await page.getAttribute('[data-nav-social-links-count]', 'data-nav-social-links-count')), before.total, 'the badge on Social links'); pass();
+    assert.equal(Number(await page.getAttribute('[data-social-view=pending] [data-social-view-count]', 'data-social-view-count')), before.waiting, 'the count on Waiting'); pass();
+    assert.equal(await page.locator('[data-social-view=approved] [data-social-view-count]').count(), 0, 'decided views carry no count'); pass();
+    // Issue 890: the review is a modal over the list, with no helper text.
     const decideInAdmin = async (link, choice, fill) => {
       await page.goto(`${admin}/social-links?view=pending&link=${link.id}`); await page.waitForSelector('[data-social-decide-form]', { timeout: 20000 });
+      assert.ok(await page.locator(`dialog[data-social-detail="${link.id}"]`).evaluate(d => d.matches(':modal')), 'the review opens as a modal'); pass();
+      assert.ok(!(await page.textContent('dialog[data-social-detail]')).includes('isolated browser profile'), 'no helper text'); pass();
+      if (choice === 'approve') {
+        assert.deepEqual(await page.evaluate(audit), [], 'review dialog accessibility'); pass();
+        if (output) await page.screenshot({ path: `${output}/social-admin-review-1440.png` });
+      }
       await page.check(`[data-social-action=${choice}]`);
       if (fill) await fill();
       const [posted] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST', { timeout: 20000 }), page.click('[data-social-decide]')]);
@@ -189,6 +203,10 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.deepEqual([rejected.status, rejected.reasonCode], ['rejected', 'wrong-destination'], 'Reject in Admin'); pass();
     const escalated = await decideInAdmin(waitingLink('str'), 'escalate', () => page.fill('[data-social-decide-form] textarea[name=note]', 'Fictional escalation note'));
     assert.deepEqual([escalated.status, escalated.escalated], ['pending', true], 'Escalate in Admin'); pass();
+    const after = (await call(st1, '/api/admin/workspace')).body.socialLinks;
+    assert.deepEqual([after.waiting, after.escalated], [before.waiting - 3, before.escalated + 1], 'the counts follow the decisions'); pass();
+    await page.click('[data-social-close]'); await page.waitForSelector('dialog[data-social-detail]', { state: 'detached', timeout: 20000 });
+    assert.equal(Number(await page.getAttribute('[data-nav-social-links-count]', 'data-nav-social-links-count')), after.total, 'the badge after the decisions'); pass();
     if (output) await page.screenshot({ path: `${output}/social-admin-decided-1440.png`, fullPage: true });
 
     // Export and the audit: the member's own links and decisions, never a staff note; the audit never holds an address.
