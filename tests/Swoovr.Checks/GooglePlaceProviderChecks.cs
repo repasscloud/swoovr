@@ -10,7 +10,7 @@ using Swoovr.Infrastructure.Places;
 
 /// <summary>
 /// D523 (issue 821): the Google Maps provider against a fake HTTP handler. The link allow-list and SSRF cases, the exact
-/// resolution and Place Details requests (key in a header only, explicit field mask without ratings), success, not
+/// resolution and Place Details requests (key in a header only, explicit field mask without ratings; D532 adds photos), success, not
 /// found, quota, timeouts, bounded retry, oversized or hostile answers, key and link redaction in logs, the preview's
 /// missing fields and warnings, and the rate limits. Fictional key and places only; no outbound request.
 /// </summary>
@@ -49,9 +49,10 @@ static class GooglePlaceProviderChecks
             Check("place resource refused " + resource, !GoogleMapsLinks.IsPlaceResource(resource));
 
         // ---- Field mask: exactly the approved fields, never ratings, reviews or photos ----
+        // D532 (issue 828): photos are added (transient previews only); ratings and reviews still never are.
         Check("field mask is the approved list", GoogleMapsOptions.FieldMask == "id,displayName,primaryType,types,formattedAddress,addressComponents,postalAddress,location,"
-            + "internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes");
-        Check("field mask asks for no ratings, reviews or photos", !GoogleMapsOptions.Fields.Any(f => f is "rating" or "userRatingCount" or "reviews" or "photos" or "*"));
+            + "internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes,photos");
+        Check("field mask asks for no ratings or reviews", !GoogleMapsOptions.Fields.Any(f => f is "rating" or "userRatingCount" or "reviews" or "*"));
 
         // ---- Success: the two exact requests ----
         var logs = new Logs();

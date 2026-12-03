@@ -31,13 +31,17 @@ public static class SwoovrPlaceEndpoints
 
         // D528 (issue 823): the place information card a member opens from a meet-up. Listed and claimed places only (a
         // retired one is 404, its meet-ups keep their own copy); staff-entered details only, never a provider call.
+        // D532 (issue 828): with its approved cover photo (a short-lived member link, from Swoovr's own media store), if any.
         app.MapGet("/api/swoovr-places/{id:guid}", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
             var (_, denied) = await MemberAsync(user, accounts, token);
             if (denied is not null) return denied;
             var place = await accounts.Db!.SwoovrPlaces.AsNoTracking()
                 .SingleOrDefaultAsync(p => p.Id == id && (p.Status == SwoovrPlaceStatus.Listed || p.Status == SwoovrPlaceStatus.Claimed), token);
-            return place is null ? Results.NotFound() : Results.Ok(SwoovrPlaceDetailsMapping.Details(place, clock.GetUtcNow()));
+            if (place is null) return Results.NotFound();
+            var now = clock.GetUtcNow();
+            var cover = accounts.Services.GetService<Media.MediaLinks>() is { } links ? await PlaceCoverEndpoints.MemberCoverAsync(accounts.Db!, links, place.Id, now, token) : null;
+            return Results.Ok(SwoovrPlaceDetailsMapping.Details(place, now) with { Cover = cover });
         }).RequireAuthorization();
 
         var admin = app.MapGroup("/api/admin/swoovr-places").RequireAuthorization();
@@ -165,15 +169,18 @@ public static class SwoovrPlaceEndpoints
             return Results.Ok(preview with { Prefill = prefill, Duplicates = duplicates, LinkedTo = linked is null ? null : Duplicate(linked) });
         });
         // D529: whether previews can run here, without calling Google, so Admin › Add a place can say so before anyone pastes a link.
+        // D532 (issue 828): PhotoImport says whether a previewed Google photo may be kept as a cover here.
         admin.MapGet("/google-preview", async (ClaimsPrincipal user, AccountResolver accounts, IPlaceDetailsProvider provider, HttpContext context, CancellationToken token) =>
         {
             var (_, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
             context.Response.Headers.CacheControl = "no-store";
+            var import = accounts.Services.GetService<PlacePhotoSettings>()?.GoogleRehostAllowed == true;
             return Results.Ok(provider.Unavailable is { } why
-                ? new GooglePlaceAvailability(false, PlaceLookupStatuses.Wire(why), PlaceLookupStatuses.Message(why))
-                : new GooglePlaceAvailability(true, "ready", "Paste a Google Maps place link to retrieve its details."));
+                ? new GooglePlaceAvailability(false, PlaceLookupStatuses.Wire(why), PlaceLookupStatuses.Message(why), import)
+                : new GooglePlaceAvailability(true, "ready", "Paste a Google Maps place link to retrieve its details.", import));
         });
+        PlaceCoverEndpoints.Map(app);
         // D531 (issue 826): ownership (claims, organisations) under the same admin group's rules.
         PlaceOwnershipEndpoints.Map(app);
         // Retire hides it from members (meet-ups keep their own copy of its name and address); restore lists it again, as

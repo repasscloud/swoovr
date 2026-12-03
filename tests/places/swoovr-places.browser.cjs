@@ -8,10 +8,12 @@
 // D530 (issue 825): with Google Maps off (the default) a re-run check, a link review and a link ask nothing and change nothing;
 // the place page's Google Maps card in its reachable states (not linked; linked with a stored outcome), Needs attention from a
 // stored outcome, Remove link, and Support's view.
+// D532 (issue 828): the cover photo (authorised upload, photo review, replace, remove, credit) and Google photos off by default.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, call, sql, matchReady, cli } = require('../auth/local-tokens.cjs');
 const audit = require('../accessibility/audit.cjs');
+const { synthetic } = require('../media/synthetic-images.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 
 (async () => {
@@ -96,7 +98,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const cardOf = (id, token = mt) => call(token, `/api/swoovr-places/${id}`);
     const shown = await cardOf(detailed.body.id);
     assert.equal(shown.status, 200, JSON.stringify(shown.body));
-    assert.deepEqual(Object.keys(shown.body).sort(), ['address', 'claimed', 'country', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort(),
+    assert.deepEqual(Object.keys(shown.body).sort(), ['address', 'claimed', 'country', 'cover', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort(),
       'no staff, owner or provider fields'); pass();
     assert.deepEqual([shown.body.priceLevel, shown.body.timeZone, shown.body.address], ['moderate', 'Australia/Adelaide', '7 Fictional St, Adelaide SA 5000, Australia']); pass();
     const venueDay = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Adelaide', weekday: 'long' }).format(new Date()).toLowerCase();
@@ -297,6 +299,80 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.deepEqual(await sql(`SELECT coalesce(google_place_id, '-') || '|' || coalesce(last_check_outcome, '-') FROM swoovr_places WHERE id = '${parkId}'`), '-|-'); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'swoovr-place.unlinked' AND target_id = '${parkId}' AND detail IS NULL`), '1'); pass();
     await sql(`UPDATE swoovr_places SET google_place_id = '${placeId}', last_check_outcome = 'NotFound', last_checked_at = now() WHERE id = '${parkId}'`);
+    // D532 (issue 828): the cover photo. Staff only (Support and Admin); Google photos can't be kept on this server (the DEFAULT),
+    // so the import is refused with the reason and the place page offers only an authorised upload. The upload is checked like
+    // any photo (flagged here, so photo review approves it) and replaces nothing until then; then the cover shows with its credit.
+    const coverPath = `/api/admin/swoovr-places/${parkId}/cover`;
+    assert.equal((await call(mt, coverPath)).status, 403, 'members never manage a cover'); pass();
+    const coverView = await call(support, coverPath);
+    assert.deepEqual([coverView.status, coverView.body.cover, coverView.body.pending, coverView.body.googleImportAllowed], [200, null, null, false], 'no photo yet; Google import off'); pass();
+    const googleOff = await call(support, coverPath + '/google', { method: 'POST', body: { token: 'x'.repeat(64), altText: null } });
+    assert.deepEqual([googleOff.status, googleOff.body?.code], [409, 'google-photo-import-off']); pass();
+    assert.match(googleOff.body?.detail ?? googleOff.body?.title ?? '', /authorised/, 'the refusal says to upload an authorised photo'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM swoovr_place_photos WHERE place_id = '${parkId}'`), '0', 'a refused import stores nothing'); pass();
+    const canvas = await browser.newPage();
+    const coverJpeg = seed => synthetic(canvas, { kind: 'gradient', seed, width: 900, height: 600, type: 'image/jpeg' });
+    // Photo review is four-eyes: whoever uploaded a cover can't approve it, so Support decides Admin's uploads here.
+    assert.equal((await call(support, '/api/admin/media/safety-ack', { method: 'POST', body: { version: '2026-11-02', confirmed: true } })).status, 200);
+    assert.equal((await call(st, '/api/admin/media/safety-ack', { method: 'POST', body: { version: '2026-11-02', confirmed: true } })).status, 200);
+    const waitCover = async () => {
+      for (let i = 0; i < 90; i++) {
+        const id = await sql(`SELECT p.media_id FROM swoovr_place_photos p JOIN media_items m ON m.id = p.media_id WHERE p.place_id = '${parkId}' AND p.state = 'Pending' AND m.status = 'Uncertain'`);
+        if (id) return id; await new Promise(r => setTimeout(r, 500));
+      }
+      throw new Error('the cover never reached photo review');
+    };
+    const approveCover = async id => assert.equal((await call(st, `/api/admin/media/${id}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_FALSE_POSITIVE' } })).status, 404, 'no one approves their own upload')
+      || assert.equal((await call(support, `/api/admin/media/${id}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_FALSE_POSITIVE' } })).status, 200);
+    const uploadCover = async (seed, alt, credit) => {
+      await page.goto(admin + `/places/${parkId}`); await page.waitForSelector('[data-place-cover-form]');
+      await page.locator('[data-place-cover-file]').setInputFiles({ name: `fictional-cover-${seed}.jpg`, mimeType: 'image/jpeg', buffer: await coverJpeg(seed) });
+      if (alt) await page.locator('[data-place-cover-alt]').fill(alt);
+      if (credit) await page.locator('[data-place-cover-credit-field]').fill(credit);
+      await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="place-cover-upload"]').click()]); await page.waitForLoadState('networkidle');
+      assert.equal(await page.locator('[data-cover-result]').getAttribute('data-cover-result'), 'uploaded'); pass();
+    };
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector('[data-place-cover=none]');
+    assert.equal(await page.locator('[data-place-cover-google]').count(), 0, 'Google Maps off: no Google photos on the place page'); pass();
+    assert.equal(await page.locator('[data-place-cover-none]').count(), 1, 'no photo is a valid state'); pass();
+    // Nothing chosen: refused with the reason, nothing stored.
+    await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="place-cover-upload"]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-cover-result]').getAttribute('data-cover-result'), 'no-file'); pass();
+    await uploadCover(1, 'The park gates', 'Photo: Fictional Studio');
+    assert.match(await page.locator('[data-place-cover-pending]').innerText(), /upload/i, 'waiting for its checks'); pass();
+    const firstCover = await waitCover();
+    assert.equal(await page.locator('[data-place-cover-photo]').count(), 0, 'not the cover before it passes'); pass();
+    await approveCover(firstCover);
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector('[data-place-cover=approved]');
+    const coverImg = page.locator('[data-place-cover-photo] img');
+    assert.ok(await coverImg.evaluate(img => img.complete ? img.naturalWidth > 0 : new Promise(r => { img.onload = () => r(img.naturalWidth > 0); img.onerror = () => r(false); })), 'the cover loads'); pass();
+    assert.equal(await coverImg.getAttribute('alt'), 'The park gates'); pass();
+    assert.equal(await page.locator('[data-place-cover-credit]').innerText(), 'Photo: Fictional Studio'); pass();
+    assert.deepEqual([(await call(mt, `/api/swoovr-places/${parkId}`)).body.cover?.attribution], ['Photo: Fictional Studio'], 'members see the cover and credit'); pass();
+    // Replace: the old cover stays until the new one passes; then exactly one.
+    await uploadCover(2, null, null);
+    assert.equal(await page.locator('[data-place-cover-photo] img').getAttribute('alt'), 'The park gates', 'the old cover stays while the new one is checked'); pass();
+    await approveCover(await waitCover());
+    assert.equal(await sql(`SELECT count(*) FROM swoovr_place_photos WHERE place_id = '${parkId}' AND is_cover`), '1'); pass();
+    assert.equal(await sql(`SELECT state FROM swoovr_place_photos WHERE media_id = '${firstCover}'`), 'Replaced'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM swoovr_place_photos p WHERE p.place_id = '${parkId}' AND (p.attribution ILIKE '%googleusercontent%' OR p.attribution ILIKE '%places/%')`), '0', 'no provider names or addresses'); pass();
+    // Light and dark, desktop and phone, with the cover.
+    for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(admin + `/places/${parkId}`); await page.waitForSelector('[data-place-cover=approved]'); await theme(scheme);
+      await noOverlap(`cover ${scheme} ${width}`, '[data-place-cover]');
+      assert.deepEqual(await page.evaluate(audit), [], `accessibility floor: cover ${scheme} ${width}`); pass();
+      if (output) await page.locator('[data-place-cover]').screenshot({ path: `${output}/places-cover-${scheme}-${width}.png` });
+    }
+    await theme('light'); await page.setViewportSize({ width: 1440, height: 900 });
+    // Remove: no cover, and the member card falls back to no photo.
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector('[data-place-cover=approved]');
+    await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="place-cover-remove"]').click()]); await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-cover-result]').getAttribute('data-cover-result'), 'removed'); pass();
+    await page.waitForSelector('[data-place-cover=none]'); pass();
+    assert.equal((await call(mt, `/api/swoovr-places/${parkId}`)).body.cover ?? null, null, 'members see no photo'); pass();
+    assert.ok(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'swoovr-place.cover-%' AND target_id = '${parkId}'`)) >= 4, 'audited'); pass();
+    await canvas.close();
     // Retire and restore still work, from the place page and from the list row.
     await page.goto(admin + `/places/${parkId}`); await page.locator('[data-place-retire=retire]').click();
     await page.waitForSelector(`[data-place-page="${parkId}"][data-place-state=retired]`); pass();
@@ -318,7 +394,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     found = await search(`grounds cafe ${tag}`);
     assert.deepEqual(found.body.find(p => p.id === grounds.body.id), { id: grounds.body.id, name: `Fictional Grounds Café ${tag}`, kind: 'cafe', address: '7 Fictional St, Level 2, Adelaide SA 5000, Australia', claimed: true }); pass();
     const ownedCard = await cardOf(grounds.body.id);
-    assert.deepEqual(Object.keys(ownedCard.body).sort(), ['address', 'claimed', 'country', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort()); pass();
+    assert.deepEqual(Object.keys(ownedCard.body).sort(), ['address', 'claimed', 'country', 'cover', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort()); pass();
     assert.ok(ownedCard.body.claimed && !JSON.stringify(ownedCard.body).includes(groupId) && !JSON.stringify(ownedCard.body).includes('Grounds Group'), 'no owner on the member card'); pass();
     assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}/ownership`)).status, 403, 'members never read ownership'); pass();
     // The list: column and filter (API and page).

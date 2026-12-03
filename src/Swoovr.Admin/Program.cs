@@ -216,6 +216,21 @@ app.MapGet("/media/{token}", async (string token, HttpContext context, Swoovr.Cl
     if (!System.Text.RegularExpressions.Regex.IsMatch(token, @"^[0-9a-f]{32}\.(review|case|member|inspection|appeal|verification)\.[0-9]{1,12}\.[A-Za-z0-9_-]{43}$")) return Results.NotFound();
     return await admin.MediaAsync("api/media/" + token, cancellationToken) is { } bytes ? Results.File(bytes, "image/jpeg") : Results.NotFound();
 }).RequireAuthorization();
+// D532 (issue 828): a previewed Google place photo (thumb or large), only for signed-in staff, fetched server-side with the staff
+// member's token. Never cached or stored; a photo that can't be loaded (expired, limited, Google failed) is a neutral tile.
+app.MapGet("/places/google-photos/{token}", async (string token, string? size, HttpContext context, Swoovr.Client.AdminClient admin, CancellationToken cancellationToken) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    if (!Swoovr.Admin.PlacePhotoText.ValidToken(token) || size is not ("thumb" or "large")) return Results.NotFound();
+    (int Status, byte[]? Body, string? ContentType) answer;
+    try { answer = await admin.GooglePlacePhotoAsync(token, size, cancellationToken); }
+    catch (Exception error) when (error is HttpRequestException or IOException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested) { answer = (504, null, null); }
+    var (status, body, type) = answer;
+    if (status is 401 or 403) return Results.StatusCode(status);
+    return body is not null && type is "image/jpeg" or "image/png" or "image/webp" ? Results.File(body, type)
+        : Results.Text(Swoovr.Admin.PlacePhotoText.UnavailableSvg, "image/svg+xml");
+}).RequireAuthorization();
 // A support request's plain-text attachment, fetched server-side with the staff member's token; the API rechecks access.
 app.MapGet("/tickets/{id:long}/articles/{article:long}/attachments/{attachment:long}", async (long id, long article, long attachment, IHttpClientFactory clients, CancellationToken cancellationToken) =>
 {

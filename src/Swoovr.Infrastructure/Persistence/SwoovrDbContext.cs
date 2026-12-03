@@ -64,6 +64,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<AccountEscalation> AccountEscalations => Set<AccountEscalation>();
     public DbSet<SiteBanner> SiteBanners => Set<SiteBanner>();
     public DbSet<SwoovrPlace> SwoovrPlaces => Set<SwoovrPlace>();
+    public DbSet<SwoovrPlacePhoto> SwoovrPlacePhotos => Set<SwoovrPlacePhoto>();
     public DbSet<VenueOrganisation> VenueOrganisations => Set<VenueOrganisation>();
     public DbSet<PlaceClaim> PlaceClaims => Set<PlaceClaim>();
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
@@ -987,6 +988,19 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             claim.HasIndex(c => c.PlaceId, "ix_place_claims_one_owner").IsUnique().HasFilter("status = 'Approved'");
             claim.HasIndex(c => new { c.PlaceId, c.OrganisationId }, "ix_place_claims_one_pending").IsUnique().HasFilter("status = 'Pending'");
             claim.HasIndex(c => new { c.OrganisationId, c.Status });
+        });
+        // D532 (issue 828): place photos. The image and its moderation live in media_items (purpose place-cover); this row holds
+        // the place, source, credit, alt text and state. At most one cover per place. No provider name or address is stored.
+        model.Entity<SwoovrPlacePhoto>(photo =>
+        {
+            photo.HasOne<SwoovrPlace>().WithMany().HasForeignKey(p => p.PlaceId).OnDelete(DeleteBehavior.Cascade);
+            photo.Property(p => p.Source).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.State).HasConversion<string>().HasMaxLength(16);
+            photo.Property(p => p.Attribution).HasMaxLength(PlacePhotoPolicy.CreditMax);
+            photo.Property(p => p.AltText).HasMaxLength(PlacePhotoPolicy.AltMax);
+            photo.HasIndex(p => p.PlaceId, "ix_swoovr_place_photos_one_cover").IsUnique().HasFilter("is_cover = true");
+            photo.HasIndex(p => new { p.PlaceId, p.State });
+            photo.HasIndex(p => p.MediaId).IsUnique();
         });
         model.Entity<SiteBanner>(banner =>
         {

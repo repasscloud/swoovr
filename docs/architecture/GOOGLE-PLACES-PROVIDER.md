@@ -9,7 +9,7 @@ Support or Admin pastes a Google Maps link. The API returns a typed, transient p
 Based on the owner's prototype `google-place.sh` (repository root; it reads the key from `GOOGLE_MAPS_API_KEY` and contains no credential):
 
 1. `POST https://mapstools.googleapis.com/v1:resolveMapsUrls` with `{"urls":["<link>"]}` returns `entities[0].place` (`places/<id>`), or `failedRequests["0"]` with a `google.rpc.Status` (code 3 means it could not be resolved to a place; code 13 is internal, so retry). See the [Resolution API](https://developers.google.com/maps/ai/maps-experience-agent-tools/resolution-api) docs (read 3 December 2026). It resolves full `google.com/maps/place/…` links and shortened `maps.app.goo.gl/…` links. It does not support query links (`?q=`), and it does not support links that name no single place.
-2. `GET https://places.googleapis.com/v1/places/<id>` with `X-Goog-FieldMask: id,displayName,primaryType,types,formattedAddress,addressComponents,postalAddress,location,internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes`. See [Place Details (New)](https://developers.google.com/maps/documentation/places/web-service/place-details). The prototype's `rating`, `userRatingCount` and `primaryTypeDisplayName` are not requested. Ratings and reviews are not approved.
+2. `GET https://places.googleapis.com/v1/places/<id>` with `X-Goog-FieldMask: id,displayName,primaryType,types,formattedAddress,addressComponents,postalAddress,location,internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes,photos` (D532 added `photos`). See [Place Details (New)](https://developers.google.com/maps/documentation/places/web-service/place-details). The prototype's `rating`, `userRatingCount` and `primaryTypeDisplayName` are not requested. Ratings and reviews are not approved.
 
 The key goes only in the `X-Goog-Api-Key` header, on both calls.
 
@@ -100,6 +100,18 @@ Rotate immediately if a key may have been exposed. Rotate at least every 12 mont
 ### Turning it off
 
 Set `GoogleMaps__Enabled=false` (or `UAT_GOOGLE_MAPS_ENABLED=false`) and recreate the API. Previews then answer `disabled`, and manual entry continues.
+
+## Place photos (D532, #828)
+
+The Place Details field mask includes `photos`. Up to 10 are read (name, size, author names and `https` author links), kept only for the preview, and sent to the browser as opaque, caller-bound, 15-minute tokens (never the photo name).
+
+- **Media.** `GET https://places.googleapis.com/v1/{name}/media?maxWidthPx=N&maxHeightPx=N&skipHttpRedirect=true` with the key header returns `photoUri`. Its host must be `lh3`–`lh6.googleusercontent.com` (https, default port, no user info); the bytes are then fetched without the key or redirects, capped at 10 MB and sniffed. A 400 or 404 from the media call means the name expired (`google-photo-expired`).
+- **Sizes.** 320 px thumbnails, an 800 px larger preview, a 1600 px import.
+- **Limits.** 60 a minute per caller, 300 in all, an 8-second deadline per photo (`Places__Photos__RateLimit__PerCallerPerMinute`, `…__GlobalPerMinute`, `Places__Photos__DeadlineSeconds`).
+- **Routes (Support or Admin).** `GET /api/admin/swoovr-places/google-photos/{token}?size=thumb|large` (no-store, nosniff; Admin proxies it at `/places/google-photos/{token}`), `GET|PUT|DELETE /api/admin/swoovr-places/{id}/cover` and `POST …/{id}/cover/google`.
+- **Keeping a Google photo.** Only when `Places__Photos__GoogleRehostAllowed=true` (default `false`; compose `SWOOVR_PLACES_GOOGLE_REHOST_ALLOWED`, UAT `env/api.env`). Otherwise the import answers 409 `google-photo-import-off` and staff upload a photo they're authorised to use. An import goes through the media pipeline (purpose `place-cover`), which keeps only its own re-encoded copy in R2.
+- **Billing.** Each thumbnail, preview or import is one Place Photos call; set its quota and budget alongside Place Details.
+- **Legal.** Google's terms restrict storing photos and require the photographers' attribution wherever a photo shows. Turn on rehosting only with documented approval covering it (#820).
 
 ## Legal gate (#820)
 

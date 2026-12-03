@@ -105,6 +105,8 @@
                             <button type="submit" name="op" value="use:*" formnovalidate class="ui-button-ghost place-use-all" data-google-use-all>Use all of Google's values</button>
                         </div>
                     }
+                    @* D532 (issue 828): the place's photos to preview and, where this server may keep them, choose a cover from. *@
+                    <GooglePhotoPicker Photos="@(g.Photos ?? [])" Selectable="@(availability?.PhotoImport == true)" Selected="@Draft("google-photo")" />
                     <p class="place-attribution" data-google-attribution>Details from @g.Attribution@if (g.GoogleMapsUri is { } maps && maps.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@maps" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
                 </div>
             }
@@ -219,6 +221,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         admin = (await Admin.WorkspaceAsync()).Value?.Administration == true;
+        // D532: on every Add post too, so the photo grid knows whether a Google photo may be chosen.
         if (CurrentTab == "add") availability = (await Admin.GooglePlaceAvailabilityAsync()).Value;
         else await LoadAsync();
     }
@@ -316,11 +319,27 @@ else
         var result = await Admin.AddSwoovrPlaceAsync(request);
         if (result.Ok && result.Value is { } added)
         {
-            Navigation.NavigateTo($"/places/{added.Id}?added=1");
+            Navigation.NavigateTo($"/places/{added.Id}?added=1{await CoverAsync(added.Id)}");
             return;
         }
         if (result.Status is 400 or 409) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
         else Refused(result.Status, result.Code);
+    }
+
+    /// <summary>
+    /// D532 (issue 828): once the place is added, the Google photo chosen as its cover (if any) is imported server-side and
+    /// checked like any upload. The place is added whatever happens to the photo; the place page says how the photo went.
+    /// </summary>
+    private async Task<string> CoverAsync(Guid place)
+    {
+        if (availability?.PhotoImport != true || !int.TryParse(Draft("google-photo"), out var index) || preview?.Place?.Photos is not { } photos
+            || index < 0 || index >= photos.Count) return "";
+        try
+        {
+            var result = await AdminTransfers.Create(Clients).ImportGooglePlaceCoverAsync(place, photos[index].Token, null, Context?.RequestAborted ?? default);
+            return "&cover=" + Uri.EscapeDataString(result.Ok ? "added" : result.Code ?? result.Status.ToString());
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException) { return "&cover=google-photo-timeout"; }
     }
 
     // ---- The list ----

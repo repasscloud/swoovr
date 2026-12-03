@@ -1464,6 +1464,10 @@ body:has(.public-layout) { padding-bottom: 0; }
 .meetup-place-info { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .place-info { display: grid; gap: 10px; min-width: 0; }
 .place-info p { margin: 0; }
+/* D532 (issue 828): the approved cover photo, cropped to a short hero; its credit under it. */
+.place-info-cover { margin: 0; display: grid; gap: 4px; }
+.place-info-cover img { display: block; width: 100%; height: auto; max-height: 180px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--radius); background: var(--soft); }
+.place-info-cover figcaption { color: var(--muted); font: var(--type-small); overflow-wrap: anywhere; }
 .place-info-kind { display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--type-small); }
 .place-info-name { font: 700 1rem/1.3 var(--font); }
 .place-info-list { display: grid; gap: 10px; margin: 0; }

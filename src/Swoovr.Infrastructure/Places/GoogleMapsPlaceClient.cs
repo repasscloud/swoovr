@@ -16,9 +16,12 @@ public sealed class GoogleMapsOptions
     public static readonly Uri ResolveEndpoint = new("https://mapstools.googleapis.com/v1:resolveMapsUrls");
     /// <summary>Places API (New): GET places/{id}.</summary>
     public static readonly Uri PlacesBase = new("https://places.googleapis.com/v1/");
-    /// <summary>The only fields Swoovr asks for. No ratings, review counts, reviews or photos (not approved, #820).</summary>
+    /// <summary>
+    /// The only fields Swoovr asks for. No ratings, review counts or reviews (not approved, #820). D532 (issue 828) adds photos:
+    /// up to ten references with their sizes and photographers' attributions, shown transiently and never stored.
+    /// </summary>
     public const string FieldMask = "id,displayName,primaryType,types,formattedAddress,addressComponents,postalAddress,location,"
-        + "internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes";
+        + "internationalPhoneNumber,nationalPhoneNumber,websiteUri,regularOpeningHours,businessStatus,priceLevel,googleMapsUri,utcOffsetMinutes,photos";
     public static readonly IReadOnlyList<string> Fields = FieldMask.Split(',');
 
     public GoogleMapsOptions(bool enabled, string? apiKey, TimeSpan? attemptTimeout = null, int maxAttempts = 3, TimeSpan? retryDelay = null)
@@ -54,9 +57,17 @@ public sealed class GoogleMapsOptions
 /// the stage and HTTP status only: no key, link, place id or response body. Responses are read with a size cap and
 /// reduced to typed fields; nothing is stored.
 /// </summary>
-public sealed class GoogleMapsPlaceClient(HttpClient http, GoogleMapsOptions options, ILogger<GoogleMapsPlaceClient> log) : IPlaceDetailsProvider
+/// <remarks>
+/// D532 (issue 828): also <see cref="IPlacePhotoProvider"/>. One photo is fetched in two steps: GET places.googleapis.com
+/// /v1/{photo name}/media?maxWidthPx&amp;maxHeightPx&amp;skipHttpRedirect=true (key in the header) answers with a photoUri; that
+/// address is fetched only when it is https on Google's photo host (GooglePlacePhotos.IsMediaHost), without the key, without
+/// following redirects, with a size cap and the image type recognised from the bytes.
+/// </remarks>
+public sealed class GoogleMapsPlaceClient(HttpClient http, GoogleMapsOptions options, ILogger<GoogleMapsPlaceClient> log) : IPlaceDetailsProvider, IPlacePhotoProvider
 {
     public const int MaxResponseBytes = 256 * 1024;
+    /// <summary>D532: the most a photo's bytes may be (the member photo limit).</summary>
+    public const int MaxPhotoBytes = MediaPolicy.MaxUploadBytes;
     const int MaxText = 512;
 
     /// <summary>The wait between attempts. Replaceable so checks run without real delays.</summary>
@@ -236,13 +247,128 @@ public sealed class GoogleMapsPlaceClient(HttpClient http, GoogleMapsOptions opt
                 Text(root, "priceLevel"),
                 WebLink(Text(root, "googleMapsUri")),
                 root.TryGetProperty("utcOffsetMinutes", out var offset) && offset.ValueKind == JsonValueKind.Number && offset.TryGetInt32(out var minutes)
-                    && minutes is >= -14 * 60 and <= 14 * 60 ? minutes : null);
+                    && minutes is >= -14 * 60 and <= 14 * 60 ? minutes : null,
+                Photos(root, id));
             return new(PlaceLookupStatus.Found, Place: place);
         }
         catch (Exception error) when (error is JsonException or InvalidOperationException or FormatException)
         {
             return new(PlaceLookupStatus.UpstreamError);
         }
+    }
+
+    /// <summary>
+    /// D532: up to ten photos of this place. A name that isn't places/{this id}/photos/{ref} is skipped (it would become a request
+    /// path), as is one without a usable size. Authors keep a display name and an https profile link only.
+    /// </summary>
+    private static IReadOnlyList<ProviderPlacePhoto> Photos(JsonElement root, string id)
+    {
+        var photos = new List<ProviderPlacePhoto>();
+        foreach (var photo in Array(root, "photos"))
+        {
+            if (photos.Count == GooglePlacePhotos.MaxPhotos) break;
+            var name = photo.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : null;
+            if (!GooglePlacePhotos.IsPhotoName(name) || !name!.StartsWith("places/" + id + "/photos/", StringComparison.Ordinal)) continue;
+            int Side(string field) => photo.TryGetProperty(field, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var px) && px is > 0 and <= 100_000 ? px : 0;
+            var (width, height) = (Side("widthPx"), Side("heightPx"));
+            if (width == 0 || height == 0) continue;
+            var authors = Array(photo, "authorAttributions").Select(a => (Name: Text(a, "displayName"), Uri: WebLink(Text(a, "uri"))))
+                .Where(a => a.Name is not null).Take(5)
+                .Select(a => new ProviderPhotoAuthor(a.Name!.Length > 120 ? a.Name[..120] : a.Name, a.Uri is { } u && u.StartsWith("https://", StringComparison.Ordinal) ? u : null)).ToList();
+            photos.Add(new ProviderPlacePhoto(name, width, height, authors));
+        }
+        return photos;
+    }
+
+    /// <summary>
+    /// D532 (issue 828): one photo's bytes, at most <paramref name="maxSide"/> pixels on its longer side. NotFound when Google no
+    /// longer knows the name (it expired: retrieve the place again). The caller's deadline bounds the whole fetch.
+    /// </summary>
+    public async Task<PlacePhotoMedia> MediaAsync(string photoName, int maxSide, CancellationToken cancellationToken)
+    {
+        if (Unavailable is { } unavailable) return new(unavailable);
+        if (!GooglePlacePhotos.IsPhotoName(photoName) || maxSide is < 1 or > GooglePlacePhotos.MaxSide) return new(PlaceLookupStatus.InvalidUrl);
+        var located = await AttemptAsync("photo", () =>
+        {
+            var uri = new Uri(GoogleMapsOptions.PlacesBase, $"{photoName}/media?maxWidthPx={maxSide}&maxHeightPx={maxSide}&skipHttpRedirect=true");
+            return new HttpRequestMessage(HttpMethod.Get, uri);
+        }, ReadPhotoUri, cancellationToken);
+        if (located.Status != PlaceLookupStatus.Found) return new(located.Status);
+        // The media address must be Google's photo host before anything is fetched from it; the key never goes there.
+        if (!Uri.TryCreate(located.Value, UriKind.Absolute, out var media) || !GooglePlacePhotos.IsMediaHost(media))
+        {
+            log.LogWarning("Google Maps photo media address was refused (not the allowed host).");
+            return new(PlaceLookupStatus.UpstreamError);
+        }
+        PlacePhotoMedia last = new(PlaceLookupStatus.UpstreamError);
+        for (var attempt = 1; attempt <= options.MaxAttempts; attempt++)
+        {
+            if (attempt > 1) await Delay(options.RetryDelay * Math.Pow(2, attempt - 2), cancellationToken);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(options.AttemptTimeout);
+            var retry = false;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, media);
+                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                var status = (int)response.StatusCode;
+                if (status is 500 or 502 or 503 or 504) retry = true;
+                else if (status == 429) return new(PlaceLookupStatus.Quota);
+                else if (status is 404 or 410) return new(PlaceLookupStatus.NotFound);
+                else if (status != 200)
+                {
+                    // A redirect (3xx) is never followed; any other answer is an upstream error.
+                    log.LogWarning("Google Maps photo bytes returned {Status}.", status);
+                    return new(PlaceLookupStatus.UpstreamError);
+                }
+                else
+                {
+                    var data = await ReadBytesCappedAsync(response.Content, MaxPhotoBytes, timeout.Token);
+                    if (data is null || MediaPolicy.Sniff(data) is not { } type)
+                    {
+                        log.LogWarning("Google Maps photo bytes were refused (oversized or not an image).");
+                        return new(PlaceLookupStatus.UpstreamError);
+                    }
+                    return new(PlaceLookupStatus.Found, data, type);
+                }
+                log.LogWarning("Google Maps photo bytes attempt {Attempt} returned {Status}; retrying if attempts remain.", attempt, status);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { retry = true; log.LogWarning("Google Maps photo bytes attempt {Attempt} timed out.", attempt); }
+            catch (HttpRequestException error) { retry = true; log.LogWarning("Google Maps photo bytes attempt {Attempt} failed in transport ({Kind}).", attempt, error.HttpRequestError); }
+            catch (IOException) when (!cancellationToken.IsCancellationRequested) { retry = true; log.LogWarning("Google Maps photo bytes attempt {Attempt} failed reading the answer.", attempt); }
+            if (!retry) break;
+        }
+        return last;
+    }
+
+    private static async Task<byte[]?> ReadBytesCappedAsync(HttpContent content, int max, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength > max) return null;
+        await using var stream = await content.ReadAsStreamAsync(cancellationToken);
+        using var buffer = new MemoryStream();
+        var chunk = new byte[81920];
+        int read;
+        while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+        {
+            if (buffer.Length + read > max) return null;
+            buffer.Write(chunk, 0, read);
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>D532: getMedia with skipHttpRedirect answers {"name": …, "photoUri": …}. 400 or 404: the name expired.</summary>
+    private static Step ReadPhotoUri(HttpStatusCode status, string body)
+    {
+        if (status == HttpStatusCode.BadRequest && !body.Contains("API_KEY", StringComparison.Ordinal)) return new(PlaceLookupStatus.NotFound);
+        if (Classify(status, body) is { } failed) return failed;
+        try
+        {
+            using var json = JsonDocument.Parse(body);
+            var uri = json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("photoUri", out var u) && u.ValueKind == JsonValueKind.String
+                ? u.GetString() : null;
+            return uri is { Length: > 0 and <= 4096 } ? new(PlaceLookupStatus.Found, uri) : new(PlaceLookupStatus.UpstreamError);
+        }
+        catch (JsonException) { return new(PlaceLookupStatus.UpstreamError); }
     }
 
     private static ProviderOpeningHours Hours(JsonElement hours)

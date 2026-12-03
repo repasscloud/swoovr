@@ -109,12 +109,13 @@ public static partial class GoogleMapsLinks
 
 /// <summary>
 /// D523: a place as Google's Place Details (New) returned it, already reduced to the fields Swoovr asked for. Transient:
-/// it is shown to staff as a preview and never stored (the #820 legal gate).
+/// it is shown to staff as a preview and never stored (the #820 legal gate). D532 (issue 828): up to ten photo references,
+/// whose names expire and are never stored either.
 /// </summary>
 public sealed record ProviderPlace(string PlaceId, string? Name, string? PrimaryType, IReadOnlyList<string> Types, string? FormattedAddress,
     IReadOnlyList<ProviderAddressPart> AddressParts, ProviderPostalAddress? PostalAddress, double? Latitude, double? Longitude,
     string? InternationalPhone, string? NationalPhone, string? Website, ProviderOpeningHours? OpeningHours, string? BusinessStatus,
-    string? PriceLevel, string? GoogleMapsUri, int? UtcOffsetMinutes);
+    string? PriceLevel, string? GoogleMapsUri, int? UtcOffsetMinutes, IReadOnlyList<ProviderPlacePhoto>? Photos = null);
 
 public sealed record ProviderAddressPart(string? LongText, string? ShortText, IReadOnlyList<string> Types);
 

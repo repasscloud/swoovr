@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Place cover photos — 3 December 2026
+
+D532 (#828, epic #820): a place can have one cover photo. Support and Admin upload a photo they're authorised to use (with optional credit and description), replace it or remove it on the place page; it's checked by the media pipeline (ClamAV, re-encoding, screening, photo review as **Place cover**) and stored in R2, and the current cover stays until a new one passes. A Google Maps preview now lists up to 10 photos as lazy thumbnails (opaque, caller-bound tokens; proxied no-store; nothing stored), selectable with **No photo** on Add a place and on the place page. Keeping a Google photo needs `Places__Photos__GoogleRehostAllowed=true` (default `false`: refused with a clear message). Members see the cover and its credit on the place card. Migration `PlacePhotos`.
+
 ## Places: Google Place ID links and Re-run check — 3 December 2026
 
 D530 (#825, epic #820): a place can be linked to a Google Maps place (stored Place ID, one Swoovr place per ID), from Add a place's preview or from the place page after a duplicate review; never merged automatically. Support and Admin can **Re-run check** a linked place: a transient side-by-side comparison, the outcome (unchanged, changed, closed, moved, not found, quota, error) recorded and audited, and Admin can take ticked fields only (partner values kept; stale checks refused). Each canonical field records its source (manual, partner, provider-prefill-approved). Needs attention lists changed, moved, closed and not-found checks. Google Maps stays off by default; production use waits for the #820 legal approval, and no member ever triggers a Google request.
