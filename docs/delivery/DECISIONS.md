@@ -3088,3 +3088,16 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 **Not in 0.26:** the report-images sentence. Q217 (#851) is still OPEN, so `PrivacyNoticeVersion.ReportImagesFrom` moves to **0.27** and production keeps refusing `Reports:Attachments:Enabled` (D517). Local and UAT keep them on.
 
 **Evidence:** `PrivacyNotice026Checks` (every sentence word for word and where it belongs, version, status, key, hash, gates); `PrivacyNoticeChecks` (each sentence present once its gate's revision is reached; report images wait for 0.27); `PrivacyNotice025Checks` (the replaced 0.25 sentences are gone); `HostingPolicyChecks` (the three switches pass in production from 3 December 2026, not the day before; report images still refused). Operators: [UAT operations SOP §10, Feature switches](UAT-OPERATIONS-SOP.md#10-feature-switches). Legal record: [LEGAL-APPROVAL-2026-11-02.md](LEGAL-APPROVAL-2026-11-02.md).
+
+### D548 — An outdated signature database is reported apart from updater errors (#376, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026 ticket review; the owner can change it):** #376 asks to "detect genuinely outdated database versions and updater errors separately". D467 recorded only when a check ran and when the updater failed. A check that succeeds while the mirror keeps serving an old database looked fresh.
+- **Marker:** the ClamAV wrapper also writes `daily_built=`, the `daily` database's build time from its header (`29 Nov 2026 06-24 +0000`). Plain characters only, and empty when unreadable, like `daily=`.
+- **Rule:** ClamAV publishes a new `daily` several times a day, so a database built **72 hours** or more before now is `outdated`. Under 72 hours it's `current`. No readable build time, or one in the future, is `unknown`. This is separate from D379's freshness (when the updater last succeeded) and from `.swoovr-last-error` (when it failed).
+- **Reporting:**
+  - `SignatureFreshness` gains `DailyBuiltAt` and `Database`, so `/health/attachments` and Admin › Overview carry them.
+  - The API logs one warning when the database becomes outdated, and information when it's current again. Unknown isn't reported, because the freshness state already covers an unreadable marker.
+  - Admin's "Malware signatures" row says "database built … ago, outdated" and shows the help text, even while checks are fresh.
+- **Not changed:** an outdated database never holds uploads. The D497 gate still uses check freshness only, and it stays off by default. Older markers without `daily_built` read as `unknown`.
+
+**Evidence:** `ScannerFreshnessChecks` covers parsing, offsets, unreadable values, the 72-hour boundary, the future check, the monitor's single warning, and the Admin text. `tests/deploy/test_clamav_freshness.py` checks that the script writes `daily_built`, and writes it empty without a database.

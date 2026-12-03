@@ -3,7 +3,7 @@
 #
 # Wraps the pinned ClamAV image's own /init. Instead of freshclam's daemon timer, this script runs freshclam once per
 # interval (24 h / FRESHCLAM_CHECKS, so 2 hours with FRESHCLAM_CHECKS=12) and records the result by exit code:
-#   0 or 1 (updated, or already up to date) -> $status/.swoovr-last-check   checked_at, daily version, result=ok
+#   0 or 1 (updated, or already up to date) -> $status/.swoovr-last-check   checked_at, daily version, daily_built, result=ok
 #   anything else                           -> $status/.swoovr-last-error   failed_at, exit code
 # ClamAV 1.5.4 has OnUpdateExecute and OnErrorExecute but no hook for "already up to date", so an unchanged database
 # would never refresh the time; the exit code covers both success cases. The API reads the marker (read-only mount) and
@@ -32,6 +32,18 @@ daily_version() {
   return 0
 }
 
+# When the `daily` database was built (header field 2, `DD Mon YYYY HH-MM +ZZZZ`), so a database that a successful
+# check didn't move forward can be told apart from updater errors (#376). Plain characters only; empty when unreadable.
+daily_built() {
+  for file in "$db/daily.cld" "$db/daily.cvd"; do
+    if [ -f "$file" ]; then
+      built=$(head -c 512 "$file" | tr '\n' ' ' | cut -d: -f2 | tr -cd 'A-Za-z0-9 +-' | cut -c1-32)
+      if [ -n "$built" ]; then printf '%s' "$built"; return 0; fi
+    fi
+  done
+  return 0
+}
+
 # Atomic replace, world-readable (the API runs as a different user).
 write_marker() {
   name="$1"; shift
@@ -51,7 +63,7 @@ check_once() {
   case "$code" in
     # freshclam 1.5.4 exits 0 both after an update and when already up to date (checked 29 November 2026); 1 is
     # accepted too, as libfreshclam's "up to date" code.
-    0|1) write_marker .swoovr-last-check "checked_at=$(utc_now)" "daily=$(daily_version)" "result=ok" ;;
+    0|1) write_marker .swoovr-last-check "checked_at=$(utc_now)" "daily=$(daily_version)" "daily_built=$(daily_built)" "result=ok" ;;
     *) write_marker .swoovr-last-error "failed_at=$(utc_now)" "exit_code=$code"
        echo "swoovr-clamav: freshclam failed with exit code $code" >&2 ;;
   esac

@@ -34,6 +34,18 @@ static class ScannerFreshnessChecks
         Expect(ScannerFreshness.Parse("checked_at=2026-11-29T10:00:00Z\ndaily=<script>\nresult=$(rm -rf)", "exit_code=1; drop").DailyVersion is null, "unsafe daily value dropped");
         Expect(ScannerFreshness.Parse("checked_at=2026-11-29T10:00:00Z\nresult=$(rm -rf)", "exit_code=1; drop") is { Result: null, LastErrorCode: null }, "unsafe result and exit code dropped");
 
+        // D548 (#376): the database's own build time, reported apart from updater errors.
+        var built = ScannerFreshness.Parse("checked_at=2026-11-29T10:00:00Z\ndaily=28195\ndaily_built=29 Nov 2026 06-24 +0000\nresult=ok\n", null);
+        Expect(built.DailyBuiltAt == new DateTimeOffset(2026, 11, 29, 6, 24, 0, TimeSpan.Zero), "daily build time parsed");
+        Expect(ScannerFreshness.Parse("daily_built=29 Nov 2026 16-24 +1030\n", null).DailyBuiltAt == new DateTimeOffset(2026, 11, 29, 5, 54, 0, TimeSpan.Zero), "build time offset applied");
+        foreach (var bad in new[] { "daily_built=", "daily_built=yesterday", "daily_built=29 Nov 2026 06:24 +0000", "daily_built=29 Foo 2026 06-24 +0000", "daily_built=$(rm -rf) +0000", "daily_built=" + new string('1', 40) })
+            Expect(ScannerFreshness.Parse(bad, null).DailyBuiltAt is null, "unreadable build time dropped: " + bad[..Math.Min(24, bad.Length)]);
+        Expect(ScannerFreshness.Parse("checked_at=2026-11-29T10:00:00Z\n", null).DailyBuiltAt is null, "older markers have no build time");
+        Expect(ScannerFreshness.ClassifyDatabase(now.AddHours(-71), now) == SignatureDatabaseState.Current, "a database under 72 hours old is current");
+        Expect(ScannerFreshness.ClassifyDatabase(now.AddHours(-72), now) == SignatureDatabaseState.Outdated, "outdated at exactly 72 hours");
+        Expect(ScannerFreshness.ClassifyDatabase(null, now) == SignatureDatabaseState.Unknown, "no build time is unknown");
+        Expect(ScannerFreshness.ClassifyDatabase(now.AddHours(2), now) == SignatureDatabaseState.Unknown, "a build time in the future is unknown");
+
         // The monitor: reads the files, caches, and warns once per change to stale, expired or unknown.
         var directory = Directory.CreateTempSubdirectory("swoovr-freshness-");
         try
@@ -64,6 +76,21 @@ static class ScannerFreshnessChecks
             File.WriteAllText(marker, new string('x', ScannerFreshness.MaxMarkerChars + 1));
             clock.Now = now.AddHours(101);
             Expect(monitor.Read().State == "unknown" && log.Warnings == 4, "an oversized marker is not read");
+
+            // D548: a successful check that leaves an old database is its own warning, once, and shows in Admin.
+            File.Delete(Path.Combine(directory.FullName, ".swoovr-last-error"));
+            clock.Now = now.AddHours(110);
+            File.WriteAllText(marker, "checked_at=" + clock.Now.AddMinutes(-5).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) +
+                "\ndaily=28195\ndaily_built=29 Nov 2026 06-24 +0000\nresult=ok\n");
+            var outdated = monitor.Read();
+            Expect(outdated is { State: "fresh", Database: "outdated", DailyBuiltAt: not null }, "fresh checks with an old database are outdated, not stale");
+            Expect(log.Last.Contains("database is outdated", StringComparison.Ordinal), "the outdated database is warned separately");
+            var outdatedWarnings = log.Warnings;
+            clock.Now = now.AddHours(111);
+            monitor.Read();
+            Expect(log.Warnings == outdatedWarnings, "outdated warned once, not on every read");
+            Expect(ImageProcessingText.Signatures(outdated, clock.Now).Contains("outdated", StringComparison.Ordinal), "staff text names the outdated database");
+            Expect(ImageProcessingText.SignaturesHelp(outdated).Contains("over 3 days old", StringComparison.Ordinal), "staff help explains an outdated database");
 
             var unconfigured = new ScannerFreshnessMonitor(new ConfigurationBuilder().Build(), clock, new Lines()).Read();
             Expect(unconfigured is { State: "unknown", Configured: false }, "no marker path is unknown and not configured");
