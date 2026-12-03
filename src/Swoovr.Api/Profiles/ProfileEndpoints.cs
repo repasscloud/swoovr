@@ -524,11 +524,18 @@ public static class ProfileEndpoints
         // D526 (Q210.3 A): "Available now" narrows the candidates in the database too, so the recency window below can't cut
         // out the people it is for. FilterAllows checks the same rule again on the facts.
         var availableOnly = filter is { AvailableNow: true };
-        var people = await Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds)
+        // D536 (DEFAULT, #834): "Hide people I've declined" narrows the candidates in the database, so the recency window
+        // below fills with people the viewer can see. A filter only: it changes who is listed, never the order.
+        var hideDeclined = filter is { HideDeclined: true };
+        // Every per-candidate rule the database can apply, used by both windows below so neither cap can be filled with people
+        // FilterAllows would only reject later (Codex on PRs 874-878: Available now in the nearest window).
+        IQueryable<Row> InMode(IQueryable<Row> rows) => rows
             .Where(c => db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
                 && m.ModeId == selected.Id && m.Enabled && m.Visible)
                 && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id))
                 && (!availableOnly || db.MemberAvailabilities.Any(a => a.AccountId == c.Profile.AccountId && a.Until > now && a.Modes.Contains(selected.Id))))
+            .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined);
+        var people = await InMode(Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds))
             .OrderByDescending(c => db.MemberModes.Where(m => m.AccountId == c.Profile.AccountId && m.ModeId == selected.Id).Select(m => m.UpdatedAt).First())
             .Take(ExploreLimit * 4)
             .ToListAsync(cancellationToken);
@@ -538,14 +545,17 @@ public static class ProfileEndpoints
             // nearest-band-first would miss them. The nearest appearing members (by GPS, on the server only) are always
             // candidates, capped like the recency window; filtering, ordering and paging follow as for everyone.
             var listed = people.Select(c => c.Profile.AccountId).ToHashSet();
-            var nearest = nearMe.Appearing.Where(a => !listed.Contains(a.Key))
+            // D536, D526 (Codex on PRs 874-878): people the database rules leave out (not in this mode, Hide people I've
+            // declined, Available now, ...) are left out before the cap, so they can't use up the nearest-people window.
+            // Appearing is held in memory, so the eligible ids are read first.
+            var appearingIds = nearMe.Appearing.Keys.Where(k => !listed.Contains(k)).ToList();
+            HashSet<Guid> eligible = appearingIds.Count == 0 ? [] : (await InMode(Candidates(db, configuration, viewer.AccountId).Where(c => appearingIds.Contains(c.Profile.AccountId)))
+                .Select(c => c.Profile.AccountId).ToListAsync(cancellationToken)).ToHashSet();
+            var nearest = nearMe.Appearing.Where(a => eligible.Contains(a.Key))
                 .OrderBy(a => PlaceNames.DistanceKm(nearMe.Viewer.Cell.Latitude, nearMe.Viewer.Cell.Longitude, a.Value.Cell.Latitude, a.Value.Cell.Longitude))
                 .Take(ExploreLimit * 4).Select(a => a.Key).ToList();
             if (nearest.Count > 0)
-                people.AddRange(await Candidates(db, configuration, viewer.AccountId)
-                    .Where(c => nearest.Contains(c.Profile.AccountId) && db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
-                        && m.ModeId == selected.Id && m.Enabled && m.Visible)
-                        && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+                people.AddRange(await InMode(Candidates(db, configuration, viewer.AccountId).Where(c => nearest.Contains(c.Profile.AccountId)))
                     .ToListAsync(cancellationToken));
         }
         var bots = await BotModesAsync(db, people.Where(c => c.Profile.Bot).Select(c => c.Profile.AccountId).ToList(), cancellationToken);
@@ -874,6 +884,21 @@ public static class ProfileEndpoints
     /// Members-realm people other than the viewer who pass DiscoveryEligibility.Discoverable, filtered in the database,
     /// leaving out anyone the viewer blocked or who blocked the viewer (D112: a block hides both people everywhere).
     /// </summary>
+    /// <summary>
+    /// D536 (DEFAULT, #834): DeclinedFilterPolicy.Hides as a query. When on, leaves out people who sent the viewer a request
+    /// in this mode that the viewer declined, unless a pending or accepted request now stands between them in this mode.
+    /// Only the viewer's own declines; requests the viewer sent are never read, so it can't reveal who declined them.
+    /// </summary>
+    public static IQueryable<Row> ExceptDeclined(this IQueryable<Row> rows, SwoovrDbContext db, Guid viewer, string modeId, bool on) => !on ? rows
+        : rows.Where(c => !DeclinedHidden(db, viewer, modeId).Contains(c.Profile.AccountId));
+
+    /// <summary>D536: the accounts Hide people I've declined leaves out for this viewer in this mode (DeclinedFilterPolicy.Hides).</summary>
+    public static IQueryable<Guid> DeclinedHidden(SwoovrDbContext db, Guid viewer, string modeId) =>
+        db.ConnectionRequests.Where(r => r.ModeId == modeId && r.ToAccountId == viewer && r.Status == ConnectionRequestStatus.Declined)
+            .Select(r => r.FromAccountId)
+            .Where(person => !db.ConnectionRequests.Any(r => r.ModeId == modeId && (r.Status == ConnectionRequestStatus.Pending || r.Status == ConnectionRequestStatus.Accepted)
+                && (r.FromAccountId == person && r.ToAccountId == viewer || r.FromAccountId == viewer && r.ToAccountId == person)));
+
     public static IQueryable<Row> Candidates(SwoovrDbContext db, IConfiguration configuration, Guid viewer)
     {
         // Current persisted authority is composed into the same server-side candidate query.

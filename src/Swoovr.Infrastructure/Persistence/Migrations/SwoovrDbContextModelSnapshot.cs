@@ -6537,6 +6537,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid[]")
                         .HasColumnName("excluded_chips");
 
+                    b.Property<bool>("HideDeclined")
+                        .HasColumnType("boolean")
+                        .HasColumnName("hide_declined");
+
                     b.Property<bool>("IdVerifiedOnly")
                         .HasColumnType("boolean")
                         .HasColumnName("id_verified_only");

@@ -138,6 +138,7 @@ static class PersistenceChecks
             await DetailFilterPersistenceChecks.Run(options, Check);
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
             await AvailabilityPersistenceChecks.Run(options, Check);
+            await DeclinedFilterPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
             await PlaceCoverPersistenceChecks.Run(options, Check);
             await PlaceOwnershipPersistenceChecks.Run(options, Check);

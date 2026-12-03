@@ -140,6 +140,8 @@ public static class MatchingEndpoints
             // D526 (Q210.3 A): Available now, every tier. Null keeps the saved choice.
             filter.AvailableNow = update.AvailableNow ?? filter.AvailableNow;
             filter.DetailCriteria = DetailFilterPolicy.Serialize(criteria);
+            // D536 (DEFAULT, #834): Hide people I've declined. Null (a client that predates it) keeps the saved choice.
+            filter.HideDeclined = update.HideDeclined ?? filter.HideDeclined;
             Audit.Record(db, now, id, "account", "filters.updated", "connection-mode", modeId);
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(View(filter, modeId, tier));
@@ -155,9 +157,9 @@ public static class MatchingEndpoints
         new(i.GenderId, i.GenderDescription, ProfileEndpoints.PronounText(i, labels), i.OrientationId, i.ShowGender, i.ShowOrientation, i.ShowAge, i.DatingShowMe, i.PronounId, i.ShowPronouns);
 
     private static FilterView View(ModeFilter? f, string modeId, PlanTier tier) => f is null
-        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId), false, false)
+        ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId), false, false, HideDeclined: false)
         : new(modeId, f.MinAge, f.MaxAge, f.RequiredChips, Wire(f.RequiredMatch), f.ExcludedChips, f.IdVerifiedOnly, Wire(f.Visitors), f.MaxDistanceKm, Wire(f.Sort), tier >= PlanTier.Plus,
-            LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId), f.PhotoVerifiedOnly, f.AvailableNow);
+            LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId), f.PhotoVerifiedOnly, f.AvailableNow, HideDeclined: f.HideDeclined);
 
     /// <summary>D472: the saved detail criteria still usable in the filter's mode.</summary>
     internal static List<DetailFilter> Details(ModeFilter f) =>

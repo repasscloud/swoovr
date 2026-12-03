@@ -85,6 +85,9 @@ public sealed class ModeFilter
     /// copied here.
     /// </summary>
     public string DetailCriteria { get; set; } = "[]";
+    /// <summary>D536 (DEFAULT, #834): leave out people whose request to this member, in this mode, this member declined
+    /// (<see cref="DeclinedFilterPolicy"/>). Off by default; viewer-only and never part of the reciprocal facts.</summary>
+    public bool HideDeclined { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
