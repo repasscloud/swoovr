@@ -679,6 +679,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             || item.AccountId == actor || Store is null
             || !await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Status == AccountStatus.Active, token)) return false;
         if (await PhotoReviewWorkflows.AckUntilAsync(db, actor, now, token) is null) return false;
+        // PR 884 review: a place photo that was replaced, withdrawn or removed is never reconsidered; nothing is staged or deleted.
+        if (item.Purpose == PlacePhotoPolicy.Purpose && !await PlaceCoverReconsiderableAsync(item.Id, token)) return false;
         // Generic reconsideration must not bypass an appeal committed while it waited for account/media authority.
         if (notifyOutcome && await db.Set<MediaAppeal>().AnyAsync(a => a.MediaId == item.Id, token)) return false;
         await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(token) : null;
@@ -727,7 +729,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // its object key (as every reconsidered photo does), so no copy is deleted before this transaction commits.
         if (item.Purpose == PlacePhotoPolicy.Purpose)
         {
-            var promoted = await PlaceCoverPassedAsync(item, actor, item.ObjectKey!, item.ObjectKey!, now, false, token);
+            var promoted = await PlaceCoverPassedAsync(item, actor, item.ObjectKey!, item.ObjectKey!, now, false, token, reconsidering: true);
             if (transaction is not null) await transaction.CommitAsync(token);
             return promoted;
         }
