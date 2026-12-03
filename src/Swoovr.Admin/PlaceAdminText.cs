@@ -144,7 +144,10 @@ public static class PlaceAdminText
         {
             "name" => v.Name,
             "kind" => PlaceDetailsText.KindLabel(v.Kind),
-            "address" => string.Join(", ", new[] { v.AddressLine1, v.AddressLine2, v.DependentLocality, string.Join(' ', new[] { v.Suburb, v.State, v.Postcode }.Where(x => !string.IsNullOrWhiteSpace(x))), v.Country }
+            // PR 879 review: every part PlaceRechecks.AddressParts compares, the full region name included (once when it is the
+            // same as the state), so staff see what a check would change.
+            "address" => string.Join(", ", new[] { v.AddressLine1, v.AddressLine2, v.DependentLocality, string.Join(' ', new[] { v.Suburb, v.State, v.Postcode }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                    string.Equals(v.RegionName?.Trim(), v.State?.Trim(), StringComparison.OrdinalIgnoreCase) ? null : v.RegionName, v.Country }
                 .Where(x => !string.IsNullOrWhiteSpace(x))),
             "map-point" => v.Latitude is { } la && v.Longitude is { } lo ? $"{PlaceFields.Number(la)}, {PlaceFields.Number(lo)}" : null,
             "phone" => PlaceDetailsText.Phone(v.Phone, v.PhoneParts),
@@ -184,7 +187,8 @@ public static class PlaceAdminText
     /// Reads a posted place form (PlaceFields) into a request. A map point that isn't a number (PR 739 review) and hours the
     /// editor can't read (D528) are refused with the reason, never dropped.
     /// </summary>
-    public static (SwoovrPlaceRequest? Request, string? Problem) Read(Func<string, string?> f, string? source, string? googlePlaceId = null, IReadOnlyList<string>? providerFields = null)
+    public static (SwoovrPlaceRequest? Request, string? Problem) Read(Func<string, string?> f, string? source, string? googlePlaceId = null, IReadOnlyList<string>? providerFields = null,
+        string? phoneExtension = null)
     {
         var bad = false;
         double? D(string key)
@@ -201,7 +205,9 @@ public static class PlaceAdminText
         return (new SwoovrPlaceRequest(f("name"), f("kind"), f("line1"), f("line2"), f("suburb"), f("state"), f("postcode"), f("country"), latitude, longitude, f("phone"), f("website"),
             hours, f("time-zone") ?? "", f("price-level") ?? "unknown", f("dependent") ?? "", f("region-name") ?? "",
             source == SwoovrPlaceSources.GoogleMapsPrefill ? SwoovrPlaceSources.GoogleMapsPrefill : SwoovrPlaceSources.Manual,
-            source == SwoovrPlaceSources.GoogleMapsPrefill ? googlePlaceId : null, source == SwoovrPlaceSources.GoogleMapsPrefill ? providerFields : null), null);
+            source == SwoovrPlaceSources.GoogleMapsPrefill ? googlePlaceId : null, source == SwoovrPlaceSources.GoogleMapsPrefill ? providerFields : null,
+            // PR 879 review: the preview's extension, only when the suggested phone was kept as it was.
+            source == SwoovrPlaceSources.GoogleMapsPrefill && providerFields?.Contains("phone") == true ? phoneExtension : null), null);
     }
 
     // ---- Google Maps previews (D523, D529) ----
