@@ -9,7 +9,7 @@
 
 ## Result in one paragraph
 
-20 PRs are open: #861–#864, #866, #868–#872, #874–#880, #882, #884 and #885. Together they cover:
+20 PRs were opened overnight: #861–#864, #866, #868–#872, #874–#880, #882, #884 and #885. Together they cover:
 
 - 3 UI fixes;
 - the Places v2 epic (#820) slices #821–#826 and #828;
@@ -57,7 +57,7 @@ D = decision entry in DECISIONS.md. "On #872" means the branch contains #872 and
 
 Codex findings were checked before they were fixed. Each fix has a check that would have caught it, the thread got a reply naming the fixing commit and was resolved, and Codex was asked once more. A PR Codex had cleared was never asked again unless it was pushed to afterwards.
 
-## Final heads (Codex cleared each)
+## Final heads at the end of the night (Codex cleared each)
 
 | PR | Head | PR | Head | PR | Head | PR | Head |
 |---|---|---|---|---|---|---|---|
@@ -67,17 +67,59 @@ Codex findings were checked before they were fixed. Each fix has a check that wo
 | #864 | da10c422 | #870 | dfa6dedb | #875 | 581805c6 | #880 | 71a1fba1 |
 | #882 | 47d373d2 | #884 | fe291003 | #876 | de5c6caa | #885 | b6cbdcd2 |
 
-## Merge order
+## Merge chain (3 December 2026, after the owner's answers)
 
-The branches are independent of each other except where marked "on". Every migration was generated against main's model at the time, so **after each migration PR merges, merge `main` into the next one and regenerate its migration and model snapshot** (`dotnet ef migrations remove`, then `add` with the same name). DECISIONS.md, QUESTIONS.md, STATUS.md and VALIDATION.md will conflict as text; keep both sides.
+Test-merging the night's heads one after another conflicted at 16 of the 20 PRs. To fix that, every PR from #866 onwards now **contains the PR before it** in the merge order below. Each branch merged its predecessor in (merge commits, no rebase) and resolved the conflicts, keeping both sides. Each migration was regenerated with the same name and a new id, so the ids sort in merge order. The base is still `main`, and each body starts "Merge #N first".
 
-1. **UI fixes:** #861, #863, then #862. When #872 later conflicts with #862 in `tests/admin/swoovr-places.browser.cjs`, keep #872's version, because it already contains #862's spacing.
-2. **Places chain:** #864 → #866 → #869 → #872. After that, #879, #882 and #884 in any order. Each is built on #872, but they have not been tested combined; run check.sh and the `swoovr-places` suite after the second and third.
-3. **Discovery and member slices** (independent, any order): #868, #870, #871, #874, #875 → #876, #877, #878, #880, #885.
-   - #871, #874 and #880 all touch `ModeFilters.razor` and the Explore people query. Merge them one at a time and re-run the `matching` suite.
-4. After merging, run `./scripts/local-platform.sh up --fresh --yes` locally. #868's migration was regenerated in place (same id, new columns), so a database that applied the old version needs a fresh start. #885's `SocialLinks` migration was also regenerated in place.
+Every link passed `./scripts/check.sh` with the persistence database (exit 0) and its owned browser suites. Replaying all 21 merges in order on `main` (`07e08d2a`) gave **21 of 21 clean merges**.
 
-## Owner questions raised tonight
+**Merge each PR with "Create a merge commit" (not squash or rebase), in this order:**
+
+| # | PR | Head | Migration (new id) | Suites run on the link |
+|---|---|---|---|---|
+| 1 | #861 | ceac37cd | — | (unchanged) |
+| 2 | #863 | 138a5641 | — | (unchanged) |
+| 3 | #862 | 5cf70d13 | — | (unchanged) |
+| 4 | #864 | da10c422 | — | (unchanged) |
+| 5 | #866 | b6537524 | — | swoovr-places |
+| 6 | #869 | 65ccc7d9 | 20261202140654_PlaceDetails | swoovr-places, meetups-web |
+| 7 | #872 | f2f64553 | — | swoovr-places |
+| 8 | #879 | 6a15f611 | 20261202223231_PlaceProviderLinks | swoovr-places |
+| 9 | #882 | 43f1dd83 | 20261202223432_PlaceOwnership | swoovr-places |
+| 10 | #884 | e25d1724 | 20261202223738_PlacePhotos | swoovr-places 235, meetups-web 135 |
+| 11 | #868 | 3c4e84f1 | 20261202231429_BotHandoffThread | admin-bot-handoff, bot-chat-web, admin-bots |
+| 12 | #870 | 9e2803ff | 20261202232203_VoiceIntroduction | media-voice, person-profile |
+| 13 | #871 | 62ac94ab | 20261202232338_AvailableForStatus | explore-cards, matching, swoovr-places |
+| 14 | #874 | a134d7a3 | 20261202234028_HideDeclinedFilter | matching |
+| 15 | #875 | e0d38de5 | 20261202234136_ModeRequestsPause | request-pause |
+| 16 | #876 | 91c7ea8b | 20261202234232_ModePause | request-pause, mode-pause |
+| 17 | #877 | 172cc4be | 20261202234317_ImpersonationReportReasons | report-dialog |
+| 18 | #878 | e75ec5f7 | 20261202234502_RequestIntroduction | report-dialog, connections-requests |
+| 19 | #880 | 8c8b5baf | 20261202234647_FilterPresets | matching, explore-cards, connections-web |
+| 20 | #885 | e5de1a0b | 20261203001931_SocialLinks | social-links, person-profile, report-dialog, media-voice |
+| 21 | #887 | 63b4685c | — | social-links, media-voice, admin-bot-handoff, report-dialog; /privacy render |
+
+What the chain combined:
+- **#879, #882 and #884 now work together.** Every place status write goes through #882's row lock. #879's row version also turns an edit that races an ownership change into a 409. The member card shows #884's cover and #882's claimed mark (new `meetups-web` check).
+- **The Explore filter form** keeps Available now (#871), Hide people I've declined (#874) and the Presets menu (#880). A saved preset stores and applies both new filters, with new checks.
+- **The report dialog** has photo, link, voice and profile reports. `ReportSubject` keeps Voice = 7 and adds SocialLink = 8.
+- Every local database needs `./scripts/local-platform.sh up --fresh --yes`, because the migration ids changed.
+
+## Owner answers (3 December 2026)
+
+- **Q219 (#867) 219.1 A**, applied in #870. The voice sentence is in notice 0.26 (#887).
+- **Q220 (#865) 220.1 A, 220.2 A, legal approved**, applied in #868. The follow-up sentences replace the 0.25 handoff sentences in 0.26. Whether a deleted follow-up stays in the team's copy was not answered, so it stays a DEFAULT: the copy stays for the 90-day retention.
+- **Q221 (#873) 221.1 A**, applied in #878. Introductions are named in the inspection and removal paragraphs of 0.26.
+- **Q222 (#883) 222.1 A, 222.2 A, 222.3 A**, applied in #885:
+  - `Profiles:SocialLinks:ReviewDays` is **365** (unset means 365; 0 or a negative number turns re-review off);
+  - Trust & Safety or an Admin reinstates a disabled platform.
+- **Q223 (#881) 223.1 A for Plus and Premium (both paid plans)**, plus 223.2 A and 223.3 A, applied in #880.
+- **#887, Privacy Notice 0.26 (D540, CONFIRMED), effective 3 December 2026:**
+  - It carries the sentences from Q219–Q222. The voice, handoff-conversation and social-links production guards all open at 0.26.
+  - **Q217 (#851) is still open**, so the report-images sentence is not in 0.26. `ReportImagesFrom` moved to **0.27**, so report images stay off in production.
+  - UAT-OPERATIONS-SOP §10 "Feature switches" documents every switch.
+
+## Owner questions raised tonight (all five answered 3 December)
 
 | Q | Issue | PR | Asks |
 |---|---|---|---|
@@ -96,11 +138,11 @@ The branches are independent of each other except where marked "on". Every migra
   - sharing handoff follow-ups (`Bots:Handoff:Conversation:Enabled`, Q220);
   - social links (`Profiles:SocialLinks:Enabled`, Q222).
 
-  `HostingPolicy` refuses to start production with any of them on until the notice revision is in force. They are on locally, in UAT and in the owned runner (D321). Q221 is wording only and has no switch. Notice 0.26 can carry Q217 and Q219–Q222 together.
+  `HostingPolicy` refuses to start production with any of them on until the notice revision is in force. They are on locally, in UAT and in the owned runner (D321). Q221 is wording only and has no switch. Notice 0.26 (#887) carries the Q219–Q222 sentences, so all three open in production once #887 is merged and released.
 - **Covers survive staff deletion (#884).** A place cover belongs to the place. Deleting the uploading staff account no longer removes it, but the rows keep that staff id, like other staff-authored records.
 - **Ownership (#882):** only Admin, with MFA elevation, can assign, transfer or revoke an owner. Business gets nothing (DEFAULT in D531). The partner claim screens are #827.
 - **#885 also fixes an existing reporting gap.** Before it, a traveller who could see a profile through Traveller Search before arriving couldn't report the profile or its photos. Report eligibility now uses the same rule as the profile view (`ProfileEndpoints.OpensAsync`, D448).
-- **Disabled social platforms (#885):** members ask Support to review them; the account standing appeal only handles sanctions. Trust & Safety or an Admin reinstates from the new Platform restrictions tab. This is a DEFAULT in D539, and Q222.3 asks who may reinstate.
+- **Disabled social platforms (#885):** members ask Support to review them; the account standing appeal only handles sanctions. Trust & Safety or an Admin reinstates from the new Platform restrictions tab. Q222.3 A confirmed this.
 - **Re-check and ownership:** #879's re-check never writes place status, so it doesn't need #882's row lock.
 
 ## Gaps
