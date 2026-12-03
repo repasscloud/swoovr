@@ -2243,6 +2243,7 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
   - **Gaps:**
     - Turning the switch off doesn't by itself write new versions. The next capture for each member does.
     - The block path's capture is not exercised in a persistence check (it starts the known-content workflow).
+- **PR 875 review (Codex, P2: with no ffmpeg the voice panel hid Remove):** `OwnAsync` reports `Available=false` when audio processing isn't configured, and the panel hid every action with it, though `DELETE /api/me/voice` needs only the media store. The panel now shows the current clip's status and **Remove** whatever the audio state; only recording and uploading need it. Evidence: the `media-voice` owned suite answers the panel's read as the API does without ffmpeg and checks that the status and Remove show, that recording and uploading don't, and that Remove works (PASS 47).
 
 ## D527 A bot request is a conversation with the team (#860) — 3 December 2026
 
