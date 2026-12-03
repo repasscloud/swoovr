@@ -869,6 +869,8 @@ Reversible: host, port and sender are configuration. No mail was sent and nothin
 
 ### D358 — One UAT email configuration and sender (10 November 2026)
 
+**Sender superseded by D368** (owner, 18 November 2026; template and setup script updated 4 December 2026, [#313](https://github.com/repasscloud/swoovr/issues/313)): the only sending address is `support@swoovr.com`, sent through Postmark. The `hello@repasscloud.com` sender below is history.
+
 **Extended by D360:** `env/mail.env` now also selects each sender's service. The MailerSend-only names below were replaced.
 
 **CONFIRMED** by the owner in chat, 10 November 2026: `repasscloud.com` is the only domain verified in MailerSend, so **all** UAT email is sent as `hello@repasscloud.com` for now, from the API, Keycloak and Zammad. The owner will change it once MailerSend has more domains ([#313](https://github.com/repasscloud/wanderconnect/issues/313)). The owner also asked that the sender be changeable by editing one `.env` file and restarting, with host, port, username, password and From wherever email credentials are used ([Q177 #311](https://github.com/repasscloud/wanderconnect/issues/311)).
