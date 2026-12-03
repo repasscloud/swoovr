@@ -280,6 +280,10 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         await db.MemberIdentities.Where(i => i.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // Issue 448 (D457): optional profile details.
         await db.ProfileAttributeValues.Where(v => v.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // Issue 818 (D539): social links (their modes cascade), the decisions on them and platform restrictions.
+        await db.SocialLinks.Where(l => l.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.SocialLinkDecisions.Where(d => d.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.SocialPlatformRestrictions.Where(r => r.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D473 (notice 0.23): restricted details went with them; the minimal consent record (no values) ends now and is
         // deleted 24 months later by retention.
         await db.RestrictedDetailConsents.Where(c => c.AccountId == id && c.WithdrawnAt == null)

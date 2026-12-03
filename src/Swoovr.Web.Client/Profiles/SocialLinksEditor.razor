@@ -1,0 +1,166 @@
+@* Issue 818 (D539): social links and websites, one folding row per platform. A member enters a username or profile link, picks
+   the modes it shows in (only those the platform allows there: the API refuses any other, CONFIRMED matrix) and who sees it in
+   each mode (connections in Dating, Friends and Activities and everyone in Business by default). Every new or changed
+   destination waits for a person at Swoovr to approve it; changing modes or who sees it doesn't. Websites need ID Verified.
+   The status and a member-safe reason show here; a rejected or removed link can be appealed once. Hidden while the feature
+   is off. *@
+@inject MemberClient Members
+@if (state is { Enabled: true } s)
+{
+    <section class="rd-card" id="social-links" aria-labelledby="social-heading" data-social-links="ready">
+        <div class="rd-row rd-row-baseline">
+            <h2 id="social-heading">Social links and websites</h2>
+            <p class="field-help">All optional. Each shows only in the modes you choose.</p>
+        </div>
+        <p class="field-help social-disclosure" data-social-disclosure>@SocialLinkWire.Disclosure</p>
+        @foreach (var platform in s.Platforms)
+        {
+            var link = s.Links.FirstOrDefault(l => l.Platform == platform.Id);
+            var open = expanded == platform.Id;
+            var locked = platform.Disabled || platform.NeedsIdVerified && !s.IdVerified;
+            <article class="rd-mode social-row" data-social-platform="@platform.Id" data-social-status="@(platform.Disabled ? "disabled" : link?.Status ?? "none")">
+                <div class="rd-mode-head">
+                    <div class="rd-mode-name"><strong class="social-name"><SocialIcon Platform="@platform.Id" />@platform.Label</strong>
+                        @if (platform.Disabled) { <span class="field-help" data-social-state>@SocialLinkText.Status("disabled")</span> }
+                        else if (link is not null) { <span class="field-help" data-social-state>@SocialLinkText.Status(link.Status)</span> }</div>
+                    <button type="button" class="button button-secondary button-xs" aria-expanded="@(open ? "true" : "false")" aria-controls="@($"social-{platform.Id}")"
+                            @onclick="() => Fold(platform.Id, link)" data-social-toggle="@platform.Id">@(open ? "Close" : link is null ? "Add" : "Edit")<span class="visually-hidden"> @platform.Label</span></button>
+                </div>
+                <div class="rd-mode-body" id="@($"social-{platform.Id}")" hidden="@(!open)">
+                    @if (platform.Disabled)
+                    {
+                        <p class="field-help" data-social-disabled>Swoovr turned @platform.Label off for your profile, so it can't be added or shown. If you think this is a mistake, <a class="link" href="@SocialLinkText.DisabledHelpHref(platform.Label)" data-social-disabled-help>ask Support to review it</a>.</p>
+                    }
+                    else if (platform.NeedsIdVerified && !s.IdVerified)
+                    {
+                        <p class="field-help" data-social-needs-id>Only ID Verified members can add a website. <a class="link" href="/me/verification">Verify your ID</a>.</p>
+                    }
+                    @if (link is { Reason: { } reason }) { <p class="field-help social-reason" data-social-reason>@reason</p> }
+                    @if (open && !locked)
+                    {
+                        <div class="field">
+                            <label for="@($"social-value-{platform.Id}")">@(platform.Kind == "website" ? "Website address" : $"{platform.Label} username or profile link")</label>
+                            <input id="@($"social-value-{platform.Id}")" maxlength="400" autocomplete="off" spellcheck="false" inputmode="url" placeholder="@SocialLinkText.Placeholder(platform)"
+                                   @bind="value" data-social-value="@platform.Id" />
+                            @if (link is not null) { <p class="field-help" data-social-current>Saved as <span class="social-url">@link.Url</span>. Changing it needs a new review.</p> }
+                        </div>
+                        <fieldset class="rd-group social-modes"><legend>Show in</legend>
+                            @foreach (var mode in AllModes.Where(m => platform.Modes.Contains(m.Id)))
+                            {
+                                var on = chosen.ContainsKey(mode.Id);
+                                var usable = Modes.Any(m => m.Id == mode.Id);
+                                <div class="social-mode" data-social-mode="@mode.Id">
+                                    <label class="rd-chip"><input type="checkbox" checked="@on" disabled="@(!usable && !on)" @onchange="e => ToggleMode(mode.Id, e.Value is true)" data-social-mode-on="@mode.Id" />@mode.Label</label>
+                                    @if (on)
+                                    {
+                                        <label class="visually-hidden" for="@($"social-vis-{platform.Id}-{mode.Id}")">Who can see it in @mode.Label</label>
+                                        <select id="@($"social-vis-{platform.Id}-{mode.Id}")" @bind="chosen[mode.Id]" data-social-visibility="@mode.Id">
+                                            @foreach (var v in SocialLinkText.Visibilities) { <option value="@v">@SocialLinkText.Visibility(v)</option> }
+                                        </select>
+                                    }
+                                </div>
+                            }
+                            @if (!platform.Modes.Any(m => Modes.Any(x => x.Id == m))) { <p class="field-help">Turn on a mode @platform.Label can show in to choose it here.</p> }
+                        </fieldset>
+                        <div class="rd-actions">
+                            <p role="status" aria-live="polite" class="field-help rd-status" data-social-result="@resultCode">@message</p>
+                            @if (link is not null) { <button type="button" class="link-button button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button> }
+                            <button type="button" class="button" disabled="@(busy || string.IsNullOrWhiteSpace(value))" @onclick="() => SaveAsync(platform.Id)" data-social-save="@platform.Id">Save</button>
+                        </div>
+                    }
+                    else if (open && link is not null)
+                    {
+                        <div class="rd-actions">
+                            <p role="status" aria-live="polite" class="field-help rd-status" data-social-result="@resultCode">@message</p>
+                            <button type="button" class="link-button button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button>
+                        </div>
+                    }
+                    @if (open && link is { CanAppeal: true } && !platform.Disabled)
+                    {
+                        <div class="field social-appeal" data-social-appeal-form>
+                            <label for="@($"social-appeal-{platform.Id}")">Ask for a second review (optional note)</label>
+                            <textarea id="@($"social-appeal-{platform.Id}")" maxlength="1000" rows="2" @bind="appealText"></textarea>
+                            <div class="rd-actions"><button type="button" class="button button-secondary" disabled="@busy" @onclick="() => AppealAsync(platform.Id)" data-social-appeal="@platform.Id">Appeal</button></div>
+                        </div>
+                    }
+                    else if (link is { AppealPending: true }) { <p class="field-help" data-social-appeal-pending>Your appeal is waiting for a second review.</p> }
+                </div>
+            </article>
+        }
+    </section>
+}
+@code {
+    /// <summary>The modes the member uses (only these can be chosen) and every mode, for labels.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Label)> Modes { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Label)> AllModes { get; set; } = [];
+
+    private MySocialLinks? state;
+    private string? expanded, value, appealText, message, resultCode;
+    private Dictionary<string, string> chosen = [];
+    private bool busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { state = (await Members.SocialLinksAsync()).Value; } catch (HttpRequestException) { }
+    }
+
+    private void Fold(string platform, MySocialLinkView? link)
+    {
+        (message, resultCode, appealText) = (null, null, null);
+        if (expanded == platform) { expanded = null; return; }
+        expanded = platform;
+        // Codex P2 on PR 885: reopen with the canonical URL, which always saves unchanged (a handle alone may not, e.g. a Bluesky DID).
+        value = link?.Url;
+        chosen = link?.Modes.ToDictionary(m => m.Mode, m => m.Visibility) ?? [];
+    }
+
+    private void ToggleMode(string mode, bool on)
+    {
+        if (!on) chosen.Remove(mode);
+        else chosen[mode] = mode == "business" ? "everyone" : "connections";
+    }
+
+    private async Task SaveAsync(string platform)
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.SaveSocialLinkAsync(platform, new SocialLinkUpdate(value, chosen.Select(c => new SocialLinkModeView(c.Key, c.Value)).ToList()));
+            if (result.Value is { } saved)
+            {
+                state = saved;
+                var link = saved.Links.FirstOrDefault(l => l.Platform == platform);
+                (resultCode, message) = link?.Status == "pending" ? ("pending", "Saved. It shows once Swoovr has checked it.") : ("saved", "Saved.");
+            }
+            else (resultCode, message) = (result.Code ?? "failed", result.Detail ?? "That didn't work. Try again.");
+        }
+        catch (HttpRequestException) { (resultCode, message) = ("unavailable", "That didn't work. Try again."); }
+        finally { busy = false; }
+    }
+
+    private async Task RemoveAsync(string platform)
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.RemoveSocialLinkAsync(platform);
+            if (result.Value is { } saved) { state = saved; expanded = null; }
+            else (resultCode, message) = (result.Code ?? "failed", "That didn't work. Try again.");
+        }
+        catch (HttpRequestException) { (resultCode, message) = ("unavailable", "That didn't work. Try again."); }
+        finally { busy = false; }
+    }
+
+    private async Task AppealAsync(string platform)
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.AppealSocialLinkAsync(platform, appealText);
+            if (result.Value is { } saved) { state = saved; (resultCode, message) = ("appealed", "Sent. A different person at Swoovr will look at it."); }
+            else (resultCode, message) = (result.Code ?? "failed", result.Detail ?? "That didn't work. Try again.");
+        }
+        catch (HttpRequestException) { (resultCode, message) = ("unavailable", "That didn't work. Try again."); }
+        finally { busy = false; }
+    }
+}

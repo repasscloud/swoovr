@@ -120,7 +120,7 @@ public sealed record ExploreResult(string Mode, IReadOnlyList<ProfileCard> Peopl
 public sealed record SharedModeView(string Id, string Label, IReadOnlyList<string> Intentions, string Connection, Guid? RequestId, bool CanRequest = true,
     bool ArrivalRequired = false, string? About = null, Guid? ConnectionId = null, IReadOnlyList<PhotoView>? Photos = null, string? DisplayName = null, PhotoView? MainPhoto = null, string? Orientation = null,
     IReadOnlyList<ProfileDetailView>? Details = null, IReadOnlyList<string>? SharedInterests = null, VoiceIntroView? Voice = null, bool RequestsUnavailable = false,
-    string? Introduction = null);
+    string? Introduction = null, IReadOnlyList<ProfileSocialLinkView>? SocialLinks = null);
 
 /// <summary>Issue 448 (D457): one published profile detail as a viewer reads it in a mode: its labels, never option ids or unpublished values.</summary>
 public sealed record ProfileDetailView(string Id, string Category, string Label, IReadOnlyList<string> Values, string CategoryLabel = "");

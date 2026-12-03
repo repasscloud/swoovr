@@ -1,0 +1,249 @@
+@page "/social-links"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* Issue 818 (D539): every member social link and website waits here for a person (Support or higher) before anyone else sees
+   it. Waiting (new or changed), Appeals (a second review by someone else), Reported, Due for re-review (12 months after
+   the last review, Q222.2 A; 0 turns it off), Escalated (an admin decides) and the decided ones. The destination is shown as text with an
+   "Open" link that sends no referrer; staff open it in an isolated browser profile (SOP). Staff notes never reach the member;
+   the member sees the reason's member-safe wording. Disabling a platform hides it in every mode until Trust & Safety or an
+   admin reinstates it, and reinstating republishes nothing. *@
+<PageTitle>Social links — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Social links</h1>
+    <p>Members' social profiles and websites. Nothing shows on a profile until someone here approves it.</p>
+</header>
+<nav class="ui-tabs" aria-label="Social link sections">
+    @foreach (var (value, label) in ViewTabs)
+    {
+        <a href="@Url(value, null)" aria-current="@(CurrentView == value ? "page" : null)" data-social-view="@value">@label</a>
+    }
+</nav>
+<section class="ui-card" aria-label="Filter links">
+    <form method="get" action="/social-links" class="media-filters" data-enhance="false">
+        <input type="hidden" name="view" value="@CurrentView" />
+        <label class="ui-field beta-search"><span>Search</span><input name="q" type="search" value="@Query" maxlength="254" placeholder="Member, address or reviewer" /></label>
+        <label class="ui-field"><span>Platform</span><select name="platform"><option value="">All</option>@foreach (var p in SocialLinkWire.Platforms) { <option value="@p.Id" selected="@(Platform == p.Id)">@p.Label</option> }</select></label>
+        <label class="ui-field"><span>Mode</span><select name="mode"><option value="">All</option>@foreach (var m in ModeLabels) { <option value="@m.Key" selected="@(Mode == m.Key)">@m.Value</option> }</select></label>
+        <div class="beta-filter-actions"><a class="ui-button-ghost" href="@Url(CurrentView, null)">Clear</a><button type="submit">Apply filters</button></div>
+    </form>
+</section>
+@if (message is not null) { <p class="notice" role="status" data-social-result="@resultCode">@message</p> }
+@if (CurrentView == "restrictions")
+{
+    @* Codex P2 on PR 885: platforms disabled for a member, listed on their own, so they can be reinstated even after the member
+       removed the link. Trust & Safety or an admin reinstates (the API decides); conflicts of interest hide the member. *@
+    @if (restrictions is null) { <p data-social-restrictions-list="unavailable">Not available to your role, or sign in again to continue.</p> }
+    else if (restrictions.Count == 0) { <div class="ui-empty" data-social-restrictions-list="none"><strong>Nothing here</strong>Platforms disabled for a member appear here.</div> }
+    else
+    {
+        <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Platform restrictions">
+        <table data-social-restrictions-list="@restrictions.Count"><thead><tr><th scope="col">Member</th><th scope="col">Platform</th><th scope="col">Reason</th><th scope="col">Disabled</th><th scope="col">Reinstate</th></tr></thead><tbody>
+        @foreach (var x in restrictions)
+        {
+            var row = x;
+            <tr data-social-restriction-row="@row.Restriction.Id">
+                <td><strong>@(row.DisplayName ?? "Member")</strong><span class="ui-sub"><a href="/accounts/@row.AccountId">Account</a>@(row.LinkExists ? "" : " · link removed")</span></td>
+                <td>@PlatformLabel(row.Restriction.Platform)</td>
+                <td>@ReasonLabel(row.Restriction.ReasonCode)@if (row.Restriction.Note is { } note) { <span class="ui-sub">@note</span> }</td>
+                <td>@row.Restriction.CreatedAt.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC<span class="ui-sub">@row.Restriction.CreatedBy</span></td>
+                <td>
+                    <form method="post" @formname="@($"social-restriction-{row.Restriction.Id}")" @onsubmit="() => ReinstateRowAsync(row)" class="stack" data-enhance="true" data-social-restriction-form="@row.Restriction.Platform">
+                        <AntiforgeryToken />
+                        <label class="ui-field"><span>Reason</span><textarea name="reinstateReason" rows="2" maxlength="1000" required></textarea></label>
+                        <button type="submit" class="ui-button-ghost" data-social-restriction-reinstate="@row.Restriction.Platform">Reinstate @PlatformLabel(row.Restriction.Platform)</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
+}
+else if (rows is null) { <p data-social-queue="unavailable">Not available to your role, or sign in again to continue.</p> }
+else if (rows.Count == 0) { <div class="ui-empty" data-social-queue="none"><strong>Nothing here</strong>New and changed links appear under Waiting.</div> }
+else
+{
+    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Social links">
+    <table data-social-queue="@rows.Count"><thead><tr><th scope="col">Member</th><th scope="col">Platform</th><th scope="col">Address</th><th scope="col">Modes</th><th scope="col">State</th><th scope="col">Submitted</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead><tbody>
+    @foreach (var r in rows)
+    {
+        <tr data-social-row="@r.Id">
+            <td><strong>@(r.DisplayName ?? "Member")</strong><span class="ui-sub"><a href="/accounts/@r.AccountId">Account</a></span></td>
+            <td>@PlatformLabel(r.Platform)</td>
+            <td class="social-admin-url"><code>@r.Url</code></td>
+            <td>@string.Join(", ", r.Modes.Select(m => $"{ModeLabels.GetValueOrDefault(m.Mode, m.Mode)} ({Visibility(m.Visibility)})"))</td>
+            <td><span class="ui-pill" data-tone="@Tone(r.Status)">@r.Status</span>
+                @if (r.Escalated) { <span class="ui-pill" data-tone="escalate">Escalated</span> }
+                @if (r.AppealPending) { <span class="ui-pill" data-tone="quiet">Appeal</span> }
+                @if (r.OpenReports > 0) { <span class="ui-pill" data-tone="escalate">@r.OpenReports reported</span> }
+                @if (r.PlatformDisabled) { <span class="ui-pill" data-tone="quiet">Platform disabled</span> }
+                @if (r.DueForReview) { <span class="ui-pill" data-tone="quiet">Re-review due</span> }</td>
+            <td>@r.SubmittedAt.ToUniversalTime().ToString("d MMM HH:mm") UTC<span class="ui-sub">rev @r.Revision@(r.ReviewedBy is null ? "" : " · " + r.ReviewedBy)</span></td>
+            <td class="ui-right"><a class="ui-button-ghost" href="@Url(CurrentView, r.Id)" data-social-open="@r.Id">Review</a></td>
+        </tr>
+    }
+    </tbody></table></div>
+}
+@if (detail is { } d)
+{
+    var l = d.Link;
+    <section class="ui-card social-admin-detail" aria-labelledby="social-detail-heading" data-social-detail="@l.Id" data-social-revision="@l.Revision">
+        <h2 id="social-detail-heading">@(l.DisplayName ?? "Member") · @PlatformLabel(l.Platform)</h2>
+        <dl class="media-meta">
+            <dt>Address</dt><dd><code data-social-url>@l.Url</code> <a href="@l.Url" target="_blank" rel="noopener noreferrer nofollow" referrerpolicy="no-referrer" data-social-visit>Open in a new tab</a>
+                <span class="ui-sub">Open it in an isolated browser profile. Don't sign in to the platform.</span></dd>
+            <dt>Revision</dt><dd>@l.Revision · submitted @l.SubmittedAt.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</dd>
+            <dt>Requested</dt><dd>@string.Join(", ", l.Modes.Select(m => $"{ModeLabels.GetValueOrDefault(m.Mode, m.Mode)}: {Visibility(m.Visibility)}"))</dd>
+            <dt>State</dt><dd data-social-state="@l.Status">@l.Status@(l.ReasonCode is { } rc ? " · " + ReasonLabel(rc) : "")@(l.Escalated ? " · escalated" : "")</dd>
+            @if (l.AppealPending) { <dt>Appeal</dt><dd data-social-appeal-text>@(l.AppealText ?? "No note")</dd> }
+            <dt>Member</dt><dd><a href="/accounts/@l.AccountId">View account</a></dd>
+        </dl>
+        @if (d.MayDecide && !l.AppealPending)
+        {
+            <form method="post" @formname="@($"social-decide-{l.Id}")" @onsubmit="() => DecideAsync(l)" class="stack" data-enhance="true" data-social-decide-form>
+                <input type="hidden" name="revision" value="@l.Revision" data-social-form-revision />
+                <AntiforgeryToken />
+                <fieldset class="ui-field"><legend>Decision</legend>
+                    <div class="media-decide" role="radiogroup">
+                        @if (l.Status is "pending" or "approved") { <label><input type="radio" name="action" value="approve" required data-social-action="approve" /><span>@(l.Status == "approved" ? "Approve again (re-review)" : "Approve")</span></label> }
+                        @if (l.Status == "pending") { <label><input type="radio" name="action" value="reject" required data-social-action="reject" /><span>Reject</span></label> }
+                        @if (l.Status == "approved") { <label><input type="radio" name="action" value="remove" required data-social-action="remove" /><span>Remove (unpublish)</span></label> }
+                        @if (!l.Escalated) { <label><input type="radio" name="action" value="escalate" required data-social-action="escalate" /><span>Escalate to an admin</span></label> }
+                    </div>
+                </fieldset>
+                @Reasons("reasonCode")
+                <label class="ui-field"><span>Staff note (never shown to the member)</span><textarea name="note" rows="2" maxlength="1000"></textarea></label>
+                <button type="submit" data-social-decide>Record decision</button>
+            </form>
+        }
+        else if (!d.MayDecide && l.Status != "removed" && !l.PlatformDisabled) { <p class="ui-help" data-social-admin-only>An admin decides this link.</p> }
+        @if (l.AppealPending)
+        {
+            @if (d.MayDecideAppeal)
+            {
+                <form method="post" @formname="@($"social-appeal-{l.Id}")" @onsubmit="() => AppealAsync(l)" class="stack" data-enhance="true" data-social-appeal-form>
+                <input type="hidden" name="revision" value="@l.Revision" data-social-form-revision />
+                    <AntiforgeryToken />
+                    <fieldset class="ui-field"><legend>Appeal</legend>
+                        <div class="media-decide" role="radiogroup">
+                            <label><input type="radio" name="outcome" value="uphold" required data-social-appeal-outcome="uphold" /><span>Uphold (stays @l.Status)</span></label>
+                            <label><input type="radio" name="outcome" value="overturn" required data-social-appeal-outcome="overturn" /><span>Overturn (approve)</span></label>
+                        </div>
+                    </fieldset>
+                    <label class="ui-field"><span>Note</span><textarea name="appealNote" rows="2" maxlength="1000" required></textarea></label>
+                    <button type="submit" data-social-appeal-decide>Record appeal decision</button>
+                </form>
+            }
+            else { <p class="ui-help" data-social-appeal-other>Someone other than the original reviewer decides the appeal.</p> }
+        }
+        <h3>Platform for this member</h3>
+        @if (l.PlatformDisabled)
+        {
+            <form method="post" @formname="@($"social-reinstate-{l.Id}")" @onsubmit="() => ReinstateAsync(l)" class="stack" data-enhance="true" data-social-reinstate-form>
+                <AntiforgeryToken />
+                <p class="ui-help">@PlatformLabel(l.Platform) is disabled for this member in every mode. Reinstating doesn't republish anything: the member submits again and it is reviewed afresh.</p>
+                <label class="ui-field"><span>Reason</span><textarea name="reinstateReason" rows="2" maxlength="1000" required></textarea></label>
+                <button type="submit" data-social-reinstate>Reinstate @PlatformLabel(l.Platform)</button>
+            </form>
+        }
+        else
+        {
+            <form method="post" @formname="@($"social-disable-{l.Id}")" @onsubmit="() => DisableAsync(l)" class="stack" data-enhance="true" data-social-disable-form>
+                <AntiforgeryToken />
+                <p class="ui-help">Hides @PlatformLabel(l.Platform) on this member's profile in every mode at once and stops them adding it again. Other platforms aren't affected.</p>
+                @Reasons("disableReason")
+                <label class="ui-field"><span>Staff note</span><textarea name="disableNote" rows="2" maxlength="1000"></textarea></label>
+                <button type="submit" class="ui-button-ghost" data-social-disable>Disable @PlatformLabel(l.Platform) for this member</button>
+            </form>
+        }
+        <h3>Reports</h3>
+        @if (d.Reports.Count == 0) { <p class="ui-help">No reports about this link.</p> }
+        else { <ul data-social-reports="@d.Reports.Count">@foreach (var r in d.Reports) { <li><a href="/cases/@r.CaseId">Case</a> · @r.Category · @r.At.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</li> }</ul> }
+        <h3>Prior decisions</h3>
+        @if (d.Decisions.Count == 0) { <p class="ui-help">None yet.</p> }
+        else { <ul data-social-decisions="@d.Decisions.Count">@foreach (var x in d.Decisions) { <li>@x.Action · rev @x.Revision@(x.ReasonCode is { } c ? " · " + ReasonLabel(c) : "") · @x.Actor · @x.At.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC@(x.Note is { } n ? " — " + n : "")</li> }</ul> }
+        @if (d.Restrictions.Count > 0)
+        {
+            <h3>Platform restrictions</h3>
+            <ul data-social-restrictions="@d.Restrictions.Count">@foreach (var x in d.Restrictions) { <li>@ReasonLabel(x.ReasonCode) · @x.CreatedBy · @x.CreatedAt.ToUniversalTime().ToString("d MMM yyyy") @(x.LiftedAt is { } at ? $"· reinstated {at.ToUniversalTime():d MMM yyyy} by {x.LiftedBy}: {x.LiftReason}" : "· in force")</li> }</ul>
+        }
+    </section>
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+    [SupplyParameterFromQuery(Name = "platform")] public string? Platform { get; set; }
+    [SupplyParameterFromQuery(Name = "mode")] public string? Mode { get; set; }
+    [SupplyParameterFromQuery(Name = "link")] public Guid? Focus { get; set; }
+    private List<StaffSocialLinkView>? rows;
+    private List<StaffSocialRestrictionRow>? restrictions;
+    private StaffSocialLinkDetail? detail;
+    private string? message, resultCode;
+    private static readonly (string, string)[] ViewTabs = [("pending", "Waiting"), ("appeals", "Appeals"), ("reported", "Reported"), ("due", "Re-review due"), ("escalated", "Escalated"), ("approved", "Approved"), ("rejected", "Rejected"), ("removed", "Removed"), ("restrictions", "Platform restrictions")];
+    private static readonly Dictionary<string, string> ModeLabels = new() { ["dating"] = "Dating", ["friends"] = "Friends", ["activities"] = "Activities", ["business"] = "Business" };
+    private string CurrentView => ViewTabs.Any(t => t.Item1 == View) ? View! : "pending";
+    private static string PlatformLabel(string id) => SocialLinkWire.Platforms.FirstOrDefault(p => p.Id == id).Label ?? id;
+    private static string ReasonLabel(string code) => SocialLinkWire.Reasons.FirstOrDefault(r => r.Code == code).Label ?? code;
+    private static string Visibility(string wire) => wire switch { "only-me" => "only them", "connections" => "connections", "id-verified" => "ID Verified", _ => "everyone" };
+    private static string Tone(string status) => status switch { "approved" => "approve", "pending" => "quiet", _ => "escalate" };
+    private string Url(string view, Guid? link) => "/social-links?" + string.Join("&", new[] { ("view", view), ("q", Query), ("platform", Platform), ("mode", Mode), ("link", link?.ToString()) }
+        .Where(p => !string.IsNullOrEmpty(p.Item2)).Select(p => p.Item1 + "=" + Uri.EscapeDataString(p.Item2!)));
+    private RenderFragment Reasons(string name) => @<label class="ui-field"><span>Reason</span><select name="@name"><option value="">Choose a reason</option>@foreach (var r in SocialLinkWire.Reasons) { <option value="@r.Code">@r.Label</option> }</select></label>;
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (CurrentView == "restrictions")
+        {
+            var held = await Admin.SocialRestrictionsAsync(Platform, Query);
+            restrictions = held.Value;
+            if (!held.Ok && held.Status != 403) message = AdminText.Refusal(held.Status, held.Code);
+        }
+        else
+        {
+            var list = await Admin.SocialLinksAsync(CurrentView, Platform, Mode, Query);
+            rows = list.Value;
+            if (!list.Ok && list.Status != 403) message = AdminText.Refusal(list.Status, list.Code);
+        }
+        if (Focus is { } id)
+        {
+            var one = await Admin.SocialLinkAsync(id);
+            detail = one.Value;
+            if (!one.Ok) (message, resultCode) = (AdminText.Refusal(one.Status, one.Code), one.Code);
+        }
+    }
+
+    private async Task Done<T>(ApiResult<T> result, string ok)
+    {
+        (resultCode, message) = result.Ok ? ("ok", ok) : (result.Code ?? result.Status.ToString(), result.Detail ?? AdminText.Refusal(result.Status, result.Code));
+        await LoadAsync();
+    }
+
+    // Issue 818: the revision the reviewer saw travels with the form, so a destination changed after the page opened is refused
+    // (409 social-link-stale) instead of being approved unseen. Never the freshly loaded revision.
+    private int? ShownRevision() => int.TryParse(Field("revision"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var r) ? r : null;
+
+    private async Task DecideAsync(StaffSocialLinkView link)
+    {
+        if (ShownRevision() is not { } revision) { (resultCode, message) = ("invalid-request", "Open the link again and decide from the page."); await LoadAsync(); return; }
+        var action = Field("action");
+        await Done(await Admin.DecideSocialLinkAsync(link.Id, new(action, revision, string.IsNullOrEmpty(Field("reasonCode")) ? null : Field("reasonCode"), Field("note"))), "Decision recorded.");
+    }
+
+    private async Task AppealAsync(StaffSocialLinkView link)
+    {
+        if (ShownRevision() is not { } revision) { (resultCode, message) = ("invalid-request", "Open the link again and decide from the page."); await LoadAsync(); return; }
+        await Done(await Admin.DecideSocialLinkAppealAsync(link.Id, new(Field("outcome"), revision, Field("appealNote"))), "Appeal decision recorded.");
+    }
+
+    private async Task DisableAsync(StaffSocialLinkView link) =>
+        await Done(await Admin.DisableSocialPlatformAsync(link.AccountId, link.Platform, new(string.IsNullOrEmpty(Field("disableReason")) ? null : Field("disableReason"), Field("disableNote"))), "Platform disabled for this member.");
+
+    private async Task ReinstateRowAsync(StaffSocialRestrictionRow row) =>
+        await Done(await Admin.ReinstateSocialPlatformAsync(row.AccountId, row.Restriction.Platform, Field("reinstateReason")), "Platform reinstated. Nothing was republished.");
+
+    private async Task ReinstateAsync(StaffSocialLinkView link) =>
+        await Done(await Admin.ReinstateSocialPlatformAsync(link.AccountId, link.Platform, Field("reinstateReason")), "Platform reinstated. Nothing was republished.");
+}

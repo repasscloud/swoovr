@@ -137,6 +137,7 @@ static class PersistenceChecks
             await AlbumSharePersistenceChecks.Run(options, Check);
             await RestrictedDetailPersistenceChecks.Run(options, Check);
             await IntimateDetailPersistenceChecks.Run(options, Check);
+            await SocialLinkPersistenceChecks.Run(options, Check);
             await DetailFilterPersistenceChecks.Run(options, Check);
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
             await AvailabilityPersistenceChecks.Run(options, Check);

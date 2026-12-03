@@ -210,6 +210,16 @@ for theme in data:
     for mode in ['light', 'dark']:
         low, high = sorted([luminance(dot[0]), luminance(theme[mode]['surface'])])
         assert (high + .05) / (low + .05) >= 3, f'--online contrast below 3:1 on {theme["id"]} {mode} surface'
+# Issue 818 (D539): the social link marks, a platform colour in light and a lighter one in dark, each at least 3:1 on every
+# scheme's surface in that mode. Platforms without a token use the text colour.
+social = re.compile(r'^\s*--social-(?:instagram|facebook|youtube|linkedin|bluesky):\s*#[0-9A-Fa-f]{6};\s*$', re.M)
+social_values = re.findall(r'--social-(instagram|facebook|youtube|linkedin|bluesky):\s*(#[0-9A-Fa-f]{6})', app_css)
+assert len(social_values) == 10, 'app.css must define each --social-* token once for light and once for dark'
+for index, (name, colour) in enumerate(social_values):
+    mode = 'light' if index < 5 else 'dark'
+    for theme in data:
+        low, high = sorted([luminance(colour), luminance(theme[mode]['surface'])])
+        assert (high + .05) / (low + .05) >= 3, f'--social-{name} ({mode}) contrast below 3:1 on {theme["id"]} surface'
 # Issues 536/537 (owner, 26 November 2026): the admin media review destination pills, amber and green, each with its text colour.
 destination = re.compile(r'^\s*--destination-(?:library|album|chat)(?:-text)?:\s*#[0-9A-Fa-f]{6};\s*$', re.M)
 pills = dict(re.findall(r'--(destination-(?:library|album|chat)(?:-text)?):\s*(#[0-9A-Fa-f]{6})', (root / 'src/Swoovr.Admin/wwwroot/admin.css').read_text()))
@@ -244,7 +254,7 @@ faint_accents = sum(1 for accent in data for viewer in data for mode in ['light'
                     if (lambda a, b: (max(a, b) + .05) / (min(a, b) + .05))(luminance(accent[mode]['accent']), luminance(viewer[mode]['surface'])) < 3)
 for path in web_styles:
     text = path.read_text()
-    if path.name == 'app.css': text = place_mark.sub('', favourite_star.sub('', banner_warning.sub('', online.sub('', unread.sub('', destructive.sub('', emergency.sub('', text)))))))
+    if path.name == 'app.css': text = social.sub('', place_mark.sub('', favourite_star.sub('', banner_warning.sub('', online.sub('', unread.sub('', destructive.sub('', emergency.sub('', text))))))))
     if path.name == 'admin.css': text = destination.sub('', unread.sub('', destructive.sub('', text)))
     found = stray.search(re.sub(r'/\*.*?\*/', '', text, flags=re.S))
     assert not found, f'Stray colour/shadow/framework style in {path.relative_to(root)}: {found.group(0)}'

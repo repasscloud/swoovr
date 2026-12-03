@@ -103,6 +103,11 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("bot", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("request is open", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens bot request conversations (D527) must say messages sent while the request is open are shared");
+        // Issue 818 (D539, Q222): the revision that opens social links must say what is collected and shown.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.SocialLinksFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("social", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("website", StringComparison.OrdinalIgnoreCase) && p.Contains("link", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens social links (D539) must describe social links and websites");
         Console.WriteLine($"PASS: approved privacy notice 0.25 ({checks}).");
     }
 }

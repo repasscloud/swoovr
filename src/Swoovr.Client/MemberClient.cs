@@ -172,6 +172,15 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<List<ProfileDetailValue>>(new HttpRequestMessage(HttpMethod.Put, $"api/me/profile-attributes/{id}") { Content = JsonContent.Create(update) }, token);
     public Task<ApiResult<List<ProfileDetailValue>>> RemoveProfileDetailAsync(string id, CancellationToken token = default) =>
         SendAsync<List<ProfileDetailValue>>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/profile-attributes/{id}"), token);
+    /// <summary>Issue 818 (D539): the member's social links and websites, and what each platform allows.</summary>
+    public Task<ApiResult<MySocialLinks>> SocialLinksAsync(CancellationToken token = default) =>
+        SendAsync<MySocialLinks>(new HttpRequestMessage(HttpMethod.Get, "api/me/social-links"), token);
+    public Task<ApiResult<MySocialLinks>> SaveSocialLinkAsync(string platform, SocialLinkUpdate update, CancellationToken token = default) =>
+        SendTitledAsync<MySocialLinks>(new HttpRequestMessage(HttpMethod.Put, $"api/me/social-links/{Uri.EscapeDataString(platform)}") { Content = JsonContent.Create(update) }, token);
+    public Task<ApiResult<MySocialLinks>> RemoveSocialLinkAsync(string platform, CancellationToken token = default) =>
+        SendTitledAsync<MySocialLinks>(new HttpRequestMessage(HttpMethod.Delete, $"api/me/social-links/{Uri.EscapeDataString(platform)}"), token);
+    public Task<ApiResult<MySocialLinks>> AppealSocialLinkAsync(string platform, string? text, CancellationToken token = default) =>
+        SendTitledAsync<MySocialLinks>(new HttpRequestMessage(HttpMethod.Post, $"api/me/social-links/{Uri.EscapeDataString(platform)}/appeal") { Content = JsonContent.Create(new SocialLinkAppeal(text)) }, token);
     /// <summary>D473: whether restricted details are offered, and the member's consent to identity and background details.</summary>
     public Task<ApiResult<RestrictedDetailState>> RestrictedDetailsAsync(CancellationToken token = default) =>
         SendAsync<RestrictedDetailState>(new HttpRequestMessage(HttpMethod.Get, "api/me/restricted-details"), token);
@@ -688,6 +697,28 @@ public sealed partial class MemberClient(HttpClient transport)
             return (code, new RestrictedFeatureProblem(limit, until));
         }
         catch (JsonException) { return (null, null); }
+    }
+
+    /// <summary>Issue 818 (D539): as SendAsync, and a refusal also carries the API's own wording (its title) in Detail.</summary>
+    private async Task<ApiResult<T>> SendTitledAsync<T>(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using (request)
+        using (var response = await http.SendAsync(request, cancellationToken))
+        {
+            var status = (int)response.StatusCode;
+            if (response.IsSuccessStatusCode)
+                return new(status, await response.Content.ReadFromJsonAsync<T>(cancellationToken) ?? throw new InvalidOperationException("API returned an empty body."), null);
+            if (response.Content.Headers.ContentType?.MediaType is not ("application/problem+json" or "application/json")) return new(status, default, null);
+            try
+            {
+                using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+                var root = body.RootElement;
+                if (root.ValueKind != JsonValueKind.Object) return new(status, default, null);
+                return new(status, default, root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null,
+                    root.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null);
+            }
+            catch (JsonException) { return new(status, default, null); }
+        }
     }
 
     private static async Task<string?> ProblemCodeAsync(HttpResponseMessage response, CancellationToken cancellationToken)

@@ -118,6 +118,10 @@ public static class HostingPolicy
         // run them as D321 does.
         if(Flag("Profiles:Voice:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Profiles:Voice:Enabled");
+        // D539 (issue 818, Q222): social links and websites only once a notice revision that describes them is in force. Local
+        // and UAT run them as D321 does.
+        if(Flag("Profiles:SocialLinks:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversSocialLinks(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Profiles:SocialLinks:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

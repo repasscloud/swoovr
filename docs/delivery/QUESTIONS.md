@@ -3243,6 +3243,14 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **Why:** the automated-inspection paragraph names only "profile about text and text messages", and the content-removal paragraph only "a profile-text field or a reported text message". Introductions are screened and removed like chat messages.
 - **221.1** **A (recommended):** add to notice 0.26: inspection "…profile about text, text messages and introductions sent with connection requests…"; removal "…an individual profile-text field, a reported text message or a reported request introduction." **B:** other wording. **C:** no change.
 
+### Q222 — Social links and websites: Privacy Notice sentence, re-review interval and reinstatement
+
+- Issue: [#883](https://github.com/repasscloud/swoovr/issues/883) (for #818, D539). Status: **ANSWERED** (owner, 3 December 2026): **222.1 A, 222.2 A (every 12 months), 222.3 A**, recorded in D539. Social links stay off in production until Privacy Notice 0.26, which carries the 222.1 sentence, is in force (a separate change); local and UAT run them (D321).
+- **Why:** Privacy Notice 0.25 doesn't describe social links and websites on profiles (what is kept, that staff open each link, that other members can open it).
+- **222.1** **A (recommended):** approve "If you add social profiles or websites to your profile, we keep the link, the modes you show it in and who can see it there, and our staff's review decisions. Our staff open each link to check it before it shows. Anyone who can see a link can open it, and the other site may show more about you than Swoovr does. A link isn't proof that the account is yours." for the next revision (0.26, with Q217). **B:** other wording.
+- **222.2** Periodic re-review of approved links (`Profiles:SocialLinks:ReviewDays`, off by default). **A (recommended):** every 12 months. **B:** only on reports and appeals. **C:** another interval.
+- **222.3** Who reinstates a disabled platform. **A (recommended, today's DEFAULT):** Trust & Safety or an admin. **B:** Support too.
+
 ### Q223 — #837 saved filter presets: Plus only (D137 "saved searches") or every plan?
 
 - Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **ANSWERED** (owner, 3 December 2026): 223.1 A — "however also for Premium too. Not just Plus accounts. Both paid accounts."; 223.2 A; 223.3 A. Recorded in D538.

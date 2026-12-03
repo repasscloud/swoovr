@@ -5,7 +5,7 @@
 <MemberDialog Kind="@Kind" Title="@Title" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus" FocusRequest="focus">
     @if (Open)
     {
-        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Name="@Name" Photos="Photos" Submitted="SubmittedAsync" Blocked="Blocked" />
+        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Mode="@Mode" Name="@Name" Photos="Photos" Submitted="SubmittedAsync" Blocked="Blocked" />
     }
 </MemberDialog>
 @code {
@@ -17,6 +17,8 @@
     [Parameter] public ElementReference? ReturnFocus { get; set; }
     [Parameter, EditorRequired] public string SubjectType { get; set; } = "profile";
     [Parameter, EditorRequired] public string SubjectId { get; set; } = "";
+    /// <summary>Issue 818 (D539): the mode a reported social link was seen in.</summary>
+    [Parameter] public string? Mode { get; set; }
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter] public EventCallback Submitted { get; set; }
     [Parameter] public EventCallback Blocked { get; set; }

@@ -53,6 +53,20 @@
   --unread-text: #FFFFFF;
   /* Issue 499 (D410): the online dot, the same green in every scheme (at least 3:1 on each card surface, check_design.py). */
   --online: #1B9446;
+  /* Issue 818 (D539): the social link marks in the profile header, in each platform's colour where it reads at least 3:1 on
+     every scheme's surface (check_design.py), with lighter dark-mode values. The others use the text colour. */
+  --social-instagram: #C13584;
+  --social-facebook: #1877F2;
+  --social-youtube: #E00000;
+  --social-linkedin: #0A66C2;
+  --social-bluesky: #0A7AFF;
+}
+:root[data-theme="dark"] {
+  --social-instagram: #FF7BAC;
+  --social-facebook: #6AA9FF;
+  --social-youtube: #FF6B6B;
+  --social-linkedin: #6CB4F5;
+  --social-bluesky: #6AB0FF;
 }
 :root[data-theme="dark"] { --scrim: color-mix(in srgb, var(--bg) 72%, transparent);
   --destructive: #FF9494; }
@@ -1098,6 +1112,23 @@ body:has(.public-layout) { padding-bottom: 0; }
 .person-page-head { margin-bottom: 20px; }
 .person-header { display: grid; gap: 6px; align-content: start; }
 .person-header .person-facts { margin: 0; }
+/* Issue 818 (D539): pronouns and the social link marks on one wrapping row; each mark is a 32px target with a visible focus ring. */
+.person-facts-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.person-social { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.person-social-link { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--text); }
+.person-social-link:hover { background: var(--soft); }
+[data-social-link="instagram"], [data-social-platform="instagram"] .social-icon { color: var(--social-instagram); }
+[data-social-link="facebook"], [data-social-platform="facebook"] .social-icon { color: var(--social-facebook); }
+[data-social-link="youtube"], [data-social-platform="youtube"] .social-icon { color: var(--social-youtube); }
+[data-social-link="linkedin"], [data-social-platform="linkedin"] .social-icon { color: var(--social-linkedin); }
+[data-social-link="bluesky"], [data-social-platform="bluesky"] .social-icon { color: var(--social-bluesky); }
+.social-name { display: inline-flex; align-items: center; gap: 8px; }
+.social-modes { display: grid; gap: 8px; }
+.social-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.social-mode select { width: auto; min-width: 0; max-width: 100%; }
+.social-url { overflow-wrap: anywhere; }
+.social-disclosure { max-width: 72ch; }
+.social-row .rd-actions .button { width: auto; }
 /* D500 (#573): the member's optional profile accent, a band above their header in the accent of a personal scheme
    (themes.css sets --profile-accent from themes.json for the viewer's mode). A decoration only: never text, never the
    viewer's theme. The settings swatches show the same colour. */

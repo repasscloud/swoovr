@@ -71,6 +71,10 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<MemberFavourite> MemberFavourites => Set<MemberFavourite>();
     public DbSet<Broadcast> Broadcasts => Set<Broadcast>();
     public DbSet<NameChangeReview> NameChangeReviews => Set<NameChangeReview>();
+    public DbSet<SocialLink> SocialLinks => Set<SocialLink>();
+    public DbSet<SocialLinkMode> SocialLinkModes => Set<SocialLinkMode>();
+    public DbSet<SocialLinkDecision> SocialLinkDecisions => Set<SocialLinkDecision>();
+    public DbSet<SocialPlatformRestriction> SocialPlatformRestrictions => Set<SocialPlatformRestriction>();
     public DbSet<DobChangeGrant> DobChangeGrants => Set<DobChangeGrant>();
     public DbSet<DobChangeHistory> DobChangeHistories => Set<DobChangeHistory>();
     public DbSet<Conversation> Conversations => Set<Conversation>();
@@ -1663,6 +1667,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         });
 
         model.AddPhotoReviewWorkflows();
+        model.AddSocialLinks();
         model.AddTicketing();
         foreach (var entity in model.Model.GetEntityTypes())
         {

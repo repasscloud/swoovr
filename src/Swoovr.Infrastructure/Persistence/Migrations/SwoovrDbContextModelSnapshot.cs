@@ -9842,6 +9842,257 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("site_banners");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.SocialLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid?>("AppealAgainst")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appeal_against");
+
+                    b.Property<string>("AppealText")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("appeal_text");
+
+                    b.Property<DateTimeOffset?>("AppealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appealed_at");
+
+                    b.Property<int?>("AppealedRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("appealed_revision");
+
+                    b.Property<int?>("ApprovedRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("approved_revision");
+
+                    b.Property<bool>("Escalated")
+                        .HasColumnType("boolean")
+                        .HasColumnName("escalated");
+
+                    b.Property<string>("Handle")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)")
+                        .HasColumnName("handle");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("platform");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("url");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_links");
+
+                    b.HasIndex("AccountId", "Platform")
+                        .IsUnique()
+                        .HasDatabaseName("ix_social_links_account_id_platform");
+
+                    b.HasIndex("Status", "SubmittedAt")
+                        .HasDatabaseName("ix_social_links_status_submitted_at");
+
+                    b.ToTable("social_links", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_social_links_https", "url LIKE 'https://%'");
+
+                            t.HasCheckConstraint("ck_social_links_published", "status <> 'Approved' OR approved_revision = revision");
+                        });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialLinkDecision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_account_id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<bool>("ByAdmin")
+                        .HasColumnType("boolean")
+                        .HasColumnName("by_admin");
+
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("platform");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_link_decisions");
+
+                    b.HasIndex("LinkId")
+                        .HasDatabaseName("ix_social_link_decisions_link_id");
+
+                    b.HasIndex("AccountId", "Platform", "At")
+                        .HasDatabaseName("ix_social_link_decisions_account_id_platform_at");
+
+                    b.ToTable("social_link_decisions", (string)null);
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialLinkMode", b =>
+                {
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
+
+                    b.Property<string>("ModeId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("visibility");
+
+                    b.HasKey("LinkId", "ModeId")
+                        .HasName("pk_social_link_modes");
+
+                    b.ToTable("social_link_modes", (string)null);
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialPlatformRestriction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("LiftReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("lift_reason");
+
+                    b.Property<DateTimeOffset?>("LiftedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lifted_at");
+
+                    b.Property<Guid?>("LiftedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lifted_by");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("platform");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.HasKey("Id")
+                        .HasName("pk_social_platform_restrictions");
+
+                    b.HasIndex(new[] { "AccountId", "Platform" }, "ix_social_platform_restrictions_open")
+                        .IsUnique()
+                        .HasDatabaseName("ix_social_platform_restrictions_open")
+                        .HasFilter("lifted_at IS NULL");
+
+                    b.ToTable("social_platform_restrictions", (string)null);
+                });
+
             modelBuilder.Entity("Swoovr.Domain.StaffExclusion", b =>
                 {
                     b.Property<Guid>("StaffAccountId")
@@ -12884,6 +13135,46 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_sanctions_moderation_cases_case_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.SocialLink", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_links_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialLinkDecision", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_link_decisions_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialLinkMode", b =>
+                {
+                    b.HasOne("Swoovr.Domain.SocialLink", null)
+                        .WithMany("Modes")
+                        .HasForeignKey("LinkId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_link_modes_social_links_link_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialPlatformRestriction", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_social_platform_restrictions_accounts_account_id");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.StaffMemberLink", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)
@@ -12977,6 +13268,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_verification_overrides_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.SocialLink", b =>
+                {
+                    b.Navigation("Modes");
                 });
 #pragma warning restore 612, 618
         }

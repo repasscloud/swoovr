@@ -1009,6 +1009,7 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .flow-preview-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-preview-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .8125rem; color: var(--muted); }
 .flow-slot select { min-width: 200px; }
+.social-admin-url code, .social-admin-detail code { overflow-wrap: anywhere; }
 /* D527 (Issue 860): an open bot request as a chat window: the question and its thread top to bottom (the member on the left,
    the team on the right, as in the flow preview), actions in the header and the reply box underneath. Theme tokens only, so
    light and dark follow the Standard scheme. */

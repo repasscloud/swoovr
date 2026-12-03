@@ -101,6 +101,8 @@
 @code {
     [Parameter, EditorRequired] public string SubjectType { get; set; } = "profile";
     [Parameter, EditorRequired] public string SubjectId { get; set; } = "";
+    /// <summary>Issue 818 (D539): the mode a reported social link was seen in.</summary>
+    [Parameter] public string? Mode { get; set; }
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     /// <summary>Called after a report that also blocked, so the page can show the block.</summary>
     [Parameter] public EventCallback Blocked { get; set; }
@@ -179,7 +181,7 @@
         busy = true;
         // D537: photos go only with an impersonation reason, so changing the reason afterwards never sends them.
         var photoIds = ClaimsPhotos && claimed.Count > 0 ? claimed.ToList() : null;
-        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids, PhotoIds: photoIds));
+        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids, PhotoIds: photoIds, Mode: Mode));
         busy = false;
         if (result.Ok)
         {

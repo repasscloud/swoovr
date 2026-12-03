@@ -51,6 +51,13 @@ public static class PrivacyNoticeVersion
     /// <summary>Q220 (D527, #860): a bot request as a conversation (follow-ups shared with staff) only once the notice that says so is in force.</summary>
     public static bool CoversBotHandoffConversation(string version, DateOnly today) => InForce(version, today, BotHandoffConversationFrom);
 
+    /// <summary>Issue 818 (D539, Q222.1 A CONFIRMED 3 December 2026): the notice revision that must describe social links and websites
+    /// on profiles: the next revision (0.26), as report images; PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
+    public static readonly Version SocialLinksFrom = new(0, 26);
+
+    /// <summary>Issue 818 (D539): members' social links and websites only once the notice that describes them is in force.</summary>
+    public static bool CoversSocialLinks(string version, DateOnly today) => InForce(version, today, SocialLinksFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

@@ -66,6 +66,8 @@ const suites = Object.freeze([
   // Q208 (D525, #449): voice introductions: upload, ffmpeg re-encode, staff approval, chosen modes, report, removal.
   Object.freeze({ name: 'media-voice', path: 'tests/media/voice.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
+  // Issue 818 (D539): social links and websites, each approved by a person.
+  Object.freeze({ name: 'social-links', path: 'tests/profiles/social-links.browser.cjs', owned: true }),
   Object.freeze({ name: 'site-banner', path: 'tests/notifications/site-banner.browser.cjs', owned: true }),
   Object.freeze({ name: 'swoovr-places', path: 'tests/places/swoovr-places.browser.cjs', owned: true }),
   Object.freeze({ name: 'broadcast', path: 'tests/notifications/broadcast.browser.cjs', owned: true }),
