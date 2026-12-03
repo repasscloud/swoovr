@@ -5,14 +5,14 @@ namespace Swoovr.Contracts;
 /// <summary>The privacy notice in force (text: Swoovr.Client.PrivacyNotice), where hosts can check it too.</summary>
 public static class PrivacyNoticeVersion
 {
-    public const string Current = "0.25, 2 December 2026";
+    public const string Current = "0.26, 3 December 2026";
 
     /// <summary>D474 (#663): the SHA-256 of the notice text in force (Swoovr.Client.PrivacyNotice sections, see
     /// PrivacyNoticeText.Hash). Members acknowledge exactly this text; Swoovr.Checks holds the two together.</summary>
-    public const string ContentSha256 = "7c51158d1c8db1f01b1718abba39dd2369dc14e4ce2d82da25a72d6c953b4217";
+    public const string ContentSha256 = "1086d9239b2fd8a6c976a4d036ce1fad8483b9191f4a54def8d33d6081ddf707";
 
     /// <summary>D474: the policy_acceptances version a member's acknowledgement of this notice is recorded under
-    /// ("privacy-0.25"). It is kept apart from the terms and guidelines versions, which never start with "privacy-".</summary>
+    /// ("privacy-0.26"). It is kept apart from the terms and guidelines versions, which never start with "privacy-".</summary>
     public static string AcknowledgementKey => "privacy-" + Current.Split(',', 2)[0].Trim();
 
     /// <summary>Issue 488 (D413): staff may view members' ID documents only once notice 0.21 or later is in force.</summary>
@@ -30,29 +30,30 @@ public static class PrivacyNoticeVersion
     /// <summary>D512 (Q214 A, #775): a bot handoff (staff see a question a member chose to share) only once notice 0.25 or later is in force.</summary>
     public static bool CoversBotHandoff(string version, DateOnly today) => InForce(version, today, new Version(0, 25));
 
-    /// <summary>Q212 (D517, #758): the notice revision that must add the report-images sentence. 0.25 (bot handoff) came
-    /// first without it, so it is the next one. PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
-    public static readonly Version ReportImagesFrom = new(0, 26);
+    /// <summary>Q212 (D517, #758): the notice revision that must add the report-images sentence. 0.25 (bot handoff) and 0.26
+    /// (D540: voice, bot request conversations, request introductions, social links) came first without it, because its
+    /// wording (Q217, #851) is still open, so it is 0.27. PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version ReportImagesFrom = new(0, 27);
 
     /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
     public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
 
     /// <summary>Q219 (D525, #449): the notice revision that adds the voice-introduction sentence (Q219.1 A, owner
-    /// 3 December 2026: 0.26). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    /// 3 December 2026: 0.26, in force from 3 December 2026, D540). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
     public static readonly Version VoiceIntroductionsFrom = new(0, 26);
 
     /// <summary>Q219 (D525): voice introductions only once the notice that mentions them is in force.</summary>
     public static bool CoversVoiceIntroductions(string version, DateOnly today) => InForce(version, today, VoiceIntroductionsFrom);
 
     /// <summary>Q220 (D527, #860): the notice revision that says messages a member sends while a bot request is open also
-    /// go to the team (Q220.2 A, owner 3 December 2026: 0.26). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    /// go to the team (Q220.2 A, owner 3 December 2026: 0.26, in force from 3 December 2026, D540). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
     public static readonly Version BotHandoffConversationFrom = new(0, 26);
 
     /// <summary>Q220 (D527, #860): a bot request as a conversation (follow-ups shared with staff) only once the notice that says so is in force.</summary>
     public static bool CoversBotHandoffConversation(string version, DateOnly today) => InForce(version, today, BotHandoffConversationFrom);
 
     /// <summary>Issue 818 (D539, Q222.1 A CONFIRMED 3 December 2026): the notice revision that must describe social links and websites
-    /// on profiles: the next revision (0.26), as report images; PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
+    /// on profiles: 0.26, in force from 3 December 2026 (D540); PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
     public static readonly Version SocialLinksFrom = new(0, 26);
 
     /// <summary>Issue 818 (D539): members' social links and websites only once the notice that describes them is in force.</summary>

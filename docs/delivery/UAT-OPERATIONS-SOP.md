@@ -15,7 +15,8 @@ Technical detail lives in the [server runbook](../../deploy/vultr-uat/README.md)
 7. [Settings: where each value lives](#7-settings-where-each-value-lives)
 8. [Looking at the server directly](#8-looking-at-the-server-directly)
 9. [Photos and image processing](#9-photos-and-image-processing)
-10. [Quick reference](#10-quick-reference)
+10. [Feature switches](#10-feature-switches)
+11. [Quick reference](#11-quick-reference)
 
 ## 1. How the system fits together
 
@@ -623,7 +624,50 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 3. Clear the photos that were stuck (above).
 4. After 7 healthy days, retire the old Vultr image servers and Cloudflare image Workers, using that page's checklist (issue 396).
 
-## 10. Quick reference
+## 10. Feature switches
+
+Some features are built but only work where they have been switched on. A **switch** is a setting the API reads when it starts. This section lists the ones you are most likely to be asked about, in plain words. Decisions: D525, D527, D539, D523, D532 and D540 (Privacy Notice 0.26).
+
+### How a switch is written and where it lives
+
+- **Two spellings, one setting.** In the code and the decisions a switch is written with colons, for example `Profiles:Voice:Enabled`. In the server's settings files and in `compose` files the colons become **two underscores**: `Profiles__Voice__Enabled`. They are the same setting.
+- **On or off.** `"true"` switches a feature on; `"false"`, or leaving the line out, switches it off (unless the table says otherwise).
+- **Locally** (your own computer): `compose.local.yaml`, section `api` → `environment`. Run `./scripts/docker-local.sh up` again after changing it.
+- **UAT:** `deploy/vultr-uat/compose.yaml` (section `api` → `environment`) for switches that are the same on every UAT server, or `/opt/swoovr/swoovr-uat/env/api.env` on the server for values that belong to that server only. A change in the repository reaches UAT at the next deployment (section 3). After editing `api.env` on the server, recreate the API so it reads the new value (`./bin/swoovr compose up -d api`).
+- **Production:** the production environment's API settings, set the same way as `api.env`. There is no production deployment yet; the defaults below are what production gets unless someone sets a value.
+
+### The production guard (Privacy Notice 0.26)
+
+Locally and in UAT, the three member features below are on so they can be tried (D321). Production is different: **the API refuses to start** if one of them is switched on before the Privacy Notice that describes it is in force. The notice that describes all three is **0.26, in force from 3 December 2026** (D540). With 0.26 in force, production may switch them on; before that date, or with an older notice, the API stops at start-up with a message such as `notice-required:Profiles:Voice:Enabled`. That message names the switch: either switch it off or wait for the notice. UAT is never blocked by this guard.
+
+### The switches
+
+| Switch (as in the code) | Settings file spelling | What it does | Local | UAT | Production default | Guard |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Profiles:Voice:Enabled` | `Profiles__Voice__Enabled` | Voice introductions (D525): members can record a short voice clip for their profile. It is checked for malware and listened to by our team before anyone else can hear it, and plays only in the modes the member chooses. Off: members can't add one and no clip is played. | on | on | **off** (no value set) | Needs notice 0.26 in force |
+| `Bots:Handoff:Conversation:Enabled` | `Bots__Handoff__Conversation__Enabled` | Bot requests as a conversation (D527): when a member asks a Swoovr bot to pass a question to the team, the messages they send in that bot chat while the request is open also reach the team, and the team's replies (labelled "Swoovr team") come back into the chat. Off: only the first question is shared (the 0.25 behaviour). It only matters when `Bots:Handoff:Enabled` is also on. | on | on | **off** (no value set) | Needs notice 0.26 in force |
+| `Profiles:SocialLinks:Enabled` | `Profiles__SocialLinks__Enabled` | Social links and websites on profiles (D539): members can add Instagram, LinkedIn, a personal website and so on. Staff open and approve each link before it shows. Off: members can't add or change links and no link shows on any profile. | on | on | **off** (no value set) | Needs notice 0.26 in force |
+| `Profiles:SocialLinks:ReviewDays` | `Profiles__SocialLinks__ReviewDays` | How often an approved link comes back for another look (Q222.2 A: every 12 months). After this many days since its last approval, a link appears under **Admin → Social links → Re-review due**. It stays visible while it waits. | `365` | `365` | **365** (also when no value is set) | None (a number, not a feature) |
+| `GoogleMaps:Enabled` | `GoogleMaps__Enabled` | Google Maps place previews for Support and Admin (D523): staff can look up a place on Google Maps while adding or checking a Swoovr place. Needs `GoogleMaps__ApiKey` as well. | off | off (`api.env`: `false`) | **off** | Stays off until the legal question on #820 is answered |
+| `Places:Photos:GoogleRehostAllowed` | `Places__Photos__GoogleRehostAllowed` | Whether a photo previewed from Google may be kept as a place's cover picture (D532). Off: staff can still upload their own authorised cover photo. | off | off (`api.env`: `false`) | **off** | Stays off until the legal question on #820 is answered |
+
+Notes:
+- **ReviewDays:** leaving it unset means 365. `0` (or a negative number) switches periodic re-review **off**; links are then looked at again only when someone reports them or the member appeals. Any other number is the number of days.
+- **Google Maps:** the two Google settings are off everywhere by default. Don't switch them on in UAT or production until the owner says the Google terms question on #820 is settled.
+- **Report images** (`Reports:Attachments:Enabled`, D517) are not part of notice 0.26: their sentence is still waiting for the owner (Q217, #851), so production refuses them until notice 0.27 is in force. Local and UAT keep them on.
+
+### Checking what a server is using
+
+On the UAT server, from `/opt/swoovr/swoovr-uat`:
+
+```sh
+grep -E 'Voice|Handoff|SocialLinks|GoogleMaps|GoogleRehost' env/api.env
+./bin/swoovr compose exec api printenv | grep -E 'Voice|Handoff|SocialLinks|GoogleMaps|GoogleRehost'
+```
+
+You should see each switch with the value from the table. If the second command shows a different value from the first, `deploy/vultr-uat/compose.yaml` sets it (that file wins); change it there and deploy.
+
+## 11. Quick reference
 
 | I want to… | Do |
 | --- | --- |
@@ -635,6 +679,7 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 | Check an email problem | `scripts/uat/mail-test.sh <server IPv4> <address>` (section 6) |
 | See what's running | Maintenance `status` / `history` |
 | Change a setting | Section 7, then deploy |
+| Switch voice introductions, bot request conversations or social links on or off, or change the social-link re-review interval | Section 10 |
 | Check image processing | Admin → Overview → *Image processing*, or `./bin/swoovr job api-command media pending-report` (section 9) |
 | Re-check waiting photos now | `./bin/swoovr job api-command media rescreen --pending` on the server (section 9, "Clearing photos that are stuck") |
 | Set or change the Arachnid secrets | Section 9, "Setting the Project Arachnid secrets" |

@@ -14,7 +14,7 @@ static class PrivacyNoticeChecks
         string Text(string id) => string.Join(" ", PrivacyNotice.Sections.Single(s => s.Id == id).Paragraphs);
         var all = string.Join(" ", PrivacyNotice.Sections.SelectMany(s => s.Paragraphs));
 
-        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 2 December 2026") && PrivacyNotice.Version == "0.25, 2 December 2026", "0.25 effective 2 December 2026 (D512), never draft");
+        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 3 December 2026") && PrivacyNotice.Version == "0.26, 3 December 2026", "0.26 effective 3 December 2026 (D540), never draft");
         // Issue 208 / D333–D334: helpdesk collection, self-hosted Zammad, support retention, customer retirement, logs and backups.
         Expect(Text("collect").Contains("Customer support: when you contact us") && Text("collect").Contains("internal case notes"), "support information collected (issue 208 §2)");
         Expect(Text("sharing").Contains("self-hosted customer support system using Zammad") && Text("sharing").Contains("not an independent recipient") && Text("sharing").Contains("email service provider"), "self-hosted Zammad, not a recipient (issue 208 §3)");
@@ -76,24 +76,28 @@ static class PrivacyNoticeChecks
             && Text("holds").Contains("suspends ordinary deletion only for the information it covers"), "30-day raw-original retention and hold scope (D374)");
         Expect(!all.Contains("never the original", StringComparison.OrdinalIgnoreCase) && !all.Contains("re-made copy", StringComparison.OrdinalIgnoreCase),
             "no contradictory claim that originals are never kept (issue 296)");
-        // Q212 (D517, #758): report images reach production only with the revision that mentions them (0.26). If the notice
+        // Q212 (D517, #758): report images reach production only with the revision that mentions them (0.27: Q217 is still open, so
+        // 0.26 (D540) went ahead without the sentence). If the notice
         // reaches that revision, it must carry a sentence about images attached to a report, or the gate would open on a
         // notice that never mentions them.
         Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.25, 2 December 2026", new(2027, 1, 1))
-            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.26, 10 January 2027", new(2027, 1, 9))
-            && Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.26, 10 January 2027", new(2027, 1, 10)), "report images wait for notice 0.26 in force (D517)");
+            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.26, 3 December 2026", new(2027, 1, 1))
+            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.27, 10 January 2027", new(2027, 1, 9))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages("0.27, 10 January 2027", new(2027, 1, 10)), "report images wait for notice 0.27 in force (D517, Q217)");
         var current = Version.Parse(Swoovr.Contracts.PrivacyNoticeVersion.Current.Split(',', 2)[0].Trim());
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.ReportImagesFrom
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("attach", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("image", StringComparison.OrdinalIgnoreCase) && p.Contains("report", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens report images (D517) must mention images attached to a report");
-        // Q219 (D525, #449): voice introductions reach production only with a revision that mentions them (0.26 proposed).
+        // Q219 (D525, #449): voice introductions reach production only with a revision that mentions them (0.26, in force from 3 December 2026, D540).
         Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.25, 2 December 2026", new(2027, 1, 1))
             && !Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 9))
             && Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 10)), "voice introductions wait for notice 0.26 in force (D525)");
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.VoiceIntroductionsFrom
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("voice", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens voice introductions (D525, Q219) must mention them");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.VoiceIntroductionsFrom || Text("photos").Contains(PrivacyNotice026Checks.Voice),
+            "the approved voice sentence (Q219.1 A, D540) is in \"Your photos\" word for word");
         // Q220 (D527, #860): follow-up messages in an open bot request reach staff only with the revision that says so. If the
         // notice reaches that revision, it must say that messages sent while the request is open are shared too; otherwise move
         // BotHandoffConversationFrom on to the revision that will.
@@ -103,11 +107,19 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("bot", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("request is open", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens bot request conversations (D527) must say messages sent while the request is open are shared");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffConversationFrom
+            || Text("messages").Contains(PrivacyNotice026Checks.HandoffMode) && Text("retention").Contains(PrivacyNotice026Checks.HandoffRetention),
+            "the approved bot request sentences (Q220.1 A, D540) are in \"messages\" and \"retention\" word for word");
+        // Q221 (D533, #838): from 0.26 the inspection and removal paragraphs name introductions sent with connection requests.
+        Expect(current < new Version(0, 26) || Text("text-review").Contains(PrivacyNotice026Checks.Inspection) && Text("moderated-content").Contains(PrivacyNotice026Checks.Removal),
+            "the approved request introduction wording (Q221.1 A, D540) is in \"text-review\" and \"moderated-content\"");
         // Issue 818 (D539, Q222): the revision that opens social links must say what is collected and shown.
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.SocialLinksFrom
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("social", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("website", StringComparison.OrdinalIgnoreCase) && p.Contains("link", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens social links (D539) must describe social links and websites");
-        Console.WriteLine($"PASS: approved privacy notice 0.25 ({checks}).");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.SocialLinksFrom || Text("modes").Contains(PrivacyNotice026Checks.SocialLinks),
+            "the approved social links sentence (Q222.1 A, D540) is in \"Your modes and who sees what\" word for word");
+        Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
     }
 }

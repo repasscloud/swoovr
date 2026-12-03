@@ -13,8 +13,8 @@ namespace Swoovr.Api.Media;
 /// for malware and re-encoded by the pinned ffmpeg, then decided by staff in the photo review queue before anyone else can
 /// hear it (208.2 A). It shows only in the modes the member picks, and others can report it. Free for every member (208.3 A)
 /// and kept like profile photos (208.4 A).
-/// The Privacy Notice in force (0.25) doesn't mention voice recordings, so the feature is off unless `Profiles:Voice:Enabled`;
-/// HostingPolicy refuses it outside local and UAT until a notice that covers it is in force (Q219). While off, these routes
+/// Privacy Notice 0.26 (D540, from 3 December 2026) describes voice introductions. The feature is off unless `Profiles:Voice:Enabled`;
+/// HostingPolicy refuses it outside local and UAT while an earlier notice is in force (Q219). While off, these routes
 /// answer 404 and profiles carry no clip.
 /// </summary>
 public static class VoiceIntroEndpoints
