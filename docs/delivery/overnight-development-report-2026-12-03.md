@@ -73,6 +73,14 @@ Test-merging the night's heads one after another conflicted at 16 of the 20 PRs.
 
 Every link passed `./scripts/check.sh` with the persistence database (exit 0) and its owned browser suites. Replaying all 21 merges in order on `main` (`07e08d2a`) gave **21 of 21 clean merges**.
 
+**Chain review (Step 0b, 3 December).** After the chain was built, Codex reviewed every changed head again. It raised these, each fixed at the lowest PR that had the problem and merged forward through #887:
+- Add-a-place prefill kept a phone extension, and the comparison showed RegionName (#879).
+- "Available now" and mode-pause filters now apply before Explore's nearest-200 cap (#874).
+- Place covers: a reconsidered cover is promoted with four-eyes; a cover taken down and later reconsidered is restored (not deleted); a replaced or withdrawn photo is refused; an old cover's image is only deleted after the change has committed (#884).
+- Voice: Remove shows even without audio processing; the panel no longer sticks on "Sending your clip…" after the 30-second auto-stop (#870).
+
+Each fix passed `./scripts/check.sh` with persistence and the affected owned suites. The heads in the table below are final: Codex cleared each one and no thread is unresolved.
+
 **Merge each PR with "Create a merge commit" (not squash or rebase), in this order:**
 
 | # | PR | Head | Migration (new id) | Suites run on the link |
@@ -84,20 +92,20 @@ Every link passed `./scripts/check.sh` with the persistence database (exit 0) an
 | 5 | #866 | b6537524 | — | swoovr-places |
 | 6 | #869 | 65ccc7d9 | 20261202140654_PlaceDetails | swoovr-places, meetups-web |
 | 7 | #872 | f2f64553 | — | swoovr-places |
-| 8 | #879 | 6a15f611 | 20261202223231_PlaceProviderLinks | swoovr-places |
-| 9 | #882 | 43f1dd83 | 20261202223432_PlaceOwnership | swoovr-places |
-| 10 | #884 | e25d1724 | 20261202223738_PlacePhotos | swoovr-places 235, meetups-web 135 |
-| 11 | #868 | 3c4e84f1 | 20261202231429_BotHandoffThread | admin-bot-handoff, bot-chat-web, admin-bots |
-| 12 | #870 | 9e2803ff | 20261202232203_VoiceIntroduction | media-voice, person-profile |
-| 13 | #871 | 62ac94ab | 20261202232338_AvailableForStatus | explore-cards, matching, swoovr-places |
-| 14 | #874 | a134d7a3 | 20261202234028_HideDeclinedFilter | matching |
-| 15 | #875 | e0d38de5 | 20261202234136_ModeRequestsPause | request-pause |
-| 16 | #876 | 91c7ea8b | 20261202234232_ModePause | request-pause, mode-pause |
-| 17 | #877 | 172cc4be | 20261202234317_ImpersonationReportReasons | report-dialog |
-| 18 | #878 | e75ec5f7 | 20261202234502_RequestIntroduction | report-dialog, connections-requests |
-| 19 | #880 | 8c8b5baf | 20261202234647_FilterPresets | matching, explore-cards, connections-web |
-| 20 | #885 | e5de1a0b | 20261203001931_SocialLinks | social-links, person-profile, report-dialog, media-voice |
-| 21 | #887 | 63b4685c | — | social-links, media-voice, admin-bot-handoff, report-dialog; /privacy render |
+| 8 | #879 | f7bb9b11 | 20261202223231_PlaceProviderLinks | swoovr-places |
+| 9 | #882 | b264ad71 | 20261202223432_PlaceOwnership | swoovr-places |
+| 10 | #884 | 91d21751 | 20261202223738_PlacePhotos | swoovr-places 235, meetups-web 135 |
+| 11 | #868 | a0ea5a50 | 20261202231429_BotHandoffThread | admin-bot-handoff, bot-chat-web, admin-bots |
+| 12 | #870 | c1b00230 | 20261202232203_VoiceIntroduction | media-voice, person-profile |
+| 13 | #871 | c7ea74e9 | 20261202232338_AvailableForStatus | explore-cards, matching, swoovr-places |
+| 14 | #874 | 4c0a25df | 20261202234028_HideDeclinedFilter | matching |
+| 15 | #875 | 0bb78914 | 20261202234136_ModeRequestsPause | request-pause |
+| 16 | #876 | 02098f5f | 20261202234232_ModePause | request-pause, mode-pause |
+| 17 | #877 | d2a45016 | 20261202234317_ImpersonationReportReasons | report-dialog |
+| 18 | #878 | 42057b60 | 20261202234502_RequestIntroduction | report-dialog, connections-requests |
+| 19 | #880 | 1657a3f6 | 20261202234647_FilterPresets | matching, explore-cards, connections-web |
+| 20 | #885 | d2c0a35b | 20261203001931_SocialLinks | social-links, person-profile, report-dialog, media-voice |
+| 21 | #887 | 0690d43e | — | social-links, media-voice, admin-bot-handoff, report-dialog; /privacy render |
 
 What the chain combined:
 - **#879, #882 and #884 now work together.** Every place status write goes through #882's row lock. #879's row version also turns an edit that races an ownership change into a 409. The member card shows #884's cover and #882's claimed mark (new `meetups-web` check).
