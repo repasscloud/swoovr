@@ -12,6 +12,10 @@
 //   member's follow-up appears in it while the page is open (the stamp poll, which isn't a sensitive view) with no bot card in
 //   the chat; Release puts a claimed request back in the queue unassigned and the next person sees the whole history; the
 //   member's Close request closes it.
+// - D541 (issue 893): the queue shows rows only; a row opens the request on its own page (/bot-conversations/{id}), a chat
+//   window with the member's bubbles on the left and the team's on the right, scrolled to the newest message when it opens and
+//   when one comes in; an old ?id= link is sent there; a resolved or cancelled request opens read-only (locked, no forms but
+//   the D511 draft action).
 // Desktop and 390 px screenshots of the Admin pages. The owned runner switches Bots:Handoff:Enabled on for this suite.
 // Every person and bot is fictional.
 const assert = require('node:assert/strict');
@@ -85,12 +89,17 @@ const ADELAIDE = 2078025;
     assert.equal(await page.locator(`tr[data-handoff="${first}"]`).getAttribute('data-handoff-status'), 'pending'); pass();
     assert.ok(!(await page.textContent('main')).includes(question), 'the list never shows the question'); pass();
     assert.match(await page.textContent(`tr[data-handoff="${first}"]`), /Fictional Handoff Member[\s\S]*Fictional Handoff Guide[\s\S]*Dating[\s\S]*Waiting/); pass();
-    await page.click(`tr[data-handoff="${first}"] a`); await page.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    assert.equal(await page.locator('[data-handoff-detail], [data-handoff-thread], [data-handoff-reply-form]').count(), 0, 'the queue shows rows only, no conversation'); pass();
+    if (output) await page.screenshot({ path: `${output}/bot-handoff-queue-rows-1440.png`, fullPage: true });
+    // A click anywhere on the row opens the request's own page.
+    await page.click(`tr[data-handoff="${first}"] td:nth-child(3)`); await page.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    assert.equal(new URL(page.url()).pathname, `/bot-conversations/${first}`, 'the request has its own page'); pass();
+    assert.equal(await page.locator('table[data-handoffs]').count(), 0, 'and the page is the conversation only'); pass();
     assert.equal((await page.textContent('[data-handoff-question]')).trim(), question, 'opening it shows the question'); pass();
     assert.equal(await sql(`SELECT count(*) > 0 FROM sensitive_access_log WHERE resource='bot-handoff' AND resource_id='${first}'`), 't', 'the read is in the sensitive-access log'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor at 1440'); pass();
-    assert.ok(await page.evaluate(() => [...document.querySelectorAll('[data-handoff-detail] .ad-dl > div')].every(row =>
-      Math.abs(row.querySelector('dt').getBoundingClientRect().top - row.querySelector('dd').getBoundingClientRect().top) < 2)), 'each label sits beside its value'); pass();
+    assert.equal(await page.locator('.handoff-chat-head [data-op="handoff-claim"]').count(), 1, 'the actions are in the header'); pass();
+    assert.equal(await page.locator('[data-handoff-detail] [data-op="handoff-resolve"], [data-handoff-detail] [data-op="handoff-cancel"]').count(), 2); pass();
     if (output) await page.screenshot({ path: `${output}/bot-handoff-detail-1440.png`, fullPage: true });
 
     // Claim, then reply with Resolve.
@@ -113,6 +122,8 @@ const ADELAIDE = 2078025;
       assert.equal((await call(token, `/api/conversations/${chat}/messages`, { method: 'POST', body: { text: followUp } })).status, 201);
       await page.locator('[data-handoff-line="member"]', { hasText: followUp }).waitFor({ timeout: 30000 }); pass();
       assert.equal(await page.evaluate(() => window.__sameDocument === true), true, 'it came in without reloading the page'); pass();
+      // D541: the thread scrolls to the new message.
+      await until('scrolled to the newest message', () => page.evaluate(() => { const s = document.querySelector('[data-handoff-scroll]'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 2; })); pass();
       assert.equal(await sql(`SELECT count(*) FROM messages WHERE conversation_id='${chat}' AND sender_account_id='${botId}'`), before, 'no bot reply or card in the chat'); pass();
       // The stamp is asked every 8 seconds; only the one fetch that brought the message in is a read of the request.
       await sleep(17000);
@@ -127,6 +138,17 @@ const ADELAIDE = 2078025;
     assert.equal(await page.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
     assert.equal(await page.locator('[data-handoff-detail-status]').getAttribute('data-handoff-detail-status'), 'resolved'); pass();
     assert.equal(await page.locator('[data-handoff-reply-form]').count(), 0, 'a resolved item takes no more replies'); pass();
+    // D541: it stays on its page, read-only and clearly locked; the team's reply is on the right, the member's question on the left.
+    assert.equal(await page.getAttribute('[data-handoff-detail]', 'data-handoff-locked'), 'true'); pass();
+    assert.equal(await page.locator('[data-op^="handoff-"]:not([data-op="handoff-draft"])').count(), 0, 'no claim, release, resolve, cancel or reply'); pass();
+    assert.match(await page.textContent('[data-handoff-locked-note]'), /Resolved .*\. This conversation is locked\./); pass();
+    assert.ok(await page.evaluate(() => {
+      const q = document.querySelector('[data-handoff-line="question"]').getBoundingClientRect(), t = [...document.querySelectorAll('[data-handoff-line="team"]')].at(-1).getBoundingClientRect();
+      return q.left < t.left && t.right > q.right;
+    }), 'member on the left, Swoovr team on the right'); pass();
+    assert.ok(await page.evaluate(() => { const s = document.querySelector('[data-handoff-scroll]'); return s.scrollTop + s.clientHeight >= s.scrollHeight - 2; }), 'opened at the newest message'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor on a locked request'); pass();
+    if (output) await page.screenshot({ path: `${output}/bot-handoff-locked-1440.png`, fullPage: true });
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id='${first}' AND detail LIKE '%fictional%'`), '0', 'no text in the audit'); pass();
 
     // The member: the reply is in the chat as "Swoovr team" (never the bot), with the message notification.
@@ -150,16 +172,18 @@ const ADELAIDE = 2078025;
 
     // A second Support member can't take an item someone else claimed.
     const second = await ask(question + ' again');
+    // D541: an old ?id= link opens the request's own page.
     await page.goto(`${admin}/bot-conversations?status=open&id=${second}`); await page.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    assert.equal(new URL(page.url()).pathname, `/bot-conversations/${second}`, 'an old link is sent to the page'); pass();
     await submit(page, '[data-op="handoff-claim"]');
     assert.equal(await page.locator('[data-handoff-detail-status]').getAttribute('data-handoff-detail-status'), 'assigned'); pass();
-    if (output) await page.screenshot({ path: `${output}/bot-handoff-queue-1440.png`, fullPage: true });
+    if (output) await page.screenshot({ path: `${output}/bot-handoff-claimed-1440.png`, fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'Bot conversations reflows at 390px'); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor at 390'); pass();
-    if (output) { await page.locator('[data-handoff-detail]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${output}/bot-handoff-390.png` }); }
+    if (output) { await page.locator('[data-handoff-detail]').scrollIntoViewIfNeeded(); await page.screenshot({ path: `${output}/bot-handoff-390.png`, fullPage: true }); }
     const other = await signIn(sup2);
-    await other.goto(`${admin}/bot-conversations?status=open&id=${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    await other.goto(`${admin}/bot-conversations/${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
     await submit(other, '[data-op="handoff-claim"]');
     assert.equal(await other.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'bot-handoff-not-assignee', 'Support can\'t take it over'); pass();
     assert.equal(await other.locator('[data-handoff-reply-form]').count(), 0, 'and can\'t reply'); pass();
@@ -167,7 +191,7 @@ const ADELAIDE = 2078025;
 
     // D527: Release puts it back in the queue, unassigned; the next person to claim it sees the whole history.
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(`${admin}/bot-conversations?status=open&id=${second}`); await page.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    await page.goto(`${admin}/bot-conversations/${second}`); await page.locator(`[data-handoff-detail="${second}"]`).waitFor();
     const secondReply = 'A fictional first answer before handing over.';
     await page.fill('[data-handoff-reply]', secondReply); await submit(page, '[data-op="handoff-reply"]');
     assert.equal(await page.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
@@ -177,7 +201,7 @@ const ADELAIDE = 2078025;
     assert.equal((await page.textContent('[data-handoff-assignee]')).trim(), 'Nobody yet'); pass();
     assert.equal(await sql(`SELECT coalesce(assignee_id::text, 'none') FROM bot_handoffs WHERE id='${second}'`), 'none'); pass();
     await other.goto(`${admin}/bot-conversations?status=open`); await other.locator(`tr[data-handoff="${second}"][data-handoff-status="pending"]`).waitFor(); pass();
-    await other.goto(`${admin}/bot-conversations?status=open&id=${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    await other.click(`tr[data-handoff="${second}"] a`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
     await submit(other, '[data-op="handoff-claim"]');
     assert.equal(await other.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok', 'someone else picks it up'); pass();
     assert.equal((await other.locator('[data-handoff-line="team"]').last().locator('.handoff-text').textContent()).trim(), secondReply, 'and sees the history'); pass();
@@ -189,9 +213,14 @@ const ADELAIDE = 2078025;
       assert.equal(await sql(`SELECT string_agg(o->>'label', ',') FROM bot_cards, jsonb_array_elements(options::jsonb) o WHERE conversation_id='${chat}' AND node_id='handoff-pending' AND superseded_at IS NULL AND chosen_at IS NULL`), 'Close request'); pass();
       await choose(await newestCard('handoff-pending'), 'cancel-request');
       await until('closed by the member', async () => (await sql(`SELECT status || ':' || cancel_reason FROM bot_handoffs WHERE id='${second}'`)) === 'Cancelled:member'); pass();
-      await other.goto(`${admin}/bot-conversations?status=cancelled&id=${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
+      await other.goto(`${admin}/bot-conversations?status=cancelled`); await other.locator(`tr[data-handoff="${second}"]`).waitFor();
       assert.match(await other.textContent(`tr[data-handoff="${second}"]`), /The member closed it/); pass();
-      assert.equal(await other.locator('[data-handoff-reply-form]').count(), 0, 'a closed request takes no replies'); pass();
+      // D541: an old request opens on the same page, locked.
+      await other.click(`tr[data-handoff="${second}"] a`); await other.locator(`[data-handoff-detail="${second}"][data-handoff-locked="true"]`).waitFor(); pass();
+      assert.equal(await other.locator('[data-handoff-detail] form').count(), 0, 'a closed request has no forms'); pass();
+      assert.match(await other.textContent('[data-handoff-locked-note]'), /Cancelled .*\. This conversation is locked\./); pass();
+      assert.match(await other.textContent('[data-handoff-detail-status]'), /The member closed it/); pass();
+      if (output) await other.screenshot({ path: `${output}/bot-handoff-cancelled-1440.png`, fullPage: true });
     }
     const blocked = CONVERSATION ? await ask(question + ' once more') : second;
 
@@ -228,7 +257,7 @@ const ADELAIDE = 2078025;
 
     // Draft a flow answer from the resolved question: a [REVIEW] step in the flow's draft, nothing published, a link to the editor.
     const published = await sql(`SELECT string_agg(id::text, ',' ORDER BY id) FROM bot_flow_versions WHERE status='Published'`);
-    await insights.goto(`${admin}/bot-conversations?status=resolved&id=${first}`); await insights.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    await insights.goto(`${admin}/bot-conversations/${first}`); await insights.locator(`[data-handoff-detail="${first}"]`).waitFor();
     await submit(insights, '[data-op="handoff-draft"]');
     assert.equal(await insights.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
     assert.match(await insights.getAttribute('[data-handoff-draft-link]', 'href'), /^\/bots\/flows\/[0-9a-f-]{36}\/draft$/, 'the link opens the flow editor\'s draft'); pass();

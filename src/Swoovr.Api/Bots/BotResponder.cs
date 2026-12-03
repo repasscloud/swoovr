@@ -196,19 +196,27 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             }
             var context = new BotTurnContext(turn.Id, turn.BotAccountId, turn.ConversationId, state.ModeId, pinnedVersion, pinnedNode, input,
                 open is null ? null : BotCardPolicy.Read(open.Options), handoff is not null);
-            // D527: a photo, place or album while the request is a conversation isn't passed on; the bot says so and shows the
-            // request's card again (its answer closes the card that was open).
-            var result = route == BotHandoffRoute.Media
-                ? new BotTurnResult([new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared : BotCopy.HandoffMediaNotShared), BotCopy.PendingCard(true) with { NodeId = BotCopy.PendingNodeId }], BotOutcomes.Answered,
-                    state.FlowVersionId, state.NodeId)
-                : await providers.Current.RespondAsync(context, cancellationToken);
+            // D527: a photo, place or album while the request is a conversation isn't passed on; the bot says so.
+            // D541 (#893): the request's card is not posted again (it is still open in the chat) unless what it says has changed.
+            var conversationSwitch = StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>());
+            BotTurnResult result;
+            if (route == BotHandoffRoute.Media)
+            {
+                List<BotOutput> said = [new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared : BotCopy.HandoffMediaNotShared)];
+                if (handoff is not null && await BotHandoffSteps.RepostAsync(db, handoff, conversationSwitch, cancellationToken) is { } card) said.Add(card);
+                result = new BotTurnResult(said, BotOutcomes.Answered, state.FlowVersionId, state.NodeId);
+            }
+            else result = await providers.Current.RespondAsync(context, cancellationToken);
             if (route != BotHandoffRoute.Media)
-                result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken,
-                    StructuredFlowProvider.ConversationEnabled(services.GetService<IConfiguration>()));
+                result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken, conversationSwitch);
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
             var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);
-            sent.AddRange(BotOutputs.Write(db, turn.ConversationId, turn.BotAccountId, result, now, latest, openCards));
+            // D541 (#893): while the request stays open, an answer without a card (the one-line "not passed on") leaves the
+            // request's waiting card open, so Close request stays where the member last saw it.
+            var keepsWaiting = handoff is not null && !cancel && !result.HandoffCancelled && state.HandoffId == handoff.Id && result.Outputs.All(o => o is BotTextOutput);
+            sent.AddRange(BotOutputs.Write(db, turn.ConversationId, turn.BotAccountId, result, now, latest,
+                keepsWaiting ? openCards.Where(c => c.NodeId != BotCopy.PendingNodeId) : openCards));
             closed.AddRange(openCards.Where(c => c.SupersededAt is not null).Select(c => c.MessageId));
             conversation.LastMessageAt = sent[^1].SentAt;
             (state.FlowVersionId, state.NodeId, state.UpdatedAt) = (result.FlowVersionId, result.NodeId, now);

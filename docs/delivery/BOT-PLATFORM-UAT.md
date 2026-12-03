@@ -12,7 +12,7 @@ UAT only, under the existing release rules. **No PROD deploy is part of this wor
 |---|---|---|
 | Unit and persistence checks | `SWOOVR_TEST_DATABASE=… ./scripts/check.sh` | Flow graph and seeds, structured provider journeys, card policy, turn ordering and retry, welcome and menu once, stale and forged choices |
 | `bot-chat-web` browser suite | `SWOOVR_OWNED_SUITES=bot-chat-web node tests/auth/run-owned.cjs` | The rest of this checklist's automated part, in all four modes (see below) |
-| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
+| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text (rows only), the request's own chat page (D541: scrolled to the newest message, old `?id=` links redirected, locked when closed), claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
 | `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create, welcome, modes and markets, RBAC |
 | Human chat regression | `SWOOVR_OWNED_SUITES=chats-web,unanswered-limit …` | Ordinary member chats are unchanged |
 
@@ -70,13 +70,16 @@ Member side (any mode; `bot-chat-web` automates it in Dating):
 - [ ] Choose it. The offer says exactly what is shared: "only that question, your display name and which bot you asked, not the rest of this chat". It also says no reply time is promised. The options are **Yes, pass it on** and **No thanks**.
 - [ ] **No thanks**: "No problem, nothing has been shared." and the menu. No handoff exists for the chat.
 - [ ] Ask again, then **Yes, pass it on**: you get the confirmation and a waiting card (**Main menu** / **Cancel my request**). Exactly one handoff exists, holding that one question.
-- [ ] While it waits, topics and the menu still work. More unknown text gets the waiting card again, never a second offer, and isn't added to the handoff.
+- [ ] While it waits, topics and the menu still work. More unknown text gets one line ("Your question is still with the Swoovr team, and I haven't passed that message on…"), never the waiting card again (D541) and never a second offer, and isn't added to the handoff. The waiting card from the start stays open.
 - [ ] **Cancel my request** (or typing "cancel", or its number "2") cancels it: "Your request is cancelled…" and the menu.
 - [ ] Choosing **Ask the Swoovr team** with no question typed yet makes the bot ask you to type one first.
 
 Staff side, Admin → Bot conversations (Support and Admin):
 - [ ] Sign in with OTP. **Bot conversations** is in the navigation. The Open tab lists the item with the member, bot, mode, status and time, but **never the question**.
+- [ ] The queue shows rows only, never a conversation (D541). Clicking a row opens the request on its own page, `/bot-conversations/{id}` (not in the navigation; an old `?id=` link is sent there).
+- [ ] The page reads like the member's chat: the member's messages on the left, "Swoovr team" on the right, a time in each bubble and day dividers (UTC), **Claim**/**Take over** or **Release**, **Resolve** and **Cancel** in the header, and the reply box at the bottom (Enter sends, Shift+Enter adds a line). It opens scrolled to the newest message and scrolls again when the member writes.
 - [ ] Opening an item shows the question as plain text. It needs a recent sign-in. The read is recorded in the sensitive-access log (`bot-handoff`) and sits behind the MFA content gate.
+- [ ] A resolved or cancelled request opens on the same page, read-only: a lock line ("Resolved … This conversation is locked."), no reply box and no request actions.
 - [ ] **Claim**, then **Send reply** with **Resolve after sending**. The item becomes Resolved and takes no more replies.
 - [ ] The member's chat shows the reply labelled **"Swoovr team"** (also the screen-reader name). It is never shown as the bot, and the staff member's name is never shown. The member's notification reads "New message from Swoovr team", with no bot or staff actor, and the chat counts as unread. A staff reply also resets the member's unanswered run.
 - [ ] A second Support member can't claim or reply to an item someone else claimed. An Admin can take it over.
@@ -84,7 +87,7 @@ Staff side, Admin → Bot conversations (Support and Admin):
 - [ ] A block, a closed chat or a deleted account cancels an open item ("The chat closed"). Staff never reply into a closed chat.
 - [ ] The audit log holds ids and the staff member only, never the question or the reply text.
 - [ ] Items whose member or bot is a conflict-of-interest subject for the staff member are left out of their queue.
-- [ ] Admin → Bot conversations reflows at 390 px with no sideways scroll.
+- [ ] Admin → Bot conversations and a request's page reflow at 390 px with no sideways scroll.
 
 Data handling:
 - [ ] **Retention:** the question is erased **90 days after the handoff closes** (Q214 option A until Q214 is answered; `BotHandoffRetention` in `RetentionJobs`). Questions from held accounts are kept, and the job fails closed when hold status can't be read. The row keeps ids and times for counts (#769).
@@ -106,7 +109,7 @@ Admin → Bot insights (Admin only):
 - [ ] **Retention.** Counts older than **13 months (397 days)** are deleted in the retention run.
 
 Draft a flow answer from a resolved question (Admin, recent sign-in):
-- [ ] On a **resolved** question, Admin → Bot conversations offers **Draft a flow answer from this question**.
+- [ ] On a **resolved** question, its page offers **Draft a flow answer** in the header (it changes the flow's draft, never the locked conversation).
   - It adds one Information step to the bot's flow draft, creating the draft from the published version if needed.
   - The step's text starts with **`[REVIEW]`** and links to the question in Bot conversations. It never contains the member's words: any Admin can read drafts, while the question stays behind the handoff's access rules (PR 812 review).
   - A notice links to the draft in the flow editor (`/bots/flows/{id}/draft`).
