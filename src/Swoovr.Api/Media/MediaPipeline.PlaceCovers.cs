@@ -12,15 +12,27 @@ public sealed partial class MediaPipeline
     /// place's one Active cover and the previous cover is retired (its image removed) in the same transaction, so members never
     /// see two covers or none in between. A photo that staff removed or a newer upload withdrew meanwhile is removed instead,
     /// with the copy just published. The caller has already written the published copy and staged the item as Passed.
+    /// PR 884/874/877/885 review: the place's current cover (Active, still the cover) can pass again too: after a reviewer took it
+    /// down (its media Rejected, so members stopped seeing it) and an independent Admin reconsidered it or an appeal was approved,
+    /// or after it went back for review. It is restored as the cover and nothing is deleted. A reconsideration of a photo that
+    /// is no longer current (replaced, withdrawn or removed) is refused and changes nothing: the photo stays rejected with its
+    /// retained object until its appeal window ends.
     /// </summary>
     private async Task<bool> PlaceCoverPassedAsync(MediaItem item, Guid? reviewer, string quarantined, string published, DateTimeOffset now, bool inspectionCompleted,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool reconsidering = false)
     {
         var placeId = await db.SwoovrPlacePhotos.AsNoTracking().Where(p => p.MediaId == item.Id).Select(p => (Guid?)p.PlaceId).SingleOrDefaultAsync(cancellationToken);
         await using var lease = placeId is { } place ? await PlacePhotoLease.AcquireAsync(db, place, cancellationToken) : null;
         var photo = await db.SwoovrPlacePhotos.SingleOrDefaultAsync(p => p.MediaId == item.Id, cancellationToken);
-        if (photo is not { State: PlacePhotoState.Pending } || await db.MediaItems.AnyAsync(i => i.Id == item.Id && i.RemovedAt != null, cancellationToken))
+        if (!IsCurrentPlacePhoto(photo) || await db.MediaItems.AnyAsync(i => i.Id == item.Id && i.RemovedAt != null, cancellationToken))
         {
+            if (reconsidering)
+            {
+                // Refused: the reconsideration's staged changes are dropped, the photo stays rejected and its object is kept.
+                foreach (var staged in db.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList()) staged.State = EntityState.Detached;
+                await db.Entry(item).ReloadAsync(cancellationToken);
+                return false;
+            }
             // Withdrawn while it was checked: nothing is published.
             await db.Entry(item).ReloadAsync(cancellationToken);
             item.RemovedAt ??= now;
@@ -45,9 +57,11 @@ public sealed partial class MediaPipeline
                 gone.RemovedAt = now;
                 Audit.Record(db, now, reviewer ?? photo.AddedBy, "account", "media.removed", "media", gone.Id.ToString(), "place-cover-replaced");
             }
-            (photo.State, photo.IsCover, photo.ActivatedAt) = (PlacePhotoState.Active, true, now);
+            var restored = photo.State == PlacePhotoState.Active;
+            (photo.State, photo.IsCover, photo.ActivatedAt) = (PlacePhotoState.Active, true, restored ? photo.ActivatedAt ?? now : now);
             Audit.Record(db, now, reviewer, reviewer is null ? "system" : "account", "media.passed", "media", item.Id.ToString(), reviewer is null ? "place-cover" : "place-cover-review");
-            Audit.Record(db, now, reviewer, reviewer is null ? "system" : "account", "swoovr-place.cover-approved", "swoovr-place", photo.PlaceId.ToString(), photo.Id.ToString());
+            Audit.Record(db, now, reviewer, reviewer is null ? "system" : "account", restored ? "swoovr-place.cover-restored" : "swoovr-place.cover-approved", "swoovr-place",
+                photo.PlaceId.ToString(), photo.Id.ToString());
             await SaveModerationAsync(item, inspectionCompleted, false, false, now, cancellationToken);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         }
@@ -55,4 +69,11 @@ public sealed partial class MediaPipeline
         foreach (var gone in retired) await DeleteObjectIfAllowedAsync(gone, now, cancellationToken);
         return true;
     }
+
+    /// <summary>A place photo that may still pass: one waiting (Pending), or the place's current cover (Active and still the cover).</summary>
+    private static bool IsCurrentPlacePhoto([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] SwoovrPlacePhoto? photo) => photo is { State: PlacePhotoState.Pending } or { State: PlacePhotoState.Active, IsCover: true };
+
+    /// <summary>Whether a place photo's media may be reconsidered: its photo is still waiting or still the place's cover.</summary>
+    private async Task<bool> PlaceCoverReconsiderableAsync(Guid mediaId, CancellationToken cancellationToken) =>
+        IsCurrentPlacePhoto(await db.SwoovrPlacePhotos.AsNoTracking().SingleOrDefaultAsync(p => p.MediaId == mediaId, cancellationToken));
 }
