@@ -804,3 +804,11 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-age.rd-age-compact .field { width: 92px; }
 .rd-age.rd-age-compact .field select { min-height: 40px; height: 40px; padding: 0 34px 0 12px; border-radius: 10px; font-size: .9375rem; line-height: 1.2; }
 .rd-age.rd-age-compact .field > .field-chevron { top: 50%; bottom: auto; right: 10px; transform: translateY(-50%) rotate(-90deg); }
+
+/* D525 (Q208, Issue 449): the voice introduction card on the photos page. */
+.voice-card { margin-top: 20px; }
+.voice-card audio { width: 100%; max-width: 420px; }
+.voice-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.voice-actions .button { width: auto; }
+.voice-modes { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 0; padding: 0; margin: 0; }
+.voice-modes legend { font-weight: 600; margin-bottom: 6px; }

@@ -2160,6 +2160,92 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **PR 864 review (Codex, one P2):** in Japan, Korea, China and Taiwan a street with its number is now kept (it had dropped the number, or a building/block replaced the route); blocks are assembled only for block-style addresses, with any number-less route kept in front. Korean native display uses spaces. Evidence: `PlaceNormalizationChecks` 56 (new: KR Latin and native road-name addresses, KR building to line 2, JP route plus blocks, JP lone route, JP street pair over blocks and postal lines); `./scripts/check.sh` with `SWOOVR_TEST_DATABASE` as below.
 - **PR 864 review round 2 (Codex, one P2):** extra postal address lines were dropped (AU postal-only `["10 Example Street", "Suite 4"]` lost the suite). They are now kept as line 2, and a self-audit also keeps a building when postal lines give the street and Korea's reference dong in road-name addresses; what is deliberately not carried is listed in D524. Evidence: `PlaceNormalizationChecks` 65 (9 new); `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`.
 
+## D525 Voice introductions (Q208, part of #449) — 3 December 2026
+
+- **Change:**
+  - **The clip:** one clip per member (30 s, 2 MB; m4a, mp3, webm or ogg), malware-scanned and re-encoded by the pinned ffmpeg in the API image (`FfmpegAudioProcessor`).
+  - **Approval:** staff approve it in the photo review queue (type *Voice introduction*). It then plays only in the modes the member chose.
+  - **Reporting:** a member can report it (*Report voice introduction*, subject `voice`), and it is kept like profile photos.
+  - **Switch:** `Profiles:Voice:Enabled` with a `HostingPolicy` notice gate (0.26, Q219 #867). Migration `VoiceIntroduction` adds `voice_intro_modes`.
+- **Evidence:**
+  - **`./scripts/check.sh` with `SWOOVR_TEST_DATABASE`:** exit 0, Release build with 0 warnings and 0 errors, 1668 persistence cases. A first run stopped on a dropped PostgreSQL connection while opening the final `DROP DATABASE`; the rerun passed.
+    - `VoiceIntroChecks`: 35 checks with this machine's ffmpeg 9.1:
+      - m4a, mp3, webm and ogg re-encoded to AAC in MP4;
+      - title, comment and encoder tags removed;
+      - 40 s refused as too long, 29.5 s accepted;
+      - a broken file refused, and a video track dropped;
+      - stopped and refused at the time limit and at the memory limit;
+      - no ffmpeg answers `Unavailable`;
+      - empty, too big and wrong type refused before ffmpeg runs;
+      - the argument list: local files only, one demuxer, audio decoders only, metadata removed, `loudnorm`.
+    - `VoiceIntroPersistenceChecks` (new database, real pipeline, fake re-encoder):
+      - nothing is stored without ffmpeg or when the clip is too long;
+      - a clip waits in quarantine in the review queue, and only its owner and staff can hear it;
+      - approval publishes it under `voice/`;
+      - it shows only in chosen modes, and nothing shows with the switch off;
+      - the profile version records it in its mode only;
+      - a replacement keeps the approved clip until it is approved itself;
+      - removing the profile removes the clip and its modes.
+    - Also `HostingPolicyChecks`, `PrivacyNoticeChecks`, `ModerationChecks`, `ModePrivacyChecks`, `SafetyRetentionChecks` and `ReportDialogChecks`.
+  - **Owned runner (Release):**
+    - New `media-voice`: PASS, 44 checks:
+      - wrong type 415, too long 400 and over 2 MB 413, with nothing stored;
+      - upload from Photos lands in review, and the owner's copy is MP4 with no tags and serves ranges (206);
+      - no link is issued to anyone else, and a changed variant is refused;
+      - modes and text save from the panel;
+      - Support approves it from the queue, and it moves under `voice/`;
+      - the person page plays it only in Friends, with an accessible player and its text;
+      - *Report voice introduction* opens the dialog, and the API report records subject `voice`; a self-report is refused;
+      - Remove takes it off the profile and its link stops working.
+    - `report-dialog` PASS 72. `person-profile` PASS 188.
+  - **`admin-media-review`** (`tests/admin/run-isolated.cjs`, scenario `media`): PASS, including a seeded voice clip:
+    - the type filter separates it from photos;
+    - it plays (not an image), as `audio/mp4` through the Admin proxy;
+    - listening is audited once;
+    - approving it moves it under `voice/`.
+
+    The isolated runner needed two fixes that predate this change, because staff sign-in now asks for a one-time code:
+    - every scenario's fixture gets a seeded TOTP credential;
+    - the temporary API trusts the temporary Admin client's MFA evidence (`Mfa__StaffClientId`).
+- **Gaps:**
+  - The API image wasn't rebuilt or run here. The Dockerfile pin and checksum were verified by pulling the image and hashing `/ffmpeg` per platform, not by `docker build`.
+  - In-browser recording (MediaRecorder) has no automated run; headless Edge has no microphone. Upload is covered.
+  - No human screen-reader pass of the players.
+  - The case page's voice player (`data-case-voice`) isn't exercised in a browser.
+  - The Privacy Notice sentence was for the owner (Q219, #867); answered 3 December 2026 (219.1 A, notice 0.26).
+- **PR 870 review (Codex, P2: the Admin appeal page showed a voice clip as a broken image):**
+  - **Change:**
+    - `MediaReviewLink`, `PhotoAppealView` and `PhotoDecisionView` carry `Kind` (`voice` or null), set from the item's purpose by every producer: review, appeal, case and hold links, the appeal list, and member decisions.
+    - Every Admin place that opens a media item plays a voice clip with `<audio controls>` and never shows it as an image: media appeals (with a *Voice introduction* label), the case page's photo slot, and a hold's preserved media. Review already did this.
+    - The other Admin image views were checked: account media and public photos (photos only, `Purpose == null`), Photo Identified and Bots. None can reach a voice clip.
+    - On the member side, the Photos page's decisions read "A voice introduction wasn't approved", and the appeal outcomes name the voice introduction.
+  - **Evidence:**
+    - `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1668 persistence cases. `VoiceIntroChecks` is now 41 checks: `KindOf`, and each Admin page plays voice with `<audio controls>`.
+    - `admin-media-review` (run-isolated, scenario `media`): PASS. It now also seeds a refused voice clip under appeal, decided by another account, and checks:
+      - the appeal is listed and labelled;
+      - Reveal plays it as `audio/mp4`, with no `<img>`;
+      - upholding it records `upheld`.
+    - `media-voice`: PASS 44.
+  - **Gap:** the hold and case-slot audio branches are covered by the source check only, not a browser run.
+- **PR 870 review round 2 (Codex, P2: a voice clip restored on reconsideration or appeal wasn't recorded in the profile version):**
+  - **Change:**
+    - `ReconsiderAsync`, used by reconsideration and by an approved appeal, captures the profile version in the same transaction. A restored photo only returns to the library, so its capture records no change; photos had no visible gap here.
+    - `BlockCoreAsync` now captures too. Before, an approved photo or voice clip that was later blocked left the profile without a new version; photos had the same gap, fixed together.
+    - Voice is in the profile version only while `Profiles:Voice:Enabled` is on, read from the context's application services (`VoiceIntroEndpoints.Enabled(db)`; unreadable reads as off).
+    - Other transitions already captured: approve and replace (`PassCoreAsync`), reject, remove (`RemoveCoreAsync`), modes, text, and content removal of the written introduction.
+  - **Evidence:** `./scripts/check.sh` with `SWOOVR_TEST_DATABASE`: exit 0, 0 warnings, 1675 persistence cases. Seven new `VoiceIntroPersistenceChecks` look at the latest Friends version after each step:
+    - replacement;
+    - rejection removes it;
+    - reconsideration by another Admin brings it back;
+    - no modes, then Friends again;
+    - the switch read from application services;
+    - a capture with the switch off records no voice.
+  - **Gaps:**
+    - Turning the switch off doesn't by itself write new versions. The next capture for each member does.
+    - The block path's capture is not exercised in a persistence check (it starts the known-content workflow).
+- **PR 875 review (Codex, P2: with no ffmpeg the voice panel hid Remove):** `OwnAsync` reports `Available=false` when audio processing isn't configured, and the panel hid every action with it, though `DELETE /api/me/voice` needs only the media store. The panel now shows the current clip's status and **Remove** whatever the audio state; only recording and uploading need it. Evidence: the `media-voice` owned suite answers the panel's read as the API does without ffmpeg and checks that the status and Remove show, that recording and uploading don't, and that Remove works (PASS 47).
+- **PR 878 review (Codex, P2: the voice panel stayed on "Sending your clip…" after the time limit):** the 30-second limit stops the recording from a timer, outside Blazor's event handling, so nothing re-rendered once the upload finished or failed. The timer now stops and sends on the renderer's context and renders when that finishes, error paths included. A recorder or network failure shows a message instead of being lost; nothing renders after the panel is disposed. No other timer or JS-callback component changed in this chain. Evidence: `media-voice` records a synthetic tone with a 2-second limit and lets the timer stop it. Saved, the panel leaves the sending state and is usable again; refused (503), it shows the refusal. PASS 52. With the old panel the same suite times out in the sending state.
+
 ## D527 A bot request is a conversation with the team (#860) — 3 December 2026
 
 - **Change:** with `Bots:Handoff:Conversation:Enabled` (on locally and in UAT; production gated on Q220's notice), a member's typed messages while a request is open join `bot_handoff_messages` and the bot stays quiet; staff replies join it too. The waiting card offers only *Close request* (relabelled from *Cancel my request* in both modes). Release returns a claimed request to the queue, unassigned. Admin shows the request as a chat window that polls a text-free stamp and swaps in new messages. Thread retention, export, holds and deletion follow the question. Migration `BotHandoffThread`.

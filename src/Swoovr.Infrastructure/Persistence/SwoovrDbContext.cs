@@ -151,6 +151,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<AlbumShareItem> AlbumShareItems => Set<AlbumShareItem>();
     public DbSet<AlbumRequest> AlbumRequests => Set<AlbumRequest>();
     public DbSet<ExplicitMediaPreference> ExplicitMediaPreferences => Set<ExplicitMediaPreference>();
+    /// <summary>D525 (Q208, #449): the modes a member's voice introduction shows in.</summary>
+    public DbSet<VoiceIntroMode> VoiceIntroModes => Set<VoiceIntroMode>();
     public DbSet<SafetyCountry> SafetyCountries => Set<SafetyCountry>();
     public DbSet<SafetyResource> SafetyResources => Set<SafetyResource>();
     public DbSet<SafetyRevision> SafetyRevisions => Set<SafetyRevision>();
@@ -532,6 +534,12 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         {
             preference.HasKey(p => new { p.AccountId, p.ModeId });
             preference.Property(p => p.ModeId).HasMaxLength(32);
+        });
+        // D525 (Q208, #449): where a voice introduction shows. Deleted with the profile (MediaPipeline.RemoveAllAsync).
+        model.Entity<VoiceIntroMode>(mode =>
+        {
+            mode.HasKey(m => new { m.AccountId, m.ModeId });
+            mode.Property(m => m.ModeId).HasMaxLength(32);
         });
         model.Entity<MediaReviewView>(view =>
         {

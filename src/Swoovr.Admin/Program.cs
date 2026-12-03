@@ -214,7 +214,8 @@ app.MapGet("/media/{token}", async (string token, HttpContext context, Swoovr.Cl
 {
     context.Response.Headers.CacheControl = "no-store";
     if (!System.Text.RegularExpressions.Regex.IsMatch(token, @"^[0-9a-f]{32}\.(review|case|member|inspection|appeal|verification)\.[0-9]{1,12}\.[A-Za-z0-9_-]{43}$")) return Results.NotFound();
-    return await admin.MediaAsync("api/media/" + token, cancellationToken) is { } bytes ? Results.File(bytes, "image/jpeg") : Results.NotFound();
+    // D525: a voice clip comes back as audio/mp4 (with ranges, which audio players ask for); everything else stays image/jpeg.
+    return await admin.MediaFileAsync("api/media/" + token, cancellationToken) is { } file ? Results.File(file.Data, file.ContentType, enableRangeProcessing: file.ContentType == "audio/mp4") : Results.NotFound();
 }).RequireAuthorization();
 // D532 (issue 828): a previewed Google place photo (thumb or large), only for signed-in staff, fetched server-side with the staff
 // member's token. Never cached or stored; a photo that can't be loaded (expired, limited, Google failed) is a neutral tile.

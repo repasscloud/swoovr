@@ -1,0 +1,214 @@
+@* D525 (Q208, issue 449): the member's voice introduction. One clip of up to 30 seconds, recorded here or uploaded (m4a, mp3,
+   webm or ogg, up to 2 MB). Staff approve each clip before anyone else can hear it; it shows only in the modes picked here.
+   Nothing shows while the feature is off for this site (the API answers 404). *@
+@inject MemberClient Members
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+@if (voice is not null)
+{
+    <section class="card ph-card voice-card" aria-labelledby="voice-title" data-voice-panel="@(voice.Clip?.State ?? "none")">
+        <h2 id="voice-title">Voice introduction</h2>
+        <p class="field-help">Say hello in up to @voice.MaxSeconds seconds. Our team listens to every clip before anyone else can hear it, and it plays only in the modes you choose below.</p>
+        @if (!voice.Available)
+        {
+            <p class="field-help" role="status" data-voice-unavailable>Voice clips are unavailable right now. Try again later.</p>
+        }
+        @if (voice.Clip is { } clip)
+        {
+            <div class="voice-clip" data-voice-clip="@clip.Id">
+                <p data-voice-state="@clip.State"><strong>@StateLabel(clip.State)</strong> @StateHelp(clip.State, voice.Shown is not null)</p>
+                @if (clip.Link is { } own) { <audio controls preload="none" src="@PhotoText.Web(own)" aria-label="Your voice introduction" data-voice-preview></audio> }
+                @if (voice.Shown is { Link: { } shownLink }) { <p class="field-help">Playing now:</p><audio controls preload="none" src="@PhotoText.Web(shownLink)" aria-label="Your approved voice introduction" data-voice-shown></audio> }
+            </div>
+        }
+        @* PR 875 review: recording and uploading need audio processing (ffmpeg); removing needs only the media store, so the
+           current clip's status and Remove show whether or not audio processing is available. *@
+        @if (voice.Available || voice.Clip is not null)
+        {
+            <div class="voice-actions">
+                @if (recording)
+                {
+                    <button type="button" class="button" @onclick="StopAsync" data-voice-stop>Stop recording</button>
+                    <span role="status" aria-live="polite" data-voice-recording>Recording… it stops by itself at @voice.MaxSeconds seconds.</span>
+                }
+                else
+                {
+                    @if (voice.Available)
+                    {
+                        @if (canRecord) { <button type="button" class="button" disabled="@busy" @onclick="RecordAsync" data-voice-record>@(voice.Clip is null ? "Record" : "Record again")</button> }
+                        <label class="button button-secondary @(busy ? "is-disabled" : null)">
+                            <span>Upload a clip</span>
+                            <InputFile class="visually-hidden" OnChange="UploadAsync" accept="audio/mp4,audio/x-m4a,audio/mpeg,audio/webm,audio/ogg,.m4a,.mp3,.webm,.ogg" disabled="@busy" data-voice-input />
+                        </label>
+                    }
+                    @if (voice.Clip is not null) { <button type="button" class="button button-secondary" disabled="@busy" @onclick="RemoveAsync" data-voice-remove>Remove</button> }
+                }
+            </div>
+            @if (voice.Available) { <p class="field-help">M4A, MP3, WebM or Ogg, up to @(voice.MaxBytes / (1024 * 1024)) MB.</p> }
+        }
+        @if (voice.Clip is not null)
+        {
+            <fieldset class="voice-modes" data-voice-modes="@string.Join(" ", voice.Modes)">
+                <legend>Play it in</legend>
+                @foreach (var mode in modes)
+                {
+                    <label class="check"><input type="checkbox" checked="@chosen.Contains(mode.Id)" disabled="@busy" @onchange="() => ToggleModeAsync(mode.Id)" data-voice-mode="@mode.Id" /><span class="box"><Icon Name="check" Size="15" Stroke="2.5" /></span> @mode.Label</label>
+                }
+                @if (chosen.Count == 0) { <p class="field-help" data-voice-hidden>Choose at least one mode, or nobody will hear it.</p> }
+            </fieldset>
+            <label class="field">
+                <span>Written introduction (shown with the clip, for anyone who can't listen)</span>
+                <input type="text" maxlength="@VoiceTextMax" @bind="text" disabled="@busy" data-voice-text />
+            </label>
+            <p class="account-actions"><button type="button" class="button button-secondary" disabled="@busy" @onclick="SaveTextAsync" data-voice-text-save>Save text</button></p>
+        }
+        <p role="status" aria-live="polite" class="field-help" data-voice-status="@status">@message</p>
+    </section>
+}
+@code {
+    private const int VoiceTextMax = 100;
+    private MyVoiceView? voice;
+    private List<ConnectionModeView> modes = [];
+    private HashSet<string> chosen = [];
+    private string? text, status, message;
+    private bool busy, recording, canRecord, disposed;
+    private CancellationTokenSource? autoStop;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Members.VoiceAsync();
+        if (!result.Ok) return; // Off for this site, or not available: show nothing.
+        Apply(result.Value!);
+        if (await Members.ModesAsync() is { Ok: true } catalogue) modes = catalogue.Value!.ToList();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) { try { canRecord = await JS.InvokeAsync<bool>("swoovrVoice.supported"); } catch (JSException) { canRecord = false; } if (canRecord) StateHasChanged(); }
+    }
+
+    private void Apply(MyVoiceView view) { voice = view; chosen = view.Modes.ToHashSet(); text = view.Text; }
+
+    private static string StateLabel(string state) => state switch
+    {
+        "approved" => "Approved.",
+        "checking" or "in-review" => "Waiting for approval.",
+        "removed" => "Removed.",
+        _ => "Not approved.",
+    };
+
+    private static string StateHelp(string state, bool shownStill) => state switch
+    {
+        "approved" => "Members can hear it in the modes you chose.",
+        "checking" or "in-review" => shownStill ? "Your approved clip keeps playing until this one is approved." : "Nobody else can hear it until our team approves it.",
+        _ => "It isn't shown to anyone. You can record a new one.",
+    };
+
+    private async Task RecordAsync()
+    {
+        message = null;
+        string started;
+        try { started = await JS.InvokeAsync<string>("swoovrVoice.start", voice!.MaxSeconds); }
+        catch (JSException) { started = "failed"; }
+        if (started != "recording") { (status, message) = ("error", "Swoovr couldn't use your microphone. Check the browser's permission, or upload a clip instead."); return; }
+        recording = true;
+        autoStop = new CancellationTokenSource();
+        _ = AutoStopAsync(autoStop.Token);
+    }
+
+    private async Task AutoStopAsync(CancellationToken token)
+    {
+        try { await Task.Delay(TimeSpan.FromSeconds(voice!.MaxSeconds), token); } catch (TaskCanceledException) { return; }
+        // PR 878 review: the time limit fires outside Blazor's event handling, so nothing re-renders by itself. Stop and send on
+        // the renderer's context, then render once it finishes, whether the clip was saved, refused or couldn't be sent.
+        if (disposed) return;
+        await InvokeAsync(async () =>
+        {
+            try { await StopAsync(); }
+            finally { if (!disposed) StateHasChanged(); }
+        });
+    }
+
+    private async Task StopAsync()
+    {
+        if (!recording) return;
+        recording = false;
+        autoStop?.Cancel();
+        RecordedClip? clip;
+        try { clip = await JS.InvokeAsync<RecordedClip?>("swoovrVoice.stop"); }
+        catch (JSException) { clip = null; }
+        if (clip?.Base64 is not { Length: > 0 } data) { (status, message) = ("error", "Nothing was recorded. Try again."); return; }
+        var type = string.IsNullOrWhiteSpace(clip.ContentType) ? "audio/webm" : clip.ContentType;
+        await SendAsync(Convert.FromBase64String(data), "voice" + (type.Contains("mp4") ? ".m4a" : type.Contains("ogg") ? ".ogg" : ".webm"), type);
+    }
+
+    private async Task UploadAsync(InputFileChangeEventArgs e)
+    {
+        if (e.File.Size > voice!.MaxBytes) { (status, message) = ("error", $"Voice clips can be up to {voice.MaxBytes / (1024 * 1024)} MB."); return; }
+        using var stream = e.File.OpenReadStream(voice.MaxBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        await SendAsync(buffer.ToArray(), e.File.Name, e.File.ContentType);
+    }
+
+    private async Task SendAsync(byte[] data, string name, string type)
+    {
+        busy = true; (status, message) = ("uploading", "Sending your clip…"); StateHasChanged();
+        try
+        {
+            var result = await Members.UploadVoiceAsync(data, name, type);
+            if (result.Ok) { Apply(result.Value!); (status, message) = ("checking", "Saved. Our team listens to it before anyone else can hear it."); }
+            else (status, message) = (result.Code ?? "error", result.Code == ProblemCodes.Restricted && result.Restriction is { } paused
+                ? MemberText.RestrictedFeature(paused.Limit ?? "photos", paused.Until) : result.Detail ?? "That clip couldn't be used.");
+        }
+        catch (HttpRequestException) { (status, message) = ("error", "Swoovr couldn't send your clip. Check your connection and try again."); }
+        finally { busy = false; }
+    }
+
+    private async Task RemoveAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.DeleteVoiceAsync();
+            if (result.Ok) { Apply(result.Value!); (status, message) = ("removed", "Your voice introduction is removed."); }
+            else (status, message) = ("error", result.Detail ?? "That didn't work. Try again.");
+        }
+        finally { busy = false; }
+    }
+
+    private async Task ToggleModeAsync(string mode)
+    {
+        var next = chosen.ToHashSet();
+        if (!next.Add(mode)) next.Remove(mode);
+        busy = true;
+        try
+        {
+            var result = await Members.SaveVoiceModesAsync(next.Order().ToList());
+            if (result.Ok) { Apply(result.Value!); (status, message) = ("saved", "Saved where your clip plays."); }
+            else (status, message) = ("error", result.Detail ?? "That didn't work. Try again.");
+        }
+        finally { busy = false; }
+    }
+
+    private async Task SaveTextAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.SaveVoiceTextAsync(text);
+            if (result.Ok) { Apply(result.Value!); (status, message) = ("saved", "Saved your written introduction."); }
+            else (status, message) = (result.Code ?? "error", result.Detail ?? "That didn't work. Try again.");
+        }
+        finally { busy = false; }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        autoStop?.Cancel();
+        if (recording) { try { await JS.InvokeVoidAsync("swoovrVoice.cancel"); } catch (JSDisconnectedException) { } catch (JSException) { } }
+    }
+
+    private sealed record RecordedClip(string? ContentType, string? Base64);
+}

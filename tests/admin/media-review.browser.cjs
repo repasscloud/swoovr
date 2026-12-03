@@ -2,7 +2,10 @@ const assert=require('node:assert/strict');
 module.exports=async({page,base,sql})=>{
  const requests=[];page.on('request',request=>{if(request.isNavigationRequest())requests.push({method:request.method(),url:request.url()});});
  const refresh=async()=>{await page.reload();await page.getByRole('heading',{name:'Media review',exact:true}).waitFor();assert.equal(requests.filter(r=>r.method==='POST').length,0,'enhanced SSR does not retain document POST history');};
- await page.goto(base+'/media');assert.equal(await page.locator('[data-media-item]').count(),3);
+ // D525 (Q208): three photos and one voice introduction wait; the type filter separates them.
+ await page.goto(base+'/media?kind=voice');assert.equal(await page.locator('[data-media-item]').count(),1,'the voice filter shows only the voice introduction');
+ const voiceId=await page.locator('[data-media-item]').first().getAttribute('data-media-item');
+ await page.goto(base+'/media?kind=profile');assert.equal(await page.locator('[data-media-item]').count(),3,'the photo filter leaves the voice introduction out');
  await page.locator('input[name=confirmed]').check();await page.getByRole('button',{name:'Acknowledge for four hours'}).click();
  await page.getByText(/^Acknowledged until .* UTC\.$/).waitFor();
  assert.equal(await page.locator('input[name=confirmed]').count(),0,'the server accepted the current four-hour acknowledgement before review navigation');
@@ -28,4 +31,25 @@ module.exports=async({page,base,sql})=>{
  await page.selectOption('[data-photo-decision]','ESCALATE_CHILD_SAFETY');await page.locator('[data-photo-decide]').click();await page.waitForSelector(`[data-media-item="${escalateId}"]`,{state:'detached'});
  assert.equal(await sql(`SELECT status FROM media_items WHERE id='${escalateId}'`),'Blocked');
  await refresh();assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action='media.reviewed'`),'3','refresh never repeats decisions');
+ // D525 (Q208): staff listen to a voice introduction (audited like a reveal) and approve it; it moves to its own place.
+ await page.goto(base+'/media?kind=voice');await page.locator(`[data-media-item="${voiceId}"] [data-review-open]`).click();await page.waitForSelector('[data-photo-dialog]');
+ await page.locator('[data-reveal]').click();const audio=page.locator(`[data-media-audio="${voiceId}"]`);await audio.waitFor();
+ assert.equal(await page.locator('[data-media-image]').count(),0,'a voice introduction is played, never shown as an image');
+ assert.equal(await audio.getAttribute('aria-label'),'Voice introduction under review');
+ const served=await page.request.get(new URL(await audio.getAttribute('src'),base).toString());
+ assert.equal(served.status(),200);assert.equal(served.headers()['content-type'],'audio/mp4','the clip is served as audio through the Admin proxy');
+ assert.equal(await sql(`SELECT count(*) FROM media_review_views WHERE media_id='${voiceId}'`),'1','listening is audited like a reveal');
+ await page.selectOption('[data-photo-decision]','APPROVED_STANDARD');await page.locator('[data-photo-decide]').click();await page.waitForSelector(`[data-media-item="${voiceId}"]`,{state:'detached'});
+ assert.equal(await sql(`SELECT status||':'||object_key FROM media_items WHERE id='${voiceId}'`),'Passed:voice/'+voiceId.replaceAll('-',''),'an approved clip is published under voice/');
+ // PR 870 review: an appeal about a refused voice introduction plays it (never a broken image), and can be decided.
+ await page.goto(base+'/media/appeals');const appeal=page.locator('[data-appeal]').filter({has:page.locator('[data-appeal-kind=voice]')});
+ assert.equal(await appeal.count(),1,'the voice appeal is listed and labelled');
+ const appealId=await appeal.getAttribute('data-appeal');
+ await appeal.locator('.media-appeal-frame button[type=submit]').click();const appealAudio=page.locator(`[data-appeal-audio="${appealId}"]`);await appealAudio.waitFor();
+ assert.equal(await page.locator(`[data-appeal="${appealId}"] img`).count(),0,'no image for a voice appeal');
+ const appealServed=await page.request.get(new URL(await appealAudio.getAttribute('src'),base).toString());
+ assert.deepEqual([appealServed.status(),appealServed.headers()['content-type']],[200,'audio/mp4'],'the appeal link plays the clip');
+ const resolve=page.locator(`[data-appeal="${appealId}"] .media-appeal-decision`);await resolve.locator('input[value=uphold]').check();await resolve.locator('textarea[name=reason]').fill('Fictional independent outcome.');
+ await resolve.locator('button[type=submit]').click();await page.waitForSelector(`[data-appeal="${appealId}"]`,{state:'detached'});
+ assert.equal(await sql(`SELECT outcome FROM media_appeals WHERE id='${appealId}'`),'upheld','the voice appeal is decided');
 };

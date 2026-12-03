@@ -149,6 +149,8 @@ static class PersistenceChecks
             await BotFlowEditorPersistenceChecks.Run(options, Check);
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
+            // D525 (Q208, #449): voice introductions.
+            await VoiceIntroPersistenceChecks.Run(options, Check);
             await ReportEvidencePersistenceChecks.Run(options, Check);
             await CaseSignOffPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);

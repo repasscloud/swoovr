@@ -11204,6 +11204,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("verified_identities", "restricted");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.VoiceIntroMode", b =>
+                {
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("ModeId")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.HasKey("AccountId", "ModeId")
+                        .HasName("pk_voice_intro_modes");
+
+                    b.ToTable("voice_intro_modes");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.AccountEscalation", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)

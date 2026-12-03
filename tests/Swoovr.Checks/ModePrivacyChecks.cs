@@ -70,6 +70,11 @@ static class ModePrivacyChecks
         Expect(MemberText.ConnectionLabel("unknown") == "Connection", "a neutral fallback");
         Expect(new[] { ClosedReasons.Blocked, ClosedReasons.Disconnected, ClosedReasons.Deleted }.All(r => r.Length <= 16), "closed reasons fit the column");
 
+        // D525 (Q208): a voice introduction follows the same rule: only in the modes the viewer is shown AND the member chose.
+        var shownNow = ModePrivacy.Shown("business", shared, friends);
+        Expect(VoiceIntroPolicy.ShownIn(["dating", "friends"], shownNow).SequenceEqual(["friends"]), "a Business contact hears the Friends clip only because Friends is connected, never Dating");
+        Expect(VoiceIntroPolicy.ShownIn(["dating"], shownNow).Count == 0, "a clip chosen only for another mode never crosses");
+
         Console.WriteLine($"PASS: cross-mode privacy and connection lifecycle ({checks}).");
     }
 }

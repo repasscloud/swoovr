@@ -69,6 +69,11 @@ static class HostingPolicyChecks
          Expect(With("0.26, 9 December 2026").Length==0&&With("0.26, 11 December 2026").Length==1,"with 0.26 in force, not before");
          Expect(With("0.25, 2 December 2026","Uat").Length==0,"UAT before the notice");
          Expect(Errors(Api()).Length==0,"off by default needs nothing");}
+        // D525 (Q208 A, Q219, #449): voice introductions only with a notice revision that mentions them (0.26) in force; local and UAT run them (D321).
+        {string[] With(string notice,string env="Production"){var c=Api();c["Profiles:Voice:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
+         Expect(With("0.25, 2 December 2026").SequenceEqual(["notice-required:Profiles:Voice:Enabled"]),"voice: not with notice 0.25");
+         Expect(With("0.26, 9 December 2026").Length==0&&With("0.26, 11 December 2026").Length==1,"voice: with 0.26 in force, not before");
+         Expect(With("0.25, 2 December 2026","Uat").Length==0,"voice: UAT before the notice");}
         // D527 (#860, Q220): a bot request as a conversation only with the notice that says so (0.26, Q220.2 A) in force; local and UAT run it (D321).
         {string[] With(string notice,string env="Production"){var c=Api();c["Bots:Handoff:Enabled"]="true";c["Bots:Handoff:Conversation:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
          Expect(With("0.25, 2 December 2026").SequenceEqual(["notice-required:Bots:Handoff:Conversation:Enabled"]),"not with notice 0.25 (only the question)");
