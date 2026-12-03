@@ -115,8 +115,9 @@ else
                         <AntiforgeryToken />
                         <label class="ui-field"><span>@(shown.Photo is null ? "Choose a photo" : "Choose a new photo")</span><input type="file" name="file" accept="image/jpeg,image/png,image/webp" data-bot-photo-file /></label>
                         <div class="staff-form-actions">
-                            @if (shown.Photo is not null || shown.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="bot-photo-remove">Remove photo</button> }
+                            @* PR 904 review: the non-destructive action stays first, so it is the form's default submitter (Enter, Ctrl/Cmd+Enter). *@
                             <button type="submit" name="op" value="upload" class="ui-button-primary" data-op="bot-photo-upload">@(shown.Photo is null ? "Upload photo" : "Replace photo")</button>
+                            @if (shown.Photo is not null || shown.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="bot-photo-remove">Remove photo</button> }
                         </div>
                     </form>
                 }
@@ -133,8 +134,9 @@ else
                     <AntiforgeryToken />
                     <label class="ui-field"><span>Welcome message</span><textarea name="welcome" rows="5" maxlength="@BotText.WelcomeMax" data-dialog-focus>@(!welcomeSaved && Field("op") == "save" ? Field("welcome") : editing.Welcome)</textarea></label>
                     <div class="staff-form-actions">
-                        @if (editing.Welcome is not null) { <button type="submit" name="op" value="clear" class="ui-button-ghost" data-op="bot-welcome-clear">Remove welcome</button> }
+                        @* PR 904 review: Save stays first, so it is the form's default submitter; Remove never runs from a keyboard shortcut. *@
                         <button type="submit" name="op" value="save" class="ui-button-primary" data-op="bot-welcome-save">Save welcome</button>
+                        @if (editing.Welcome is not null) { <button type="submit" name="op" value="clear" class="ui-button-ghost" data-op="bot-welcome-clear">Remove welcome</button> }
                     </div>
                 </form>
             </div>

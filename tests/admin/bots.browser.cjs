@@ -167,6 +167,8 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await Promise.all([page.waitForLoadState('load'), editor.locator('[data-op="bot-welcome-save"]').click()]); await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[data-bot-result]').getAttribute('data-bot-result'), 'ok'); pass();
     assert.equal(await page.locator(`tr[data-bot="${webId}"] [data-bot-welcome]`).getAttribute('data-bot-welcome'), 'set'); pass();
+    // PR 904 review: with a welcome set (so Remove is shown), the default submitter (Enter, Ctrl/Cmd+Enter) is still Save.
+    assert.deepEqual(await page.locator(`[data-bot-welcome-form="${webId}"] form button[type=submit]`).evaluateAll(b => b.map(x => x.dataset.op)), ['bot-welcome-save', 'bot-welcome-clear']); pass();
     assert.equal(await page.locator(`[data-bot-welcome-form="${webId}"] textarea[name=welcome]`).inputValue(), 'Welcome to Swoovr from the fictional web guide.'); pass();
     assert.equal(await sql(`SELECT bot_welcome FROM member_profiles WHERE account_id='${webId}'`), 'Welcome to Swoovr from the fictional web guide.'); pass();
     if (output) await page.screenshot({ path: `${output}/bots-welcome-1440.png`, fullPage: true });
@@ -238,6 +240,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const approve = async mediaId => assert.equal((await call(supToken, `/api/admin/media/${mediaId}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_FALSE_POSITIVE' } })).status, 200);
     const uploadFromForm = async seed => {
       await page.goto(`${admin}/bots?profile=${webId}`); await page.locator('[data-bot-photo-form]').waitFor();
+      assert.equal(await page.locator('[data-bot-photo-form] button[type=submit]').first().getAttribute('data-op'), 'bot-photo-upload', 'Upload/Replace is the default submitter'); pass();
       await page.locator('[data-bot-photo-file]').setInputFiles({ name: `fictional-bot-${seed}.jpg`, mimeType: 'image/jpeg', buffer: await jpeg(seed) });
       await Promise.all([page.waitForLoadState('load'), page.locator('[data-op="bot-photo-upload"]').click()]); await page.waitForLoadState('networkidle');
       assert.equal(await page.locator('[data-bot-profile-result]').getAttribute('data-bot-profile-result'), 'ok'); pass();
