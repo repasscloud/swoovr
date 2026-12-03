@@ -296,7 +296,7 @@ else
     {
         // D530 (issue 825): a prefilled place keeps its Google Place ID and which fields still hold the preview's values.
         var kept = preview?.Prefill is { } suggested && draft is not null ? PlaceAdminText.KeptFromPreview(draft, suggested) : null;
-        var (request, problem) = PlaceAdminText.Read(Draft, Draft("source"), preview?.Place?.PlaceId, kept);
+        var (request, problem) = PlaceAdminText.Read(Draft, Draft("source"), preview?.Place?.PlaceId, kept, preview?.Prefill?.PhoneParts?.Extension);
         if (request is null) { (resultCode, message) = ("invalid-request", problem); return; }
         var result = await Admin.AddSwoovrPlaceAsync(request);
         if (result.Ok && result.Value is { } added)

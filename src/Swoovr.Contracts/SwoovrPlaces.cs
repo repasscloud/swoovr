@@ -7,7 +7,9 @@ namespace Swoovr.Contracts;
 public sealed record SwoovrPlaceRequest(string? Name, string? Kind, string? AddressLine1, string? AddressLine2, string? Suburb, string? State,
     string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website,
     SwoovrPlaceHours? Hours = null, string? TimeZone = null, string? PriceLevel = null, string? DependentLocality = null, string? RegionName = null,
-    string? Source = null, string? GooglePlaceId = null, IReadOnlyList<string>? ProviderFields = null);
+    string? Source = null, string? GooglePlaceId = null, IReadOnlyList<string>? ProviderFields = null, string? PhoneExtension = null);
+// D530 (PR 879 review): PhoneExtension is the preview's structured extension (digits only). The phone field has no room for
+// one, so a prefilled save that kept the suggested phone (phone in ProviderFields) sends it here; any other save ignores it.
 // D530 (issue 825): with Source google-maps-prefill, GooglePlaceId links the new place to the previewed Google place (unique;
 // a Place ID already linked elsewhere is 409 place-linked) and ProviderFields names the canonical fields (name, kind, address,
 // map-point, phone, website, hours, price-level) whose saved value is still the preview's suggestion: they are recorded as

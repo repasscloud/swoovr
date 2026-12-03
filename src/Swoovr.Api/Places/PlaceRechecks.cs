@@ -200,6 +200,9 @@ public static class PlaceRechecks
     /// Sets a place's phone parts from its saved number and country. libphonenumber reads no extension from the phone field
     /// (it allows digits, spaces, + ( ) and - only), so an extension already known for the same number is kept.
     /// </summary>
+    /// <summary>The longest phone extension kept (the column holds 16).</summary>
+    public const int PhoneExtensionMax = 16;
+
     public static void SetPhone(SwoovrPlace p, IPlacePhoneNormalizer phones, string? knownE164, string? knownExtension)
     {
         var phone = phones.Normalize(p.Phone, p.CountryCode);
