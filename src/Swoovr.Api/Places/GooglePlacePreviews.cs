@@ -1,0 +1,115 @@
+using System.Threading.RateLimiting;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Places;
+
+namespace Swoovr.Api.Places;
+
+/// <summary>
+/// D523 (issue 821): how often Google Maps previews may run in this API process. DEFAULT: 10 a minute per caller and
+/// 60 a minute in all (each preview is one resolution and one Place Details call; Google's resolution quota is 600 a
+/// minute per project). From GoogleMaps__RateLimit__PerCallerPerMinute and GoogleMaps__RateLimit__GlobalPerMinute.
+/// </summary>
+public sealed class GooglePlaceLimits : IDisposable
+{
+    private readonly PartitionedRateLimiter<string> perCaller;
+    private readonly RateLimiter global;
+
+    public GooglePlaceLimits(int perCallerPerMinute = 10, int globalPerMinute = 60)
+    {
+        if (perCallerPerMinute is < 1 or > 1000 || globalPerMinute is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(perCallerPerMinute));
+        perCaller = PartitionedRateLimiter.Create<string, string>(caller => RateLimitPartition.GetFixedWindowLimiter(caller,
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = perCallerPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+        global = new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions { PermitLimit = globalPerMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 });
+    }
+
+    /// <summary>True when the caller may run one more preview now (both limits).</summary>
+    public bool TryTake(string caller)
+    {
+        using var own = perCaller.AttemptAcquire(caller);
+        if (!own.IsAcquired) return false;
+        using var all = global.AttemptAcquire();
+        return all.IsAcquired;
+    }
+
+    public void Dispose() { perCaller.Dispose(); global.Dispose(); }
+}
+
+/// <summary>
+/// D523 (issue 821): turns a pasted Google Maps link into a transient, typed preview. It holds no authorisation of its
+/// own: the endpoint decides who may call it (Support/Admin today; a future partner portal will call it behind an
+/// organisation-scoped policy with its own caller key, never staff privileges). Nothing is stored or audited with
+/// provider content; there is no automatic publishing.
+/// </summary>
+public sealed class GooglePlacePreviewService(IPlaceDetailsProvider provider, GooglePlaceLimits limits, TimeProvider clock)
+{
+    public const string Attribution = "Google Maps";
+
+    /// <param name="caller">The rate-limit partition, e.g. "staff:{account id}" or later "org:{organisation id}".</param>
+    public async Task<GooglePlacePreview> PreviewAsync(string? link, string caller, CancellationToken cancellationToken)
+    {
+        if (provider.Unavailable is { } unavailable) return Outcome(unavailable);
+        var check = GoogleMapsLinks.Check(link);
+        if (!check.Accepted) return Outcome(check.Status);
+        if (!limits.TryTake(caller)) return Outcome(PlaceLookupStatus.RateLimited);
+        var result = await provider.LookupAsync(check.Url!, cancellationToken);
+        return result is { Status: PlaceLookupStatus.Found, Place: { } place } ? Found(place) : Outcome(result.Status == PlaceLookupStatus.Found ? PlaceLookupStatus.UpstreamError : result.Status);
+    }
+
+    private GooglePlacePreview Outcome(PlaceLookupStatus status) =>
+        new(PlaceLookupStatuses.Wire(status), PlaceLookupStatuses.Message(status), null, [], [], clock.GetUtcNow());
+
+    private GooglePlacePreview Found(ProviderPlace p)
+    {
+        var missing = new List<string>();
+        void Need(string field, bool present) { if (!present) missing.Add(field); }
+        Need("displayName", p.Name is not null);
+        Need("primaryType", p.PrimaryType is not null);
+        Need("types", p.Types.Count > 0);
+        Need("formattedAddress", p.FormattedAddress is not null);
+        Need("addressComponents", p.AddressParts.Count > 0);
+        Need("postalAddress", p.PostalAddress is not null);
+        Need("location", p.Latitude is not null && p.Longitude is not null);
+        Need("internationalPhoneNumber", p.InternationalPhone is not null);
+        Need("nationalPhoneNumber", p.NationalPhone is not null);
+        Need("websiteUri", p.Website is not null);
+        Need("regularOpeningHours", p.OpeningHours is { Periods.Count: > 0 });
+        Need("businessStatus", p.BusinessStatus is not null);
+        Need("priceLevel", p.PriceLevel is not null and not "PRICE_LEVEL_UNSPECIFIED");
+        Need("googleMapsUri", p.GoogleMapsUri is not null);
+        Need("utcOffsetMinutes", p.UtcOffsetMinutes is not null);
+
+        var warnings = new List<string>();
+        if (p.BusinessStatus == "CLOSED_PERMANENTLY") warnings.Add("closed-permanently");
+        if (p.BusinessStatus == "CLOSED_TEMPORARILY") warnings.Add("closed-temporarily");
+        if (p.OpeningHours is not { Periods.Count: > 0 }) warnings.Add("no-opening-hours");
+        if (p.Website is { } site && !site.StartsWith("https://", StringComparison.Ordinal)) warnings.Add("website-not-https");
+
+        var details = new GooglePlaceDetails(p.PlaceId, p.Name, p.PrimaryType, p.Types, p.FormattedAddress,
+            p.AddressParts.Select(a => new GooglePlaceAddressPart(a.LongText, a.ShortText, a.Types)).ToList(),
+            p.PostalAddress is { } postal ? new GooglePlacePostalAddress(postal.RegionCode, postal.PostalCode, postal.AdministrativeArea, postal.Locality,
+                postal.Sublocality, postal.AddressLines) : null,
+            p.Latitude, p.Longitude, p.InternationalPhone, p.NationalPhone, p.Website,
+            (p.OpeningHours?.Periods ?? []).Select(o => new GooglePlaceOpeningPeriod(o.OpenDay, o.OpenHour, o.OpenMinute, o.CloseDay, o.CloseHour, o.CloseMinute)).ToList(),
+            p.OpeningHours?.WeekdayDescriptions ?? [], p.BusinessStatus, p.PriceLevel is "PRICE_LEVEL_UNSPECIFIED" ? null : p.PriceLevel, p.GoogleMapsUri,
+            p.UtcOffsetMinutes, Attribution);
+        return new(PlaceLookupStatuses.Wire(PlaceLookupStatus.Found), PlaceLookupStatuses.Message(PlaceLookupStatus.Found), details, missing, warnings, clock.GetUtcNow());
+    }
+}
+
+/// <summary>D523: configuration and registration (GoogleMaps__Enabled default false; GoogleMaps__ApiKey an operator secret).</summary>
+public static class GooglePlaceSetup
+{
+    public static IServiceCollection AddSwoovrGooglePlaces(this IServiceCollection services, IConfiguration configuration)
+    {
+        var options = new GoogleMapsOptions(configuration.GetValue("GoogleMaps:Enabled", false), configuration["GoogleMaps:ApiKey"]);
+        services.AddSingleton(options);
+        // No redirects (the resolution API answers directly) and no HTTP client logging (request headers carry the key).
+        services.AddHttpClient<IPlaceDetailsProvider, GoogleMapsPlaceClient>(http => http.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+        services.AddSingleton(new GooglePlaceLimits(configuration.GetValue("GoogleMaps:RateLimit:PerCallerPerMinute", 10),
+            configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60)));
+        services.AddScoped<GooglePlacePreviewService>();
+        return services;
+    }
+}
