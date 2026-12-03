@@ -288,7 +288,12 @@ static class PlaceCoverPersistenceChecks
             }
             check("place cover: the Admin who rejected it can't reconsider it", (await send(HttpMethod.Post, $"/api/admin/media/{reconsidered}/reconsider", "reviewer",
                 new PhotoAppealResolution("approve", "Fictional second look"), null)).Status == HttpStatusCode.Forbidden);
+            var studioCover = (await Rows(place.Id)).Single(r => r.IsCover);
             var reconsider = await send(HttpMethod.Post, $"/api/admin/media/{reconsidered}/reconsider", "admin", new PhotoAppealResolution("approve", "Fictional second look"), null);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: after the reconsideration commits, the replaced cover is removed and its object deleted", reconsider.Status == HttpStatusCode.OK
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == studioCover.MediaId) is { Status: MediaStatus.Removed, RemovedAt: not null, ObjectKey: null }
+                    && !File.Exists(Path.Combine(folder, "photos", studioCover.MediaId.ToString("N"))));
             rows = await Rows(place.Id);
             view = await send(HttpMethod.Get, Cover(place.Id), "support", null, null);
             check("place cover: an independent Admin's reconsideration makes it the one cover", reconsider.Status == HttpStatusCode.OK
@@ -377,6 +382,55 @@ static class PlaceCoverPersistenceChecks
             }
             await using (var db = new SwoovrDbContext(options))
                 await db.MediaItems.Where(i => i.Id == current.MediaId).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, retiredAt));
+
+            // PR 871 review: a reconsideration inside a caller's transaction (as an appeal runs it) deletes no object before that
+            // transaction commits. Rolled back: the previous cover and its object are untouched. Committed: the previous cover is
+            // marked removed at once and the media worker's deferred sweep then deletes its object.
+            await send(HttpMethod.Put, Cover(bare.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(610, 410), "Old", "Photo: Fictional Old"));
+            await Screen(ScreeningVerdict.Passed);
+            var oldCover = (await Rows(bare.Id)).Single(r => r.IsCover);
+            await send(HttpMethod.Put, Cover(bare.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(620, 420)));
+            await Screen(ScreeningVerdict.Uncertain);
+            var waitingCover = (await Rows(bare.Id)).Single(r => r.State == PlacePhotoState.Pending);
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                await scope.ServiceProvider.GetRequiredService<MediaPipeline>().RejectAsync(await db.MediaItems.SingleAsync(i => i.Id == waitingCover.MediaId), reviewer.Id, null,
+                    DateTimeOffset.UtcNow, default, new MediaReviewMetadata("REJECT_IMAGE_QUALITY", null));
+            }
+            screening.Next = ScreeningVerdict.Passed;
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                await using var outer = await db.Database.BeginTransactionAsync();
+                var promotedInside = await scope.ServiceProvider.GetRequiredService<MediaPipeline>().ReconsiderAsync(await db.MediaItems.SingleAsync(i => i.Id == waitingCover.MediaId),
+                    staffAdmin.Id, "Fictional second look", DateTimeOffset.UtcNow, default, notifyOutcome: false);
+                var keptInside = File.Exists(Object(oldCover.MediaId));
+                await outer.RollbackAsync();
+                check("place cover: inside a caller's transaction the previous cover's object isn't deleted before commit", promotedInside && keptInside);
+            }
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: rolled back, the previous cover and its object are untouched", (await Rows(bare.Id)).Single(r => r.Id == oldCover.Id) is { State: PlacePhotoState.Active, IsCover: true }
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == oldCover.MediaId) is { Status: MediaStatus.Passed, RemovedAt: null, ObjectKey: not null }
+                    && File.Exists(Object(oldCover.MediaId)) && (await MemberCover(bare.Id))!.Attribution == "Photo: Fictional Old"
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == waitingCover.MediaId) is { Status: MediaStatus.Rejected });
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                await using var outer = await db.Database.BeginTransactionAsync();
+                var promoted = await scope.ServiceProvider.GetRequiredService<MediaPipeline>().ReconsiderAsync(await db.MediaItems.SingleAsync(i => i.Id == waitingCover.MediaId),
+                    staffAdmin.Id, "Fictional second look", DateTimeOffset.UtcNow, default, notifyOutcome: false);
+                await outer.CommitAsync();
+                check("place cover: committed, the reconsidered photo is the cover and the previous one is hidden at once", promoted
+                    && (await Rows(bare.Id)).Single(r => r.Id == waitingCover.Id) is { State: PlacePhotoState.Active, IsCover: true }
+                    && (await Rows(bare.Id)).Single(r => r.Id == oldCover.Id).State == PlacePhotoState.Replaced
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == oldCover.MediaId) is { RemovedAt: not null } && (await MemberCover(bare.Id))!.Attribution != "Photo: Fictional Old");
+            }
+            await using (var scope = services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<MediaPipeline>().SweepAsync(DateTimeOffset.UtcNow, default, deferredOnly: true);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: the deferred sweep then deletes the previous cover's object", await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == oldCover.MediaId) is { Status: MediaStatus.Removed, ObjectKey: null }
+                    && !File.Exists(Object(oldCover.MediaId)));
 
             // Removal.
             var removed = await send(HttpMethod.Delete, Cover(place.Id), "support", null, null);
