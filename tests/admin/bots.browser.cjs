@@ -115,9 +115,28 @@ const output = process.env.SWOOVR_SCREENSHOTS;
 
     // Admin → Bots (web): create a bot profile from the form, then change it on the account page.
     const page = await signIn(adm);
-    await page.goto(admin + '/bots'); await page.locator('[data-bot-create]').waitFor();
+    // Issue 892: no instructions on the page; "Conversation flows" is a button; the bots sit under tabs; Create bot profile
+    // opens a modal dialog whose market list has a search box and "Select all" per status group.
+    await page.goto(admin + '/bots'); await page.locator('[data-bots-tab="all"][aria-current=page]').waitFor();
     assert.equal(await page.locator('#sidebar-home [data-nav-bots][aria-current=page]').count(), 1); pass();
-    const form = page.locator('[data-bot-create]');
+    assert.equal(await page.locator('main .ui-page-head p, main p.ui-help').count(), 0, 'no explanatory text'); pass();
+    assert.equal(await page.locator('[data-bot-flows-link]').getAttribute('class'), 'ui-button-ghost', 'Conversation flows is a button'); pass();
+    assert.equal(await page.locator('[data-bot-create]').count(), 0, 'the create form waits for its dialog'); pass();
+    await Promise.all([page.waitForURL(u => u.search.includes('new=1')), page.locator('[data-bot-create-open]').click()]);
+    const form = page.locator('[data-bot-create]'); await form.waitFor();
+    assert.equal(await page.locator('dialog[data-bot-create-dialog]').evaluate(d => d.matches(':modal')), true, 'a modal dialog'); pass();
+    const marketCount = Number(await page.locator('[data-bot-markets]').getAttribute('data-bot-markets'));
+    assert.ok(marketCount > 0, 'the local markets are listed'); pass();
+    await page.locator('[data-market-filter]').fill('no market is called this');
+    assert.equal(await page.locator('[data-market-none]').isVisible(), true, 'the search says nothing matches'); pass();
+    assert.equal(await page.locator('[data-market-option]:visible').count(), 0); pass();
+    await page.locator('[data-market-filter]').fill('');
+    assert.equal(await page.locator('[data-market-option]:visible').count(), marketCount); pass();
+    const firstGroup = page.locator('[data-market-group]').first();
+    await firstGroup.locator('[data-market-all]').click();
+    assert.equal(await firstGroup.locator('input[type=checkbox]:checked').count(), await firstGroup.locator('input[type=checkbox]').count(), 'Select all checks the group'); pass();
+    await firstGroup.locator('[data-market-all]').click();
+    assert.equal(await firstGroup.locator('input[type=checkbox]:checked').count(), 0, 'and clears it again'); pass();
     await form.locator('input[name=displayName]').fill('Fictional Web Guide ' + suffix);
     await form.locator('input[name=modes][value=dating]').check();
     await form.locator('input[name=markets][value="*"]').check();
@@ -125,17 +144,25 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     if (output) await page.screenshot({ path: `${output}/bots-create-1440.png`, fullPage: true });
     await Promise.all([page.waitForLoadState('load'), form.locator('button[type=submit]').click()]); await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[data-bot-result]').getAttribute('data-bot-result'), 'ok'); pass();
+    assert.equal(await page.locator('[data-bot-create-dialog]').count(), 0, 'the dialog closes once the bot is created'); pass();
     const webId = await page.locator('[data-bot-created]').getAttribute('data-bot-created');
     assert.equal(await page.locator(`tr[data-bot="${webId}"]`).getAttribute('data-bot-sign-in'), 'no'); pass();
     assert.equal(await sql(`SELECT string_agg(market_id, ',') FROM bot_markets WHERE account_id='${webId}'`), '*'); pass();
     assert.ok(await listed('dating', await sql(`SELECT public_id FROM member_profiles WHERE account_id='${webId}'`)), 'every open market includes Adelaide'); pass();
     if (output) await page.screenshot({ path: `${output}/bots-list-1440.png`, fullPage: true });
+    // The name search finds it; the "Listed nowhere" tab doesn't hold it (a mode and every open market).
+    await page.goto(`${admin}/bots?q=${encodeURIComponent('Web Guide ' + suffix)}`);
+    assert.equal(await page.locator('table[data-bots] tr[data-bot]').count(), 1, 'the search finds one bot'); pass();
+    await page.goto(`${admin}/bots?tab=unlisted`); await page.locator('[data-bots-tab="unlisted"][aria-current=page]').waitFor();
+    assert.equal(await page.locator(`tr[data-bot="${webId}"]`).count(), 0, 'listed, so not under Listed nowhere'); pass();
+    await page.goto(admin + '/bots');
 
     // D494: Edit welcome from the list, then remove it.
     const row = page.locator(`tr[data-bot="${webId}"]`);
     assert.equal(await row.locator('[data-bot-welcome]').getAttribute('data-bot-welcome'), 'none'); pass();
     await Promise.all([page.waitForURL(u => u.search.includes('welcome=' + webId)), row.locator('[data-bot-welcome-edit]').click()]);
     const editor = page.locator(`[data-bot-welcome-form="${webId}"]`); await editor.waitFor();
+    assert.equal(await editor.evaluate(d => d.tagName === 'DIALOG' && d.matches(':modal')), true, 'Welcome opens in a modal dialog'); pass();
     await editor.locator('textarea[name=welcome]').fill('Welcome to Swoovr from the fictional web guide.');
     await Promise.all([page.waitForLoadState('load'), editor.locator('[data-op="bot-welcome-save"]').click()]); await page.waitForLoadState('networkidle');
     assert.equal(await page.locator('[data-bot-result]').getAttribute('data-bot-result'), 'ok'); pass();
@@ -175,6 +202,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // Web: edit the details.
     await page.goto(`${admin}/bots?profile=${webId}`);
     const editorP = page.locator(`[data-bot-profile-form="${webId}"]`); await editorP.waitFor();
+    assert.equal(await editorP.evaluate(d => d.tagName === 'DIALOG' && d.matches(':modal')), true, 'Profile opens in a modal dialog'); pass();
     assert.equal(await editorP.getAttribute('data-bot-profile-revision'), '0'); pass();
     assert.equal(await page.locator('[data-bot-photo-none]').count(), 1, 'no photo yet: the bird'); pass();
     const headline = 'Your fictional guide to Swoovr ' + suffix;

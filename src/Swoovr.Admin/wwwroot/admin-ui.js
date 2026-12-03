@@ -128,3 +128,28 @@ document.addEventListener('submit', event => {
   if (status) status.textContent = 'Retrieving details from Google Maps…';
   setTimeout(() => { button.setAttribute('aria-busy', 'true'); button.textContent = 'Retrieving…'; }, 0);
 });
+
+/* Issue 892: Admin › Bots › Create bot profile. The market list grows with every market: a search box narrows it and each
+   status group has "Select all" (only the markets the search shows). Without script every checkbox still works. */
+document.addEventListener('input', event => {
+  const box = event.target.closest?.('[data-market-filter]'); if (!box) return;
+  const list = box.closest('[data-bot-markets]')?.querySelector('[data-market-list]'); if (!list) return;
+  const term = box.value.trim().toLowerCase();
+  let any = false;
+  list.querySelectorAll('[data-market-group]').forEach(group => {
+    let shown = 0;
+    group.querySelectorAll('[data-market-option]').forEach(option => { const hit = option.dataset.marketOption.includes(term); option.hidden = !hit; if (hit) shown++; });
+    group.hidden = shown === 0; if (shown) any = true;
+  });
+  const none = list.querySelector('[data-market-none]'); if (none) none.hidden = any;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.matches?.('[data-market-filter]')) event.preventDefault();
+});
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-market-all]'); if (!button) return;
+  const boxes = [...button.closest('[data-market-group]').querySelectorAll('[data-market-option]:not([hidden]) input[type=checkbox]')];
+  const check = boxes.some(box => !box.checked);
+  boxes.forEach(box => { box.checked = check; });
+  button.textContent = check ? 'Clear' : 'Select all';
+});

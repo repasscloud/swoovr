@@ -13,7 +13,7 @@ UAT only, under the existing release rules. **No PROD deploy is part of this wor
 | Unit and persistence checks | `SWOOVR_TEST_DATABASE=… ./scripts/check.sh` | Flow graph and seeds, structured provider journeys, card policy, turn ordering and retry, welcome and menu once, stale and forged choices |
 | `bot-chat-web` browser suite | `SWOOVR_OWNED_SUITES=bot-chat-web node tests/auth/run-owned.cjs` | The rest of this checklist's automated part, in all four modes (see below) |
 | `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
-| `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create, welcome, modes and markets, RBAC |
+| `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create (dialog, market search and Select all), tabs and search, welcome and profile dialogs, modes and markets, RBAC |
 | Human chat regression | `SWOOVR_OWNED_SUITES=chats-web,unanswered-limit …` | Ordinary member chats are unchanged |
 
 The owned runner switches `Bots:Handoff:Enabled` on for `bot-chat-web` and `admin-bot-handoff`, as locally and in UAT. `SWOOVR_OWNED_BOT_HANDOFF=0` runs `bot-chat-web` with it off. The suite asserts per configuration:
@@ -26,7 +26,7 @@ The owned runner switches `Bots:Handoff:Enabled` on for `bot-chat-web` and `admi
 
 Repeat for Dating, Friends, Activities and Business. Use a fictional adult member whose Home City is in the bot's market.
 
-- [ ] In Admin → Bots, create a bot profile without sign-in for the mode. Give it a welcome that doesn't say "AI". The bot appears in Explore for that mode and market only.
+- [ ] In Admin → Bots, choose **Create bot profile** (a dialog; the market list has a search box and **Select all** per market status) and create a bot profile without sign-in for the mode. Give it a welcome that doesn't say "AI". The bot appears in Explore for that mode and market only.
 - [ ] From the bot's profile in that mode, choose Connect. The request is accepted at once, and Go to chat opens the chat.
 - [ ] The chat shows the welcome first, then the main-menu card. The card's question is the mode's menu prompt (the `menu` node in `src/Swoovr.Api/Bots/Seed/<mode>.json`). It appears exactly once, and still once after a reload.
 - [ ] Choose a topic. Your choice appears as your own message, then the topic card.
