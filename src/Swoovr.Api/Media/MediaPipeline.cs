@@ -635,7 +635,9 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         await using var lease = await AccountLifecycleLease.AcquireMediaAsync(db, item.AccountId, token);
         now = services.GetService<TimeProvider>()?.GetUtcNow() ?? TimeProvider.System.GetUtcNow();
         await db.Entry(item).ReloadAsync(token);
-        if (item.Status != MediaStatus.Rejected || item.RemovedAt is not null || item.ObjectKey is null || item.ObjectKey.StartsWith("evidence/") || item.RejectedRetainUntil is null || item.RejectedRetainUntil <= now || item.ReviewedBy == actor || Store is null
+        if (item.Status != MediaStatus.Rejected || item.RemovedAt is not null || item.ObjectKey is null || item.ObjectKey.StartsWith("evidence/") || item.RejectedRetainUntil is null || item.RejectedRetainUntil <= now || item.ReviewedBy == actor
+            // PR 871 review: four-eyes; nobody reconsiders a photo they uploaded (a place cover's uploader is staff).
+            || item.AccountId == actor || Store is null
             || !await db.Accounts.AnyAsync(a => a.Id == item.AccountId && a.Status == AccountStatus.Active, token)) return false;
         if (await PhotoReviewWorkflows.AckUntilAsync(db, actor, now, token) is null) return false;
         // Generic reconsideration must not bypass an appeal committed while it waited for account/media authority.
@@ -670,6 +672,15 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         item.ReviewedBy = actor; item.ReviewedAt = now; item.RejectedRetainUntil = null;
         RecordReview(item, actor, new MediaReviewMetadata("APPROVED_AFTER_REVIEW", null), now);
         if (notifyOutcome) PhotoReviewWorkflows.Stage(db, item, actor, "reconsider-approved", "APPROVED_AFTER_REVIEW", null, now);
+        // D532 (PR 871 review): a reconsidered place cover (an Admin's reconsideration or an approved appeal) is promoted exactly
+        // as an approval is: under the place's cover lease it becomes the one cover and the previous cover is retired. It keeps
+        // its object key (as every reconsidered photo does), so no copy is deleted before this transaction commits.
+        if (item.Purpose == PlacePhotoPolicy.Purpose)
+        {
+            var promoted = await PlaceCoverPassedAsync(item, actor, item.ObjectKey!, item.ObjectKey!, now, false, token);
+            if (transaction is not null) await transaction.CommitAsync(token);
+            return promoted;
+        }
         await SaveModerationAsync(item, false, false, false, now, token);
         if (transaction is not null) await transaction.CommitAsync(token);
         await AttachmentChangedAsync(item, now, token); return true;
