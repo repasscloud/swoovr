@@ -136,6 +136,13 @@ static class ModerationChecks
         Expect(!EntitlementPolicy.ValidGrant(PlanTier.Plus, now, now.AddDays(-1), "x"), "ends before it starts");
         Expect(!EntitlementPolicy.ValidGrant(PlanTier.Plus, now, now.AddDays(9), " "), "no reason");
 
+        // D525 (Q208): a voice introduction is reportable on its own; the enum value is appended so stored values keep their meaning.
+
+        // Stored as numbers: Voice (D525) keeps 7 and SocialLink (issue 818, D539) comes after it, in the merge order.
+        Expect(ReportPolicy.Supported(ReportSubject.Voice) && (int)ReportSubject.Voice == 7, "voice introductions are reportable and Voice keeps its number");
+        Expect(ReportPolicy.Supported(ReportSubject.SocialLink) && (int)ReportSubject.SocialLink == 8 && Enum.GetValues<ReportSubject>().Max() == ReportSubject.SocialLink,
+            "social links are reportable and SocialLink is the last subject");
+
         Console.WriteLine($"PASS: {checks} Moderation cases (support/admin limits, staff-affiliated cases admin-only, never one's own account, 30/90-day limits and reasons, support can't override admins, enforcement with automatic expiry, appeals once within 30 days by someone else, reporter statuses, urgent reports never limited, entitlements: highest valid tier, lapsed/revoked/future grants, founders, grant limits).");
     }
 }

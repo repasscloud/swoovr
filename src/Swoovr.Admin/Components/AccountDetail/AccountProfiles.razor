@@ -8,14 +8,16 @@ else
 {
     <div class="ui-table table-scroll" role="region" aria-label="Profiles by mode" tabindex="0">
         <table data-profiles="@preview.Modes.Count">
-            <thead><tr><th scope="col">Mode</th><th scope="col">State</th><th scope="col">Visibility</th><th scope="col">Display name</th><th scope="col">Intentions</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead>
+            <thead><tr><th scope="col">Mode</th><th scope="col">State</th><th scope="col">Visibility</th><th scope="col">New requests</th><th scope="col">Display name</th><th scope="col">Intentions</th><th scope="col"><span class="visually-hidden">Open</span></th></tr></thead>
             <tbody>
                 @foreach (var mode in preview.Modes)
                 {
                     <tr data-mode-preview="@mode.Id" aria-current="@(mode.Id == Mode ? "true" : null)">
                         <td><strong>@mode.Label</strong></td>
-                        <td><span class="ui-pill" data-tone="@(mode.Enabled ? "approve" : "quiet")">@(mode.Enabled ? "Enabled" : "Disabled")</span></td>
+                        <td><span class="ui-pill" data-tone="@(mode.Enabled ? "approve" : "quiet")">@(mode.Enabled ? "Enabled" : "Disabled")</span>@if (mode.Paused) {<span class="ui-pill" data-tone="quiet" data-mode-paused>Paused by member</span>}</td>
                         <td>@(mode.Visible ? "Visible" : "Hidden")</td>
+                        @* D534 (issue 833): the member's own pause of new requests in this mode. *@
+                        <td data-mode-requests="@(mode.RequestsPaused ? "paused" : "open")">@(mode.RequestsPaused ? "Paused" : "Open")</td>
                         <td>@(mode.PublicProfile?.DisplayName ?? "—")</td>
                         <td><span class="ui-sub">@(mode.PublicProfile is { } shown ? string.Join(" · ", shown.Intentions) : "—")</span></td>
                         <td class="ad-right">@if (mode.PublicProfile is not null) {<a class="ui-button-ghost" href="/accounts/@AccountId/profiles?mode=@mode.Id">Open</a>}</td>

@@ -10,7 +10,7 @@ using Swoovr.Infrastructure.Persistence;
 /// </summary>
 static class PersistenceChecks
 {
-    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false)
+    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false, bool placesOnly=false)
     {
         var admin = Environment.GetEnvironmentVariable("SWOOVR_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(admin))
@@ -30,6 +30,8 @@ static class PersistenceChecks
         {
             var connection = new NpgsqlConnectionStringBuilder(admin) { Database = name, Pooling = false }.ConnectionString;
             DbContextOptions<SwoovrDbContext> options = new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
+            // D532 (issue 828): the place photo and cover checks on their own (--place-photo-checks), with D531's ownership checks.
+            if(placesOnly) { await SwoovrPlacePersistenceChecks.Run(options,Check); await PlaceOwnershipPersistenceChecks.Run(options,Check); await PlaceCoverPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped Swoovr place, ownership and place cover PostgreSQL checks (owned disposable database).");return; }
             if(routesOnly) { await UncoveredRoutePersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped API route PostgreSQL checks (owned disposable database).");return; }
             if(staffOnly) { await StaffManagementPersistenceChecks.Run(options,Check); await MfaPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped staff management PostgreSQL checks.");return; }
             if(ticketingOnly)
@@ -126,6 +128,8 @@ static class PersistenceChecks
             await Extra(options, Check);
             await Modes(options, Check);
             await ModeNamePersistenceChecks.Run(options, Check);
+            await RequestPausePersistenceChecks.Run(options, Check);
+            await ModePausePersistenceChecks.Run(options, Check);
             await PhotoReviewPersistenceChecks.Run(options, Check);
             await ImageProcessingChecks.RunPersistence(options, Check);
             await MediaCopyProvenanceChecks.Run(options, Check);
@@ -136,7 +140,12 @@ static class PersistenceChecks
             await SocialLinkPersistenceChecks.Run(options, Check);
             await DetailFilterPersistenceChecks.Run(options, Check);
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
+            await AvailabilityPersistenceChecks.Run(options, Check);
+            await DeclinedFilterPersistenceChecks.Run(options, Check);
+            await FilterPresetPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
+            await PlaceCoverPersistenceChecks.Run(options, Check);
+            await PlaceOwnershipPersistenceChecks.Run(options, Check);
             await BotWelcomePersistenceChecks.Run(options, Check);
             await BotProfileDetailsPersistenceChecks.Run(options, Check);
             await BotTurnPersistenceChecks.Run(options, Check);
@@ -146,11 +155,15 @@ static class PersistenceChecks
             await BotFlowEditorPersistenceChecks.Run(options, Check);
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
+            // D525 (Q208, #449): voice introductions.
+            await VoiceIntroPersistenceChecks.Run(options, Check);
             await ReportEvidencePersistenceChecks.Run(options, Check);
+            await ImpersonationReportPersistenceChecks.Run(options, Check);
             await CaseSignOffPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);
             await UncoveredRoutePersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);
+            await RequestIntroductionPersistenceChecks.Run(options, Check);
             await DobChangePersistenceChecks.Run(options, Check);
             await FreshnessGatePersistenceChecks.Run(options, Check);
             await AccountInspectionPersistenceChecks.Run(options, Check);

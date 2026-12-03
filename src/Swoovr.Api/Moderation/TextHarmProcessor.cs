@@ -67,6 +67,8 @@ public sealed class TextHarmProcessor(SwoovrDbContext db,EvidenceKeys keys,Evide
         item.Queue=ReportPolicy.QueueFor(employee||item.Queue==CaseQueue.Admin,urgent);
         item.UpdatedAt=now;
         var people=new List<Guid>{intent.AccountId};var conversations=new List<Guid>();
+        // D533: a request introduction's recipient is the related account (there's no conversation yet).
+        if(source.Peer is{}peer)people.Add(peer);
         if((source.Message?.ConversationId??source.ConversationId) is{}sourceConversation)
         {
             var conversation=await db.Conversations.AsNoTracking().SingleAsync(c=>c.Id==sourceConversation,token);
@@ -94,7 +96,7 @@ public sealed class TextHarmProcessor(SwoovrDbContext db,EvidenceKeys keys,Evide
         // Caller invokes/retries EscalateAsync only AFTER this method returns and all leases have disposed.
         return new("created",review.Id,item.Id,urgent);
     }
-    private sealed record CurrentSource(Message? Message,Guid? ConversationId=null);
+    private sealed record CurrentSource(Message? Message,Guid? ConversationId=null,Guid? Peer=null);
     private async Task<CurrentSource?> CurrentAsync(TextHarmIntent intent,string text,CancellationToken token)
     {
         if(intent.Revision==Guid.Empty)return null;
@@ -125,6 +127,15 @@ public sealed class TextHarmProcessor(SwoovrDbContext db,EvidenceKeys keys,Evide
             var plan=await db.Meetups.AsNoTracking().Where(m=>m.Id==intent.SourceId&&m.ProposerAccountId==intent.AccountId&&m.Venue==text)
                 .Select(m=>new{m.ConversationId,m.MessageId}).SingleOrDefaultAsync(token);
             return plan is not null&&await db.Messages.AnyAsync(m=>m.Id==plan.MessageId&&m.DeletedAt==null,token)?new(null,plan.ConversationId):null;
+        }
+        // D533 (issue 838): a request's introduction, while the request still carries this text (whatever its status, so a
+        // quick withdrawal or decline doesn't skip it; staff removal clears it). No message history: it isn't a chat message.
+        if(intent.Source==TextHarmSource.RequestIntroduction)
+        {
+            if(intent.ModeId is not null||intent.Revision!=intent.SourceId)return null;
+            var to=await db.ConnectionRequests.AsNoTracking().Where(r=>r.Id==intent.SourceId&&r.FromAccountId==intent.AccountId&&r.Introduction==text)
+                .Select(r=>(Guid?)r.ToAccountId).SingleOrDefaultAsync(token);
+            return to is{}recipient?new(null,null,recipient):null;
         }
         if(intent.Source!=TextHarmSource.Message||intent.ModeId is not null||intent.Revision!=intent.SourceId)return null;
         var message=await db.Messages.AsNoTracking().SingleOrDefaultAsync(m=>m.Id==intent.SourceId&&m.SenderAccountId==intent.AccountId

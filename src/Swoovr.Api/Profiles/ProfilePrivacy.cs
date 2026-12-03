@@ -62,7 +62,21 @@ public static class ProfilePrivacy
             snapshots[0] = (ProfileVersions.Core, new { profile.DisplayName, profile.About, profile.PictureText, Bot = bot });
         // Issue 448 (D457): the details published in each mode, as shown. Only when there are some, so earlier snapshots keep their hash.
         var details = await db.ProfileAttributeValues.Where(v => v.AccountId == account).OrderBy(v => v.AttributeId).ToListAsync(cancellationToken);
+        // D525 (Q208): the voice introduction heard in each mode the member chose for it (id, SHA-256 and written introduction),
+        // only when there is one, so earlier snapshots keep their hash.
+        // PR 870 review: only while the switch is on, because only then does anyone hear it.
+        var voiceModes = Media.VoiceIntroEndpoints.Enabled(db) ? await db.VoiceIntroModes.Where(v => v.AccountId == account).Select(v => v.ModeId).ToListAsync(cancellationToken) : [];
+        var voice = voiceModes.Count == 0 ? null : await db.MediaItems.Where(i => i.AccountId == account && i.Purpose == VoiceIntroPolicy.Purpose && i.Status == MediaStatus.Passed && i.RemovedAt == null)
+            .OrderByDescending(i => i.CreatedAt).Select(i => new { i.Id, i.Sha256, i.Caption }).FirstOrDefaultAsync(cancellationToken);
         object ModeSnapshot(MemberMode m)
+        {
+            var content = ModeContent(m);
+            if (voice is null || !voiceModes.Contains(m.ModeId)) return content;
+            var node = (System.Text.Json.Nodes.JsonObject)JsonSerializer.SerializeToNode(content, Json)!;
+            node["voice"] = JsonSerializer.SerializeToNode(new { voice.Id, Sha256 = Convert.ToHexStringLower(voice.Sha256), Text = voice.Caption }, Json);
+            return node;
+        }
+        object ModeContent(MemberMode m)
         {
             var shown = details.Select(d => (d.AttributeId, Labels: ProfileAttributes.Shown(d, m.ModeId))).Where(d => d.Labels is not null)
                 .Select(d => new { Detail = d.AttributeId, Values = d.Labels }).ToList();

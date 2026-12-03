@@ -70,7 +70,8 @@ static class ReportDialogChecks
         Expect(!chat.Contains("<ReportForm") && !chat.Contains("data-chat-report-") && chat.Contains("<ReportDialog"), "the chat reports through the dialog, not a panel in the thread");
         Expect(chat.Contains("OpenReport(\"conversation\", Id)") && chat.Contains("OpenReport(\"message\", m.Id)"), "the header and message menu attach the conversation and message");
         var person = Read("src/Swoovr.Web.Client/Profiles/PersonPanel.razor");
-        Expect(!person.Contains("<ReportForm") && person.Split("<ReportDialog").Length - 1 == 3, "the profile, its photos and its social links (issue 818) use the same dialog");
+        // D525 (Q208) and issue 818 (D539): the voice introduction and the social links are subjects on the page too, through the same dialog.
+        Expect(!person.Contains("<ReportForm") && person.Split("<ReportDialog").Length - 1 == 4 && person.Contains("SubjectType=\"voice\"") && person.Contains("SubjectType=\"socialLink\""), "the profile, its photos, its voice introduction and its social links use the same dialog");
         var endpoint = Read("src/Swoovr.Api/Moderation/ModerationEndpoints.cs");
         Expect(endpoint.Contains("Kind = NotificationKind.ReportReceived") && endpoint.Contains("DedupeKey = ReportReceivedNotice.Dedupe(report.Id)")
             && endpoint.IndexOf("NotificationKind.ReportReceived", StringComparison.Ordinal) < endpoint.IndexOf("await reportTransaction.CommitAsync", StringComparison.Ordinal),

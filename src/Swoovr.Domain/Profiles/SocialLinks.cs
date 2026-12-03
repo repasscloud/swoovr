@@ -343,7 +343,7 @@ public static class SocialLinkPolicy
         _ => platform is { Website: false } ? $"Enter your {platform.Label} username or the link to your profile." : "Enter your website's address.",
     };
 
-    /// <summary>Default periodic re-review is off: the interval is OPEN (issue 818); Profiles:SocialLinks:ReviewDays sets one.</summary>
+    /// <summary>Q222.2 A (D539): approved links are due for re-review every Profiles:SocialLinks:ReviewDays days (365 when unset); 0 turns it off.</summary>
     public static bool DueForReview(SocialLink link, int reviewDays, DateTimeOffset now) =>
         reviewDays > 0 && Published(link) && link.ReviewedAt is { } at && at <= now.AddDays(-reviewDays);
 

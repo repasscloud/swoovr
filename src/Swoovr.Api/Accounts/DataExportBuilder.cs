@@ -26,11 +26,16 @@ public static class DataExportBuilder
         var chips = await (from c in db.MemberModeIntentions join i in db.ModeIntentions on c.IntentionId equals i.Id
                            where c.AccountId == id select new { c.ModeId, i.Label }).ToListAsync(cancellationToken);
         var modes = (await db.MemberModes.Where(m => m.AccountId == id).ToListAsync(cancellationToken))
-            .Select(m => new { mode = m.ModeId, m.Enabled, m.Visible, m.DisplayName, intentions = chips.Where(c => c.ModeId == m.ModeId).Select(c => c.Label).ToList(), m.UpdatedAt });
+            .Select(m => new { mode = m.ModeId, m.Enabled, m.Visible, m.DisplayName, m.RequestsPausedAt, m.PausedAt, intentions = chips.Where(c => c.ModeId == m.ModeId).Select(c => c.Label).ToList(), m.UpdatedAt });
         var filters = (await db.ModeFilters.Where(f => f.AccountId == id).ToListAsync(cancellationToken))
-            .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.Visitors, f.MaxDistanceKm, f.Sort,
+            .Select(f => new { mode = f.ModeId, f.MinAge, f.MaxAge, f.RequiredChips, f.RequiredMatch, f.ExcludedChips, f.IdVerifiedOnly, f.PhotoVerifiedOnly, f.AvailableNow, f.Visitors, f.MaxDistanceKm, f.Sort,
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).
-                detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList() });
+                detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList(),
+                // D536 (#834): the member's own setting only; never who they declined (that is in their requests).
+                f.HideDeclined });
+        // D538 (#837): the member's filter presets, with the saved values as stored.
+        var filterPresets = (await db.FilterPresets.Where(p => p.AccountId == id).OrderBy(p => p.ModeId).ThenBy(p => p.CreatedAt).ToListAsync(cancellationToken))
+            .Select(p => new { mode = p.ModeId, p.Name, filters = System.Text.Json.JsonDocument.Parse(p.Snapshot).RootElement.Clone(), p.SchemaVersion, p.CreatedAt, p.UpdatedAt }).ToList();
         var trips = await (from t in db.Trips join c in db.GeoCities on t.GeoNameId equals c.GeoNameId
                            where t.AccountId == id orderby t.Arrival
                            select new { city = c.Name, country = c.CountryName, t.Arrival, t.Departure, t.Visible, t.CancelledAt, t.ArrivedAt, t.CreatedAt }).ToListAsync(cancellationToken);
@@ -42,8 +47,9 @@ public static class DataExportBuilder
             ? ModePrivacy.DisplayName(modeNames.FirstOrDefault(m => m.AccountId == other && m.ModeId == mode)?.DisplayName, publicName) ?? DeletedMember
             : DeletedMember;
         var requests = (await db.ConnectionRequests.Where(r => r.FromAccountId == id || r.ToAccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
+            // D533 (issue 838): the member's own introductions always; one they received only while it's still shown to them (pending).
             .Select(r => new { direction = r.FromAccountId == id ? "sent" : "received", with = Name(r.FromAccountId == id ? r.ToAccountId : r.FromAccountId, r.ModeId),
-                mode = r.ModeId, r.Status, r.CreatedAt, r.AnsweredAt });
+                mode = r.ModeId, r.Status, r.CreatedAt, r.AnsweredAt, introduction = r.FromAccountId == id ? r.Introduction : RequestIntroductionPolicy.Shown(r) });
         var blocks = (await db.Blocks.Where(b => b.BlockerAccountId == id).ToListAsync(cancellationToken)).Select(b => new { person = Name(b.BlockedAccountId) });
         // Issue 572 (D448): the members you saved, and when.
         var favourites = (await db.MemberFavourites.Where(f => f.AccountId == id).OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken)).Select(f => new { person = Name(f.TargetAccountId), savedAt = f.CreatedAt });
@@ -93,9 +99,13 @@ public static class DataExportBuilder
                 photoCount = shareItems[s.Id].Count(), photos = (IEnumerable<Guid>?)null }).ToList();
 
         // D510 (#768): questions you passed from a bot chat to the Swoovr team, and what became of them (never who answered).
-        var botQuestions = await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt)
-            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt })
-            .ToListAsync(cancellationToken);
+        // D527 (#860): with the rest of each request, in order: your follow-ups and the team's replies ("Swoovr team", never a name).
+        var botThreads = (await db.BotHandoffMessages.Where(m => db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.MemberAccountId == id)).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
+            .ToListAsync(cancellationToken)).ToLookup(m => m.HandoffId);
+        var botQuestions = (await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt).ToListAsync(cancellationToken))
+            .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt,
+                messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt }).ToList() })
+            .ToList();
 
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)
             .Select(r => new { category = r.CategoryId, subject = r.SubjectType, r.Text, r.CreatedAt }).ToListAsync(cancellationToken);
@@ -156,10 +166,12 @@ public static class DataExportBuilder
                 .Select(d => new { d.Platform, d.Revision, d.Action, reason = SocialLinkPolicy.MemberReason(d.ReasonCode), d.At }).ToList(),
             socialPlatformRestrictions = (await db.SocialPlatformRestrictions.AsNoTracking().Where(r => r.AccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
                 .Select(r => new { r.Platform, reason = SocialLinkPolicy.MemberReason(r.ReasonCode), r.CreatedAt, r.LiftedAt }).ToList(),
-            modes, filters, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
+            modes, filters, filterPresets, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.
             nearMe=(await db.MemberLocations.Where(l=>l.AccountId==id).Select(l=>(DateTimeOffset?)l.ObservedAt).SingleOrDefaultAsync(cancellationToken)) is {} storedAt?new{positionStoredAt=storedAt,usedUntil=storedAt+NearMePolicy.FreshFor,note="A rounded, encrypted position; it is never included here."}:null,
+            // D526 (Q210, #59): the "Available for…" status as stored (also while it waits for the sweep after ending).
+            availability=(await db.MemberAvailabilities.AsNoTracking().SingleOrDefaultAsync(a=>a.AccountId==id,cancellationToken)) is {} status?new{choice=AvailabilityPolicy.Wire(status.Choice),label=AvailabilityPolicy.Label(status.Choice),status.Modes,status.Until,status.TimeZone,status.SetAt}:null,
             // D349, #281: the Home City check's daily outcomes (no positions) and count-only results.
             homeCityCheck=new{
                 days=await db.HomeCityDays.Where(d=>d.AccountId==id).OrderBy(d=>d.Day).Select(d=>new{d.Day,outcome=d.Outcome.ToString()}).ToListAsync(cancellationToken),

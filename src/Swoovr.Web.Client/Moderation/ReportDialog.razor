@@ -5,7 +5,7 @@
 <MemberDialog Kind="@Kind" Title="@Title" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus" FocusRequest="focus">
     @if (Open)
     {
-        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Mode="@Mode" Name="@Name" Submitted="SubmittedAsync" Blocked="Blocked" />
+        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Mode="@Mode" Name="@Name" Photos="Photos" Submitted="SubmittedAsync" Blocked="Blocked" />
     }
 </MemberDialog>
 @code {
@@ -22,6 +22,8 @@
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter] public EventCallback Submitted { get; set; }
     [Parameter] public EventCallback Blocked { get; set; }
+    /// <summary>Issue 840 (D537): the reported profile's photos, so an impersonation report can point to them.</summary>
+    [Parameter] public IReadOnlyList<PhotoView>? Photos { get; set; }
     private int focus;
 
     private async Task SubmittedAsync() { focus++; await Submitted.InvokeAsync(); }

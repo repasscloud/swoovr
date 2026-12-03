@@ -37,6 +37,20 @@ public static class PrivacyNoticeVersion
     /// <summary>Q212 (D517, #758): images attached to a report only once the notice that mentions them is in force.</summary>
     public static bool CoversReportImages(string version, DateOnly today) => InForce(version, today, ReportImagesFrom);
 
+    /// <summary>Q219 (D525, #449): the notice revision that adds the voice-introduction sentence (Q219.1 A, owner
+    /// 3 December 2026: 0.26). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version VoiceIntroductionsFrom = new(0, 26);
+
+    /// <summary>Q219 (D525): voice introductions only once the notice that mentions them is in force.</summary>
+    public static bool CoversVoiceIntroductions(string version, DateOnly today) => InForce(version, today, VoiceIntroductionsFrom);
+
+    /// <summary>Q220 (D527, #860): the notice revision that says messages a member sends while a bot request is open also
+    /// go to the team (Q220.2 A, owner 3 December 2026: 0.26). PrivacyNoticeChecks fails if the notice reaches this version without it.</summary>
+    public static readonly Version BotHandoffConversationFrom = new(0, 26);
+
+    /// <summary>Q220 (D527, #860): a bot request as a conversation (follow-ups shared with staff) only once the notice that says so is in force.</summary>
+    public static bool CoversBotHandoffConversation(string version, DateOnly today) => InForce(version, today, BotHandoffConversationFrom);
+
     /// <summary>Issue 818 (D539, Q222.1 A CONFIRMED 3 December 2026): the notice revision that must describe social links and websites
     /// on profiles: the next revision (0.26), as report images; PrivacyNoticeChecks fails if the notice reaches it without them.</summary>
     public static readonly Version SocialLinksFrom = new(0, 26);

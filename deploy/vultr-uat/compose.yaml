@@ -248,8 +248,12 @@ services:
       TextHarm__Worker: "true"
       # D510 (#768): bot questions can be passed to the Swoovr team locally and in UAT (D321). D512: production needs notice 0.25 in force (HostingPolicy).
       Bots__Handoff__Enabled: "true"
+      # D527 (#860): an open bot request is a conversation with the team locally and in UAT (D321). Production needs the notice that says so (Q220, HostingPolicy).
+      Bots__Handoff__Conversation__Enabled: "true"
       # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.26, HostingPolicy).
       Reports__Attachments__Enabled: "true"
+      # D525 (Q208, #449): voice introductions are on locally and in UAT (D321). Production needs the notice revision that mentions them (Q219, HostingPolicy).
+      Profiles__Voice__Enabled: "true"
       # D539 (#818, Q222): social links and websites are on locally and in UAT (D321). Production needs the notice revision that describes them (HostingPolicy).
       Profiles__SocialLinks__Enabled: "true"
       # Q222.2 A (owner, 3 December 2026): approved links are re-reviewed every 12 months (Admin, Social links, Re-review due). 0 turns it off.

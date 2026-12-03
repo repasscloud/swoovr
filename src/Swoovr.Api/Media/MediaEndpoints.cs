@@ -168,7 +168,8 @@ public static class MediaEndpoints
             if (await services.GetRequiredService<MediaPipeline>().ServeAsync(item, variant == "share" ? "member" : variant, cancellationToken) is not { } bytes) return Results.NotFound();
             context.Response.Headers.CacheControl = MfaEvidenceAccess.StaffVariant(variant) || variant is "explicit" or "share" ? "no-store" : "private, max-age=300";
             context.Response.Headers.XContentTypeOptions = "nosniff";
-            return Results.File(bytes, "image/jpeg");
+            // D525: the stored type (a voice clip is audio/mp4); photos are image/jpeg as before.
+            return Results.File(bytes, item.ContentType is "audio/mp4" ? "audio/mp4" : "image/jpeg", enableRangeProcessing: item.ContentType is "audio/mp4");
         });
 
         var admin = app.MapGroup("/api/admin/media").RequireAuthorization();
@@ -177,11 +178,12 @@ public static class MediaEndpoints
             context.Response.Headers.CacheControl = "no-store";
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
             if (denied is not null) return denied;
-            if (page is < 1 or > 100000 || reason?.Length > 64 || kind is not (null or "profile" or "attachment")) return Problem(400, "invalid-review-filter", "Choose a valid review filter and page.");
+            if (page is < 1 or > 100000 || reason?.Length > 64 || kind is not (null or "profile" or "attachment" or "voice")) return Problem(400, "invalid-review-filter", "Choose a valid review filter and page.");
             var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
             var eligible = PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin));
             var query = eligible.Where(i => i.Status == MediaStatus.Uncertain && i.RemovedAt == null);
-            if (kind is not null) query = kind == "attachment" ? query.Where(i => i.Purpose == "attachment") : query.Where(i => i.Purpose == null);
+            // D525 (Q208): voice introductions wait here too, as kind "voice".
+            if (kind is not null) query = kind == "attachment" ? query.Where(i => i.Purpose == "attachment") : kind == "voice" ? query.Where(i => i.Purpose == VoiceIntroPolicy.Purpose) : query.Where(i => i.Purpose == null);
             if (reason is not null) query = query.Where(i => i.Signals != null && i.Signals.Contains("\"reason\":\"" + reason + "\""));
             var p = page ?? 1; var total = await query.CountAsync(cancellationToken);
             var items = await query.OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Skip((p - 1) * 25).Take(25).ToListAsync(cancellationToken);
@@ -195,7 +197,7 @@ public static class MediaEndpoints
             var inAlbums = (await db.PhotoAlbumItems.Where(e => itemIds.Contains(e.MediaId)).Select(e => new { e.AlbumId, e.MediaId }).ToListAsync(cancellationToken))
                 .Select(e => (e.AlbumId, e.MediaId)).ToHashSet();
             // D423 (#546): a photo sent straight to chat has its own destination.
-            string Destination(MediaItem i) => i.Purpose == AttachmentPolicy.Purpose ? "chat" : i.AlbumId is { } home && inAlbums.Contains((home, i.Id)) ? "album" : "library";
+            string Destination(MediaItem i) => i.Purpose == AttachmentPolicy.Purpose ? "chat" : i.Purpose == VoiceIntroPolicy.Purpose ? "voice" : i.Purpose == PlacePhotoPolicy.Purpose ? "place" : i.AlbumId is { } home && inAlbums.Contains((home, i.Id)) ? "album" : "library";
             return Results.Ok(new MediaReviewQueue(items.Select(i => new MediaReviewItem(i.Id, i.AccountId, i.CreatedAt, SignalReason(i.Signals), Signals(i.Signals), i.Screener ?? "unknown", i.KnownContentChecked, i.Purpose,
                 Destination(i), verified.Contains(i.AccountId))).ToList(),
                 await pending.CountAsync(cancellationToken), await pending.CountAsync(i => i.CreatedAt < now.AddHours(-1), cancellationToken), MediaReviewReasons.All.Select(ReasonView).ToList(), counts, since, p, total, 25,
@@ -222,7 +224,7 @@ public static class MediaEndpoints
             db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = actor, Purpose = purpose, At = now });
             Audit.Record(db, now, actor, "account", "media.viewed", "media", item.Id.ToString());
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(link);
+            return Results.Ok(link with { Kind = MediaReviewLink.KindOf(item.Purpose) });
         });
         // #41: a reported chat photo (issue 467: or a reported profile photo), for an admin working the case: only a photo the case's evidence names, never a blocked
         // one, with a recorded purpose (media_review_views, the audit and the sensitive-access log), conflict rules applied.
@@ -239,11 +241,15 @@ public static class MediaEndpoints
             var named = await db.CaseEvidence.AnyAsync(e => e.CaseId == caseId && e.MediaIds != null && e.MediaIds.Contains(id), cancellationToken)
                 || (await db.CaseEvidence.Where(e => e.CaseId == caseId && e.Snapshot != null).Select(e => e.Snapshot!).ToListAsync(cancellationToken)).Any(s => s.Contains(id.ToString()));
             // Issue 467 (Codex, PR 471): a profile photo (no purpose) only when this case holds a photo report naming exactly it.
-            var reportedProfilePhoto = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Photo && r.SubjectRef == id.ToString(), cancellationToken);
+            var reportedProfilePhoto = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Photo && r.SubjectRef == id.ToString(), cancellationToken)
+                // Issue 840 (D537): or a profile photo an impersonation report on this case pointed to (its sealed claimed-photos reference names it).
+                || named && await db.CaseEvidence.AnyAsync(e => e.CaseId == caseId && e.Kind == Swoovr.Api.Moderation.ImpersonationReports.EvidenceKind && e.MediaIds != null && e.MediaIds.Contains(id), cancellationToken);
+            // D525 (Q208): a voice introduction only when this case holds a voice report naming exactly it.
+            var reportedVoice = named && await db.Reports.AnyAsync(r => r.CaseId == caseId && r.SubjectType == ReportSubject.Voice && r.SubjectRef == id.ToString(), cancellationToken);
             // D499 (#86): a reporter's image only on the case its report belongs to (the evidence names it and the link row agrees).
             var reportImage = named && await db.ReportAttachments.AnyAsync(a => a.MediaId == id && db.Reports.Any(r => r.Id == a.ReportId && r.CaseId == caseId), cancellationToken);
             var item = named ? await db.MediaItems.SingleOrDefaultAsync(i => i.Id == id && (i.Purpose == AttachmentPolicy.Purpose || reportedProfilePhoto && i.Purpose == null
-                || reportImage && i.Purpose == ReportEvidencePolicy.Purpose) && i.ObjectKey != null, cancellationToken) : null;
+                || reportImage && i.Purpose == ReportEvidencePolicy.Purpose || reportedVoice && i.Purpose == VoiceIntroPolicy.Purpose) && i.ObjectKey != null, cancellationToken) : null;
             if (item is null || !MediaPolicy.CaseReviewable(item)) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo isn't part of this case's evidence.");
             if (await StaffAccessEndpoints.ExcludedAsync(db, actor, await Retention.SafetyRetention.CaseAccountsAsync(db, caseId, cancellationToken), cancellationToken)) return StaffAccessEndpoints.Conflict();
             if (accounts.Services.GetRequiredService<MediaLinks>().For(item.Id, "case", now) is not { } link)
@@ -251,7 +257,7 @@ public static class MediaEndpoints
             db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = actor, Purpose = purpose, At = now });
             Audit.Record(db, now, actor, "account", "media.viewed", "media", item.Id.ToString(), "case");
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(new MediaReviewLink(item.Id, link, now + MediaPolicy.LinkLifetime));
+            return Results.Ok(new MediaReviewLink(item.Id, link, now + MediaPolicy.LinkLifetime, MediaReviewLink.KindOf(item.Purpose)));
         });
         admin.MapPost("/{id:guid}/decision", async (Guid id, MediaDecision request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {

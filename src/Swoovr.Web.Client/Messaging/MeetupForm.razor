@@ -2,7 +2,7 @@
    own time zone), an optional length and an optional note. One compact form; nothing is sent until Send.
    D491 (issue 712, Q204 A): Where offers Swoovr places as the member types, each with the place mark (teal: added by
    Swoovr; violet: run by the business). Picking one gives the invitation its name and full address; anything typed still
-   works as before. *@
+   works as before. D528 (issue 823): a picked place can show its information card. *@
 @inject MemberClient Members
 <form class="stack meetup-form" @onsubmit="SubmitAsync" data-meetup-form>
     <fieldset class="meetup-categories">
@@ -22,6 +22,10 @@
             <p class="meetup-place-picked" data-meetup-place-picked="@place.Id"><PlaceMark Claimed="place.Claimed" />
                 <span><strong>@place.Name</strong><span class="field-help">@place.Address</span></span>
                 <button type="button" class="link-button" @onclick="ChangePlace" data-meetup-place-change>Change</button></p>
+            @* D528 (issue 823): the picked place's information card, shown in place (the form is already a dialog). *@
+            <button type="button" class="link-button meetup-place-details" aria-expanded="@(placeDetails ? "true" : "false")" aria-controls="meetup-place-info"
+                    @onclick="() => placeDetails = !placeDetails" data-meetup-place-details="@place.Id">@(placeDetails ? "Hide place details" : "Place details")</button>
+            @if (placeDetails) { <section id="meetup-place-info" class="meetup-place-info" aria-label="@($"About {place.Name}")"><PlaceInfoCard PlaceId="place.Id" /></section> }
         }
         else
         {
@@ -64,6 +68,7 @@
     private List<MeetupCategoryView> categories = [];
     private string? category, venue, note;
     private SwoovrPlaceMatch? picked;
+    private bool placeDetails;
     private List<SwoovrPlaceMatch> matches = [];
     private int searchVersion;
     private DateOnly? date;
@@ -115,7 +120,7 @@
         matches = found.Value ?? [];
     }
 
-    private void Pick(SwoovrPlaceMatch place) { (picked, venue, matches) = (place, place.Name, []); searchVersion++; }
+    private void Pick(SwoovrPlaceMatch place) { (picked, venue, matches, placeDetails) = (place, place.Name, [], false); searchVersion++; }
 
-    private void ChangePlace() { (picked, matches) = (null, []); }
+    private void ChangePlace() { (picked, matches, placeDetails) = (null, [], false); }
 }

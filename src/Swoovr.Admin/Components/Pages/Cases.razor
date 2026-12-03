@@ -30,6 +30,8 @@ else
         <form method="get" action="/cases" class="media-filters" data-enhance="false">
             @if (View != "open") { <input type="hidden" name="status" value="@View" /> }
             <label class="ui-field beta-search"><span>Search</span><input name="q" type="search" value="@Query" maxlength="120" placeholder="Search text…" title="Member name, account or case id, or SW- report reference" /></label>
+            @* Issue 840 (D537): cases with an impersonation or fake-profile report, so Trust and Safety can find them. *@
+            <label class="ui-field"><span>Reason</span><select name="reason" data-cases-reason><option value="">All reasons</option><option value="impersonation" selected="@(Reason == "impersonation")">Impersonation or fake profile</option></select></label>
             <label class="ui-field"><span>Priority</span><select name="priority"><option value="">All priorities</option>@foreach (var p in new[] { "urgent", "high", "normal" }) {<option value="@p" selected="@(Priority == p)">@PriorityLabel(p)</option>}</select></label>
             <div class="beta-filter-actions"><a class="ui-button-ghost" href="@(View == "open" ? "/cases" : "/cases?status=" + View)">Clear</a><button type="submit">Apply filters</button></div>
         </form>
@@ -53,7 +55,7 @@ else
                     <tr data-case="@c.Id" data-priority="@c.Priority" data-queue="@c.Queue" data-row-link>
                         <td><span class="ui-pill" data-tone="@(c.Priority == "urgent" ? "reject" : c.Priority == "high" ? "escalate" : "quiet")">@PriorityLabel(c.Priority)</span>@if (c.AwaitingAcknowledgement) {<span class="ui-sub ui-strong">Needs acknowledgement</span>}</td>
                         <td><a href="/cases/@c.Id" data-row-target><strong>@(c.SubjectName ?? "No display name")</strong></a><span class="ui-sub"><span class="beta-ref dob-inline-ref"><code>@c.SubjectAccountId.ToString()[..8]</code><CopyButton Value="@c.SubjectAccountId.ToString()" /></span></span></td>
-                        <td data-system-flag="@c.SystemFlag">@if (c.SystemFlag == "returning-terminated") {<span class="ui-pill" data-tone="escalate">System flag</span><span class="ui-sub">Same email as a terminated member who deleted their account</span>} else {@c.Reports}</td>
+                        <td data-system-flag="@c.SystemFlag">@if (c.SystemFlag == "returning-terminated") {<span class="ui-pill" data-tone="escalate">System flag</span><span class="ui-sub">Same email as a terminated member who deleted their account</span>} else {@c.Reports}@if (c.Impersonation) {<span class="ui-pill" data-tone="escalate" data-case-impersonation>Impersonation</span>}</td>
                         <td>@(c.Queue == "admin" ? "Admin" : "Support")</td>
                         <td><span class="ui-pill" data-tone="@(c.Status is "reviewed" or "closed" ? "approve" : "quiet")">@StatusLabel(c.Status)</span>@if (c.AwaitingSignOff) {<span class="ui-pill" data-tone="escalate" data-awaiting-sign-off>Awaiting sign-off</span>}</td>
                         <td>@Age(c.CreatedAt) ago<span class="ui-sub">@c.CreatedAt.ToUniversalTime().ToString("d MMM HH:mm") UTC</span></td>
@@ -68,6 +70,7 @@ else
     [SupplyParameterFromQuery] public string? Status { get; set; }
     [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
     [SupplyParameterFromQuery(Name = "priority")] public string? Priority { get; set; }
+    [SupplyParameterFromQuery(Name = "reason")] public string? Reason { get; set; }
     private List<CaseSummaryView> cases = [], all = [];
     private string? refused;
     // D489 (DEFAULT, issue 721): an SW- report reference is looked up by the server across every status, not filtered here.
@@ -77,6 +80,7 @@ else
     private string View => Status is "reviewed" or "closed" or "all" or "awaiting-sign-off" ? Status : "open";
     private List<CaseSummaryView> Rows => cases
         .Where(c => string.IsNullOrEmpty(Priority) || c.Priority == Priority)
+        .Where(c => Reason != "impersonation" || c.Impersonation)
         .Where(c => byReference || string.IsNullOrWhiteSpace(Query) || (c.SubjectName ?? "").Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase)
             || c.SubjectAccountId.ToString().StartsWith(Query.Trim(), StringComparison.OrdinalIgnoreCase) || c.Id.ToString().StartsWith(Query.Trim(), StringComparison.OrdinalIgnoreCase))
         .OrderByDescending(c => c.AwaitingAcknowledgement).ThenByDescending(c => Rank(c.Priority)).ThenBy(c => c.CreatedAt).ToList();
@@ -92,7 +96,7 @@ else
             var found = await Admin.CasesByReferenceAsync(Query!.Trim());
             if (!found.Ok) { refused = AdminText.Refusal(found.Status, found.Code); return; }
             // One case: open it straight away, as the support lookup does.
-            if (found.Value!.Count == 1 && string.IsNullOrEmpty(Priority)) { Navigation.NavigateTo($"/cases/{found.Value[0].Id}"); return; }
+            if (found.Value!.Count == 1 && string.IsNullOrEmpty(Priority) && string.IsNullOrEmpty(Reason)) { Navigation.NavigateTo($"/cases/{found.Value[0].Id}"); return; }
             (byReference, cases) = (true, found.Value);
             all = (await Admin.CasesAsync(null, "all")).Value ?? [];
             return;

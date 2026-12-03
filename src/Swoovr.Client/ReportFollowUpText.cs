@@ -39,6 +39,24 @@ public static class ReportFollowUpText
     public const string SeriousLink = "report a serious safety incident";
     public const string Context = "We attach the details our team needs, such as the message, photo or profile, automatically.";
 
+    /// <summary>
+    /// Issue 840 (D537): on a dedicated impersonation reason, the reporter may point to photos on the profile. The question
+    /// follows the reason: their own photos for "Pretending to be me" and "Using my photos", else photos that aren't of the
+    /// person. Never a demand for ID: staff may ask through Swoovr support if they need more.
+    /// </summary>
+    public static string PhotoClaimsLegend(string? category) => category == "impersonating-other"
+        ? "Which photos aren't of them? (optional)"
+        : "Which photos are of you? (optional)";
+    public const string PhotoClaimsPrivacy = "They won't be told who reported them or which photos you chose.";
+    /// <summary>D537: one sentence per line, shown on every impersonation reason and to non-members on Safety &amp; Support.</summary>
+    public static IReadOnlyList<string> NoIdNeeded { get; } = ["You don't need to send any ID.", "If we need more, Swoovr support will ask you."];
+    public static string PhotoClaimLabel(int position, int count) => $"Photo {position} of {count}";
+    /// <summary>D537: the public Safety &amp; Support page's lines about impersonation, one sentence each: signed out (or not a
+    /// member) they point to Swoovr support through Report to Swoovr; signed in, to the profile's Report.</summary>
+    public static IReadOnlyList<string> Impersonation(bool signedIn) => signedIn
+        ? ["Is someone pretending to be you or using your photos?", "Open their profile, choose Report, then Pretending to be me or Using my photos."]
+        : ["Is someone on Swoovr pretending to be you or using your photos?", "Tell Swoovr support through Report to Swoovr.", .. NoIdNeeded];
+
     /// <summary>D499 (#86): the optional report images control, the same in the report dialog and on the serious-incident page.</summary>
     public const string ImagesLabel = "Add images (up to 3)";
     public const string ImagesPrivacy = "Only Swoovr's safety team sees these images, never the person you're reporting.";

@@ -87,6 +87,22 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("attach", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("image", StringComparison.OrdinalIgnoreCase) && p.Contains("report", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens report images (D517) must mention images attached to a report");
+        // Q219 (D525, #449): voice introductions reach production only with a revision that mentions them (0.26 proposed).
+        Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.25, 2 December 2026", new(2027, 1, 1))
+            && !Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 9))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversVoiceIntroductions("0.26, 10 January 2027", new(2027, 1, 10)), "voice introductions wait for notice 0.26 in force (D525)");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.VoiceIntroductionsFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("voice", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens voice introductions (D525, Q219) must mention them");
+        // Q220 (D527, #860): follow-up messages in an open bot request reach staff only with the revision that says so. If the
+        // notice reaches that revision, it must say that messages sent while the request is open are shared too; otherwise move
+        // BotHandoffConversationFrom on to the revision that will.
+        Expect(!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation("0.25, 2 December 2026", new(2027, 1, 1))
+            && Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation("0.26, 10 January 2027", new(2027, 1, 10)), "a bot request as a conversation waits for its notice (D527)");
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffConversationFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("bot", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("request is open", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens bot request conversations (D527) must say messages sent while the request is open are shared");
         // Issue 818 (D539, Q222): the revision that opens social links must say what is collected and shown.
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.SocialLinksFrom
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("social", StringComparison.OrdinalIgnoreCase)

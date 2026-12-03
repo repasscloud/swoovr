@@ -22,6 +22,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'mode-names', path: 'tests/profiles/mode-names.browser.cjs', owned: true, meeting: 4 }),
   Object.freeze({ name: 'mode-photos', path: 'tests/media/mode-photos.browser.cjs', owned: true, meeting: 5 }),
   Object.freeze({ name: 'person-profile', path: 'tests/profiles/person-profile.browser.cjs', owned: true }),
+  Object.freeze({ name: 'request-pause', path: 'tests/connections/request-pause.browser.cjs', owned: true }),
+  Object.freeze({ name: 'mode-pause', path: 'tests/profiles/mode-pause.browser.cjs', owned: true }),
   Object.freeze({ name: 'discovery-guidance', path: 'tests/discovery/guidance.browser.cjs', owned: true, meeting: 25 }),
   Object.freeze({ name: 'review-workflows', path: 'tests/media/review-workflows.browser.cjs', owned: true }),
   Object.freeze({ name: 'accounts', path: 'tests/auth/accounts.browser.cjs', owned: true, meeting: 1 }),
@@ -61,6 +63,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'admin-bot-flows', path: 'tests/admin/bot-flows.browser.cjs', owned: true }),
   // Q207 (D522, #743): decisions on cases about staff need an admin and the Trust and Safety Leader to sign off.
   Object.freeze({ name: 'admin-staff-signoff', path: 'tests/admin/staff-signoff.browser.cjs', owned: true }),
+  // Q208 (D525, #449): voice introductions: upload, ffmpeg re-encode, staff approval, chosen modes, report, removal.
+  Object.freeze({ name: 'media-voice', path: 'tests/media/voice.browser.cjs', owned: true }),
   Object.freeze({ name: 'intimate-details', path: 'tests/profiles/intimate-details.browser.cjs', owned: true }),
   // Issue 818 (D539): social links and websites, each approved by a person.
   Object.freeze({ name: 'social-links', path: 'tests/profiles/social-links.browser.cjs', owned: true }),
@@ -96,7 +100,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'auth-root-admin', path: 'tests/auth/root-admin.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-sign-ins', path: 'tests/auth/sign-ins.browser.cjs', standalone: true, slow: true }),
   Object.freeze({ name: 'connections-lifecycle-privacy', path: 'tests/connections/lifecycle-privacy.browser.cjs', standalone: true }),
-  Object.freeze({ name: 'connections-requests', path: 'tests/connections/requests.browser.cjs', meeting: 9 }),
+  Object.freeze({ name: 'connections-requests', path: 'tests/connections/requests.browser.cjs', owned: true, meeting: 9 }),
   Object.freeze({ name: 'discovery-market', path: 'tests/discovery/market.browser.cjs', meeting: 27 }),
   Object.freeze({ name: 'discovery-mode-race', path: 'tests/discovery/mode-race.browser.cjs', meeting: 24 }),
   Object.freeze({ name: 'enforcement-admin-isolated', path: 'tests/enforcement/admin-isolated.browser.cjs', runner: true }),

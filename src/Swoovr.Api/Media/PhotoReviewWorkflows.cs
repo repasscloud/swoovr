@@ -107,7 +107,8 @@ public static class PhotoReviewWorkflows
             var db = accounts.Db!; var actor = current!.Account!.Id;
             var query = PendingAppeals(db, actor);
             var p = Math.Clamp(page ?? 1, 1, 100000); var total = await query.CountAsync(token);
-            var rows = await query.OrderBy(a => a.SubmittedAt).ThenBy(a => a.Id).Skip((p - 1) * 25).Take(25).Select(a => new PhotoAppealView(a.Id, a.DecisionId, a.MediaId, a.AccountId, a.SubmittedAt, a.Text, a.Outcome, a.DecidedAt)).ToListAsync(token);
+            var rows = await query.OrderBy(a => a.SubmittedAt).ThenBy(a => a.Id).Skip((p - 1) * 25).Take(25).Select(a => new PhotoAppealView(a.Id, a.DecisionId, a.MediaId, a.AccountId, a.SubmittedAt, a.Text, a.Outcome, a.DecidedAt,
+                db.MediaItems.Where(i => i.Id == a.MediaId).Select(i => i.Purpose).FirstOrDefault() == VoiceIntroPolicy.Purpose ? "voice" : null)).ToListAsync(token);
             return Results.Ok(new PhotoAppealPage(rows, p, total, AwaitingOtherAdmin: await AppealsAwaitingOtherAdmin(db, actor).CountAsync(token)));
         });
         admin.MapPost("/appeals/{id:guid}/resolve", ResolveAsync);
@@ -122,7 +123,7 @@ public static class PhotoReviewWorkflows
             if (item is null) return Results.NotFound();
             var links = accounts.Services.GetRequiredService<MediaLinks>(); var link = await ReviewLinkAsync(db, links, actor, id, "appeal", now, token); if (link is null) return Results.NotFound();
             db.MediaReviewViews.Add(new MediaReviewView { MediaId = id, ActorAccountId = actor, Purpose = purpose, At = now }); Audit.Record(db, now, actor, "account", "media.appeal-viewed", "media", id.ToString()); await db.SaveChangesAsync(token);
-            return Results.Ok(link);
+            return Results.Ok(link with { Kind = MediaReviewLink.KindOf(item.Purpose) });
         });
         app.MapGet("/api/me/photos/decisions", MemberDecisionsAsync).RequireAuthorization();
         app.MapPost("/api/me/photos/decisions/{id:guid}/appeal", AppealAsync).RequireAuthorization();
@@ -138,8 +139,10 @@ public static class PhotoReviewWorkflows
         var latest = new Dictionary<Guid, Guid>();
         foreach (var mediaId in rows.Select(d => d.MediaId).Distinct()) latest[mediaId] = await LatestDecisionAsync(db, mediaId, token);
         return Results.Ok(rows.Select(d => { var appeal = appeals.FirstOrDefault(a => a.DecisionId == d.Id); var available = media.TryGetValue(d.MediaId, out var item) && item.Status == MediaStatus.Rejected && item.RemovedAt == null && item.ObjectKey != null && item.RejectedRetainUntil > now;
-            return new PhotoDecisionView(d.Id, d.MediaId, d.Decision is "reject" or "escalate" ? "not-approved" : d.Decision, d.Decision == "reconsider-approved" ? "Your rejected photo was reconsidered and approved. Choose where to show it." : d.Decision == "appeal-approved" ? "Your photo appeal was approved. Choose where to show the photo." : d.Decision == "appeal-upheld" ? "Your photo appeal was reviewed. The rejection is final." : PhotoReviewPolicy.MemberReason(d.Code), d.At,
-                available && latest.GetValueOrDefault(d.MediaId) == d.Id && appeal is null && PhotoReviewPolicy.Appealable(d.Decision, d.Code, d.At, now), appeal?.Id, appeal?.Outcome); }).ToList());
+            // D525 (PR 870 review): a voice introduction's decisions say so, and its approval plays where the member chose.
+            var voice = item?.Purpose == VoiceIntroPolicy.Purpose;
+            return new PhotoDecisionView(d.Id, d.MediaId, d.Decision is "reject" or "escalate" ? "not-approved" : d.Decision, d.Decision == "reconsider-approved" ? voice ? "Your voice introduction was reconsidered and approved. It plays in the modes you chose." : "Your rejected photo was reconsidered and approved. Choose where to show it." : d.Decision == "appeal-approved" ? voice ? "Your voice introduction appeal was approved. It plays in the modes you chose." : "Your photo appeal was approved. Choose where to show the photo." : d.Decision == "appeal-upheld" ? voice ? "Your voice introduction appeal was reviewed. The rejection is final." : "Your photo appeal was reviewed. The rejection is final." : PhotoReviewPolicy.MemberReason(d.Code), d.At,
+                available && latest.GetValueOrDefault(d.MediaId) == d.Id && appeal is null && PhotoReviewPolicy.Appealable(d.Decision, d.Code, d.At, now), appeal?.Id, appeal?.Outcome, voice ? "voice" : null); }).ToList());
     }
     private static async Task<IResult> AppealAsync(Guid id, PhotoAppealRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {

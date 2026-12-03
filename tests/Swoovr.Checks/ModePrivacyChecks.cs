@@ -70,6 +70,23 @@ static class ModePrivacyChecks
         Expect(MemberText.ConnectionLabel("unknown") == "Connection", "a neutral fallback");
         Expect(new[] { ClosedReasons.Blocked, ClosedReasons.Disconnected, ClosedReasons.Deleted }.All(r => r.Length <= 16), "closed reasons fit the column");
 
+        // D526 (Q210.2 A): "Available for…" only in the modes picked; never Dating unless Dating is picked; a profile shows it
+        // when any mode it shows was picked, and never for a mode the page doesn't show.
+        var available = new MemberAvailability { Modes = ["friends", "business"], Until = now.AddHours(2) };
+        Expect(AvailabilityPolicy.ShowsIn(available, "friends", now) && !AvailabilityPolicy.ShowsIn(available, "dating", now), "never in Dating unless picked");
+        Expect(AvailabilityPolicy.ShowsIn(new MemberAvailability { Modes = ["dating"], Until = now.AddHours(2) }, "dating", now), "Dating when picked");
+        Expect(!AvailabilityPolicy.ShowsInAny(available, ModePrivacy.Shown("dating", shared, none), now), "a Dating-only profile view doesn't show a Friends status");
+        Expect(AvailabilityPolicy.ShowsInAny(available, ModePrivacy.Shown("dating", shared, friends), now), "a connected Friends mode on the page shows it");
+        Expect(AvailabilityPolicy.Check("two-hours", ["friends"], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.None, "a picked enabled mode");
+        Expect(AvailabilityPolicy.Check("two-hours", [], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.NoModes, "no modes preselected: at least one is needed");
+        Expect(AvailabilityPolicy.Check("two-hours", ["dating"], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.ModeNotEnabled, "only enabled modes");
+        Expect(AvailabilityPolicy.Check("two-hours", ["friends"], new HashSet<string> { "friends" }, true) == AvailabilityPolicy.Refusal.Bot, "official bots never have one");
+        Expect(AvailabilityPolicy.Check("forever", ["friends"], new HashSet<string> { "friends" }, false) == AvailabilityPolicy.Refusal.UnknownChoice, "only the three choices");
+        // D525 (Q208): a voice introduction follows the same rule: only in the modes the viewer is shown AND the member chose.
+        var shownNow = ModePrivacy.Shown("business", shared, friends);
+        Expect(VoiceIntroPolicy.ShownIn(["dating", "friends"], shownNow).SequenceEqual(["friends"]), "a Business contact hears the Friends clip only because Friends is connected, never Dating");
+        Expect(VoiceIntroPolicy.ShownIn(["dating"], shownNow).Count == 0, "a clip chosen only for another mode never crosses");
+
         Console.WriteLine($"PASS: cross-mode privacy and connection lifecycle ({checks}).");
     }
 }

@@ -3169,6 +3169,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **210.2 Where.** **A (recommended):** only in the modes the member picks, on their card and profile. **B:** every mode they use.
 - **210.3 Explore.** **A (recommended):** an "Available now" filter. **B:** shown on cards only.
 - **Owner, 1 December 2026 (in session):** "until midnight" and "this weekend" use the time zone of an active, checked-in trip's destination, otherwise the Home city's.
+- Built as **D526** (the "Available for…" part of #59 only).
 
 ### Q211 — Remove the MAUI apps now
 
@@ -3217,6 +3218,31 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
 - **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.
 
+### Q219 — Privacy Notice: the voice-introduction sentence
+
+- Issue: [#867](https://github.com/repasscloud/swoovr/issues/867) (follows Q208 / #449, #744, D525). Status: **ANSWERED** (owner, 3 December 2026): 219.1 A; the sentence goes into Privacy Notice 0.26 (added by its own PR; Q217's report-images sentence is not part of 0.26 while Q217 is open). Recorded in **D525**. Voice introductions stay off in production until 0.26 is in force; local and UAT keep them on (D321).
+- **Why:** Q208 A asked for voice introductions:
+  - one clip of up to 30 seconds;
+  - approved by staff before anyone else can hear it;
+  - played only in chosen modes;
+  - reportable, and kept like photos.
+
+  Notice 0.25 doesn't mention voice or audio, so the switch (`Profiles:Voice:Enabled`) waits for a revision that does.
+- **219.1** **A (recommended):** approve "If you add a voice introduction, we check it for malware, our team listens to it before anyone else can hear it, we play it only in the modes you choose, and we keep and delete it like your photos." Add it to notice **0.26**, together with Q217's report-images sentence (#851). **B:** other wording or another revision.
+
+### Q220 — Privacy Notice: a bot request as a conversation with the team
+
+- Issue: [#865](https://github.com/repasscloud/swoovr/issues/865) (for #860, D527; follows Q214 / D512, with Q217 / #851). Status: **ANSWERED** (owner, 3 December 2026, legal approved): 220.1 A, 220.2 A; the wording goes into Privacy Notice 0.26 (added by its own PR). Production keeps `Bots:Handoff:Conversation:Enabled` off until 0.26 is in force; local and UAT run it (D321). Recorded in **D527**. Whether a member's deleted follow-up should also go from the team's thread was asked on #865 and not answered, so the D527 default stands.
+- **Why:** #860 makes an open request a conversation: what the member types in that bot chat while it's open goes to the team too. Notice 0.25 says only the question is shared, "not the rest of your bot conversation". Before saying yes, the member is told in the chat that messages sent while the request is open go to the team too.
+- **220.1 Wording.** **A (recommended):** "We also share the mode in which you asked the question, and any messages you send in that bot chat while your request is open, but not the rest of your bot conversation. Staff replies are labelled Swoovr team." In Retention: "For bot handoffs, we delete the shared question text, and any messages sent while the request was open, 90 days after the handoff is resolved or cancelled. We keep only counts, without question text, for 13 months." **B:** other wording.
+- **220.2 When.** **A (recommended):** in notice 0.26 with Q217, in force with the next release after legal approval. **B:** a later revision; production keeps D510's question-only handoff until then.
+
+### Q221 — Privacy Notice: name introductions sent with connection requests
+
+- Issue: [#873](https://github.com/repasscloud/swoovr/issues/873) (for #838, D533; with the notice 0.26 questions Q217 / #851, Q219 and Q220). Status: **ANSWERED** (owner, 3 December 2026): 221.1 A; the wording goes into Privacy Notice 0.26 (added by its own PR). Recorded in **D533**. Introductions work as built everywhere; no switch, because collecting them is already covered ("connection requests", "messages").
+- **Why:** the automated-inspection paragraph names only "profile about text and text messages", and the content-removal paragraph only "a profile-text field or a reported text message". Introductions are screened and removed like chat messages.
+- **221.1** **A (recommended):** add to notice 0.26: inspection "…profile about text, text messages and introductions sent with connection requests…"; removal "…an individual profile-text field, a reported text message or a reported request introduction." **B:** other wording. **C:** no change.
+
 ### Q222 — Social links and websites: Privacy Notice sentence, re-review interval and reinstatement
 
 - Issue: [#883](https://github.com/repasscloud/swoovr/issues/883) (for #818, D539). Status: **ANSWERED** (owner, 3 December 2026): **222.1 A, 222.2 A (every 12 months), 222.3 A**, recorded in D539. Social links stay off in production until Privacy Notice 0.26, which carries the 222.1 sentence, is in force (a separate change); local and UAT run them (D321).
@@ -3224,3 +3250,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **222.1** **A (recommended):** approve "If you add social profiles or websites to your profile, we keep the link, the modes you show it in and who can see it there, and our staff's review decisions. Our staff open each link to check it before it shows. Anyone who can see a link can open it, and the other site may show more about you than Swoovr does. A link isn't proof that the account is yours." for the next revision (0.26, with Q217). **B:** other wording.
 - **222.2** Periodic re-review of approved links (`Profiles:SocialLinks:ReviewDays`, off by default). **A (recommended):** every 12 months. **B:** only on reports and appeals. **C:** another interval.
 - **222.3** Who reinstates a disabled platform. **A (recommended, today's DEFAULT):** Trust & Safety or an admin. **B:** Support too.
+
+### Q223 — #837 saved filter presets: Plus only (D137 "saved searches") or every plan?
+
+- Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **ANSWERED** (owner, 3 December 2026): 223.1 A — "however also for Premium too. Not just Plus accounts. Both paid accounts."; 223.2 A; 223.3 A. Recorded in D538.
+- **Why:** D137 (CONFIRMED) makes "saved searches" part of Plus; issue #837 proposes saved filter presets without saying which plans get them.
+- **223.1 Who can save presets.** **A (recommended, built):** Plus only, as D137 says. Members whose Plus lapses keep their presets: list, apply (narrowed to their plan, with notices), rename, delete and export. **B:** every plan.
+- **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.
+- **223.3 Saving over an existing preset.** **A (recommended, built):** no; delete and save again (rename is available). **B:** add "Save over" to replace a preset's values with the current filters.

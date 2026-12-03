@@ -945,6 +945,8 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 /* Issue 588 (D445): the banner form on Announcements. */
 .banner-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; margin-top: 12px; }
 .banner-form .banner-text { grid-column: 1 / -1; }
+/* Issue 815: the Places search form stands on its own (not inside a card), so it needs room before the card below. */
+.banner-form[data-places-search] { margin-bottom: 24px; }
 .banner-places { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; padding: 0; border: 0; }
 .banner-places legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .banner-edit-row td { padding-top: 0; }
@@ -1008,3 +1010,166 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .flow-preview-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .8125rem; color: var(--muted); }
 .flow-slot select { min-width: 200px; }
 .social-admin-url code, .social-admin-detail code { overflow-wrap: anywhere; }
+/* D527 (Issue 860): an open bot request as a chat window: the question and its thread top to bottom (the member on the left,
+   the team on the right, as in the flow preview), actions in the header and the reply box underneath. Theme tokens only, so
+   light and dark follow the Standard scheme. */
+.handoff-window { display: grid; gap: 12px; }
+.handoff-window > * { margin: 0; }
+.handoff-window-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.handoff-window-head h2 { margin: 0; }
+.handoff-window-actions { margin: 0; }
+.handoff-thread { list-style: none; margin: 0; padding: 14px; display: grid; gap: 10px; align-content: start; max-height: min(60vh, 560px); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.handoff-line { max-width: min(560px, 85%); padding: 10px 12px; border-radius: 12px; display: grid; gap: 4px; }
+.handoff-member { justify-self: start; background: var(--soft); color: var(--text); }
+.handoff-team { justify-self: end; border: 1px solid var(--border); background: var(--surface); }
+.handoff-who { font-size: .75rem; font-weight: 700; color: var(--muted); }
+.handoff-text { margin: 0; max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.handoff-when { font-size: .75rem; color: var(--muted); justify-self: end; }
+.handoff-composer { display: grid; gap: 8px; }
+.handoff-composer > * { margin: 0; }
+.handoff-composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.handoff-composer-foot > button { width: auto; height: 40px; padding: 0 18px; }
+@media (max-width: 640px) { .handoff-line { max-width: 100%; } }
+/* D528 (issue 823): the place form's weekly hours editor; one compact row a day, the times field only when it's open at set times. */
+.place-hours { border: 0; padding: 0; margin: 0; min-width: 0; }
+.place-hours > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-hours > legend .ui-sub { display: inline; margin-left: 6px; font-size: .75rem; font-weight: 500; letter-spacing: 0; text-transform: none; }
+.place-hours-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 8px 24px; }
+.place-hours-row { display: grid; grid-template-columns: 88px 170px minmax(160px, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.place-hours-day { font-size: .875rem; font-weight: 600; }
+.place-hours-row select, .place-hours-row input { box-sizing: border-box; height: 36px; width: 100%; min-width: 0; margin: 0; padding: 0 10px; border: 1px solid color-mix(in srgb, var(--muted) 45%, var(--border)); border-radius: 8px; background-color: var(--surface); color: var(--text); font-size: .8125rem; }
+.place-hours-row select { appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238A8A8A' stroke-width='2'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+.place-hours-row select:focus-visible, .place-hours-row input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.place-hours-row:not(:has(option[value="open"]:checked)) .place-hours-times { visibility: hidden; }
+.place-hours .ui-help, .place-phone-parts { margin: 6px 0 0; }
+.place-phone-parts { grid-column: 1 / -1; }
+@media (max-width: 520px) {
+  .place-hours-grid { grid-template-columns: 1fr; }
+  .place-hours-row { grid-template-columns: 1fr 1fr; }
+  .place-hours-day { grid-column: 1 / -1; }
+  .place-hours-row:not(:has(option[value="open"]:checked)) .place-hours-times { display: none; }
+}
+
+/* D529 (issue 824): Admin › Places tabs (the shared .ui-tabs), the compact filter row, the place page and Add a place with its
+   Google Maps preview. Issue 815: the filter row keeps 24px before whatever follows it. */
+.place-filters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin: 0 0 24px; }
+.place-attention-help { margin: -8px 0 16px; }
+.place-name { color: inherit; text-decoration: none; }
+.place-name:hover strong, .place-name:focus-visible strong { text-decoration: underline; }
+.place-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.place-actions form { margin: 0; }
+.place-actions .ui-button-ghost { min-height: 36px; white-space: nowrap; }
+.place-needs { max-width: 32ch; }
+.place-head-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; }
+.place-head-meta .ui-sub { display: inline; margin: 0; font-size: .8125rem; }
+.place-needs-notice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 16px; }
+.place-hours-lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.place-hours-lines span { display: inline-block; min-width: 96px; color: var(--muted); }
+.place-fields { margin-top: 0; }
+.place-save { justify-content: flex-end; margin-top: 16px; }
+.place-save > button { flex: 0 1 220px; }
+.place-add .ui-card > .ui-help { margin: 0 0 12px; }
+.place-google-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.place-google-row > button { height: 40px; min-height: 40px; padding: 0 16px; white-space: nowrap; }
+.place-google-row > button[aria-busy="true"] { opacity: .7; cursor: progress; }
+.place-google-status { margin: 8px 0 0; }
+.place-google-status:empty { display: none; }
+.place-google .notice { margin: 12px 0 0; }
+.place-preview { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.place-preview .notice { margin: 0; }
+.place-preview-facts { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: .8125rem; }
+.place-preview-facts > div { display: contents; }
+.place-preview-facts dt { color: var(--muted); }
+.place-preview-facts dd { margin: 0; overflow-wrap: anywhere; }
+.place-preview-facts .ui-sub { display: inline; margin-left: 6px; }
+.place-preview-hours, .place-preview-warnings, .place-duplicate-list { margin: 0; padding-left: 18px; }
+.place-preview-hours { padding-left: 0; list-style: none; }
+.place-duplicate-list { margin: 8px 0; }
+.place-duplicate-list .ui-sub { display: inline; }
+.place-preview > .ui-help { margin: 0; }
+.place-conflicts { display: grid; gap: 10px; }
+.place-conflicts p { margin: 0; }
+.place-conflicts .ui-button-ghost { min-height: 36px; white-space: nowrap; }
+.place-use-all { justify-self: start; }
+.place-attribution { margin: 0; color: var(--muted); font-size: .75rem; }
+/* D531 (issue 826): ownership on the list and the place page. */
+.place-owner-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin-top: 12px; }
+.place-owner-form .ui-help { grid-column: 1 / -1; margin: 0; }
+.place-owner-form .place-save { grid-column: 1 / -1; margin-top: 0; }
+.place-owner-find { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.place-owner-find > button { height: 40px; min-height: 40px; padding: 0 16px; white-space: nowrap; }
+.place-owner-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.place-owner-actions form { margin: 0; }
+.place-owner-inline { display: none; }
+.place-claims-heading { margin: 16px 0 0; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-claims { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.place-claims li { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.place-claims li:first-child { padding-top: 0; border-top: 0; }
+.place-claims .ui-sub { display: block; }
+.place-claim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+@media (max-width: 900px) {
+  .place-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .place-filters .beta-search, .place-filters .beta-filter-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 600px) {
+  .place-filters { grid-template-columns: minmax(0, 1fr); }
+  .place-owner-form { grid-template-columns: minmax(0, 1fr); }
+  .place-google-row { grid-template-columns: minmax(0, 1fr); }
+  .place-preview-facts { grid-template-columns: minmax(0, 1fr); }
+  .place-preview-facts dd { margin-bottom: 6px; }
+  .place-save > button { flex: 1 1 auto; }
+  /* Phones: the place, its status (with its owner) and the actions; kind, the Ownership column and last change are on the place page. */
+  table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4),
+  table[data-places] th:nth-child(5), table[data-places] td:nth-child(5) { display: none; }
+  table[data-places] .place-owner-inline { display: block; }
+  table[data-places] .place-actions { flex-direction: column; align-items: stretch; }
+}
+
+/* D532 (issue 828): place photos. The Google photo grid (compact tiles, the selection mark, the chosen photo's larger preview
+   below the grid, CSS only) and the place page's cover card. */
+.place-photos { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
+.place-photos > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-photos > .ui-help { margin: 0; }
+.place-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.place-photo-option { position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; margin: 0; cursor: pointer; }
+.place-photo-option input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.place-photo-option img, .place-photo-none-label { display: block; width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: 8px; border: 2px solid transparent; background: var(--soft); box-sizing: border-box; }
+.place-photo-none-label { display: grid; place-items: center; font-size: .8125rem; font-weight: 600; color: var(--muted); border: 1px dashed var(--border); }
+.place-photo-option:has(input:checked) img, .place-photo-option:has(input:checked) .place-photo-none-label { border: 2px solid var(--primary); }
+.place-photo-option:has(input:focus-visible) img, .place-photo-option:has(input:focus-visible) .place-photo-none-label, .place-photo-option a:focus-visible img { outline: 2px solid var(--primary); outline-offset: 2px; }
+.place-photo-mark { position: absolute; top: 6px; right: 6px; width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--surface); background: var(--surface); opacity: .9; }
+.place-photo-option:has(input:checked) .place-photo-mark { background: var(--primary); }
+.place-photo-option:has(input:checked) .place-photo-mark::after { content: ""; position: absolute; left: 5px; top: 1px; width: 4px; height: 9px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.place-photo-credit { font-size: .6875rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.place-photo-large { display: none; gap: 4px; margin: 4px 0 0; }
+.place-photo-large img { width: 100%; max-width: 640px; max-height: 420px; object-fit: contain; border-radius: 8px; background: var(--soft); }
+.place-photo-large figcaption { font-size: .75rem; color: var(--muted); }
+.place-photos:has(input[value="0"]:checked) [data-place-photo-large="0"],
+.place-photos:has(input[value="1"]:checked) [data-place-photo-large="1"],
+.place-photos:has(input[value="2"]:checked) [data-place-photo-large="2"],
+.place-photos:has(input[value="3"]:checked) [data-place-photo-large="3"],
+.place-photos:has(input[value="4"]:checked) [data-place-photo-large="4"],
+.place-photos:has(input[value="5"]:checked) [data-place-photo-large="5"],
+.place-photos:has(input[value="6"]:checked) [data-place-photo-large="6"],
+.place-photos:has(input[value="7"]:checked) [data-place-photo-large="7"],
+.place-photos:has(input[value="8"]:checked) [data-place-photo-large="8"],
+.place-photos:has(input[value="9"]:checked) [data-place-photo-large="9"] { display: grid; }
+.place-cover-current { display: grid; gap: 8px; margin-bottom: 12px; }
+.place-cover-figure { margin: 0; display: grid; gap: 6px; max-width: 360px; }
+.place-cover-figure img { width: 100%; aspect-ratio: 16 / 9; height: auto; object-fit: cover; border-radius: 12px; background: var(--soft); }
+.place-cover-figure figcaption { display: grid; gap: 2px; font-size: .75rem; color: var(--muted); }
+.place-cover-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 12px 16px; align-items: end; }
+.place-cover-form > .ui-help, .place-cover-form > .staff-form-actions { grid-column: 1 / -1; margin: 0; }
+.place-cover-google { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.place-cover-google h3 { margin: 0; font-size: .875rem; }
+@media (max-width: 600px) { .place-photo-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* D530 (issue 825): a place's Google Maps link and re-run check. */
+.place-link .ad-dl { margin-bottom: 12px; }
+.place-link-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 12px; }
+.place-link-actions form { margin: 0; }
+.place-link-actions .ui-button-ghost { width: auto; }
+.place-id { font-size: 13px; overflow-wrap: anywhere; }
+.place-link-review, .place-check { display: grid; gap: 12px; margin-top: 12px; }
+.place-take { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }

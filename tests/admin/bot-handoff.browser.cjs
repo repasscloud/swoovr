@@ -8,6 +8,10 @@
 // - Issue 769 (D511): an Admin's Bot insights page shows counts only for the scenario (small counts as "Fewer than 5"), no
 //   message text or member names, and Support is refused; "Draft a flow answer from this question" on a resolved question
 //   adds a [REVIEW] draft step (never published) and links to the flow editor's draft.
+// - D527 (issue 860), with Bots:Handoff:Conversation:Enabled on (the runner's default): the request is a chat window; a
+//   member's follow-up appears in it while the page is open (the stamp poll, which isn't a sensitive view) with no bot card in
+//   the chat; Release puts a claimed request back in the queue unassigned and the next person sees the whole history; the
+//   member's Close request closes it.
 // Desktop and 390 px screenshots of the Admin pages. The owned runner switches Bots:Handoff:Enabled on for this suite.
 // Every person and bot is fictional.
 const assert = require('node:assert/strict');
@@ -19,6 +23,7 @@ const ADELAIDE = 2078025;
 
 (async () => {
   assert.equal(process.env.Bots__Handoff__Enabled, 'true', 'run with Bots:Handoff:Enabled on (the owned runner sets it for this suite)');
+  const CONVERSATION = process.env.Bots__Handoff__Conversation__Enabled === 'true';
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   let passed = 0; const pass = () => passed++;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -98,6 +103,22 @@ const ADELAIDE = 2078025;
     assert.equal(Number(await page.getAttribute('[data-bot-handoffs-waiting]', 'data-bot-handoffs-waiting')), waiting - 1, 'the tile drops after a claim'); pass();
     assert.equal(await page.locator('#sidebar-home [data-nav-bot-conversations-count]').count(), waiting - 1 > 0 ? 1 : 0, 'no count at zero'); pass();
     await page.goto(handoffPage); await page.locator(`[data-handoff-detail="${first}"]`).waitFor();
+    if (CONVERSATION) {
+      // D527: the member writes again while the page is open; it appears in the thread without a reload, the bot sends nothing.
+      const before = await sql(`SELECT count(*) FROM messages WHERE conversation_id='${chat}' AND sender_account_id='${botId}'`);
+      const followUp = 'Also, will my fictional matches be told';
+      const views = () => sql(`SELECT count(*) FROM sensitive_access_log WHERE resource='bot-handoff' AND resource_id='${first}' AND action='view'`);
+      const viewsBefore = Number(await views());
+      await page.evaluate(() => { window.__sameDocument = true; });
+      assert.equal((await call(token, `/api/conversations/${chat}/messages`, { method: 'POST', body: { text: followUp } })).status, 201);
+      await page.locator('[data-handoff-line="member"]', { hasText: followUp }).waitFor({ timeout: 30000 }); pass();
+      assert.equal(await page.evaluate(() => window.__sameDocument === true), true, 'it came in without reloading the page'); pass();
+      assert.equal(await sql(`SELECT count(*) FROM messages WHERE conversation_id='${chat}' AND sender_account_id='${botId}'`), before, 'no bot reply or card in the chat'); pass();
+      // The stamp is asked every 8 seconds; only the one fetch that brought the message in is a read of the request.
+      await sleep(17000);
+      assert.equal(Number(await views()), viewsBefore + 1, 'polling the stamp is not a view; bringing the message in is one'); pass();
+      if (output) await page.screenshot({ path: `${output}/bot-handoff-thread-1440.png`, fullPage: true });
+    }
     const reply ='Hi, this is the fictional Swoovr team. You can change your email in Me → Account.';
     await page.fill('[data-handoff-reply]', reply);
     await page.check('[data-handoff-reply-form] input[name=resolve]');
@@ -144,11 +165,40 @@ const ADELAIDE = 2078025;
     assert.equal(await other.locator('[data-handoff-reply-form]').count(), 0, 'and can\'t reply'); pass();
     assert.equal(await sql(`SELECT assignee_id FROM bot_handoffs WHERE id='${second}'`), await sql(`SELECT id FROM accounts WHERE email='${sup.email}' AND realm='Staff'`)); pass();
 
+    // D527: Release puts it back in the queue, unassigned; the next person to claim it sees the whole history.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`${admin}/bot-conversations?status=open&id=${second}`); await page.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    const secondReply = 'A fictional first answer before handing over.';
+    await page.fill('[data-handoff-reply]', secondReply); await submit(page, '[data-op="handoff-reply"]');
+    assert.equal(await page.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
+    await submit(page, '[data-op="handoff-release"]');
+    assert.equal(await page.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok'); pass();
+    assert.equal(await page.locator('[data-handoff-detail-status]').getAttribute('data-handoff-detail-status'), 'pending', 'released to the queue'); pass();
+    assert.equal((await page.textContent('[data-handoff-assignee]')).trim(), 'Nobody yet'); pass();
+    assert.equal(await sql(`SELECT coalesce(assignee_id::text, 'none') FROM bot_handoffs WHERE id='${second}'`), 'none'); pass();
+    await other.goto(`${admin}/bot-conversations?status=open`); await other.locator(`tr[data-handoff="${second}"][data-handoff-status="pending"]`).waitFor(); pass();
+    await other.goto(`${admin}/bot-conversations?status=open&id=${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
+    await submit(other, '[data-op="handoff-claim"]');
+    assert.equal(await other.locator('[data-handoff-result]').getAttribute('data-handoff-result'), 'ok', 'someone else picks it up'); pass();
+    assert.equal((await other.locator('[data-handoff-line="team"]').last().locator('.handoff-text').textContent()).trim(), secondReply, 'and sees the history'); pass();
+    assert.equal((await other.textContent('[data-handoff-question]')).trim(), question + ' again'); pass();
+    assert.deepEqual(await other.evaluate(audit), [], 'accessibility floor on the chat window'); pass();
+    if (output) await other.screenshot({ path: `${output}/bot-handoff-released-claimed-1440.png`, fullPage: true });
+    if (CONVERSATION) {
+      // The member's Close request closes it; the window shows it closed.
+      assert.equal(await sql(`SELECT string_agg(o->>'label', ',') FROM bot_cards, jsonb_array_elements(options::jsonb) o WHERE conversation_id='${chat}' AND node_id='handoff-pending' AND superseded_at IS NULL AND chosen_at IS NULL`), 'Close request'); pass();
+      await choose(await newestCard('handoff-pending'), 'cancel-request');
+      await until('closed by the member', async () => (await sql(`SELECT status || ':' || cancel_reason FROM bot_handoffs WHERE id='${second}'`)) === 'Cancelled:member'); pass();
+      await other.goto(`${admin}/bot-conversations?status=cancelled&id=${second}`); await other.locator(`[data-handoff-detail="${second}"]`).waitFor();
+      assert.match(await other.textContent(`tr[data-handoff="${second}"]`), /The member closed it/); pass();
+      assert.equal(await other.locator('[data-handoff-reply-form]').count(), 0, 'a closed request takes no replies'); pass();
+    }
+    const blocked = CONVERSATION ? await ask(question + ' once more') : second;
+
     // A block cancels an open one (when the queue is next read).
     assert.equal((await call(token, '/api/blocks', { method: 'POST', body: { profileId: botPid } })).status, 204);
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(admin + '/bot-conversations?status=cancelled'); await page.locator(`tr[data-handoff="${second}"]`).waitFor(); pass();
-    assert.equal(await sql(`SELECT status || ':' || cancel_reason FROM bot_handoffs WHERE id='${second}'`), 'Cancelled:closed'); pass();
+    await page.goto(admin + '/bot-conversations?status=cancelled'); await page.locator(`tr[data-handoff="${blocked}"]`).waitFor(); pass();
+    assert.equal(await sql(`SELECT status || ':' || cancel_reason FROM bot_handoffs WHERE id='${blocked}'`), 'Cancelled:closed'); pass();
     // Issue 769 (D511): Bot insights, Admin only. Counts for this bot's scenario: two questions passed on, one resolved, two
     // unanswered, all under 5, so each shows as "Fewer than 5". No message text and no member names anywhere on the page.
     assert.equal(await page.locator('#sidebar-home [data-nav-bot-insights]').count(), 0, 'no Bot insights link for Support'); pass();

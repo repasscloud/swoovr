@@ -50,3 +50,5 @@ Central account entitlement ledger receives verified Apple/Google/Stripe events;
 ## 7. Venue portal
 
 Venue onboarding and approval; staff roles; offer availability; booking calendar; scanning/manual redemption; settlement statements; cancellation/support; staff audit trail. No access to users' dating preferences, identity documents, private feedback or chat. Administrator can suspend venue offers and resolve booking exceptions. Prototype must include one successful redemption and one denied duplicate redemption.
+
+**Place ownership (D531, #826, 3 December 2026).** A venue organisation can own any number of Swoovr places, and a place has at most one owning organisation, through a claim that Swoovr staff approve after checking the business. Nothing is claimed automatically from a Google listing, an email domain or an import. Admin assigns, transfers and removes owners today (Support reads). Partner self-service claims come with the venue portal (#827).

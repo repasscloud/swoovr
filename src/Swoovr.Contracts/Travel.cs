@@ -43,5 +43,7 @@ public sealed record ItineraryView(Guid Id);
 public sealed record VisitView(Guid TripId, string City, string Country, DateOnly Arrival, DateOnly Departure, bool? Upcoming = null);
 
 /// <summary>A traveller in the destination feed, always marked as visiting.</summary>
-public sealed record VisitorCard(Guid Id, string DisplayName, IReadOnlyList<BadgeView> Badges, IReadOnlyList<string> Intentions, VisitView Visiting);
+/// <param name="RequestsUnavailable">D534 (issue 833): new requests can't be sent to them in this mode right now (never says why).</param>
+public sealed record VisitorCard(Guid Id, string DisplayName, IReadOnlyList<BadgeView> Badges, IReadOnlyList<string> Intentions, VisitView Visiting,
+    bool RequestsUnavailable = false);
 public sealed record VisitorPage(string Mode, string Market, IReadOnlyList<VisitorCard> People, int Page, bool More);

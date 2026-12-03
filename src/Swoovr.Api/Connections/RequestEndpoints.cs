@@ -33,6 +33,24 @@ public static class RequestEndpoints
             // D133: a targeted restriction stops new requests; existing connections stay.
             if (current.Enforcement.NoNewRequests)
                 return RestrictedProblem(current.Enforcement, "requests", "You can't send new requests right now.");
+            // D533 (issue 838): an optional introduction. Checked before anything about the other person, so a refusal here
+            // says nothing about them. A member who can't send messages can't send one either; contact details are refused
+            // with the profile-text words, because the recipient hasn't agreed to anything yet.
+            var introduction = RequestIntroductionPolicy.Clean(request.Introduction);
+            if (introduction is not null)
+            {
+                if (current.Enforcement.NoMessages)
+                    return RestrictedProblem(current.Enforcement, "messages", "You can't send messages right now.");
+                switch (RequestIntroductionPolicy.Check(introduction))
+                {
+                    case PictureTextError.None: break;
+                    case PictureTextError.ContactDetails:
+                        return Problem(StatusCodes.Status400BadRequest, ProblemCodes.ProfileTextContact, "Remove phone numbers, email addresses, links and handles, then try again.");
+                    default:
+                        return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidIntroduction,
+                            $"Keep an introduction to {RequestIntroductionPolicy.Max} characters and a few lines.");
+                }
+            }
             var mode = await db.ConnectionModes.SingleOrDefaultAsync(m => m.Id == request.Mode && m.Available, cancellationToken);
             if (mode is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownMode, "That connection mode isn't available.");
             var target = await ProfileEndpoints.Candidates(db, configuration, me.AccountId).SingleOrDefaultAsync(c => c.Profile.PublicId == request.To, cancellationToken);
@@ -84,7 +102,12 @@ public static class RequestEndpoints
                 DeclinedAt: between.Where(r => r.Status == ConnectionRequestStatus.Declined && r.FromAccountId == me.AccountId).Max(r => r.AnsweredAt),
                 SentInWindow: await db.ConnectionRequests.CountAsync(r => r.FromAccountId == me.AccountId && r.CreatedAt > now - ConnectionRequestPolicy.Window, cancellationToken),
                 // D176: the recipient disconnected the sender in this mode.
-                DisconnectedBySenderOf: between.Where(r => r.Status == ConnectionRequestStatus.Disconnected && r.EndedBy == other).Max(r => r.EndedAt));
+                DisconnectedBySenderOf: between.Where(r => r.Status == ConnectionRequestStatus.Disconnected && r.EndedBy == other).Max(r => r.EndedAt),
+                // D534 (issue 833): the recipient paused new requests in this mode (checked again under a row lock below).
+                RecipientPausedRequests: shown && !ConnectionRequestPolicy.TakesRequests(
+                    await db.MemberModes.AsNoTracking().SingleOrDefaultAsync(m => m.AccountId == other && m.ModeId == mode.Id, cancellationToken)),
+                // D535 (issue 832): the sender paused this mode.
+                SenderModePaused: await db.MemberModes.AnyAsync(m => m.AccountId == me.AccountId && m.ModeId == mode.Id && m.PausedAt != null, cancellationToken));
             switch (ConnectionRequestPolicy.CanSend(facts, now))
             {
                 case RequestRefusal.SenderIsBot:
@@ -99,23 +122,44 @@ public static class RequestEndpoints
                     return Problem(StatusCodes.Status409Conflict, ProblemCodes.RecentlyDeclined, "You can't ask again in this mode yet.");
                 case RequestRefusal.RecentlyDisconnected:
                     return Problem(StatusCodes.Status409Conflict, ProblemCodes.RecentlyDisconnected, "You can't ask again in this mode yet.");
+                case RequestRefusal.RequestsPaused:
+                    return RequestsUnavailable();
+                case RequestRefusal.SenderModePaused:
+                    return Problem(StatusCodes.Status403Forbidden, ProblemCodes.ModePaused, $"{mode.Label} is paused. Resume it to send requests here.");
                 case RequestRefusal.RateLimited:
                     Audit.Record(db, now, me.AccountId, "account", "request.rate-limited", "account", me.AccountId.ToString(), mode.Id);
                     await db.SaveChangesAsync(cancellationToken);
                     return Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.TooManyRequests, "You've sent a lot of requests today. Try again later.");
             }
+            // D533: an official bot accepts at once and never reads anything, so an introduction to one is refused rather than kept.
+            if (introduction is not null && target!.Profile.Bot)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidIntroduction, "Official bots don't read introductions. Send the request without one.");
             var created = new ConnectionRequest
             {
                 Id = Guid.NewGuid(), FromAccountId = me.AccountId, ToAccountId = other, PairLow = low, PairHigh = high, ModeId = mode.Id,
-                Status = ConnectionRequestStatus.Pending, CreatedAt = now, TripId = trip,
+                Status = ConnectionRequestStatus.Pending, CreatedAt = now, TripId = trip, Introduction = introduction,
             };
-            db.ConnectionRequests.Add(created);
-            Audit.Record(db, now, me.AccountId, "account", "request.sent", "connection-request", created.Id.ToString(), mode.Id);
-            try { await db.SaveChangesAsync(cancellationToken); }
-            catch (DbUpdateException)
+            // D534 (issue 833): the pause is checked again inside the transaction that creates the request, holding a share
+            // lock on the recipient's mode row. A pause saved at the same moment either commits first (this send is refused)
+            // or waits for this request, which then stays pending and answerable like any other.
+            await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
             {
-                // Two sends at once: the unique index keeps one pending request per pair and mode.
-                return Problem(StatusCodes.Status409Conflict, ProblemCodes.RequestPending, "There's already a request between you in this mode.");
+                if (!await TakesRequestsLockedAsync(db, other, mode.Id, cancellationToken)) return RequestsUnavailable();
+                db.ConnectionRequests.Add(created);
+                // D533: screened like a chat message, in the same save (the request's id is its revision; it never changes).
+                if (introduction is not null)
+                    accounts.Services.GetRequiredService<Swoovr.Api.Moderation.TextHarmQueue>().Enqueue(me.AccountId, TextHarmSource.RequestIntroduction, created.Id, null, introduction, now);
+                Audit.Record(db, now, me.AccountId, "account", "request.sent", "connection-request", created.Id.ToString(), mode.Id);
+                try
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch (DbUpdateException)
+                {
+                    // Two sends at once: the unique index keeps one pending request per pair and mode.
+                    return Problem(StatusCodes.Status409Conflict, ProblemCodes.RequestPending, "There's already a request between you in this mode.");
+                }
             }
             // D494 (issue 735): an official bot accepts at once and may post its welcome; the member gets what a person's
             // accept gives them. Nothing reaches the bot, which never signs in. If the accept can't happen now (for example
@@ -260,6 +304,34 @@ public static class RequestEndpoints
         });
     }
 
+    /// <summary>
+    /// D534 (issue 833): the same neutral answer wherever new requests to this person in this mode are paused. It never says
+    /// why, and it is not "not found": the profile is still there.
+    /// </summary>
+    public static IResult RequestsUnavailable() =>
+        Problem(StatusCodes.Status409Conflict, ProblemCodes.RequestsUnavailable, "Requests aren't available in this mode right now.");
+
+    /// <summary>
+    /// D534: whether the member takes new requests in the mode (D535: and hasn't paused the mode), read with a share lock on
+    /// their mode row, so it must run inside the caller's transaction. A pause being saved is waited for; other sends are not. No row reads as open.
+    /// </summary>
+    public static async Task<bool> TakesRequestsLockedAsync(SwoovrDbContext db, Guid account, string modeId, CancellationToken cancellationToken) =>
+        (await db.Database.SqlQuery<DateTimeOffset?>(
+            $"SELECT COALESCE(paused_at, requests_paused_at) AS \"Value\" FROM member_modes WHERE account_id = {account} AND mode_id = {modeId} FOR SHARE")
+            .ToListAsync(cancellationToken)).All(paused => paused is null);
+
+    /// <summary>
+    /// D534: pause or resume new requests in one mode. Pausing keeps the first time it was paused; resuming clears it.
+    /// Returns whether anything changed (unsaved). Pending requests, connections and chats are not touched.
+    /// </summary>
+    public static bool SetRequestsPaused(SwoovrDbContext db, MemberMode setting, bool paused, DateTimeOffset now)
+    {
+        if (paused == (setting.RequestsPausedAt is not null)) return false;
+        (setting.RequestsPausedAt, setting.UpdatedAt) = (paused ? now : null, now);
+        Audit.Record(db, now, setting.AccountId, "account", paused ? "mode.requests-paused" : "mode.requests-resumed", "connection-mode", setting.ModeId);
+        return true;
+    }
+
     /// <summary>Whether the other member can still be dealt with: their account is active and neither blocked the other.</summary>
     /// <summary>
     /// Adds a block (unsaved) unless it exists; blocking cancels every pending request between the two, in every mode.
@@ -381,7 +453,9 @@ public static class RequestEndpoints
             var person = new PersonSummary(other.PublicId, ModePrivacy.DisplayName(aliases.GetValueOrDefault((other.AccountId, request.ModeId)), other.DisplayName),
                 ProfileEndpoints.Badges(other, order, now));
             var visit = request.TripId is { } tripId ? visits.GetValueOrDefault(tripId) : null;
-            return new ConnectionRequestView(request.Id, request.ModeId, request.FromAccountId == me ? "sent" : "received", Wire(request.Status), person, request.CreatedAt, visit);
+            // D533 (issue 838): the introduction only while the request is pending, for either member.
+            return new ConnectionRequestView(request.Id, request.ModeId, request.FromAccountId == me ? "sent" : "received", Wire(request.Status), person, request.CreatedAt, visit,
+                RequestIntroductionPolicy.Shown(request));
         }).ToList();
     }
 }
