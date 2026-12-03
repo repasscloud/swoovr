@@ -687,6 +687,15 @@ static class BotHandoffPersistenceChecks
         await Say(danChat, dan, "Another follow-up for a question-only request");
         check("D541 every later one too, and nothing is shared", (await Last(danChat)).Body == BotCopy.HandoffStillOpen && await WaitingCards(danChat, questionOnly) == (1, 1)
             && (await Thread(questionOnly.Id)).Count == 0);
+        // D541 (PR 906 review): a flow card the member moved on to (a topic) closes the waiting card; the next unanswered
+        // message brings it back, so Close request is always there to press, and then it isn't repeated again.
+        await Say(danChat, dan, "icebreakers");
+        check("D541 a topic while a question-only request is open closes its waiting card", (await Card(danChat)).NodeId == "icebreakers" && await WaitingCards(danChat, questionOnly) == (1, 0));
+        await Say(danChat, dan, "What else can I ask about the florist?");
+        check("D541 the next unanswered message posts the waiting card again, open", (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId, SupersededAt: null } back
+            && back.Prompt == BotCopy.HandoffPendingPrompt && await WaitingCards(danChat, questionOnly) == (2, 1) && (await Thread(questionOnly.Id)).Count == 0);
+        await Say(danChat, dan, "And one more florist question");
+        check("D541 while it is open again, the next one gets one line", (await Last(danChat)).Body == BotCopy.HandoffStillOpen && await WaitingCards(danChat, questionOnly) == (2, 1));
         await Queue(danChat, dan, "cancel");
         await Answer(danChat);
 

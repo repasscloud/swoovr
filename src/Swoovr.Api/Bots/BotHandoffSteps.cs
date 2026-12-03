@@ -20,10 +20,11 @@ namespace Swoovr.Api.Bots;
 /// that what the member types while the request is open also goes to the team, and the waiting card offers only Close request.
 /// Typed text while the request is open never reaches here: the responder adds it to the request's thread and stays quiet.
 ///
-/// D541 (#893): the waiting card is posted once per request, when it is created. Later turns that would show it again (more
-/// unanswered text, a second "pass it on", a photo, a text that wasn't passed on) get one line saying it wasn't passed on, and
-/// the card already in the chat stays open. The card is posted again only when what it says has changed (the conversation
-/// switch turned off or on mid-request), so it never claims more or less sharing than is true.
+/// D541 (#893): the waiting card isn't repeated while it is usable. Later turns that would show it again (more unanswered
+/// text, a second "pass it on", a photo, a text that wasn't passed on) get one line saying it wasn't passed on while the card
+/// in the chat is still open with the same words. It is posted again when no open one is left (a flow card the member moved
+/// on to closed it) or when what it says has changed (the conversation switch turned off or on mid-request), so Close request
+/// is always there and the card never claims more or less sharing than is true.
 /// </summary>
 public static class BotHandoffSteps
 {
@@ -33,7 +34,7 @@ public static class BotHandoffSteps
         var outputs = result.Outputs.ToList();
         // D527 (PR 868 review): the waiting card says what this request shares: follow-ups only if its consent said so.
         BotCardOutput Waiting(BotHandoff request) => WaitingCard(request, conversation);
-        // D541: an open request's card again only if what it says changed; otherwise one line, and the card in the chat stays open.
+        // D541: the request's card again only if no usable one is open or what it says changed; otherwise one line.
         async Task<List<BotOutput>> Again(BotHandoff request) =>
             await RepostAsync(db, request, conversation, cancellationToken) is { } card ? [card] : [new BotTextOutput(BotCopy.HandoffStillOpen)];
         if (cancel || result.HandoffCancelled)
@@ -100,15 +101,15 @@ public static class BotHandoffSteps
         BotCopy.PendingCard(conversation && request.SharesFollowUps) with { NodeId = BotCopy.PendingNodeId };
 
     /// <summary>
-    /// D541 (#893): the waiting card to post again for an open request, or null when the newest one already posted for it says
-    /// the same (the card is shown once per request; again only when what it says has changed).
+    /// D541 (#893): the waiting card to post again for an open request, or null when one posted for it is still open (neither
+    /// superseded nor chosen, so Close request still works) and says the same. The card isn't repeated while it is usable; it
+    /// comes back when the member moved on to a flow card (Main menu, a topic), which closed it, or when what it says changed.
     /// </summary>
     public static async Task<BotCardOutput?> RepostAsync(SwoovrDbContext db, BotHandoff request, bool conversation, CancellationToken cancellationToken)
     {
         var card = WaitingCard(request, conversation);
-        var shown = await db.BotCards.AsNoTracking()
-            .Where(c => c.ConversationId == request.ConversationId && c.NodeId == BotCopy.PendingNodeId && c.CreatedAt >= request.CreatedAt)
-            .OrderByDescending(c => c.CreatedAt).Select(c => c.Prompt).FirstOrDefaultAsync(cancellationToken);
-        return shown == card.Prompt ? null : card;
+        var usable = await db.BotCards.AsNoTracking().AnyAsync(c => c.ConversationId == request.ConversationId && c.NodeId == BotCopy.PendingNodeId
+            && c.CreatedAt >= request.CreatedAt && c.SupersededAt == null && c.ChosenAt == null && c.Prompt == card.Prompt, cancellationToken);
+        return usable ? null : card;
     }
 }
