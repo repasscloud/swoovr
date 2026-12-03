@@ -91,6 +91,11 @@
                 @* D308: members use the in-app serious-incident report; signed-out visitors go to Swoovr support (Q128: Zammad later). *@
                 <a class="primary-button" href="@(SignedIn ? "/me/safety#serious" : StandingText.SupportUrl)" data-serious-entry rel="@(SignedIn ? null : "noopener")">Report to Swoovr</a>
                 <p class="safety-hint">For immediate danger, contact your local emergency services.</p>
+                @* Issue 840 (D537): impersonation and stolen photos. Signed out (or not a member), Report to Swoovr goes to Swoovr
+                   support, which needs no ID up front; signed in, the profile's Report has its own reasons. *@
+                <div class="safety-impersonation" data-safety-impersonation="@(SignedIn ? "member" : "support")">
+                    @foreach (var line in ReportFollowUpText.Impersonation(SignedIn)) { <p class="safety-hint">@line</p> }
+                </div>
             </section>
             <nav class="card safety-resources-card" aria-labelledby="resources-title">
                 <h2 id="resources-title" class="safety-card-title"><Icon Name="book" Size="20" />Safety resources</h2>

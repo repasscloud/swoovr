@@ -1301,10 +1301,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
                 new ReportCategory { Id = "hate", Label = "Hate or discrimination", Priority = ReportPriority.High, SortOrder = 4 },
                 new ReportCategory { Id = "sexual", Label = "Unwanted sexual content or behaviour", Priority = ReportPriority.High, SortOrder = 5 },
                 new ReportCategory { Id = "scam", Label = "Scam, fraud or selling", Priority = ReportPriority.High, SortOrder = 6 },
-                new ReportCategory { Id = "fake", Label = "Fake profile or impersonation", Priority = ReportPriority.Normal, SortOrder = 7 },
-                new ReportCategory { Id = "spam", Label = "Spam", Priority = ReportPriority.Normal, SortOrder = 8 },
-                new ReportCategory { Id = "inappropriate", Label = "Inappropriate profile content", Priority = ReportPriority.Normal, SortOrder = 9 },
-                new ReportCategory { Id = "other", Label = "Something else", Priority = ReportPriority.Normal, SortOrder = 10 });
+                // Issue 840 (D537): dedicated impersonation reasons after "scam"; "fake" keeps its id, now for fake profiles alone.
+                // Sort orders run on from the serious ones (11 to 16) so no two reasons share one.
+                new ReportCategory { Id = "impersonating-me", Label = "Pretending to be me", Priority = ReportPriority.High, SortOrder = 17 },
+                new ReportCategory { Id = "my-photos", Label = "Using my photos", Priority = ReportPriority.High, SortOrder = 18 },
+                new ReportCategory { Id = "impersonating-other", Label = "Pretending to be someone else or a public figure", Priority = ReportPriority.Normal, SortOrder = 19 },
+                new ReportCategory { Id = "fake", Label = "Fake profile", Priority = ReportPriority.Normal, SortOrder = 20 },
+                new ReportCategory { Id = "spam", Label = "Spam", Priority = ReportPriority.Normal, SortOrder = 21 },
+                new ReportCategory { Id = "inappropriate", Label = "Inappropriate profile content", Priority = ReportPriority.Normal, SortOrder = 22 },
+                new ReportCategory { Id = "other", Label = "Something else", Priority = ReportPriority.Normal, SortOrder = 23 });
         });
         model.Entity<ModerationCase>(item =>
         {

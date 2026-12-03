@@ -156,6 +156,7 @@ static class PersistenceChecks
             // D525 (Q208, #449): voice introductions.
             await VoiceIntroPersistenceChecks.Run(options, Check);
             await ReportEvidencePersistenceChecks.Run(options, Check);
+            await ImpersonationReportPersistenceChecks.Run(options, Check);
             await CaseSignOffPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);
             await UncoveredRoutePersistenceChecks.Run(options, Check);

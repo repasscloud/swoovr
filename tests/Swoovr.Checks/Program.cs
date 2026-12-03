@@ -143,6 +143,7 @@ MediaRecoveryChecks.Run();
 SafetyResourceChecks.Run();
 NotificationChecks.Run();
 ReportDialogChecks.Run();
+ImpersonationReportChecks.Run();
 ReportAttachmentChecks.Run();
 DialogFocusChecks.Run();
 StandingChecks.Run();

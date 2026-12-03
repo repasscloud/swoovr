@@ -94,6 +94,11 @@ else
         @* D465: a returning-member match that arrived while this case was already open. A lead, never proof. *@
         <p class="notice" data-match-signal="@signal">Swoovr added a returning-member match to this case: this account's @(signal switch { "phone" => "verified mobile number", "email" => "verified email", _ => "verified identity (name and date of birth)" }) matches a terminated member's. Nothing is blocked; a match alone doesn't prove it's the same person.</p>
     }
+    @if (c.Impersonation)
+    {
+        @* Issue 840 (D537): how an impersonation case is worked. Existing workflow, decisions and appeals; nothing automatic. *@
+        <p class="notice" data-case-impersonation>Impersonation or fake profile reported. Compare any photos the reporter pointed to (Evidence, claimed-photos) with the profile as shown when reported. A report alone never restricts anyone; decide and record any action here as usual, and the member can appeal it. If you need more from the reporter, ask through Swoovr support; never ask for ID in the app and never tell the reported member who reported them.</p>
+    }
     <h2>Reports (@detail.Reports.Count)</h2>
     <ul class="list" data-reports>
         @foreach (var r in detail.Reports)

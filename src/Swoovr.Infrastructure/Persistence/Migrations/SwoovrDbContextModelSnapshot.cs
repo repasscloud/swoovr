@@ -8656,12 +8656,39 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         },
                         new
                         {
-                            Id = "fake",
+                            Id = "impersonating-me",
                             Available = true,
-                            Label = "Fake profile or impersonation",
+                            Label = "Pretending to be me",
+                            Priority = "High",
+                            Serious = false,
+                            SortOrder = 17
+                        },
+                        new
+                        {
+                            Id = "my-photos",
+                            Available = true,
+                            Label = "Using my photos",
+                            Priority = "High",
+                            Serious = false,
+                            SortOrder = 18
+                        },
+                        new
+                        {
+                            Id = "impersonating-other",
+                            Available = true,
+                            Label = "Pretending to be someone else or a public figure",
                             Priority = "Normal",
                             Serious = false,
-                            SortOrder = 7
+                            SortOrder = 19
+                        },
+                        new
+                        {
+                            Id = "fake",
+                            Available = true,
+                            Label = "Fake profile",
+                            Priority = "Normal",
+                            Serious = false,
+                            SortOrder = 20
                         },
                         new
                         {
@@ -8670,7 +8697,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                             Label = "Spam",
                             Priority = "Normal",
                             Serious = false,
-                            SortOrder = 8
+                            SortOrder = 21
                         },
                         new
                         {
@@ -8679,7 +8706,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                             Label = "Inappropriate profile content",
                             Priority = "Normal",
                             Serious = false,
-                            SortOrder = 9
+                            SortOrder = 22
                         },
                         new
                         {
@@ -8688,7 +8715,7 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                             Label = "Something else",
                             Priority = "Normal",
                             Serious = false,
-                            SortOrder = 10
+                            SortOrder = 23
                         });
                 });
 
