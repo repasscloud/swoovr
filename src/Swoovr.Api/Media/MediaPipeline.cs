@@ -729,8 +729,12 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // its object key (as every reconsidered photo does), so no copy is deleted before this transaction commits.
         if (item.Purpose == PlacePhotoPolicy.Purpose)
         {
-            var promoted = await PlaceCoverPassedAsync(item, actor, item.ObjectKey!, item.ObjectKey!, now, false, token, reconsidering: true);
-            if (transaction is not null) await transaction.CommitAsync(token);
+            var retired = new List<MediaItem>();
+            var promoted = await PlaceCoverPassedAsync(item, actor, item.ObjectKey!, item.ObjectKey!, now, false, token, reconsidering: true, deferred: retired);
+            if (transaction is null) return promoted; // A caller's transaction (an appeal): the deferred sweep removes them after it commits.
+            await transaction.CommitAsync(token);
+            // PR 871 review: only now, after the commit, are the replaced covers' objects deleted.
+            foreach (var gone in retired) await RemoveCoreAsync(gone, now, token);
             return promoted;
         }
         await SaveModerationAsync(item, false, false, false, now, token);

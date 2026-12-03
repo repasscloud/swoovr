@@ -243,6 +243,13 @@ public sealed class PlacePhotoLease : IAsyncDisposable
         catch { await db.Database.CloseConnectionAsync(); throw; }
     }
 
+    /// <summary>
+    /// PR 871 review: inside a caller's transaction the place's lease is also held until that transaction ends (a transaction
+    /// advisory lock, re-entrant with the session one), so no other cover change runs between this change and its commit.
+    /// </summary>
+    public static Task HoldUntilCommitAsync(SwoovrDbContext db, Guid place, CancellationToken token) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({Namespace}, {AccountLifecycleLease.Key(place)})", token);
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
