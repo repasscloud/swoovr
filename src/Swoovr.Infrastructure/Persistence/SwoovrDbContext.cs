@@ -114,6 +114,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     /// <summary>D473: consent to sensitive identity and background details (no values; kept at most 24 months after it ends).</summary>
     public DbSet<RestrictedDetailConsent> RestrictedDetailConsents => Set<RestrictedDetailConsent>();
     public DbSet<ModeFilter> ModeFilters => Set<ModeFilter>();
+    public DbSet<FilterPreset> FilterPresets => Set<FilterPreset>();
     public DbSet<DataExport> DataExports => Set<DataExport>();
     public DbSet<TerminatedEmailHold> TerminatedEmailHolds => Set<TerminatedEmailHold>();
     public DbSet<MemberPhone> MemberPhones => Set<MemberPhone>();
@@ -1501,6 +1502,24 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             // D472 (#682): detail criteria, checked by the API against the catalogue; always a JSON array.
             filter.Property(f => f.DetailCriteria).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
             filter.ToTable(t => t.HasCheckConstraint("ck_mode_filters_detail_criteria", "jsonb_typeof(detail_criteria) = 'array'"));
+        });
+        // D538 (DEFAULT, #837): private filter presets. The database holds the limit (slot 1–5, unique per account and
+        // mode) and the unique name per mode (ignoring case); the snapshot is always a JSON object.
+        model.Entity<FilterPreset>(preset =>
+        {
+            preset.HasKey(p => p.Id);
+            preset.Property(p => p.Id).ValueGeneratedNever();
+            preset.Property(p => p.ModeId).HasMaxLength(32);
+            preset.Property(p => p.Name).HasMaxLength(FilterPresetPolicy.NameMax);
+            preset.Property(p => p.NameKey).HasMaxLength(FilterPresetPolicy.NameMax);
+            preset.Property(p => p.Snapshot).HasColumnType("jsonb");
+            preset.HasOne<Account>().WithMany().HasForeignKey(p => p.AccountId).OnDelete(DeleteBehavior.Cascade);
+            preset.HasOne<ConnectionMode>().WithMany().HasForeignKey(p => p.ModeId).OnDelete(DeleteBehavior.Restrict);
+            preset.HasIndex(p => new { p.AccountId, p.ModeId, p.Slot }).IsUnique();
+            preset.HasIndex(p => new { p.AccountId, p.ModeId, p.NameKey }).IsUnique();
+            preset.ToTable(t => t.HasCheckConstraint("ck_filter_presets_slot", $"slot >= 1 AND slot <= {FilterPresetPolicy.MaxPerMode}"));
+            preset.ToTable(t => t.HasCheckConstraint("ck_filter_presets_snapshot", "jsonb_typeof(snapshot) = 'object'"));
+            preset.ToTable(t => t.HasCheckConstraint("ck_filter_presets_revision", "revision >= 1"));
         });
         model.Entity<FounderPlace>(place =>
         {

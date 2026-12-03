@@ -156,7 +156,7 @@ public static class MatchingEndpoints
     private static IdentityView View(MemberIdentity i, IReadOnlyDictionary<string, string> labels) =>
         new(i.GenderId, i.GenderDescription, ProfileEndpoints.PronounText(i, labels), i.OrientationId, i.ShowGender, i.ShowOrientation, i.ShowAge, i.DatingShowMe, i.PronounId, i.ShowPronouns);
 
-    private static FilterView View(ModeFilter? f, string modeId, PlanTier tier) => f is null
+    internal static FilterView View(ModeFilter? f, string modeId, PlanTier tier) => f is null
         ? new(modeId, null, null, [], "any", [], false, "both", null, "recent", tier >= PlanTier.Plus, LocationPrivacy.FilterOptions(tier), [], DetailChoices(modeId), false, false, HideDeclined: false)
         : new(modeId, f.MinAge, f.MaxAge, f.RequiredChips, Wire(f.RequiredMatch), f.ExcludedChips, f.IdVerifiedOnly, Wire(f.Visitors), f.MaxDistanceKm, Wire(f.Sort), tier >= PlanTier.Plus,
             LocationPrivacy.FilterOptions(tier), Details(f), DetailChoices(modeId), f.PhotoVerifiedOnly, f.AvailableNow, HideDeclined: f.HideDeclined);

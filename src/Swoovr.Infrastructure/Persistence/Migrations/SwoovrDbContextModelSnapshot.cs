@@ -3377,6 +3377,83 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("export_approvals");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.FilterPreset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ModeId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name_key");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("schema_version");
+
+                    b.Property<int>("Slot")
+                        .HasColumnType("integer")
+                        .HasColumnName("slot");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("snapshot");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_filter_presets");
+
+                    b.HasIndex("ModeId")
+                        .HasDatabaseName("ix_filter_presets_mode_id");
+
+                    b.HasIndex("AccountId", "ModeId", "NameKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_filter_presets_account_id_mode_id_name_key");
+
+                    b.HasIndex("AccountId", "ModeId", "Slot")
+                        .IsUnique()
+                        .HasDatabaseName("ix_filter_presets_account_id_mode_id_slot");
+
+                    b.ToTable("filter_presets", t =>
+                        {
+                            t.HasCheckConstraint("ck_filter_presets_revision", "revision >= 1");
+
+                            t.HasCheckConstraint("ck_filter_presets_slot", "slot >= 1 AND slot <= 5");
+
+                            t.HasCheckConstraint("ck_filter_presets_snapshot", "jsonb_typeof(snapshot) = 'object'");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.FounderPlace", b =>
                 {
                     b.Property<int>("Place")
@@ -11963,6 +12040,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_export_approvals_legal_holds_hold_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.FilterPreset", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_filter_presets_accounts_account_id");
+
+                    b.HasOne("Swoovr.Domain.ConnectionMode", null)
+                        .WithMany()
+                        .HasForeignKey("ModeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_filter_presets_connection_modes_mode_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.FounderToken", b =>

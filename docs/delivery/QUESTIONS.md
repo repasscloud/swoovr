@@ -3242,3 +3242,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - Issue: [#873](https://github.com/repasscloud/swoovr/issues/873) (for #838, D533; with the notice 0.26 questions Q217 / #851, Q219 and Q220). Status: **ANSWERED** (owner, 3 December 2026): 221.1 A; the wording goes into Privacy Notice 0.26 (added by its own PR). Recorded in **D533**. Introductions work as built everywhere; no switch, because collecting them is already covered ("connection requests", "messages").
 - **Why:** the automated-inspection paragraph names only "profile about text and text messages", and the content-removal paragraph only "a profile-text field or a reported text message". Introductions are screened and removed like chat messages.
 - **221.1** **A (recommended):** add to notice 0.26: inspection "…profile about text, text messages and introductions sent with connection requests…"; removal "…an individual profile-text field, a reported text message or a reported request introduction." **B:** other wording. **C:** no change.
+
+### Q223 — #837 saved filter presets: Plus only (D137 "saved searches") or every plan?
+
+- Issue: [#881](https://github.com/repasscloud/swoovr/issues/881) (follows #837, part of #829; D538; PR #880). Status: **ANSWERED** (owner, 3 December 2026): 223.1 A — "however also for Premium too. Not just Plus accounts. Both paid accounts."; 223.2 A; 223.3 A. Recorded in D538.
+- **Why:** D137 (CONFIRMED) makes "saved searches" part of Plus; issue #837 proposes saved filter presets without saying which plans get them.
+- **223.1 Who can save presets.** **A (recommended, built):** Plus only, as D137 says. Members whose Plus lapses keep their presets: list, apply (narrowed to their plan, with notices), rename, delete and export. **B:** every plan.
+- **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.
+- **223.3 Saving over an existing preset.** **A (recommended, built):** no; delete and save again (rename is available). **B:** add "Save over" to replace a preset's values with the current filters.

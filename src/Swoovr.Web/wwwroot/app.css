@@ -1305,6 +1305,35 @@ body:has(.public-layout) { padding-bottom: 0; }
 .mf-button-quiet { border-color: transparent; background: transparent; color: var(--text); font-weight: 400; }
 .mf-button-quiet:hover:not(:disabled) { background: var(--soft); }
 .mf-button-quiet:disabled { border-color: transparent; background: transparent; color: var(--placeholder); }
+/* D538 (issue 837): the Presets menu above the filters, in the Explore dialog and on Who I'd like to meet. */
+.fp { display: grid; gap: 8px; margin: 0 0 16px; min-width: 0; }
+.fp-dialog { margin: 0; padding: 2px 20px 10px; }
+.fp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.fp-toggle { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 32px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font: 600 .8125rem/1 var(--font); cursor: pointer; }
+.fp-toggle .icon { transition: transform .15s; }
+.fp-toggle[aria-expanded=true] .icon { transform: rotate(180deg); }
+.fp-count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--soft); color: var(--text); font: 600 .6875rem/18px var(--font); text-align: center; }
+.fp-status, .fp-hint { max-width: none; margin: 0; color: var(--muted); font: 400 .8125rem/1.4 var(--font); }
+.fp-status:empty { display: none; }
+.fp-hint { font-size: .75rem; }
+.fp-notices { display: grid; gap: 4px; margin: 0; padding: 10px 12px 10px 28px; border: 1px solid var(--border); border-radius: 10px; background: var(--soft); color: var(--text); font: 400 .8125rem/1.4 var(--font); }
+.fp-panel { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.fp-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fp-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.fp-apply { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: 8px; width: auto; min-width: 0; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: 400 .875rem/1 var(--font); text-align: left; cursor: pointer; }
+.fp-apply:hover:not(:disabled) { border-color: var(--muted); }
+.fp-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-apply-label { flex: none; color: var(--muted); font-size: .75rem; }
+.fp-icon { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.fp-icon:hover:not(:disabled) { background: var(--soft); color: var(--text); }
+.fp-inline { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.fp-input { flex: 1 1 160px; min-width: 0; height: 36px; margin: 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: 400 .875rem/1 var(--font); }
+.fp-input::placeholder { color: var(--placeholder); }
+.fp-action { flex: none; width: auto; height: 36px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--text); font: 400 .875rem/1 var(--font); cursor: pointer; }
+.fp-action-strong { border-color: var(--primary); background: var(--primary); color: var(--onPrimary); font-weight: 600; }
+.fp-action:disabled, .fp-apply:disabled, .fp-icon:disabled { opacity: .5; cursor: default; }
+.fp-confirm { flex: 1 1 auto; min-width: 0; font: 400 .875rem/1.3 var(--font); }
+.fp-toggle:focus-visible, .fp-apply:focus-visible, .fp-icon:focus-visible, .fp-action:focus-visible, .fp-input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .mf-button:focus-visible, .mf-details:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 @media (max-width: 460px) { .mf-pair { grid-template-columns: minmax(0, 1fr); } }
 @media (forced-colors: active) { .mf-chip:has(input:checked), .mf-seg-option:has(input:checked) { outline: 2px solid CanvasText; } }

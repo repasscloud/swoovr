@@ -56,6 +56,7 @@ Status: **Approved, 2 November 2026 (legal approval D288; D310).** Owner decisio
 | Beta journey observations | Current UTC day plus 89 previous days | DEFAULT D272 | Holds, retained copies and unknown provenance defer. |
 | Beta enrolments | Unactivated unlinked: 90 days after creation. Revoked: 90 days after revocation. Linked: until final deletion. Pending invitation effects: 72 hours after queueing | DEFAULT D275 | Unresolved held or copy populations conservatively defer unlinked expiry. |
 | Appearance preference | Until final deletion | DEFAULT D277 | Included in the owner's export. |
+| Explore filter presets | Until the member deletes them or final deletion | DEFAULT D538 | Private to the member; included in the owner's export; never read by Explore or ranking. |
 | Founder recovery token | Kept after deletion until the member asks for it to be deleted | CONFIRMED D65, D173 | Independent of identity records and ban enforcement. |
 | Backups | Daily 30 days; weekly 4 weeks (28 days); monthly 12 calendar months | CONFIRMED D216; DEFAULT tooling D261 | Encrypted, isolated, automatic expiry from immutable capture clocks; Blob lifecycle is a delayed backstop. Not the primary evidence store. |
 

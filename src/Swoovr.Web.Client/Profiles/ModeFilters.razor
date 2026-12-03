@@ -13,6 +13,8 @@
     @* Issue 466 (owner-approved demo, 24 November 2026): the Explore dialog layout. Compact age selects beside ID Verified
        only, slim Any/All on the Must have heading row, regular-weight chips, Distance and Travel at the bottom and a sticky
        footer (All filters and your details, Reset, Save). Same fields, rules and data attributes as the page layout. *@
+    @* D538 (issue 837): the Presets menu, outside the form so its own fields never submit the filters. *@
+    <FilterPresets ModeId="@modeId" Current="CurrentUpdate" Apply="ApplyPreset" WorkingChanged="PresetWorking" Layout="dialog" Disabled="@(busy || saving.Contains(modeId))" />
     <form @onsubmit="SaveFiltersAsync" data-filter-form="@modeId" data-filter-layout="dialog" class="mf">
         <fieldset disabled="@busy" class="mf-fields">
         <div class="mf-body">
@@ -92,9 +94,9 @@
             <div class="mf-actions">
                 <p role="status" aria-live="polite" class="mf-status" data-filter-status="@filterStatus">@ShortStatus</p>
                 @* DEFAULT (issue 466 demo): Reset goes back to this mode's last saved filters and drops its draft. *@
-                <button type="button" class="mf-button mf-button-quiet" @onclick="Reset" disabled="@(busy || saving.Contains(modeId))" data-filter-reset>Reset</button>
+                <button type="button" class="mf-button mf-button-quiet" @onclick="Reset" disabled="@(busy || presetWorking || saving.Contains(modeId))" data-filter-reset>Reset</button>
                 @* Codex (PR 465): one save at a time per mode, even across mode switches, so an older save can't land last. *@
-                <button type="submit" class="mf-button" disabled="@(busy || saving.Contains(modeId))" data-filter-save="@(saving.Contains(modeId) ? "pending" : "ready")">@(saving.Contains(modeId) ? "Saving…" : "Save")</button>
+                <button type="submit" class="mf-button" disabled="@(busy || presetWorking || saving.Contains(modeId))" data-filter-save="@(saving.Contains(modeId) ? "pending" : "ready")">@(saving.Contains(modeId) ? "Saving…" : "Save")</button>
             </div>
         </div>
         </fieldset>
@@ -102,6 +104,7 @@
 }
 else if (filter is not null)
 {
+    <FilterPresets ModeId="@modeId" Current="CurrentUpdate" Apply="ApplyPreset" WorkingChanged="PresetWorking" Disabled="@(busy || saving.Contains(modeId))" />
     <form @onsubmit="SaveFiltersAsync" data-filter-form="@modeId">
         <fieldset disabled="@busy" class="settings-fields">
         <div class="rd-row rd-start">
@@ -189,7 +192,7 @@ else if (filter is not null)
             <div class="rd-actions">
                 <p role="status" aria-live="polite" class="field-help rd-status" data-filter-status="@filterStatus">@filterMessage</p>
                 @* Codex (PR 465): one save at a time per mode, even across mode switches, so an older save can't land last. *@
-                <button type="submit" class="button" disabled="@(busy || saving.Contains(modeId))" data-filter-save="@(saving.Contains(modeId) ? "pending" : "ready")">@(saving.Contains(modeId) ? "Saving…" : "Save filters")</button>
+                <button type="submit" class="button" disabled="@(busy || presetWorking || saving.Contains(modeId))" data-filter-save="@(saving.Contains(modeId) ? "pending" : "ready")">@(saving.Contains(modeId) ? "Saving…" : "Save filters")</button>
             </div>
         </div>
         @if (!filter.PlusAvailable) { <p class="field-help" data-distance-help>Distances over @(LocationLimits.FreeMaxKm) km and Most in common first are part of Plus.</p> }
@@ -312,12 +315,12 @@ else
     }
 
     /// <summary>Issue 466: the dialog's footer status is one short line; problems keep their full wording.</summary>
-    private string? ShortStatus => filterStatus switch { "saved" => "Saved", "draft" => "Unsaved changes restored", "reset" => "Back to saved", _ => filterMessage };
+    private string? ShortStatus => filterStatus switch { "saved" => "Saved", "draft" => "Unsaved changes restored", "reset" => "Back to saved", "preset" => "Preset applied, not saved", _ => filterMessage };
 
     /// <summary>DEFAULT (issue 466): back to this mode's last saved filters. Nothing is sent; the draft for this mode is dropped.</summary>
     private void Reset()
     {
-        if (filter is null || busy || saving.Contains(modeId)) return;
+        if (filter is null || busy || presetWorking || saving.Contains(modeId)) return;
         Apply(filter); drafts.Remove(modeId);
         (filterStatus, filterMessage) = ("reset", "Back to your saved filters.");
     }
@@ -331,12 +334,32 @@ else
         ApplyDetails(view.Details);
     }
 
+    /// <summary>The form's values as a filter save (D538: also what Save current keeps in a preset).</summary>
+    private FilterUpdate CurrentUpdate() => new(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, availableNow, hideDeclined);
+
+    /// <summary>
+    /// D538: a preset fills the form as unsaved changes; Save filters (or Reset) as usual. False (nothing changed) while
+    /// the form is loading or saving, so the Presets menu never announces an apply that didn't happen.
+    /// </summary>
+    private bool ApplyPreset(FilterView preset)
+    {
+        if (filter is null || busy || saving.Contains(modeId) || preset.Mode != modeId) return false;
+        Apply(preset);
+        (filterStatus, filterMessage) = ("preset", "Preset applied. Save filters to use it.");
+        StateHasChanged();
+        return true;
+    }
+
+    /// <summary>PR 880 review: while a preset action is in flight, Save and Reset wait, so a save can't race an apply.</summary>
+    private bool presetWorking;
+    private void PresetWorking(bool working) => presetWorking = working;
+
     /// <summary>Modes with a save in flight. Tracked apart from loading, so returning to a mode can't start a second save.</summary>
     private readonly HashSet<string> saving = [];
 
     private async Task SaveFiltersAsync()
     {
-        if (busy || !saving.Add(modeId)) return;
+        if (busy || presetWorking || !saving.Add(modeId)) return;
         try { await SaveOnceAsync(); }
         finally { saving.Remove(saveMode!); saveMode = null; StateHasChanged(); }
     }
@@ -348,7 +371,7 @@ else
         // Codex (PR 465): the member may switch modes while this saves. The save belongs to the mode it was made in:
         // it clears that mode's draft, and changes this form (values, status, busy) only if that mode is still loaded.
         var savedMode = modeId; var generation = loading; var submitted = Capture();
-        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, availableNow, hideDeclined));
+        var result = await Members.SaveFiltersAsync(savedMode, CurrentUpdate());
         // Codex (PR 465): clear the draft only if it still holds what was submitted; edits made since stay.
         if (result.Ok && drafts.TryGetValue(savedMode, out var pending) && Same(pending, submitted)) drafts.Remove(savedMode);
         if (savedMode != modeId) return;
