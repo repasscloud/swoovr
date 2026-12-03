@@ -21,7 +21,9 @@
                 @if (voice.Shown is { Link: { } shownLink }) { <p class="field-help">Playing now:</p><audio controls preload="none" src="@PhotoText.Web(shownLink)" aria-label="Your approved voice introduction" data-voice-shown></audio> }
             </div>
         }
-        @if (voice.Available)
+        @* PR 875 review: recording and uploading need audio processing (ffmpeg); removing needs only the media store, so the
+           current clip's status and Remove show whether or not audio processing is available. *@
+        @if (voice.Available || voice.Clip is not null)
         {
             <div class="voice-actions">
                 @if (recording)
@@ -31,15 +33,18 @@
                 }
                 else
                 {
-                    @if (canRecord) { <button type="button" class="button" disabled="@busy" @onclick="RecordAsync" data-voice-record>@(voice.Clip is null ? "Record" : "Record again")</button> }
-                    <label class="button button-secondary @(busy ? "is-disabled" : null)">
-                        <span>Upload a clip</span>
-                        <InputFile class="visually-hidden" OnChange="UploadAsync" accept="audio/mp4,audio/x-m4a,audio/mpeg,audio/webm,audio/ogg,.m4a,.mp3,.webm,.ogg" disabled="@busy" data-voice-input />
-                    </label>
+                    @if (voice.Available)
+                    {
+                        @if (canRecord) { <button type="button" class="button" disabled="@busy" @onclick="RecordAsync" data-voice-record>@(voice.Clip is null ? "Record" : "Record again")</button> }
+                        <label class="button button-secondary @(busy ? "is-disabled" : null)">
+                            <span>Upload a clip</span>
+                            <InputFile class="visually-hidden" OnChange="UploadAsync" accept="audio/mp4,audio/x-m4a,audio/mpeg,audio/webm,audio/ogg,.m4a,.mp3,.webm,.ogg" disabled="@busy" data-voice-input />
+                        </label>
+                    }
                     @if (voice.Clip is not null) { <button type="button" class="button button-secondary" disabled="@busy" @onclick="RemoveAsync" data-voice-remove>Remove</button> }
                 }
             </div>
-            <p class="field-help">M4A, MP3, WebM or Ogg, up to @(voice.MaxBytes / (1024 * 1024)) MB.</p>
+            @if (voice.Available) { <p class="field-help">M4A, MP3, WebM or Ogg, up to @(voice.MaxBytes / (1024 * 1024)) MB.</p> }
         }
         @if (voice.Clip is not null)
         {

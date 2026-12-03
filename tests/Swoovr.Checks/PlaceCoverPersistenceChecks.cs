@@ -310,6 +310,74 @@ static class PlaceCoverPersistenceChecks
             rows = await Rows(place.Id);
             check("place cover: after screening there is still exactly one cover", rows.Count(r => r.IsCover) == 1 && rows.Count(r => r.State == PlacePhotoState.Active) == 1);
 
+            // PR 884/874/877/885 review: an approved cover a reviewer takes down stops showing to members at once; an independent
+            // Admin's reconsideration restores it as the cover without deleting anything; a replaced one is refused and kept.
+            var current = (await Rows(place.Id)).Single(r => r.IsCover);
+            var shownLink = (await MemberCover(place.Id))!.Link;
+            string Object(Guid media) => Path.Combine(folder, "photos", media.ToString("N"));
+            var takenDown = await send(HttpMethod.Post, $"/api/admin/media/{current.MediaId}/decision", "reviewer", new MediaDecision("reject", null, "REJECT_IMAGE_QUALITY"), null);
+            check("place cover: a reviewer can take down the approved cover", takenDown.Status == HttpStatusCode.OK);
+            check("place cover: a taken-down cover is hidden from members (card and image link)", await MemberCover(place.Id) is null
+                && (await host.Http.GetAsync("/api/media/" + shownLink["api/media/".Length..])).StatusCode != HttpStatusCode.OK);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: a taken-down cover keeps its object for reconsideration", await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId) is { Status: MediaStatus.Rejected, RemovedAt: null, ObjectKey: not null }
+                    && File.Exists(Object(current.MediaId)));
+            var restore = await send(HttpMethod.Post, $"/api/admin/media/{current.MediaId}/reconsider", "admin", new PhotoAppealResolution("approve", "Fictional second look"), null);
+            rows = await Rows(place.Id);
+            check("place cover: reconsidering the taken-down cover restores it as the one cover", restore.Status == HttpStatusCode.OK
+                && rows.Single(r => r.Id == current.Id) is { State: PlacePhotoState.Active, IsCover: true, RemovedAt: null } && rows.Count(r => r.IsCover) == 1);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: the restored cover is shown to members again, its object kept and audited as restored", await MemberCover(place.Id) is { } back
+                    && (await host.Http.GetAsync("/api/media/" + back.Link["api/media/".Length..])).StatusCode == HttpStatusCode.OK
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId) is { Status: MediaStatus.Passed, RemovedAt: null, ObjectKey: not null }
+                    && File.Exists(Object(current.MediaId))
+                    && await db.AuditEntries.AnyAsync(a => a.Action == "swoovr-place.cover-restored" && a.TargetId == place.Id.ToString() && a.Detail == current.Id.ToString()));
+
+            // The current cover back in photo review (escalated for a second look): approving it restores it, deleting nothing.
+            await using (var db = new SwoovrDbContext(options))
+                await db.MediaItems.Where(i => i.Id == current.MediaId).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Uncertain));
+            check("place cover: a cover in review is hidden from members", await MemberCover(place.Id) is null);
+            var approved = await send(HttpMethod.Post, $"/api/admin/media/{current.MediaId}/decision", "reviewer", new MediaDecision("approve", null, "APPROVED_STANDARD"), null);
+            rows = await Rows(place.Id);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: approving the cover in review restores it and deletes nothing", approved.Status == HttpStatusCode.OK
+                    && rows.Single(r => r.Id == current.Id) is { State: PlacePhotoState.Active, IsCover: true } && rows.Count(r => r.IsCover) == 1
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId) is { Status: MediaStatus.Passed, RemovedAt: null, ObjectKey: not null }
+                    && File.Exists(Object(current.MediaId)) && await MemberCover(place.Id) is not null);
+
+            // Taken down, then replaced by a newer approved cover: reconsidering the old one is refused and its object is kept.
+            await send(HttpMethod.Post, $"/api/admin/media/{current.MediaId}/decision", "reviewer", new MediaDecision("reject", null, "REJECT_IMAGE_QUALITY"), null);
+            await send(HttpMethod.Put, Cover(place.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(770, 570), "Newer", "Photo: Fictional Newer"));
+            await Screen(ScreeningVerdict.Passed);
+            rows = await Rows(place.Id);
+            check("place cover: a newer approved cover replaces the taken-down one", rows.Single(r => r.Id == current.Id).State == PlacePhotoState.Replaced
+                && (await MemberCover(place.Id))!.Attribution == "Photo: Fictional Newer");
+            var refused = await send(HttpMethod.Post, $"/api/admin/media/{current.MediaId}/reconsider", "admin", new PhotoAppealResolution("approve", "Fictional second look"), null);
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: reconsidering a replaced cover is refused and keeps its object", refused.Status != HttpStatusCode.OK
+                    && (await Rows(place.Id)).Single(r => r.Id == current.Id) is { State: PlacePhotoState.Replaced, IsCover: false }
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId) is { Status: MediaStatus.Rejected, ObjectKey: not null }
+                    && File.Exists(Object(current.MediaId)) && (await MemberCover(place.Id))!.Attribution == "Photo: Fictional Newer");
+            // Even were its media not marked removed, the replaced photo is refused by its place state: nothing is staged or deleted.
+            DateTimeOffset? retiredAt;
+            await using (var db = new SwoovrDbContext(options))
+            {
+                retiredAt = (await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId)).RemovedAt;
+                await db.MediaItems.Where(i => i.Id == current.MediaId).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, (DateTimeOffset?)null));
+            }
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                var replacedMedia = await db.MediaItems.SingleAsync(i => i.Id == current.MediaId);
+                var decisions = await db.Set<MediaDecisionRecord>().CountAsync(d => d.MediaId == current.MediaId);
+                check("place cover: the pipeline refuses to reconsider a replaced cover by its place state", !await scope.ServiceProvider.GetRequiredService<MediaPipeline>().ReconsiderAsync(replacedMedia, staffAdmin.Id, "Fictional", DateTimeOffset.UtcNow, default)
+                    && await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == current.MediaId) is { Status: MediaStatus.Rejected, RemovedAt: null, ObjectKey: not null }
+                    && await db.Set<MediaDecisionRecord>().CountAsync(d => d.MediaId == current.MediaId) == decisions && File.Exists(Object(current.MediaId))
+                    && (await Rows(place.Id)).Single(r => r.Id == current.Id).State == PlacePhotoState.Replaced);
+            }
+            await using (var db = new SwoovrDbContext(options))
+                await db.MediaItems.Where(i => i.Id == current.MediaId).ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, retiredAt));
+
             // Removal.
             var removed = await send(HttpMethod.Delete, Cover(place.Id), "support", null, null);
             rows = await Rows(place.Id);

@@ -153,8 +153,22 @@ const ffmpeg = process.env.Media__Audio__FfmpegPath;
     await page.goto(web + '/me/photos');
     await page.waitForSelector('[data-voice-state=approved]'); pass();
     if (output) await page.screenshot({ path: output + '/voice-panel-approved-1440.png', fullPage: true });
+    // PR 875 review: with audio processing unavailable (no ffmpeg), the clip's status and Remove still show (removing needs
+    // only the media store); recording and uploading don't. The panel's own read is answered as the API does without ffmpeg.
+    await page.route('**/bff/api/me/voice', async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      const response = await route.fetch();
+      const body = await response.json();
+      return route.fulfill({ response, json: { ...body, available: false } });
+    });
+    await page.goto(web + '/me/photos');
+    await page.waitForSelector('[data-voice-unavailable]');
+    assert.equal(await page.locator('[data-voice-state=approved]').count(), 1, 'unavailable: the clip status still shows'); pass();
+    assert.equal(await page.locator('[data-voice-remove]').count(), 1, 'unavailable: Remove still shows'); pass();
+    assert.equal(await page.locator('[data-voice-input], [data-voice-record]').count(), 0, 'unavailable: no recording or upload'); pass();
     await page.click('[data-voice-remove]');
     await page.waitForSelector('[data-voice-status=removed]'); pass();
+    await page.unroute('**/bff/api/me/voice');
     assert.equal(await voiceOf('friends'), null, 'removed: nothing plays'); pass();
     assert.equal((await adaPage.request.get(web + playedSrc)).status(), 404, 'its old link stops working'); pass();
     console.log(`PASS media-voice: ${passed} checks.`);
