@@ -71,7 +71,7 @@
     private List<ConnectionModeView> modes = [];
     private HashSet<string> chosen = [];
     private string? text, status, message;
-    private bool busy, recording, canRecord;
+    private bool busy, recording, canRecord, disposed;
     private CancellationTokenSource? autoStop;
 
     protected override async Task OnInitializedAsync()
@@ -107,7 +107,9 @@
     private async Task RecordAsync()
     {
         message = null;
-        var started = await JS.InvokeAsync<string>("swoovrVoice.start", voice!.MaxSeconds);
+        string started;
+        try { started = await JS.InvokeAsync<string>("swoovrVoice.start", voice!.MaxSeconds); }
+        catch (JSException) { started = "failed"; }
         if (started != "recording") { (status, message) = ("error", "Swoovr couldn't use your microphone. Check the browser's permission, or upload a clip instead."); return; }
         recording = true;
         autoStop = new CancellationTokenSource();
@@ -117,7 +119,14 @@
     private async Task AutoStopAsync(CancellationToken token)
     {
         try { await Task.Delay(TimeSpan.FromSeconds(voice!.MaxSeconds), token); } catch (TaskCanceledException) { return; }
-        await InvokeAsync(StopAsync);
+        // PR 878 review: the time limit fires outside Blazor's event handling, so nothing re-renders by itself. Stop and send on
+        // the renderer's context, then render once it finishes, whether the clip was saved, refused or couldn't be sent.
+        if (disposed) return;
+        await InvokeAsync(async () =>
+        {
+            try { await StopAsync(); }
+            finally { if (!disposed) StateHasChanged(); }
+        });
     }
 
     private async Task StopAsync()
@@ -125,7 +134,9 @@
         if (!recording) return;
         recording = false;
         autoStop?.Cancel();
-        var clip = await JS.InvokeAsync<RecordedClip?>("swoovrVoice.stop");
+        RecordedClip? clip;
+        try { clip = await JS.InvokeAsync<RecordedClip?>("swoovrVoice.stop"); }
+        catch (JSException) { clip = null; }
         if (clip?.Base64 is not { Length: > 0 } data) { (status, message) = ("error", "Nothing was recorded. Try again."); return; }
         var type = string.IsNullOrWhiteSpace(clip.ContentType) ? "audio/webm" : clip.ContentType;
         await SendAsync(Convert.FromBase64String(data), "voice" + (type.Contains("mp4") ? ".m4a" : type.Contains("ogg") ? ".ogg" : ".webm"), type);
@@ -150,6 +161,7 @@
             else (status, message) = (result.Code ?? "error", result.Code == ProblemCodes.Restricted && result.Restriction is { } paused
                 ? MemberText.RestrictedFeature(paused.Limit ?? "photos", paused.Until) : result.Detail ?? "That clip couldn't be used.");
         }
+        catch (HttpRequestException) { (status, message) = ("error", "Swoovr couldn't send your clip. Check your connection and try again."); }
         finally { busy = false; }
     }
 
@@ -193,6 +205,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        disposed = true;
         autoStop?.Cancel();
         if (recording) { try { await JS.InvokeVoidAsync("swoovrVoice.cancel"); } catch (JSDisconnectedException) { } catch (JSException) { } }
     }
