@@ -192,8 +192,32 @@ static class PlaceRecheckChecks
             "a manual save carries no Place ID or provider fields");
         Check(PlaceAdminText.Read(k => draft.GetValueOrDefault(k), SwoovrPlaceSources.GoogleMapsPrefill, "ChIJFictional", ["name"]).Request is { GooglePlaceId: "ChIJFictional" } r
             && r.ProviderFields!.SequenceEqual(["name"]), "a prefilled save carries them");
-        Check(PlaceAdminText.FieldText(prefill, "address", System.Globalization.CultureInfo.InvariantCulture) == "7 Fictional St, Adelaide SA 5000, AU"
+        // PR 879 review: the read-out names the full region too, so staff see a region-name change.
+        Check(PlaceAdminText.FieldText(prefill, "address", System.Globalization.CultureInfo.InvariantCulture) == "7 Fictional St, Adelaide SA 5000, South Australia, AU"
             && PlaceAdminText.FieldText(prefill, "price-level", System.Globalization.CultureInfo.InvariantCulture) == "Not set", "comparison text");
+
+        // PR 879 review: the address read-out shows every part a check compares, so a difference is never invisible.
+        foreach (var part in PlaceRechecks.AddressParts)
+        {
+            var full = prefill with { AddressLine2 = "Level 2", DependentLocality = "Fictional Locality" };
+            var changed = part.Name switch
+            {
+                "address-line-1" => full with { AddressLine1 = "9 Other Rd" }, "address-line-2" => full with { AddressLine2 = "Level 9" },
+                "dependent-locality" => full with { DependentLocality = "Other Locality" }, "suburb" => full with { Suburb = "Norwood" }, "state" => full with { State = "VIC" },
+                "region-name" => full with { RegionName = "Victoria" }, "postcode" => full with { Postcode = "5999" }, "country" => full with { Country = "NZ" },
+                _ => throw new InvalidOperationException("no read-out check for the address part " + part.Name),
+            };
+            Check(PlaceAdminText.FieldText(full, "address", System.Globalization.CultureInfo.InvariantCulture) != PlaceAdminText.FieldText(changed, "address", System.Globalization.CultureInfo.InvariantCulture),
+                $"the address read-out shows a changed {part.Name}");
+        }
+
+        // PR 879 review: a prefilled save carries the preview's phone extension only when staff kept the suggested phone.
+        var withPhone = new Dictionary<string, string>(draft) { ["phone"] = "+61882125599" };
+        Check(PlaceAdminText.Read(k => withPhone.GetValueOrDefault(k), SwoovrPlaceSources.GoogleMapsPrefill, null, ["name", "phone"], "42").Request is { PhoneExtension: "42" },
+            "a kept suggested phone carries the preview's extension");
+        Check(PlaceAdminText.Read(k => withPhone.GetValueOrDefault(k), SwoovrPlaceSources.GoogleMapsPrefill, null, ["name"], "42").Request is { PhoneExtension: null }
+            && PlaceAdminText.Read(k => withPhone.GetValueOrDefault(k), SwoovrPlaceSources.Manual, null, ["phone"], "42").Request is { PhoneExtension: null },
+            "a changed phone or a manual save carries no preview extension");
 
         Console.WriteLine($"PASS: {count} place re-run check checks (D530; no database or provider).");
     }
