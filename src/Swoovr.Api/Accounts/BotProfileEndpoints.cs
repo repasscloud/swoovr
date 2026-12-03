@@ -202,7 +202,7 @@ public static class BotProfileEndpoints
         static PhotoView? Plain(PhotoView? photo) => photo is null ? null : photo with { PhotoVerifiedAt = null };
         return person with
         {
-            Bot = bot, About = null, Age = null, Gender = null, Pronouns = null, Distance = null, PictureText = null, Online = false, Travel = null,
+            Bot = bot, About = null, Age = null, Gender = null, Pronouns = null, Distance = null, PictureText = null, Online = false, Travel = null, Available = null,
             Photo = Plain(person.Photo), Badges = person.Badges.Where(b => b.Badge == "bot").ToList(),
             Modes = person.Modes.Select(m => m with
             {

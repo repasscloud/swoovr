@@ -367,6 +367,10 @@ public static class ProfileEndpoints
                     // D500 (#573): their card order and header accent; the cards themselves follow the same visibility rules.
                     SectionOrder = Layout(person.Profile).Order,
                     Accent = Layout(person.Profile).Accent,
+                    // D526 (Q210.2 A): their status when they picked one of the modes this page shows (each passed ShownIn).
+                    Available = !person.Profile.Bot && (await AvailabilityEndpoints.ActiveAsync(db, [person.Profile.AccountId], clock.GetUtcNow(), cancellationToken))
+                        .GetValueOrDefault(person.Profile.AccountId) is { } status && AvailabilityPolicy.ShowsInAny(status, shownIds, clock.GetUtcNow())
+                        ? AvailabilityEndpoints.Public(status) : null,
                 };
             // Issue 763 (D505): an official bot's profile carries its details block and none of the human-only facts.
             return Results.Ok(await Accounts.BotProfileEndpoints.PublicAsync(db, person.Profile, cancellationToken) is { } bot ? Accounts.BotProfileEndpoints.AsBot(view, bot) : view);
@@ -516,10 +520,15 @@ public static class ProfileEndpoints
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var visitorIds = (visiting ?? new Dictionary<Guid, string>()).Keys.Concat(nearMe?.Appearing.Keys ?? []).Distinct().ToList();
         if (nearMe is not null) viewerAway = true;
+        var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
+        // D526 (Q210.3 A): "Available now" narrows the candidates in the database too, so the recency window below can't cut
+        // out the people it is for. FilterAllows checks the same rule again on the facts.
+        var availableOnly = filter is { AvailableNow: true };
         var people = await Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds)
             .Where(c => db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
                 && m.ModeId == selected.Id && m.Enabled && m.Visible)
-                && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id)))
+                && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id))
+                && (!availableOnly || db.MemberAvailabilities.Any(a => a.AccountId == c.Profile.AccountId && a.Until > now && a.Modes.Contains(selected.Id))))
             .OrderByDescending(c => db.MemberModes.Where(m => m.AccountId == c.Profile.AccountId && m.ModeId == selected.Id).Select(m => m.UpdatedAt).First())
             .Take(ExploreLimit * 4)
             .ToListAsync(cancellationToken);
@@ -541,7 +550,6 @@ public static class ProfileEndpoints
         }
         var bots = await BotModesAsync(db, people.Where(c => c.Profile.Bot).Select(c => c.Profile.AccountId).ToList(), cancellationToken);
         var facts = await FactsAsync(db, people.Select(c => c.Profile.AccountId).ToList(), selected.Id, today, cancellationToken, now);
-        var filter = await db.ModeFilters.FindAsync([viewer.AccountId, selected.Id], cancellationToken);
         var tier = await Moderation.Entitlements.TierAsync(db, viewer, now, cancellationToken);
         // D472 (#682): the viewer's detail criteria, against each candidate's saved answers (published or not), read now.
         var answers = await DetailAnswersAsync(db, filter, people.Select(c => c.Profile.AccountId).ToList(), cancellationToken);
@@ -598,6 +606,8 @@ public static class ProfileEndpoints
         var recent = newFrom is { } from ? (await db.Accounts.Where(a => shownIds.Contains(a.Id) && a.CreatedAt > from).Select(a => a.Id).ToListAsync(cancellationToken)).ToHashSet() : [];
         // D449 (Q195): the gold star on the card. Only the viewer's own favourites, in one query.
         var favourites = (await db.MemberFavourites.Where(f => f.AccountId == me && shownIds.Contains(f.TargetAccountId)).Select(f => f.TargetAccountId).ToListAsync(cancellationToken)).ToHashSet();
+        // D526 (Q210.2 A): the status only on cards in a mode the person picked; they are already shown here (ShownIn above).
+        var statuses = await AvailabilityEndpoints.ActiveAsync(db, shownIds, now, cancellationToken);
         return shown.Select(c =>
         {
             var identity = identities.GetValueOrDefault(c.Profile.AccountId);
@@ -616,7 +626,9 @@ public static class ProfileEndpoints
                 standing.GetValueOrDefault(c.Profile.AccountId), !c.Profile.Bot && recent.Contains(c.Profile.AccountId),
                 OrientationIn(selected.Id, identity, orientations),
                 // Issue 499 (D410): mutual, worked out after the list and its order are settled.
-                OnlineStatusPolicy.Shows(online, viewer, c.Profile, now), favourites.Contains(c.Profile.AccountId));
+                OnlineStatusPolicy.Shows(online, viewer, c.Profile, now), favourites.Contains(c.Profile.AccountId),
+                !c.Profile.Bot && AvailabilityPolicy.ShowsIn(statuses.GetValueOrDefault(c.Profile.AccountId), selected.Id, now)
+                    ? AvailabilityEndpoints.Public(statuses[c.Profile.AccountId]) : null);
         }).ToList();
     }
 
@@ -701,6 +713,8 @@ public static class ProfileEndpoints
         var excluded = (await db.ModeFilters.Where(f => accounts.Contains(f.AccountId) && f.ModeId == modeId).ToListAsync(cancellationToken))
             .ToDictionary(f => f.AccountId, f => (IReadOnlySet<Guid>)f.ExcludedChips.ToHashSet());
         var identities = await IdentitiesAsync(db, accounts, cancellationToken);
+        // D526 (Q210, #59): an active "Available for…" status set for this mode.
+        var available = (await AvailabilityEndpoints.ActiveAsync(db, accounts, at, cancellationToken)).Where(a => a.Value.Modes.Contains(modeId)).Select(a => a.Key).ToHashSet();
         IReadOnlySet<Guid> none = new HashSet<Guid>();
         return profiles.ToDictionary(p => p.AccountId, p =>
         {
@@ -709,7 +723,7 @@ public static class ProfileEndpoints
                 excluded.GetValueOrDefault(p.AccountId, none), p.IdStatus == VerificationStatus.Verified && p.DobCheck == DobCheck.None && p.NameCheck == NameCheck.None, identity?.GenderId,
                 (IReadOnlyCollection<string>?)identity?.DatingShowMe ?? [], p.Lat, p.Lon, p.Bot,
                 // D486: PhotoVerificationPolicy.Current (D469), on the projected columns; keep in step with it.
-                p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil is null || p.PhotoVerifiedUntil > at));
+                p.PhotoStatus == VerificationStatus.Verified && (p.PhotoVerifiedUntil is null || p.PhotoVerifiedUntil > at), available.Contains(p.AccountId));
         });
     }
 

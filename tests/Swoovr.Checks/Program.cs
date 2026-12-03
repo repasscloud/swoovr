@@ -124,6 +124,7 @@ StaffAccessChecks.Run();
 SecurityOperationsChecks.Run();
 LocationPrivacyChecks.Run();
 NearMeChecks.Run();
+AvailabilityChecks.Run();
 HomeCityCheckChecks.Run();
 PrivacyNoticeChecks.Run();
 PrivacyNotice021Checks.Run();

@@ -1090,6 +1090,7 @@ body:has(.public-layout) { padding-bottom: 0; }
 .layout-accents { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0 0; padding: 0; border: 0; }
 .layout-accents label { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .person-distance { gap: 4px; font: var(--type-small); }
+.person-available { gap: 4px; font: var(--type-small); color: var(--text); }
 .person-online { margin: 0 2px; }
 .person-header .person-action-bar { margin: 10px 0 4px; }
 .person-hero-block { margin-top: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -1329,6 +1330,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .mc-favourite:focus-visible { outline: none; }
 .mc-favourite:focus-visible::before { outline: 3px solid var(--favourite); outline-offset: 1px; }
 .mc-pill-count { margin-top: auto; align-self: flex-end; font-variant-numeric: tabular-nums; }
+/* D526 (Q210, issue 59): "Available", bottom-left over the media block (the photo count is bottom-right). */
+.mc-pill-available { position: absolute; left: 8px; bottom: 8px; pointer-events: none; }
+.tile-available { position: absolute; z-index: 1; top: 8px; right: 8px; pointer-events: none; }
 .mc-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--surface) 90%, transparent); color: var(--text); font: 600 .6875rem/1.3 var(--font); }
 .mc-body { flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; min-width: 0; }
 /* D443 (issue 589): four fixed rows; a blank row keeps its height and nothing wraps, so every card is the same size. */

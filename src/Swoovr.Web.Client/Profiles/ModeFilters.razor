@@ -26,6 +26,8 @@
                 <div class="mf-switches">
                     <label class="mf-switch"><input type="checkbox" class="mf-toggle" @bind="idVerifiedOnly" data-id-only /><span>ID Verified only</span></label>
                     <label class="mf-switch"><input type="checkbox" class="mf-toggle" @bind="photoVerifiedOnly" data-photo-only /><span>Photo Verified only</span></label>
+                    @* D526 (Q210.3 A): people whose "Available for…" status is on in this mode, every plan. *@
+                    <label class="mf-switch"><input type="checkbox" class="mf-toggle" @bind="availableNow" data-available-now /><span>Available now</span></label>
                 </div>
             </section>
             <section class="mf-sec" aria-labelledby="want-heading">
@@ -109,6 +111,7 @@ else if (filter is not null)
             </div>
             <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="idVerifiedOnly" data-id-only /><span>ID Verified people only</span></label>
             <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="photoVerifiedOnly" data-photo-only /><span>Photo Verified people only</span></label>
+            <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="availableNow" data-available-now /><span>People available now</span></label>
         </div>
         <fieldset class="rd-group">
             <legend>Must have <span class="rd-count">· @required.Count of 5</span></legend>
@@ -198,7 +201,7 @@ else
     [Parameter] public string Layout { get; set; } = "page";
     /// <summary>Dialog layout only: where "All filters and your details" goes (shown in the footer).</summary>
     [Parameter] public string? DetailsHref { get; set; }
-    private bool busy, idVerifiedOnly, photoVerifiedOnly;
+    private bool busy, idVerifiedOnly, photoVerifiedOnly, availableNow;
     private string modeId = "", match = "any", visitors = "both", sort = "recent";
     private string? filterStatus, filterMessage;
     private HashSet<Guid> required = [], excluded = [];
@@ -251,21 +254,22 @@ else
 
     // Local drafts survive mode changes; nothing is persisted until Save filters succeeds.
     private sealed record Draft(int? Min, int? Max, Guid[] Required, string Match, Guid[] Excluded,
-        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly);
+        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly, bool AvailableNow);
     private readonly Dictionary<string, Draft> drafts = [];
-    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly);
+    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly, availableNow);
     /// <summary>Same filter values (chip order doesn't matter). Records compare arrays by reference, so this compares them as sets.</summary>
-    private static bool Same(Draft a, Draft b) => a.Min == b.Min && a.Max == b.Max && a.Match == b.Match && a.IdOnly == b.IdOnly && a.PhotoOnly == b.PhotoOnly && a.Visitors == b.Visitors
+    private static bool Same(Draft a, Draft b) => a.Min == b.Min && a.Max == b.Max && a.Match == b.Match && a.IdOnly == b.IdOnly && a.PhotoOnly == b.PhotoOnly && a.AvailableNow == b.AvailableNow && a.Visitors == b.Visitors
         && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded) && DetailKey(a.Details) == DetailKey(b.Details);
     private void Restore(Draft d)
     {
         (minAge, maxAge, required, match, excluded, idVerifiedOnly, photoVerifiedOnly, visitors, distance, sort) =
             (d.Min, d.Max, d.Required.ToHashSet(), d.Match, d.Excluded.ToHashSet(), d.IdOnly, d.PhotoOnly, d.Visitors, d.Distance, d.Sort);
+        availableNow = d.AvailableNow;
         ApplyDetails(d.Details);
     }
     private bool Dirty => filter is not null && (minAge != filter.MinAge || maxAge != filter.MaxAge ||
         !required.SetEquals(filter.RequiredChips) || match != filter.RequiredMatch || !excluded.SetEquals(filter.ExcludedChips) ||
-        idVerifiedOnly != filter.IdVerifiedOnly || photoVerifiedOnly != filter.PhotoVerifiedOnly || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort ||
+        idVerifiedOnly != filter.IdVerifiedOnly || photoVerifiedOnly != filter.PhotoVerifiedOnly || availableNow != filter.AvailableNow || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort ||
         DetailKey(DetailList()) != DetailKey(filter.Details ?? []));
     // A new mode keeps the old one's unsaved changes as a draft (the old ChangeModeAsync behaviour).
     protected override async Task OnParametersSetAsync()
@@ -311,6 +315,7 @@ else
     {
         (minAge, maxAge, required, match, excluded, idVerifiedOnly, photoVerifiedOnly, visitors, distance, sort) = (view.MinAge, view.MaxAge,
             view.RequiredChips.ToHashSet(), view.RequiredMatch, view.ExcludedChips.ToHashSet(), view.IdVerifiedOnly, view.PhotoVerifiedOnly, view.Visitors, view.MaxDistanceKm, view.Sort);
+        availableNow = view.AvailableNow;
         ApplyDetails(view.Details);
     }
 
@@ -331,7 +336,7 @@ else
         // Codex (PR 465): the member may switch modes while this saves. The save belongs to the mode it was made in:
         // it clears that mode's draft, and changes this form (values, status, busy) only if that mode is still loaded.
         var savedMode = modeId; var generation = loading; var submitted = Capture();
-        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly));
+        var result = await Members.SaveFiltersAsync(savedMode, new FilterUpdate(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, availableNow));
         // Codex (PR 465): clear the draft only if it still holds what was submitted; edits made since stay.
         if (result.Ok && drafts.TryGetValue(savedMode, out var pending) && Same(pending, submitted)) drafts.Remove(savedMode);
         if (savedMode != modeId) return;

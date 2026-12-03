@@ -223,6 +223,13 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<OnlineStatusView>(new HttpRequestMessage(HttpMethod.Get, "api/me/online-status"), cancellationToken);
     public Task<ApiResult<OnlineStatusView>> SaveOnlineStatusAsync(OnlineStatusUpdate update, CancellationToken cancellationToken = default) =>
         SendAsync<OnlineStatusView>(new HttpRequestMessage(HttpMethod.Put, "api/me/online-status") { Content = JsonContent.Create(update) }, cancellationToken);
+    /// <summary>D526 (Q210, #59): the member's "Available for…" status: read, set or replace, and end now.</summary>
+    public Task<ApiResult<AvailabilityView>> AvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Get, "api/me/availability"), cancellationToken);
+    public Task<ApiResult<AvailabilityView>> SaveAvailabilityAsync(AvailabilityUpdate update, CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Put, "api/me/availability") { Content = JsonContent.Create(update) }, cancellationToken);
+    public Task<ApiResult<AvailabilityView>> EndAvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<AvailabilityView>(new HttpRequestMessage(HttpMethod.Delete, "api/me/availability"), cancellationToken);
     public Task<ApiResult<LocationSettingsView>> LocationSettingsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<LocationSettingsView>(new HttpRequestMessage(HttpMethod.Get, "api/me/location-settings"), cancellationToken);
 

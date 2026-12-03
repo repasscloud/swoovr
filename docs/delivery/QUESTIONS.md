@@ -3169,6 +3169,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **210.2 Where.** **A (recommended):** only in the modes the member picks, on their card and profile. **B:** every mode they use.
 - **210.3 Explore.** **A (recommended):** an "Available now" filter. **B:** shown on cards only.
 - **Owner, 1 December 2026 (in session):** "until midnight" and "this weekend" use the time zone of an active, checked-in trip's destination, otherwise the Home city's.
+- Built as **D526** (the "Available for…" part of #59 only).
 
 ### Q211 — Remove the MAUI apps now
 

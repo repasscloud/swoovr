@@ -2812,6 +2812,24 @@ Before generated replies reach members, the Privacy Notice gains wording for the
 
   The person page has a native `<audio controls>` player labelled "Voice introduction", with the written introduction as its description.
 
+### D526 — "Available for…" status (Q210 A, #746, part of #59, 3 December 2026)
+
+**CONFIRMED (owner, Q210 / #746, 30 November 2026):** 210.1 A: 2 hours, until midnight, or this weekend (ends Sunday 23:59 local). 210.2 A: only in the modes the member picks, on their Explore card and profile; never in Dating unless they pick Dating. 210.3 A: an "Available now" filter in Explore, Plus and Free alike. **Time zone (owner, 1 December 2026):** an active, checked-in trip's destination; otherwise the Home city; otherwise UTC.
+
+Only the "Available for…" part of #59 is built. Open invitations, shared planning, travel introductions and professional introductions are not.
+
+**DEFAULT (builder):**
+- **Data:** `member_availability`, one row per member (account key, cascade on account delete): `modes` (text[], at least one, database check), `choice`, `time_zone` (the zone the end was worked out in), `until` (UTC) and `set_at`. Setting again replaces the row; "End now" (`DELETE /api/me/availability`) deletes it. `mode_filters.available_now` (false by default).
+- **Status only:** the member chooses how long, not what for. "Available for coffee" style text isn't asked for in Q210, so there is no free text to moderate. Others read "Available for 2 hours", "Available until midnight" or "Available this weekend" (`label`), and the web shows the end in the reader's own time ("Available until 9:30 pm", "Available until Sun 11:59 pm").
+- **End time (server only):** two hours is now plus 2 hours. Until midnight is the next 00:00 local. This weekend is Sunday 23:59:59 local; Monday to Friday it means the coming weekend and shows at once, Saturday and Sunday mean this one, and Monday 00:00 starts a new week. An unknown zone counts as UTC. Daylight saving: a local time that doesn't exist (a gap) moves forward to the first that does; a time that happens twice takes the first for midnight and the second for Sunday 23:59:59. Statuses aren't moved when the member later checks in somewhere else; the zone is fixed when it is set.
+- **Choosing modes:** the setter (Me → Profile, under Online status) lists the member's enabled modes with none preselected; at least one is needed and the API refuses modes that aren't enabled. Official bots can't set one. A mode switched off or hidden later simply stops showing it (ShownIn).
+- **Where it shows:** on an Explore card (and Traveller Search tile) only in a picked mode, and on a profile when any mode the page shows (D175) was picked. Both are only where the person is already shown (`DiscoveryEligibility.ShownIn`); a status never makes anyone discoverable. The card has a small "Available" pill (full wording as its label); the profile has one line under the distance. Bots' profiles never carry it.
+- **Explore filter:** "Available now" in the Explore filters dialog and on Who I'd like to meet, every tier, viewer-only (never a reciprocal fact). It is applied in the candidate query, so the recency window can't hide the people it is for, and again in `MatchPolicy.FilterAllows` on the facts.
+- **Expiry:** readers ignore a status from its `until` on; a 15-minute sweep (`AvailabilityPurgeWorker`, switch `Explore:AvailabilityPurgeWorker`, default on; on demand `availability purge`) deletes ended rows. A deletion request deletes it at once.
+- **Export and audit:** the member's export has the status as stored (choice, label, modes, end, zone, set time) and the filter. Setting and ending are audited (`availability.set` with the choice, `availability.ended`), never the modes or zone.
+- **Not in profile versions:** the status is short-lived and isn't captured in the profile versions kept for reports (#91).
+- **Privacy Notice:** no change needed for this release. The notice (0.25) already covers it: "Your profile: … your connection modes, … filters" (what we collect), "show your profile only in the modes and to the people your settings allow" (use), "Discovery and contact rules use your profile, settings …" (the filter) and "Other members see only the profile information your settings allow in each mode". It is a voluntary profile setting, not activity tracking like online status (which has its own paragraph). OPEN for the owner: naming it explicitly in the profile list ("an optional 'Available for…' status and when it ends") at the next notice revision.
+
 ### D527 — A bot request is a conversation with the team (#860, 3 December 2026)
 
 **CONFIRMED (owner, #860):**

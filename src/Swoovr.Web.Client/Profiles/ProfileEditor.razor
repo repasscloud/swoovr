@@ -48,6 +48,8 @@
 
     <ProfileIdentity />
     <ProfileOnlineStatus />
+    @* D526 (Q210, issue 59): "Available for…", in the modes the member has switched on. *@
+    <ProfileAvailability Modes="@(modes.Where(m => profile.Modes.Any(x => x.Id == m.Id && x.Enabled)).Select(m => (m.Id, m.Label)).ToList())" />
 
     @* D382 (Q181.5 A), PR 392 review: the text picture from onboarding stays editable and removable here. *@
     <section class="rd-card" aria-labelledby="picture-text-heading" data-picture-text-settings>

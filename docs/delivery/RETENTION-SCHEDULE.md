@@ -49,6 +49,7 @@ Status: **Approved, 2 November 2026 (legal approval D288; D310).** Owner decisio
 | Text-review processing receipts | 30 days | DEFAULT D266 | Contain no message text. Candidate evidence follows case retention. |
 | Meeting-safety sessions and trusted contacts | Shared links: final expected end plus 24 hours, at most 30 days from creation. Ordinary records: 30 days after final closure | DEFAULT D263 | Linked incidents, reviews and holds preserve. Withdrawn or expired contact records follow their own schedule. |
 | Search events (rate limiting) | 1 day | DEFAULT D199 | No query content. |
+| "Available for…" status (D526) | Until it ends (at most Sunday 23:59:59 local), then deleted by the 15-minute sweep; "End now" and a deletion request delete it at once | DEFAULT D526 (Q210 A) | One row per member, replaced on each set; never shown or matched after its end. Included in the member's export. Not kept in profile versions. |
 | Policy acceptance records | Until final ordinary deletion | DEFAULT D269 | Held accounts require valid encrypted acceptance copies before provider deletion and before source erasure. |
 | Safety notice delivery, centre rows and publication operator fields | 60 days after publication; unused staging 60 days after staging | DEFAULT D269 | Version dispositions without member or operator identifiers are kept to prevent reuse. |
 | Beta journey observations | Current UTC day plus 89 previous days | DEFAULT D272 | Holds, retained copies and unknown provenance defer. |
