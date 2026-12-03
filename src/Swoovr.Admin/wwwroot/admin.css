@@ -1085,3 +1085,12 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
   table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4) { display: none; }
   table[data-places] .place-actions { flex-direction: column; align-items: stretch; }
 }
+
+/* D530 (issue 825): a place's Google Maps link and re-run check. */
+.place-link .ad-dl { margin-bottom: 12px; }
+.place-link-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 4px 0 12px; }
+.place-link-actions form { margin: 0; }
+.place-link-actions .ui-button-ghost { width: auto; }
+.place-id { font-size: 13px; overflow-wrap: anywhere; }
+.place-link-review, .place-check { display: grid; gap: 12px; margin-top: 12px; }
+.place-take { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }

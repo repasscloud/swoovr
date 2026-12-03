@@ -9794,11 +9794,29 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("dependent_locality");
 
+                    b.Property<string>("FieldSources")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("field_sources");
+
+                    b.Property<string>("GooglePlaceId")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("google_place_id");
+
                     b.Property<string>("Kind")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
+
+                    b.Property<string>("LastCheckOutcome")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("last_check_outcome");
+
+                    b.Property<DateTimeOffset?>("LastCheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_checked_at");
 
                     b.Property<double?>("Latitude")
                         .HasColumnType("double precision")
@@ -9869,6 +9887,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(80)")
                         .HasColumnName("region_name");
 
+                    b.Property<uint>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<string>("State")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")
@@ -9917,6 +9941,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "NameKey")
                         .HasDatabaseName("ix_swoovr_places_status_name_key");
+
+                    b.HasIndex(new[] { "GooglePlaceId" }, "ix_swoovr_places_google_place_id")
+                        .IsUnique()
+                        .HasDatabaseName("ix_swoovr_places_google_place_id")
+                        .HasFilter("google_place_id IS NOT NULL");
 
                     b.ToTable("swoovr_places");
                 });

@@ -957,6 +957,13 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
+            // D530 (issue 825): the Google Place ID is unique where set (one Swoovr place per provider place); the check outcome
+            // and per-field sources are small metadata (source words only, never values); the row version is PostgreSQL's
+            // xmin system column, so a stale re-run apply or link is refused without a new column.
+            place.Property(p => p.GooglePlaceId).HasMaxLength(PlaceProvenance.PlaceIdMax);
+            place.HasIndex(p => p.GooglePlaceId, "ix_swoovr_places_google_place_id").IsUnique().HasFilter("google_place_id IS NOT NULL");
+            place.Property(p => p.FieldSources).HasColumnType("jsonb").HasConversion(PlaceFieldSourcesJson.Converter, PlaceFieldSourcesJson.Comparer);
+            place.Property(p => p.Revision).IsRowVersion().HasColumnName("xmin");
         });
         model.Entity<SiteBanner>(banner =>
         {
@@ -1568,7 +1575,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             entity.SetTableName(Snake(entity.GetTableName()!));
             foreach (var property in entity.GetProperties())
             {
-                property.SetColumnName(Snake(property.Name));
+                // D530: PostgreSQL's xmin row version keeps its system column name.
+                if (property.GetColumnName() != "xmin") property.SetColumnName(Snake(property.Name));
                 var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                 if (type.IsEnum) property.SetProviderClrType(typeof(string));
                 if (type.IsEnum) property.SetMaxLength(32);

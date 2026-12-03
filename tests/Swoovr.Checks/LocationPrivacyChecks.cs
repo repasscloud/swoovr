@@ -51,7 +51,9 @@ static class LocationPrivacyChecks
             // D523: the staff-only Google Maps preview of a business (never a member's location).
             "GooglePlaceDetails.Latitude", "GooglePlaceDetails.Longitude",
             // D529 (#824): the same business map point as the staff-only preview's suggested form values.
-            "GooglePlacePrefill.Latitude", "GooglePlacePrefill.Longitude" };
+            "GooglePlacePrefill.Latitude", "GooglePlacePrefill.Longitude",
+            // D530 (#825): in a staff-only link review, the distance between a saved place's and Google's map point (two business addresses).
+            "SwoovrPlaceLinkReview.DistanceMetres" };
         var leaks = typeof(Swoovr.Contracts.ProfileCard).Assembly.GetTypes().Where(t => t.IsPublic)
             .SelectMany(t => t.GetProperties().Select(p => (Name: $"{t.Name}.{p.Name}", p.PropertyType)))
             .Where(p => System.Text.RegularExpressions.Regex.IsMatch(p.Name.Split('.')[1], "Latitude|Longitude|Coordinate|Km$|Metres|Radius|Distance", System.Text.RegularExpressions.RegexOptions.IgnoreCase)

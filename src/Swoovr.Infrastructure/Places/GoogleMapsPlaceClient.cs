@@ -81,7 +81,19 @@ public sealed class GoogleMapsPlaceClient(HttpClient http, GoogleMapsOptions opt
         }, ReadResolution, cancellationToken);
         if (resolved.Status != PlaceLookupStatus.Found) return new(resolved.Status);
 
-        var resource = resolved.Value!;
+        return await DetailsByResourceAsync(resolved.Value!, cancellationToken);
+    }
+
+    /// <summary>D530 (issue 825): Place Details by a stored Place ID (re-run check, link). Refused ids never leave the server.</summary>
+    public async Task<PlaceLookup> DetailsAsync(string placeId, CancellationToken cancellationToken)
+    {
+        if (Unavailable is { } unavailable) return new(unavailable);
+        if (!PlaceProvenance.ValidPlaceId(placeId)) return new(PlaceLookupStatus.NotFound);
+        return await DetailsByResourceAsync("places/" + placeId, cancellationToken);
+    }
+
+    private async Task<PlaceLookup> DetailsByResourceAsync(string resource, CancellationToken cancellationToken)
+    {
         var details = await AttemptAsync("details", () =>
         {
             var request = new HttpRequestMessage(HttpMethod.Get, new Uri(GoogleMapsOptions.PlacesBase, resource));

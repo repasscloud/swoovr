@@ -36,6 +36,18 @@ public static class PlaceAdminText
         }
     }
 
+    /// <summary>
+    /// D530 (issue 825): runs a place check, apply, link review or link on the preview client. A timeout or transport failure
+    /// is a typed "timeout" (null result), never an unhandled form error.
+    /// </summary>
+    public static async Task<ApiResult<T>?> ProviderCallAsync<T>(Func<CancellationToken, Task<ApiResult<T>>> call, CancellationToken aborted)
+    {
+        try { return await call(aborted); }
+        catch (Exception error) when (error is HttpRequestException or IOException || (error is OperationCanceledException && !aborted.IsCancellationRequested)) { return null; }
+    }
+
+    public const string ProviderTimeout = "Google Maps didn't answer in time. Try again in a moment; nothing was changed.";
+
     public static readonly (string Value, string Label)[] Statuses = [("", "Any status"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     public static readonly (string Value, string Label)[] Tabs = [("all", "All places"), ("add", "Add a place"), ("attention", "Needs attention")];
 
@@ -49,8 +61,94 @@ public static class PlaceAdminText
         "no-hours" => "No opening hours",
         "no-time-zone" => "No time zone",
         "possible-duplicate" => "Possible duplicate",
+        "check-changed" => "Google Maps has different details",
+        "check-moved" => "Google Maps places it elsewhere",
+        "check-closed" => "Google Maps says it has closed",
+        "check-not-found" => "Google Maps no longer finds it",
         _ => reason,
     };
+
+    // ---- D530 (issue 825): provider linkage, re-run check and per-field sources ----
+
+    /// <summary>The canonical fields a check compares and a source is kept for, with their labels (PlaceProvenance.Fields).</summary>
+    public static readonly (string Key, string Label)[] CanonicalFields =
+        [("name", "Name"), ("kind", "Kind"), ("address", "Address"), ("map-point", "Map point"), ("phone", "Phone"), ("website", "Website"), ("hours", "Opening hours"), ("price-level", "Price level")];
+
+    public static string FieldLabel(string key) => key == "place-id" ? "Google Place ID" : CanonicalFields.FirstOrDefault(f => f.Key == key).Label ?? key;
+
+    public static string? SourceLabel(string? source) => source switch
+    {
+        "manual" => "Entered by staff",
+        "partner" => "Supplied by the business",
+        "provider-prefill-approved" => "Kept from Google Maps",
+        _ => null,
+    };
+
+    public static string CheckOutcome(string? outcome) => outcome switch
+    {
+        "found" => "Linked",
+        "unchanged" => "No differences",
+        "changed" => "Different details",
+        "closed" => "Closed on Google Maps",
+        "moved" => "Placed elsewhere",
+        "not-found" => "Not found",
+        "quota" => "Usage limit reached",
+        "error" => "Google Maps didn't answer",
+        _ => "Not checked yet",
+    };
+
+    public static string CheckTone(string? outcome) => outcome switch { "found" or "unchanged" => "approve", null => "quiet", "closed" or "not-found" => "warn", _ => "pending" };
+
+    public static string CheckNote(string? note) => note switch
+    {
+        "same" => "Same",
+        "no-value" => "Google Maps gives none; Swoovr's is kept",
+        "partner" => "The business's value is kept",
+        _ => "",
+    };
+
+    /// <summary>A canonical field of a place or a provider suggestion as one line, for the side-by-side comparison.</summary>
+    public static string FieldText(GooglePlacePrefill? v, string key, System.Globalization.CultureInfo culture)
+    {
+        if (v is null) return "—";
+        string? text = key switch
+        {
+            "name" => v.Name,
+            "kind" => PlaceDetailsText.KindLabel(v.Kind),
+            // PR 879 review: every part PlaceRechecks.AddressParts compares, the full region name included (once when it is the
+            // same as the state), so staff see what a check would change.
+            "address" => string.Join(", ", new[] { v.AddressLine1, v.AddressLine2, v.DependentLocality, string.Join(' ', new[] { v.Suburb, v.State, v.Postcode }.Where(x => !string.IsNullOrWhiteSpace(x))),
+                    string.Equals(v.RegionName?.Trim(), v.State?.Trim(), StringComparison.OrdinalIgnoreCase) ? null : v.RegionName, v.Country }
+                .Where(x => !string.IsNullOrWhiteSpace(x))),
+            "map-point" => v.Latitude is { } la && v.Longitude is { } lo ? $"{PlaceFields.Number(la)}, {PlaceFields.Number(lo)}" : null,
+            "phone" => PlaceDetailsText.Phone(v.Phone, v.PhoneParts),
+            "website" => v.Website,
+            "hours" => PlaceDetailsText.WeekLines(v.Hours, culture) is { } lines ? string.Join(" · ", lines.Select(l => $"{l.Name[..3]} {l.Hours}")) : null,
+            "price-level" => v.PriceLevel == "unknown" ? null : PlaceDetailsText.PriceLevels.FirstOrDefault(l => l.Value == v.PriceLevel).Label,
+            _ => null,
+        };
+        return string.IsNullOrWhiteSpace(text) ? "Not set" : text;
+    }
+
+    /// <summary>The form keys behind each canonical field.</summary>
+    private static string[] FormKeys(string field) => field switch
+    {
+        "address" => ["line1", "line2", "suburb", "state", "postcode", "country", "dependent", "region-name"],
+        "map-point" => ["latitude", "longitude"],
+        _ => [field],
+    };
+
+    /// <summary>
+    /// The canonical fields of a prefilled form that still hold the preview's suggestion (every part as suggested, and at least
+    /// one suggested): saved as provider-prefill-approved. Anything staff changed or added is saved as manual.
+    /// </summary>
+    public static List<string> KeptFromPreview(IReadOnlyDictionary<string, string> draft, GooglePlacePrefill prefill) =>
+        CanonicalFields.Select(f => f.Key).Where(field =>
+        {
+            var keys = FormKeys(field);
+            return keys.Any(k => Suggested(prefill, k) is not null)
+                && keys.All(k => Suggested(prefill, k) is { } suggestion ? Current(draft, k) is { } now && Same(k, now, suggestion) : Current(draft, k) is null);
+        }).ToList();
 
     /// <summary>A list URL that is safe to come back to from a place's page (a local /places address only).</summary>
     public static string Back(string? back) =>
@@ -60,7 +158,8 @@ public static class PlaceAdminText
     /// Reads a posted place form (PlaceFields) into a request. A map point that isn't a number (PR 739 review) and hours the
     /// editor can't read (D528) are refused with the reason, never dropped.
     /// </summary>
-    public static (SwoovrPlaceRequest? Request, string? Problem) Read(Func<string, string?> f, string? source)
+    public static (SwoovrPlaceRequest? Request, string? Problem) Read(Func<string, string?> f, string? source, string? googlePlaceId = null, IReadOnlyList<string>? providerFields = null,
+        string? phoneExtension = null)
     {
         var bad = false;
         double? D(string key)
@@ -76,7 +175,10 @@ public static class PlaceAdminText
         if (hoursProblem is not null) return (null, hoursProblem);
         return (new SwoovrPlaceRequest(f("name"), f("kind"), f("line1"), f("line2"), f("suburb"), f("state"), f("postcode"), f("country"), latitude, longitude, f("phone"), f("website"),
             hours, f("time-zone") ?? "", f("price-level") ?? "unknown", f("dependent") ?? "", f("region-name") ?? "",
-            source == SwoovrPlaceSources.GoogleMapsPrefill ? SwoovrPlaceSources.GoogleMapsPrefill : SwoovrPlaceSources.Manual), null);
+            source == SwoovrPlaceSources.GoogleMapsPrefill ? SwoovrPlaceSources.GoogleMapsPrefill : SwoovrPlaceSources.Manual,
+            source == SwoovrPlaceSources.GoogleMapsPrefill ? googlePlaceId : null, source == SwoovrPlaceSources.GoogleMapsPrefill ? providerFields : null,
+            // PR 879 review: the preview's extension, only when the suggested phone was kept as it was.
+            source == SwoovrPlaceSources.GoogleMapsPrefill && providerFields?.Contains("phone") == true ? phoneExtension : null), null);
     }
 
     // ---- Google Maps previews (D523, D529) ----
