@@ -1009,6 +1009,27 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .flow-preview-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-preview-link { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: .8125rem; color: var(--muted); }
 .flow-slot select { min-width: 200px; }
+/* D527 (Issue 860): an open bot request as a chat window: the question and its thread top to bottom (the member on the left,
+   the team on the right, as in the flow preview), actions in the header and the reply box underneath. Theme tokens only, so
+   light and dark follow the Standard scheme. */
+.handoff-window { display: grid; gap: 12px; }
+.handoff-window > * { margin: 0; }
+.handoff-window-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.handoff-window-head h2 { margin: 0; }
+.handoff-window-actions { margin: 0; }
+.handoff-thread { list-style: none; margin: 0; padding: 14px; display: grid; gap: 10px; align-content: start; max-height: min(60vh, 560px); overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
+.handoff-line { max-width: min(560px, 85%); padding: 10px 12px; border-radius: 12px; display: grid; gap: 4px; }
+.handoff-member { justify-self: start; background: var(--soft); color: var(--text); }
+.handoff-team { justify-self: end; border: 1px solid var(--border); background: var(--surface); }
+.handoff-who { font-size: .75rem; font-weight: 700; color: var(--muted); }
+.handoff-text { margin: 0; max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.handoff-when { font-size: .75rem; color: var(--muted); justify-self: end; }
+.handoff-composer { display: grid; gap: 8px; }
+.handoff-composer > * { margin: 0; }
+.handoff-composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.handoff-composer-foot > button { width: auto; height: 40px; padding: 0 18px; }
+@media (max-width: 640px) { .handoff-line { max-width: 100%; } }
 /* D528 (issue 823): the place form's weekly hours editor; one compact row a day, the times field only when it's open at set times. */
 .place-hours { border: 0; padding: 0; margin: 0; min-width: 0; }
 .place-hours > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }

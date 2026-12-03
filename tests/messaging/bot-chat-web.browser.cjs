@@ -12,8 +12,12 @@
 //   suite (as locally and in UAT, D321); SWOOVR_OWNED_BOT_HANDOFF=0 runs it off. The suite reads the setting from its
 //   environment and asserts per configuration: on, the fallback adds "Ask the Swoovr team" and Dating walks the handoff
 //   (the offer says what is shared; No thanks shares nothing; Yes creates one handoff and the waiting card; more unknown
-//   text gets the waiting card; Cancel my request; one left pending). Staff replies are in admin-bot-handoff. Insights
+//   text gets the waiting card; Close request; one left pending). Staff replies are in admin-bot-handoff. Insights
 //   (issue 769) extend this suite later.
+// - D527 (issue 860): with Bots:Handoff:Conversation:Enabled on as well (the runner's default; SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION=0
+//   turns it off), the offer first says that what the member types while the request is open goes to the team too; the waiting
+//   card offers only Close request; a follow-up joins the request with no bot reply and no new card; typing "close request"
+//   closes it.
 // - Layout and accessibility: the card wraps at 390 px with no sideways scroll; focus is never lost after a choice.
 // Expected copy comes from the seeds (src/Swoovr.Api/Bots/Seed/<mode>.json) and the C# constants, never retyped here.
 // Every person and bot is fictional; nothing here says "AI" (D503).
@@ -44,8 +48,11 @@ const HANDOFF_ACTIONS = ['handoff-offer', 'handoff-accept'];
 const HANDOFF = process.env.Bots__Handoff__Enabled === 'true';
 const HANDOFF_DECLINED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffDeclined');
 const HANDOFF_CREATED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCreated');
-const HANDOFF_PENDING = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffPendingPrompt');
 const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCancelled');
+const CONVERSATION = HANDOFF && process.env.Bots__Handoff__Conversation__Enabled === 'true';
+const HANDOFF_CONSENT = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationConsent');
+const WAITING = CONVERSATION ? constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationPrompt') : constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffPendingPrompt');
+const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestOption'), label: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestLabel') };
 
 (async () => {
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
@@ -161,7 +168,8 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
         assert.equal(await old.locator(`[data-bot-option="${option.id}"]`).getAttribute('aria-pressed'), 'true', 'the choice is marked');
         const after = await page.evaluate(id => { const all = [...document.querySelectorAll('[data-message]')], at = all.findIndex(m => m.querySelector(`[data-bot-card="${id}"]`));
           return all.slice(at + 1).map(m => [m.dataset.messageKind, m.dataset.mine, m.querySelector('p')?.textContent.trim() ?? null]); }, chooserId);
-        assert.deepEqual(after[0], ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
+        // D527: the request's card stays open while the member writes to the team, so their texts may come between it and the choice.
+        assert.deepEqual(after.find(m => !(m[0] === 'text' && m[1] === 'true')), ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
         assert.ok(!(await focusLost()), 'focus is not lost after choosing');
       };
       const mineText = text => page.evaluate(t => [...document.querySelectorAll('[data-mine=true][data-message-kind=text] > p')].filter(p => p.textContent.trim() === t).length, text);
@@ -265,6 +273,8 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
         await type(question, fallback.text); pass();
         // The offer says exactly what is shared.
         await choose(ask, escalation.text); pass();
+        // D527: with the conversation on, a fixed line just before the consent card says what else is shared.
+        if (CONVERSATION) { await botSaid(HANDOFF_CONSENT); pass(); }
         assert.match(escalation.text, /We'll share only that question, your display name and which bot you asked, not the rest of this chat\./); pass();
         assert.match(escalation.text, /we can't promise a time/); pass();
         assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), [share.label, decline.label]); pass();
@@ -274,26 +284,43 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
         // Ask again, then Yes, pass it on: one handoff with that one question, the confirmation and the waiting card.
         await type(question, fallback.text);
         await choose(ask, escalation.text);
-        await choose(share, HANDOFF_PENDING); await botSaid(HANDOFF_CREATED); pass();
+        await choose(share, WAITING); await botSaid(HANDOFF_CREATED); pass();
         assert.equal(await handoffs(`status='Pending' AND question='${question}'`), '1', 'one handoff with the question'); pass();
-        assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), ['Main menu', 'Cancel my request']); pass();
-        // More unknown text gets the waiting card again, and is not added to the handoff.
-        await type('Another fictional question nobody wrote a topic for', HANDOFF_PENDING); pass();
+        assert.deepEqual(await newest().locator('[data-bot-option]').evaluateAll(b => b.map(x => x.textContent.trim())), CONVERSATION ? [CLOSE.label] : ['Main menu', CLOSE.label]); pass();
+        const followUp = 'Another fictional question nobody wrote a topic for';
+        if (CONVERSATION) {
+          // D527: a follow-up joins the request for the team; the bot says nothing and the request's card stays the open one.
+          const cards = await cardCount(), bots = await page.locator('[data-mine=false]').count(), waitingCard = await newest().getAttribute('data-bot-card');
+          await page.fill('[data-message-input]', followUp); await page.press('[data-message-input]', 'Enter');
+          await page.waitForFunction(t => [...document.querySelectorAll('[data-mine=true][data-message-kind=text] > p')].some(p => p.textContent.trim() === t), followUp);
+          const turn = () => sql(`SELECT t.outcome FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id WHERE m.conversation_id='${chat.id}' AND m.body='${followUp}' AND t.status='Done'`);
+          for (const end = Date.now() + 30000; !(await turn()); await sleep(250)) if (Date.now() > end) throw new Error('Timed out: the follow-up turn');
+          assert.equal(await turn(), 'to-team'); pass();
+          assert.equal(await sql(`SELECT count(*) FROM bot_handoff_messages hm JOIN bot_handoffs h ON h.id = hm.handoff_id WHERE h.conversation_id='${chat.id}' AND h.status='Pending' AND hm.text='${followUp}' AND NOT hm.from_team`), '1', 'the follow-up joined the request'); pass();
+          await sleep(1500);
+          assert.equal(await cardCount(), cards, 'no new card'); pass();
+          assert.equal(await page.locator('[data-mine=false]').count(), bots, 'and no bot reply'); pass();
+          assert.equal(await page.locator(`[data-bot-card="${waitingCard}"]`).getAttribute('data-bot-card-open'), 'true', 'the request\'s card stays open'); pass();
+          if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-follow-up-1280.png` });
+        } else {
+          // More unknown text gets the waiting card again, and is not added to the handoff.
+          await type(followUp, WAITING); pass();
+        }
         assert.equal(await handoffs(), '1', 'no second handoff'); pass();
         assert.equal(await handoffs(`question='${question}'`), '1', 'the question is unchanged'); pass();
-        // Cancel my request.
-        await choose({ id: 'cancel-request', label: 'Cancel my request' }, menu.text); await botSaid(HANDOFF_CANCELLED); pass();
+        // Close request.
+        await choose(CLOSE, menu.text); await botSaid(HANDOFF_CANCELLED); pass();
         assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '1'); pass();
-        // Typing "2" on the waiting card (its Cancel my request) cancels too.
+        // Typing "close request" (or, without the conversation, "2" for the waiting card's second option) closes it too.
         await type(question + ' today', fallback.text);
         await choose(ask, escalation.text);
-        await choose(share, HANDOFF_PENDING);
-        await type('2', menu.text); await botSaid(HANDOFF_CANCELLED); pass();
-        assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '2', 'typing 2 cancelled the second one'); pass();
+        await choose(share, WAITING);
+        await type(CONVERSATION ? 'close request' : '2', menu.text); await botSaid(HANDOFF_CANCELLED); pass();
+        assert.equal(await handoffs(`status='Cancelled' AND cancel_reason='member'`), '2', 'typing closed the second one'); pass();
         // Ask once more and leave it pending.
         await type(question + ' please', fallback.text);
         await choose(ask, escalation.text);
-        await choose(share, HANDOFF_PENDING); pass();
+        await choose(share, WAITING); pass();
         assert.equal(await handoffs(`status='Pending'`), '1', 'one open handoff left pending'); pass();
         assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the waiting card'); pass();
         if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-1280.png` });
@@ -324,7 +351,7 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
       if (output) await page.screenshot({ path: `${output}/bot-chat-blank-welcome-1280.png` });
       await context.close();
     }
-    console.log(`PASS: bot chat web (issue 771; D494, D506-D508, D510 handoff ${HANDOFF ? 'on' : 'off'}), ${passed} checks.`);
+    console.log(`PASS: bot chat web (issue 771; D494, D506-D508, D510 handoff ${HANDOFF ? 'on' : 'off'}, D527 conversation ${CONVERSATION ? 'on' : 'off'}), ${passed} checks.`);
   } finally {
     await browser.close();
   }

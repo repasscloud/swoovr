@@ -1343,6 +1343,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("flow_version_id");
 
+                    b.Property<bool>("FollowUpsOffered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("follow_ups_offered");
+
                     b.Property<Guid?>("HandoffId")
                         .HasColumnType("uuid")
                         .HasColumnName("handoff_id");
@@ -1604,6 +1608,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("revision");
 
+                    b.Property<bool>("SharesFollowUps")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shares_follow_ups");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1631,6 +1639,49 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasFilter("status IN ('Pending', 'Assigned')");
 
                     b.ToTable("bot_handoffs");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotHandoffMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("FromTeam")
+                        .HasColumnType("boolean")
+                        .HasColumnName("from_team");
+
+                    b.Property<Guid>("HandoffId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("handoff_id");
+
+                    b.Property<Guid?>("MessageId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("message_id");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("pk_bot_handoff_messages");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_handoff_messages_message_id")
+                        .HasFilter("message_id IS NOT NULL");
+
+                    b.HasIndex("HandoffId", "SentAt")
+                        .HasDatabaseName("ix_bot_handoff_messages_handoff_id_sent_at");
+
+                    b.ToTable("bot_handoff_messages");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.BotInsightDay", b =>
@@ -11423,6 +11474,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_bot_handoffs_accounts_member_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BotHandoffMessage", b =>
+                {
+                    b.HasOne("Swoovr.Domain.BotHandoff", null)
+                        .WithMany()
+                        .HasForeignKey("HandoffId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_bot_handoff_messages_bot_handoffs_handoff_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.BotInsightDay", b =>
