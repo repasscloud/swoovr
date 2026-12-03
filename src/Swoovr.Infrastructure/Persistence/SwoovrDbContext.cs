@@ -942,6 +942,19 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             place.Property(p => p.Phone).HasMaxLength(SwoovrPlacePolicy.PhoneMax);
             place.Property(p => p.Website).HasMaxLength(SwoovrPlacePolicy.WebsiteMax);
             place.Property(p => p.Status).HasConversion<string>().HasMaxLength(16);
+            // D528 (issue 823): structured details, all nullable so existing places keep working. Hours are one jsonb
+            // document (weekday, state, intervals); unknown is no value, never closed or free.
+            place.Property(p => p.DependentLocality).HasMaxLength(PlaceDetailsPolicy.DependentLocalityMax);
+            place.Property(p => p.RegionName).HasMaxLength(PlaceDetailsPolicy.RegionNameMax);
+            place.Property(p => p.PhoneE164).HasMaxLength(16);
+            place.Property(p => p.PhoneCountryCode).HasMaxLength(8);
+            place.Property(p => p.PhoneAreaCode).HasMaxLength(8);
+            place.Property(p => p.PhoneSubscriber).HasMaxLength(SwoovrPlacePolicy.PhoneMax);
+            place.Property(p => p.PhoneExtension).HasMaxLength(16);
+            place.Property(p => p.OpeningHours).HasColumnType("jsonb").HasConversion(PlaceHoursJson.Converter, PlaceHoursJson.Comparer);
+            place.Property(p => p.TimeZone).HasMaxLength(PlaceDetailsPolicy.TimeZoneMax);
+            // The enum convention at the end of OnModelCreating makes it varchar(32), as every enum column (PR 869 review).
+            place.Property(p => p.PriceLevel).HasConversion<string>();
             place.HasIndex(p => new { p.Status, p.NameKey });
             place.HasIndex(p => p.ClaimedByVenueId);
         });

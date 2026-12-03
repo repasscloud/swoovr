@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, call, sql, matchReady, cli } = require('../auth/local-tokens.cjs');
+const audit = require('../accessibility/audit.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 
 (async () => {
@@ -102,6 +103,83 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await bad.locator('[data-place-save]').click();
     await page.waitForSelector('[data-result=invalid-request]'); pass();
     assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional comma ' + tag)}`)).body.length, 0, 'not saved without its map point'); pass();
+
+    // D528 (issue 823): structured details. Hours (overnight, several openings, 24 hours, closed vs unknown), the venue's IANA
+    // time zone, a relative price level and the phone's parts; an older client's edit keeps them; members read them on the
+    // place card (listed and claimed only), with no staff or owner details. Fictional place, 2KW-shaped hours.
+    const twoKw = [...['sunday', 'monday', 'tuesday', 'wednesday', 'thursday'].map(day => ({ day, state: 'open', intervals: [{ opens: '12:00', closes: '00:00', nextDay: true }] })),
+      ...['friday', 'saturday'].map(day => ({ day, state: 'open', intervals: [{ opens: '12:00', closes: '02:00', nextDay: true }] }))];
+    const detailed = await add({ name: `Fictional Details ${tag}`, kind: 'bar', phone: '+61 8 8212 5511', hours: { days: twoKw }, timeZone: 'Australia/Adelaide', priceLevel: 'moderate', regionName: 'South Australia' });
+    assert.equal(detailed.status, 200, JSON.stringify(detailed.body));
+    assert.deepEqual([detailed.body.timeZone, detailed.body.priceLevel, detailed.body.regionName, detailed.body.hours.days.length], ['Australia/Adelaide', 'moderate', 'South Australia', 7]); pass();
+    assert.deepEqual(detailed.body.phoneParts, { e164: '+61882125511', countryCallingCode: '+61', areaCode: '8', subscriber: '8212 5511', extension: null }, 'phone parts (D524)'); pass();
+    assert.equal(grounds.body.priceLevel, 'unknown', 'a place without a price level is unknown, never free'); pass();
+    for (const bad of [{ timeZone: 'UTC' }, { timeZone: '+10:30' }, { timeZone: 'Australia/Nowhere' }, { priceLevel: 'cheap' },
+      { hours: { days: [{ day: 'monday', state: 'open', intervals: [{ opens: '18:00', closes: '02:00' }] }] } },
+      { hours: { days: [{ day: 'monday', state: 'closed', intervals: [{ opens: '09:00', closes: '17:00' }] }] } },
+      { hours: { days: [{ day: 'friday', state: 'open', intervals: [{ opens: '12:00', closes: '02:00', nextDay: true }] }, { day: 'saturday', state: 'open', intervals: [{ opens: '01:00', closes: '05:00' }] }] } }])
+      assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+    pass();
+    // An edit from a client that doesn't know the details keeps them.
+    const older = await call(st, `/api/admin/swoovr-places/${detailed.body.id}`, { method: 'PUT', body: body({ name: `Fictional Details ${tag}`, kind: 'bar', phone: '+61 8 8212 5511' }) });
+    assert.deepEqual([older.status, older.body.timeZone, older.body.priceLevel, older.body.hours?.days.length], [200, 'Australia/Adelaide', 'moderate', 7], 'kept'); pass();
+    assert.equal((await call(support, `/api/admin/swoovr-places/${detailed.body.id}`, { method: 'PUT', body: body({ priceLevel: 'free' }) })).status, 403, 'Support cannot edit details'); pass();
+    // Members: the card.
+    const cardOf = (id, token = mt) => call(token, `/api/swoovr-places/${id}`);
+    const shown = await cardOf(detailed.body.id);
+    assert.equal(shown.status, 200, JSON.stringify(shown.body));
+    assert.deepEqual(Object.keys(shown.body).sort(), ['address', 'claimed', 'country', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort(),
+      'no staff, owner or provider fields'); pass();
+    assert.deepEqual([shown.body.priceLevel, shown.body.timeZone, shown.body.address], ['moderate', 'Australia/Adelaide', '7 Fictional St, Adelaide SA 5000, Australia']); pass();
+    const venueDay = new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Adelaide', weekday: 'long' }).format(new Date()).toLowerCase();
+    assert.equal(shown.body.today?.hours.day, venueDay, 'today is the venue\'s own day'); pass();
+    assert.equal((await cardOf(grounds.body.id)).body.hours, null, 'unknown hours stay unknown'); pass();
+    assert.equal((await cardOf(crypto.randomUUID())).status, 404); pass();
+    await call(st, `/api/admin/swoovr-places/${detailed.body.id}/retire`, { method: 'POST' });
+    assert.equal((await cardOf(detailed.body.id)).status, 404, 'a retired place has no card'); pass();
+    await call(st, `/api/admin/swoovr-places/${detailed.body.id}/restore`, { method: 'POST' });
+
+    // Admin › Places: the weekly editor (copy the day above, closed, 24 hours, not known), time zone and price level.
+    await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
+    const parkRow = page.locator('[data-place-state=listed]').first(); const parkId = await parkRow.getAttribute('data-place');
+    const editor = page.locator(`[data-place-form="${parkId}"]`);
+    await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
+    assert.equal(await editor.locator('[data-place-hours-day]').count(), 7, 'one row a day'); pass();
+    assert.equal(await editor.locator('[data-place-hours-day=monday] [data-place-hours-times]').isVisible(), false, 'times only when open at set times'); pass();
+    const day = (d, state, times) => editor.locator(`[data-place-hours-day=${d}] [data-place-hours-state]`).selectOption(state)
+      .then(() => times === undefined ? null : editor.locator(`[data-place-hours-day=${d}] [data-place-hours-times]`).fill(times));
+    await day('monday', 'open', '7-11, 17:00-23:00'); await day('tuesday', 'same'); await day('wednesday', 'same');
+    await day('thursday', 'open-24h'); await day('friday', 'open', '12:00-02:00'); await day('saturday', 'closed');
+    await editor.locator('[data-place-time-zone]').fill('Australia/Adelaide'); await editor.locator('[data-place-price]').selectOption('inexpensive');
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the editor open'); pass();
+    if (output) await page.screenshot({ path: `${output}/places-hours-editor-light-1440.png`, fullPage: true });
+    await editor.locator('[data-place-save]').click(); await page.waitForSelector('[data-result=ok]');
+    const park = (await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional park ' + tag)}`)).body[0];
+    assert.deepEqual(park.hours.days.map(d => [d.day, d.state, (d.intervals ?? []).map(i => `${i.opens}-${i.closes}${i.nextDay ? '+' : ''}`).join(' ')]),
+      [['monday', 'open', '07:00-11:00 17:00-23:00'], ['tuesday', 'open', '07:00-11:00 17:00-23:00'], ['wednesday', 'open', '07:00-11:00 17:00-23:00'], ['thursday', 'open-24h', ''],
+        ['friday', 'open', '12:00-02:00+'], ['saturday', 'closed', '']],
+      'copied days, closed, overnight, 24 hours; Sunday left unknown'); pass();
+    assert.deepEqual([park.timeZone, park.priceLevel], ['Australia/Adelaide', 'inexpensive']); pass();
+    assert.match(await page.locator(`[data-place="${parkId}"] [data-place-details]`).innerText(), /Hours for 6 of 7 days · \$ · Australia\/Adelaide/); pass();
+    // Saved hours come back into the editor; unreadable times are refused with the reason.
+    await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
+    assert.equal(await editor.locator('[data-place-hours-day=friday] [data-place-hours-times]').inputValue(), '12:00-02:00'); pass();
+    await day('sunday', 'open', 'noon till late'); await editor.locator('[data-place-save]').click();
+    await page.waitForSelector('[data-result=invalid-request]');
+    assert.match(await page.locator('[data-result=invalid-request]').innerText(), /Sunday/); pass();
+    assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional park ' + tag)}`)).body[0].hours.days.some(d => d.day === 'sunday'), false, 'not saved'); pass();
+    // Light and dark, desktop and phone.
+    for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme);
+      await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme);
+      await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
+      const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-place-hours-day]')].some(r => r.scrollWidth > r.clientWidth + 1));
+      assert.equal(overflow, false, `hours rows fit (${scheme} ${width})`); pass();
+      const narrowest = await page.evaluate(() => Math.min(...[...document.querySelectorAll('[data-place-hours-times]')].filter(i => getComputedStyle(i).visibility === 'visible' && i.offsetWidth > 0).map(i => i.offsetWidth)));
+      assert.ok(narrowest >= 150, `times fields wide enough to read (${scheme} ${width}): ${narrowest}`); pass();
+      if (output) await page.screenshot({ path: `${output}/places-hours-editor-${scheme}-${width}.png`, fullPage: true });
+    }
     await context.close();
     console.log(`PASS: Swoovr places (D491, issue 712), ${passed} checks.`);
   } finally {

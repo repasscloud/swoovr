@@ -1,18 +1,48 @@
 namespace Swoovr.Contracts;
 
 /// <summary>D491 (issue 712): a Swoovr place as staff add or edit it. Kind: cafe, bar, restaurant, park, venue, landmark,
-/// event-space; D524 adds cinema, entertainment, sport-recreation, museum-gallery, shopping.</summary>
+/// event-space; D524 adds cinema, entertainment, sport-recreation, museum-gallery, shopping.
+/// D528 (issue 823): the trailing details are optional. Left out (null) they keep what is saved, so an older client's edit
+/// never wipes them; to clear, send an empty Hours (no days), PriceLevel "unknown" or an empty string.</summary>
 public sealed record SwoovrPlaceRequest(string? Name, string? Kind, string? AddressLine1, string? AddressLine2, string? Suburb, string? State,
-    string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website);
+    string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website,
+    SwoovrPlaceHours? Hours = null, string? TimeZone = null, string? PriceLevel = null, string? DependentLocality = null, string? RegionName = null);
 
-/// <summary>D491: a Swoovr place in Admin › Places. Status: listed, claimed or retired.</summary>
+/// <summary>D491: a Swoovr place in Admin › Places. Status: listed, claimed or retired. D528 adds the optional details.</summary>
 public sealed record SwoovrPlaceAdminView(Guid Id, string Name, string Kind, string AddressLine1, string? AddressLine2, string Suburb, string? State,
     string? Postcode, string Country, double? Latitude, double? Longitude, string? Phone, string? Website, string Status, string Address,
-    string? AddedBy, DateTimeOffset AddedAt, string? UpdatedBy, DateTimeOffset UpdatedAt, bool CanEdit);
+    string? AddedBy, DateTimeOffset AddedAt, string? UpdatedBy, DateTimeOffset UpdatedAt, bool CanEdit,
+    SwoovrPlaceHours? Hours = null, string? TimeZone = null, string PriceLevel = "unknown", string? DependentLocality = null, string? RegionName = null,
+    SwoovrPlacePhone? PhoneParts = null);
 
 /// <summary>D491: a Swoovr place offered in the meet-up place type-ahead. Claimed: a business runs it (violet mark), else teal.</summary>
 public sealed record SwoovrPlaceMatch(Guid Id, string Name, string Kind, string Address, bool Claimed);
 
+/// <summary>
+/// D528: one opening in the venue's local time, "HH:mm". NextDay: it closes the following day (overnight); midnight is
+/// "00:00" with NextDay.
+/// </summary>
+public sealed record SwoovrPlaceInterval(string Opens, string Closes, bool NextDay = false);
+
+/// <summary>D528: a weekday's hours. Day: sunday … saturday. State: open (with intervals), closed or open-24h.</summary>
+public sealed record SwoovrPlaceDayHours(string Day, string State, IReadOnlyList<SwoovrPlaceInterval>? Intervals = null);
+
+/// <summary>D528: usual weekly hours. A weekday that isn't listed is unknown, never closed.</summary>
+public sealed record SwoovrPlaceHours(IReadOnlyList<SwoovrPlaceDayHours> Days);
+
+/// <summary>D528 (D524 parts): a valid phone number split up. E164 has no extension.</summary>
+public sealed record SwoovrPlacePhone(string E164, string CountryCallingCode, string? AreaCode, string Subscriber, string? Extension);
+
+/// <summary>D528: the venue's hours on its own date now (in its time zone), and an overnight opening from the day before that
+/// is still running. Only sent when that can be said reliably.</summary>
+public sealed record SwoovrPlaceToday(string Date, SwoovrPlaceDayHours Hours, SwoovrPlaceInterval? FromYesterday);
+
+/// <summary>
+/// D528 (issue 823): the place information card a member opens from a meet-up. Listed and claimed places only; unknown
+/// details are null (PriceLevel "unknown"). No provider data, ratings, reviews or owner contact details.
+/// </summary>
+public sealed record SwoovrPlaceDetails(Guid Id, string Name, string Kind, bool Claimed, string Address, string Country, string? Phone,
+    SwoovrPlacePhone? PhoneParts, string? Website, SwoovrPlaceHours? Hours, string? TimeZone, string PriceLevel, SwoovrPlaceToday? Today);
 /// <summary>D523 (issue 821): a Google Maps link to preview. Posted so the link stays out of URLs and access logs.</summary>
 public sealed record GooglePlacePreviewRequest(string? Url);
 

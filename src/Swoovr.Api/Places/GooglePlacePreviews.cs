@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using System.Threading.RateLimiting;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -110,6 +111,8 @@ public static class GooglePlaceSetup
         services.AddSingleton(new GooglePlaceLimits(configuration.GetValue("GoogleMaps:RateLimit:PerCallerPerMinute", 10),
             configuration.GetValue("GoogleMaps:RateLimit:GlobalPerMinute", 60)));
         services.AddScoped<GooglePlacePreviewService>();
+        // Merge chain (3 December 2026): D528's place routes take D524's phone port, so every host that maps them has it.
+        services.TryAddSingleton<IPlacePhoneNormalizer, LibPhonePlacePhoneNormalizer>();
         return services;
     }
 }

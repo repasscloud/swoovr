@@ -323,6 +323,26 @@ const ADELAIDE = 2078025;
     assert.ok(label.bottom <= name.top + 1, `the Where label (bottom ${label.bottom}) clears the picked name (top ${name.top})`); pass();
     assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with a place picked'); pass();
     if (output) await page.screenshot({ path: output + '/meetup-place-picked-1280.png' });
+    // D528 (issue 823): the picked place's information card, from Swoovr's own record (staff-entered details; fictional).
+    // Unknown details are left out; no ratings, reviews or owner details; hours are the venue's local time.
+    await sql(`UPDATE swoovr_places SET time_zone = 'Australia/Adelaide', price_level = 'Expensive', phone = '+61 8 8212 5511', phone_e164 = '+61882125511', phone_country_code = '+61',
+      phone_area_code = '8', phone_subscriber = '8212 5511', website = 'https://placecafe.example.test',
+      opening_hours = '{"days":[{"day":"monday","state":"closed"},{"day":"friday","state":"open","intervals":[{"opens":"12:00:00","closes":"02:00:00","nextDay":true}]}]}'::jsonb WHERE id = '${listedId}'`);
+    await page.click(`[data-meetup-place-details="${listedId}"]`);
+    const inline = page.locator(`[data-place-info="${listedId}"][data-place-info-state=ready]`);
+    await inline.waitFor();
+    assert.equal(await page.getAttribute(`[data-meetup-place-details="${listedId}"]`, 'aria-expanded'), 'true'); pass();
+    assert.deepEqual([await inline.locator('[data-place-info-price]').getAttribute('data-place-info-price'), await inline.locator('[data-place-info-phone]').getAttribute('href'),
+      await inline.locator('[data-place-info-website]').getAttribute('href')], ['expensive', 'tel:+61882125511', 'https://placecafe.example.test/'], 'price, phone and website'); pass();
+    assert.match(await inline.locator('[data-place-info-day=friday]').innerText(), /12:00.*2:00.*next day/i, 'overnight Friday'); pass();
+    assert.match(await inline.locator('[data-place-info-day=monday]').innerText(), /Closed/); pass();
+    assert.match(await inline.locator('[data-place-info-day=tuesday]').innerText(), /Not known/, 'unknown is never closed'); pass();
+    assert.match(await inline.locator('[data-place-info-zone]').innerText(), /Australia\/Adelaide/); pass();
+    assert.doesNotMatch(await inline.innerText(), /rating|review|★|owner/i, 'no ratings, reviews or owner details'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the place card open in the form'); pass();
+    if (output) await page.screenshot({ path: output + '/meetup-place-info-form-1280.png' });
+    await page.click(`[data-meetup-place-details="${listedId}"]`);
+    assert.equal(await page.locator(`[data-place-info="${listedId}"]`).count(), 0, 'hidden again'); pass();
     await page.fill('[data-meetup-date]', day.toISOString().slice(0, 10));
     await page.fill('[data-meetup-time]', '10:30');
     await page.click('[data-meetup-send]');
@@ -331,6 +351,29 @@ const ADELAIDE = 2078025;
     assert.equal(await placed.locator('[data-meetup-venue]').innerText(), `Fictional Placecafe ${tag}`); pass();
     assert.equal(await placed.locator('[data-meetup-address]').innerText(), '7 Fictional St, Norwood SA 5067, Australia', 'the card shows the address'); pass();
     const placedId = await placed.getAttribute('data-meetup');
+    // D528: the sent invitation's "Place details" opens the card in a dialog; Escape closes it and focus goes back.
+    await placed.locator(`[data-meetup-place-details="${listedId}"]`).click();
+    const dialog = page.locator('[data-member-dialog=place]');
+    await dialog.locator(`[data-place-info="${listedId}"][data-place-info-state=ready]`).waitFor();
+    assert.equal(await dialog.locator('[role=dialog] h2').innerText(), `Fictional Placecafe ${tag}`); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor with the place dialog open'); pass();
+    for (const [theme, width] of [['light', 1280], ['dark', 1280], ['light', 390], ['dark', 390]]) {
+      await page.emulateMedia({ colorScheme: theme }); await page.setViewportSize({ width, height: 900 });
+      const fits = await dialog.evaluate(d => { const r = d.querySelector('[role=dialog]').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth + 1; });
+      assert.ok(fits, `the place dialog fits (${theme} ${width})`); pass();
+      if (output) await page.screenshot({ path: `${output}/meetup-place-info-${theme}-${width}.png` });
+    }
+    await page.emulateMedia({ colorScheme: 'light' }); await page.setViewportSize({ width: 1280, height: 900 });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-meetup-place-details')), true, 'focus back on Place details'); pass();
+    // A place retired since has no card; the invitation keeps its copy.
+    await sql(`UPDATE swoovr_places SET status = 'Retired' WHERE id = '${listedId}'`);
+    assert.equal((await call(tokens.me, `/api/swoovr-places/${listedId}`)).status, 404, 'a retired place has no card'); pass();
+    await placed.locator(`[data-meetup-place-details="${listedId}"]`).click();
+    await dialog.locator('[data-place-info-gone]').waitFor(); pass();
+    await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'detached' });
+    await sql(`UPDATE swoovr_places SET status = 'Listed' WHERE id = '${listedId}'`);
     assert.deepEqual(await sql(`SELECT place_id || '|' || place_address FROM meetups WHERE id = '${placedId}'`), `${listedId}|7 Fictional St, Norwood SA 5067, Australia`, 'the place and its address are kept with the invitation'); pass();
     assert.equal(await sql(`SELECT count(*) FROM text_harm_intent WHERE source_id = '${placedId}'`), '0', 'a Swoovr place is not sent to text screening'); pass();
     // Editing the place later doesn't change the invitation already sent.

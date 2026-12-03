@@ -1458,6 +1458,27 @@ body:has(.public-layout) { padding-bottom: 0; }
 .meetup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .meetup-actions .meetup-button { width: auto; min-height: 38px; padding: 0 14px; font-size: .875rem; text-decoration: none; }
 .meetup-private { font: var(--type-small); }
+/* D528 (issue 823): the place information card (meet-up card dialog and the meet-up form). */
+.meetup-place-more { margin-top: -2px; font: var(--type-small); }
+.meetup-place-details { align-self: flex-start; margin-top: 6px; font: var(--type-small); }
+.meetup-place-info { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.place-info { display: grid; gap: 10px; min-width: 0; }
+.place-info p { margin: 0; }
+.place-info-kind { display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--type-small); }
+.place-info-name { font: 700 1rem/1.3 var(--font); }
+.place-info-list { display: grid; gap: 10px; margin: 0; }
+.place-info-list > div { display: grid; grid-template-columns: minmax(5.5rem, auto) 1fr; gap: 4px 12px; align-items: start; min-width: 0; }
+.place-info-list dt { display: flex; align-items: center; gap: 6px; color: var(--muted); font: var(--type-small); padding-top: 2px; }
+.place-info-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font: var(--type-body); }
+.place-info-list a { color: inherit; }
+.place-info-price { font-weight: 700; letter-spacing: .04em; }
+.place-info-today { font-weight: 600; margin-bottom: 6px; }
+.place-info-week { border-collapse: collapse; width: 100%; font: var(--type-body); }
+.place-info-week th { text-align: start; font-weight: 400; color: var(--muted); padding: 2px 12px 2px 0; white-space: nowrap; vertical-align: top; }
+.place-info-week td { padding: 2px 0; }
+.place-info-week tr[aria-current] th, .place-info-week tr[aria-current] td { color: var(--text); font-weight: 700; }
+.place-info-hours .field-help { margin-top: 6px; }
+@media (max-width: 420px) { .place-info-list > div { grid-template-columns: 1fr; } }
 .meetup-categories { margin: 0; padding: 0; border: 0; min-width: 0; }
 .meetup-categories legend { font-weight: 600; margin-bottom: 8px; padding: 0; }
 /* Owner (UAT): the categories are square tiles (.option, the Plan a date design), four across in the dialog, three on a phone. */

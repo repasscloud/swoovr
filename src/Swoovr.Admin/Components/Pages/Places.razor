@@ -1,7 +1,8 @@
 @page "/places"
 @inject AdminClient Admin
 @* D491 (issue 712, Q204 A): Swoovr places members can pick for a meet-up. Admin adds, edits, retires and restores them;
-   Support can see them. Members see listed and claimed places only. *@
+   Support can see them. Members see listed and claimed places only. D528 (issue 823): each form also holds the optional
+   details (PlaceDetailsFields: time zone, price level, weekly hours) members see on the place card. *@
 <PageTitle>Places — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Places</h1>
@@ -17,7 +18,10 @@
 </form>
 @if (admin)
 {
+    @* Merge chain (3 December 2026): the time zone list sits inside the card, so the Add a place card follows the search
+       form directly (issue 815's spacing). *@
     <section class="ui-card" aria-labelledby="new-place-heading">
+        <PlaceTimeZones />
         <h2 id="new-place-heading">Add a place</h2>
         <p class="ui-help">It's listed straight away: members see it in the meet-up place search.</p>
         @PlaceForm(null)
@@ -31,7 +35,7 @@ else
     @foreach (var p in places)
     {
         <tr data-place="@p.Id" data-place-state="@p.Status">
-            <td><strong>@p.Name</strong><span class="ui-sub">@p.Address</span>@if (p.Phone is not null || p.Website is not null) { <span class="ui-sub">@(Contact(p))</span> }</td>
+            <td><strong>@p.Name</strong><span class="ui-sub">@p.Address</span>@if (p.Phone is not null || p.Website is not null) { <span class="ui-sub">@(Contact(p))</span> }@if (Details(p) is { } details) { <span class="ui-sub" data-place-details>@details</span> }</td>
             <td>@KindLabel(p.Kind)</td>
             <td><span class="ui-pill" data-tone="@(p.Status == "retired" ? "quiet" : "approve")">@StatusLabel(p.Status)</span></td>
             <td>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") <span class="ui-sub">@(p.UpdatedBy ?? "Staff")</span></td>
@@ -90,6 +94,7 @@ else
         <label class="ui-field"><span>Longitude (optional)</span><input name="longitude" inputmode="decimal" value="@Number(p?.Longitude)" autocomplete="off" /></label>
         <label class="ui-field"><span>Phone (optional)</span><input name="phone" type="tel" maxlength="32" value="@p?.Phone" autocomplete="off" /></label>
         <label class="ui-field"><span>Website (optional)</span><input name="website" type="url" maxlength="200" value="@p?.Website" placeholder="https://" autocomplete="off" /></label>
+        <PlaceDetailsFields Place="p" FormKey="@(p is null ? "place-new" : $"place-{p.Id:N}")" />
         <div class="beta-filter-actions"><button type="submit" data-place-save>@(p is null ? "Add place" : "Save changes")</button></div>
     </form>;
 
@@ -113,7 +118,16 @@ else
             await LoadAsync();
             return;
         }
-        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), latitude, longitude, F("phone"), F("website"));
+        // D528: the weekly hours editor; a day it can't read is refused with the reason, never dropped.
+        var (hours, hoursProblem) = PlaceDetailsText.ReadEditor(F);
+        if (hoursProblem is not null)
+        {
+            (resultCode, message, failed) = ("invalid-request", hoursProblem, id);
+            await LoadAsync();
+            return;
+        }
+        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), latitude, longitude, F("phone"), F("website"),
+            hours, F("time-zone") ?? "", F("price-level") ?? "unknown", F("dependent") ?? "", F("region-name") ?? "");
         var result = id is { } existing ? await Admin.UpdateSwoovrPlaceAsync(existing, request) : await Admin.AddSwoovrPlaceAsync(request);
         resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
         message = result.Ok ? (id is null ? "Place added. Members can pick it now." : "Changes saved.") : result.Status == 400 ? result.Detail ?? "Check the place's details." : AdminText.Refusal(result.Status, result.Code);
@@ -129,12 +143,14 @@ else
         await LoadAsync();
     }
 
-    private static readonly (string Value, string Label)[] Kinds = [("cafe", "Café"), ("bar", "Bar"), ("restaurant", "Restaurant"), ("park", "Park"), ("venue", "Venue"), ("landmark", "Landmark"), ("event-space", "Event space"),
-        ("cinema", "Cinema"), ("entertainment", "Entertainment"), ("sport-recreation", "Sport & recreation"), ("museum-gallery", "Museum & gallery"), ("shopping", "Shopping")];
+    private static readonly (string Value, string Label)[] Kinds = PlaceDetailsText.Kinds;
     private static readonly (string Value, string Label)[] Statuses = [("", "Any"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     private static string KindLabel(string kind) => Kinds.FirstOrDefault(k => k.Value == kind).Label ?? kind;
     private static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };
     private static bool Retired(SwoovrPlaceAdminView p) => p.Status == "retired";
-    private static string Contact(SwoovrPlaceAdminView p) => string.Join(" · ", new[] { p.Phone, p.Website }.Where(s => s is not null));
+    private static string Contact(SwoovrPlaceAdminView p) => string.Join(" · ", new[] { PlaceDetailsText.Phone(p.Phone, p.PhoneParts), p.Website }.Where(s => s is not null));
+    /// <summary>D528: which optional details are set, for the list row.</summary>
+    private static string? Details(SwoovrPlaceAdminView p) =>
+        string.Join(" · ", new[] { p.Hours is { Days.Count: > 0 } h ? $"Hours for {h.Days.Count} of 7 days" : null, PlaceDetailsText.Price(p.PriceLevel)?.Symbol, p.TimeZone }.Where(s => s is not null)) is { Length: > 0 } text ? text : null;
     private static string? Number(double? value) => value?.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 }
