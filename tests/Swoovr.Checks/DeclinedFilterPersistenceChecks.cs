@@ -216,6 +216,35 @@ static class DeclinedFilterPersistenceChecks
         check("D536 Near me: declined people are left out before the nearest window is capped, so nearby is found", nearOn.Contains(nearby) && !crowd.Any(nearOn.Contains));
         await Filter(viewer, friends, false);
 
+        // D526 Available now in Near me (Codex on PRs 874-878): the nearest window is capped after the availability rule too.
+        // The 200 nearer crowd are not available; the 200 newer fillers are available and fill the recency window, and
+        // nearby (available, older than every filler) can only come in through the nearest window.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            foreach (var id in fillers.Append(nearby))
+                db.MemberAvailabilities.Add(new MemberAvailability { AccountId = id, Modes = [friends], Choice = AvailabilityChoice.TwoHours, TimeZone = "UTC", Until = now.AddHours(2), SetAt = now });
+            var filter = await db.ModeFilters.FindAsync([viewer, friends]);
+            filter!.AvailableNow = true;
+            await db.SaveChangesAsync();
+        }
+        var nearAvailable = await NearMe();
+        check("D526 Near me: unavailable people are left out before the nearest window is capped, so an available person nearby is found",
+            nearAvailable.Contains(nearby) && !crowd.Any(nearAvailable.Contains));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            (await db.ModeFilters.FindAsync([viewer, friends]))!.AvailableNow = false;
+            await db.MemberAvailabilities.Where(a => fillers.Contains(a.AccountId) || a.AccountId == nearby).ExecuteDeleteAsync();
+            await db.SaveChangesAsync();
+        }
+
+        // D535 mode pause in Near me: members who paused this mode are left out before the nearest window is capped too.
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => crowd.Contains(m.AccountId) && m.ModeId == friends).ExecuteUpdateAsync(u => u.SetProperty(m => m.PausedAt, now));
+        var nearPaused = await NearMe();
+        check("D535 Near me: paused people are left out before the nearest window is capped, so nearby is found", nearPaused.Contains(nearby) && !crowd.Any(nearPaused.Contains));
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => crowd.Contains(m.AccountId) && m.ModeId == friends).ExecuteUpdateAsync(u => u.SetProperty(m => m.PausedAt, (DateTimeOffset?)null));
+
         var other = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {
