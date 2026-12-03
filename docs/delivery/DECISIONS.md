@@ -3088,3 +3088,15 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 **Not in 0.26:** the report-images sentence. Q217 (#851) is still OPEN, so `PrivacyNoticeVersion.ReportImagesFrom` moves to **0.27** and production keeps refusing `Reports:Attachments:Enabled` (D517). Local and UAT keep them on.
 
 **Evidence:** `PrivacyNotice026Checks` (every sentence word for word and where it belongs, version, status, key, hash, gates); `PrivacyNoticeChecks` (each sentence present once its gate's revision is reached; report images wait for 0.27); `PrivacyNotice025Checks` (the replaced 0.25 sentences are gone); `HostingPolicyChecks` (the three switches pass in production from 3 December 2026, not the day before; report images still refused). Operators: [UAT operations SOP §10, Feature switches](UAT-OPERATIONS-SOP.md#10-feature-switches). Legal record: [LEGAL-APPROVAL-2026-11-02.md](LEGAL-APPROVAL-2026-11-02.md).
+
+### D549 — security.txt names the support address for security reports (#89, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026 ticket review; the owner can change it):** the member web serves an RFC 9116 `/.well-known/security.txt`, which D198 had left until hosting. `/security.txt` redirects there permanently. The file has:
+- **Contact:** `mailto:support@swoovr.com`, the confirmed support address (D214). It doesn't name a person and doesn't promise a response time or a bug bounty (D225: no SLA).
+- **Expires:** 180 days after the current UTC day, worked out on each request, so it never lapses while the site runs. RFC 9116 asks for less than a year.
+- **Preferred-Languages:** `en`.
+- **Canonical:** the host's `Hosting:PublicOrigin` + `/.well-known/security.txt`, only when that origin is an https root URL.
+
+It's anonymous and cached for an hour. Not added: a published disclosure policy page, `Encryption` and `Acknowledgments`. They wait for the security operations work in #89 (penetration testing, disclosure procedure). Admin, Venue and the API don't serve the file; the member site is the public front door.
+
+**Evidence:** `tests/hosting/security-txt.test.cjs` (run by `check.sh`) starts the Release web host and checks the fields, a future expiry under a year, the canonical URL, no environment wording, and the redirect.

@@ -44,6 +44,7 @@ var app = builder.Build();
 HostRuntime.Use(app,HostKind.Web);
 HostRuntime.MapPortalHealth(app);
 WebAuthnRelatedOrigins.Map(app);
+SecurityTxt.Map(app);
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
