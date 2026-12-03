@@ -1,14 +1,15 @@
 @* D528 (issue 823): a place's optional details inside the Admin place form: the address's locality within the town and the
    region's full name, the venue's time zone, a relative price level and a compact weekly hours editor (each day: not known,
-   closed, open 24 hours, open at these times, or the same as the day above). Its own component so the future place detail
-   page (issue 824) can move it as is. Values are staff-entered or independently sourced, never copied provider data. *@
-<label class="ui-field"><span>Locality within the town (optional)</span><input name="dependent" maxlength="80" value="@Place?.DependentLocality" autocomplete="off" /></label>
-<label class="ui-field"><span>State or region, full name (optional)</span><input name="region-name" maxlength="80" value="@Place?.RegionName" placeholder="South Australia" autocomplete="off" /></label>
-<label class="ui-field"><span>Venue time zone (optional)</span><input name="time-zone" maxlength="64" list="@PlaceTimeZones.ListId" value="@Place?.TimeZone" placeholder="Australia/Adelaide" autocomplete="off" spellcheck="false" data-place-time-zone /></label>
+   closed, open 24 hours, open at these times, or the same as the day above). Its own component so the place page and Add a place
+   (issue 824) share it. Values are staff-entered or independently sourced; D529's Google Maps prefill may be saved only
+   after the epic 820 release gate. *@
+<label class="ui-field"><span>Locality within the town (optional)</span><input name="dependent" maxlength="80" value="@V("dependent", Place?.DependentLocality)" autocomplete="off" /></label>
+<label class="ui-field"><span>State or region, full name (optional)</span><input name="region-name" maxlength="80" value="@V("region-name", Place?.RegionName)" placeholder="South Australia" autocomplete="off" /></label>
+<label class="ui-field"><span>Venue time zone (optional)</span><input name="time-zone" maxlength="64" list="@PlaceTimeZones.ListId" value="@V("time-zone", Place?.TimeZone)" placeholder="Australia/Adelaide" autocomplete="off" spellcheck="false" data-place-time-zone /></label>
 <label class="ui-field"><span>Price level</span><select name="price-level" data-place-price>
-    @foreach (var (value, label) in PlaceDetailsText.PriceLevels) { <option value="@value" selected="@((Place?.PriceLevel ?? "unknown") == value)">@label</option> }
+    @foreach (var (value, label) in PlaceDetailsText.PriceLevels) { <option value="@value" selected="@((V("price-level", Place?.PriceLevel) is { Length: > 0 } level ? level : "unknown") == value)">@label</option> }
 </select></label>
-@if (Place?.PhoneParts is { } parts)
+@if (Draft is null && Place?.PhoneParts is { } parts)
 {
     <p class="ui-help place-phone-parts" data-place-phone-parts="@parts.E164">Phone saved as @PlaceDetailsText.Phone(Place.Phone, parts) (country @parts.CountryCallingCode@(parts.AreaCode is { } area ? $", area {area}" : ""), @parts.E164).</p>
 }
@@ -19,16 +20,17 @@
         {
             var wire = PlaceDetailsText.Wire(day);
             var hours = Place?.Hours?.Days.FirstOrDefault(d => d.Day == wire);
+            var state = V($"hours-{wire}-state", hours?.State) ?? "";
             <div class="place-hours-row" data-place-hours-day="@wire">
                 <span class="place-hours-day" id="@($"{FormKey}-{wire}-label")">@day</span>
                 <select name="@($"hours-{wire}-state")" aria-labelledby="@($"{FormKey}-{wire}-label")" data-place-hours-state>
-                    <option value="" selected="@(hours is null)">Not known</option>
-                    <option value="closed" selected="@(hours?.State == "closed")">Closed</option>
-                    <option value="open-24h" selected="@(hours?.State == "open-24h")">Open 24 hours</option>
-                    <option value="open" selected="@(hours?.State == "open")">Open at these times</option>
-                    @if (day != PlaceDetailsText.EditorWeek[0]) { <option value="same">Same as @(PlaceDetailsText.EditorWeek[Array.IndexOf(PlaceDetailsText.EditorWeek, day) - 1])</option> }
+                    <option value="" selected="@(state == "")">Not known</option>
+                    <option value="closed" selected="@(state == "closed")">Closed</option>
+                    <option value="open-24h" selected="@(state == "open-24h")">Open 24 hours</option>
+                    <option value="open" selected="@(state == "open")">Open at these times</option>
+                    @if (day != PlaceDetailsText.EditorWeek[0]) { <option value="same" selected="@(state == "same")">Same as @(PlaceDetailsText.EditorWeek[Array.IndexOf(PlaceDetailsText.EditorWeek, day) - 1])</option> }
                 </select>
-                <input name="@($"hours-{wire}-times")" class="place-hours-times" value="@PlaceDetailsText.FormatIntervals(hours?.Intervals)" placeholder="12:00-00:00, 18:00-02:00"
+                <input name="@($"hours-{wire}-times")" class="place-hours-times" value="@V($"hours-{wire}-times", PlaceDetailsText.FormatIntervals(hours?.Intervals))" placeholder="12:00-00:00, 18:00-02:00"
                        aria-label="@($"{day} opening times")" autocomplete="off" spellcheck="false" data-place-hours-times />
             </div>
         }
@@ -39,4 +41,8 @@
     [Parameter] public SwoovrPlaceAdminView? Place { get; set; }
     /// <summary>Unique per form on the page, for the day labels' ids.</summary>
     [Parameter, EditorRequired] public string FormKey { get; set; } = "";
+    /// <summary>D529 (issue 824): the posted form, when this render follows a post; it wins over the saved place.</summary>
+    [Parameter] public Func<string, string?>? Draft { get; set; }
+
+    private string? V(string key, string? saved) => Draft is null ? saved : Draft(key) ?? "";
 }

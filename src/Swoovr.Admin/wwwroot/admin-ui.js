@@ -113,3 +113,18 @@ document.addEventListener('click', event => {
   link.download = button.dataset.exportName || 'export.csv';
   link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
+
+/* D529 (issue 824): Admin › Places › Add a place. Enter in the Google Maps link field retrieves (elsewhere it adds the place),
+   and the Retrieve button says it is working while the server asks Google. Without script both still work by clicking. */
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing || !event.target.matches?.('[data-place-google-url]')) return;
+  event.preventDefault();
+  event.target.form?.querySelector('[data-place-retrieve]:not(:disabled)')?.click();
+});
+document.addEventListener('submit', event => {
+  const button = event.submitter;
+  if (!button?.matches?.('[data-place-retrieve]')) return;
+  const status = button.form.querySelector('[data-place-retrieve-status]');
+  if (status) status.textContent = 'Retrieving details from Google Maps…';
+  setTimeout(() => { button.setAttribute('aria-busy', 'true'); button.textContent = 'Retrieving…'; }, 0);
+});

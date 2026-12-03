@@ -290,8 +290,15 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<SiteBannerView>> UpdateSiteBannerAsync(Guid id, SiteBannerRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SiteBannerView>(HttpMethod.Put, $"api/admin/site-banners/{id}", request, cancellationToken);
     // D491 (issue 712): Swoovr places for meet-ups (Admin › Places).
-    public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, CancellationToken cancellationToken = default) =>
-        SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? ""), null, cancellationToken);
+    // D529 (issue 824): kind filter, the Needs attention view and pages (offset, limit).
+    public Task<ApiResult<List<SwoovrPlaceAdminView>>> SwoovrPlacesAsync(string? query, string? status, string? kind = null, string? view = null, int offset = 0, int? limit = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<List<SwoovrPlaceAdminView>>(HttpMethod.Get, "api/admin/swoovr-places?q=" + Uri.EscapeDataString(query ?? "") + "&status=" + Uri.EscapeDataString(status ?? "")
+            + "&kind=" + Uri.EscapeDataString(kind ?? "") + "&view=" + Uri.EscapeDataString(view ?? "") + "&offset=" + offset + (limit is { } l ? "&limit=" + l : ""), null, cancellationToken);
+    public Task<ApiResult<SwoovrPlaceAdminView>> SwoovrPlaceAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<SwoovrPlaceAdminView>(HttpMethod.Get, $"api/admin/swoovr-places/{id}", null, cancellationToken);
+    public Task<ApiResult<GooglePlaceAvailability>> GooglePlaceAvailabilityAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<GooglePlaceAvailability>(HttpMethod.Get, "api/admin/swoovr-places/google-preview", null, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> AddSwoovrPlaceAsync(SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>
         SendAsync<SwoovrPlaceAdminView>(HttpMethod.Post, "api/admin/swoovr-places", request, cancellationToken);
     public Task<ApiResult<SwoovrPlaceAdminView>> UpdateSwoovrPlaceAsync(Guid id, SwoovrPlaceRequest request, CancellationToken cancellationToken = default) =>

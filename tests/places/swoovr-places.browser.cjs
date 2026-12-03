@@ -1,5 +1,7 @@
 // D491 (issue 712, Q204 A): Swoovr places. Admin adds, edits, retires and restores (audited, ids only); Support only reads;
 // members search listed and claimed places, never retired ones; Admin › Places lists them with the form. Fictional data only.
+// D529 (issue 824): Admin › Places tabs, Needs attention, pages, the place page with back navigation, Add a place (Google Maps
+// off by default: manual only), keyboard, light/dark, desktop/phone, no overlapping controls, Support's read-only view.
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
 const { admin, createMember, createStaff, memberToken, staffToken, rootAdminToken, fillStaffOtp, call, sql, matchReady, cli } = require('../auth/local-tokens.cjs');
@@ -64,46 +66,6 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.ok(Number(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'swoovr-place.%' AND target_id = '${grounds.body.id}'`)) >= 4); pass();
     assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'swoovr-place.%' AND detail ILIKE '%Fictional%'`), '0'); pass();
 
-    // Admin › Places: the nav link, the list with the place, and the add form; adding through the form lists it.
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    const page = await context.newPage();
-    await page.goto(admin + '/sign-in'); await page.fill('#username', adm.email); await page.fill('#password', adm.password); await page.click('#kc-login');
-    await fillStaffOtp(page, adm); await page.waitForURL(u => u.href.startsWith(admin) && !u.href.includes('/realms/'), { timeout: 30000 });
-    await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]');
-    assert.equal(await page.locator(`[data-place="${grounds.body.id}"]`).getAttribute('data-place-state'), 'listed'); pass();
-    assert.ok(await page.locator('[data-nav-places][aria-current=page]').count() >= 1, 'nav marks Places'); pass();
-    const form = page.locator('[data-place-form=new]');
-    await form.locator('[name=name]').fill(`Fictional Park ${tag}`); await form.locator('[name=kind]').selectOption('park');
-    await form.locator('[name=line1]').fill('1 Fictional Rd'); await form.locator('[name=suburb]').fill('Norwood');
-    await form.locator('[name=country]').fill('AU');
-    await form.locator('[data-place-save]').click();
-    await page.waitForSelector('[data-result=ok]');
-    await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
-    assert.equal(await page.locator('[data-place-state=listed]').count(), 1, 'added through the form'); pass();
-    if (output) await page.screenshot({ path: `${output}/places-admin-1440.png`, fullPage: true });
-    // Issue 815: room between the search row (Status, Search) and the Add a place card, light and dark, wide and narrow.
-    for (const scheme of ['light', 'dark']) {
-      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme); // as the Theme button does
-      for (const width of [1440, 390]) {
-        await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(200);
-        const gap = await page.evaluate(() => {
-          const search = document.querySelector('[data-places-search]'), next = search.nextElementSibling;
-          return next.getBoundingClientRect().top - search.getBoundingClientRect().bottom;
-        });
-        assert.ok(gap >= 16, `space under the Places search (${scheme} ${width}): ${gap}`); pass();
-        if (output) await page.screenshot({ path: `${output}/places-admin-search-${scheme}-${width}.png`, clip: { x: 0, y: 0, width, height: 700 } });
-      }
-    }
-    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); await page.setViewportSize({ width: 1440, height: 900 });
-    // PR 739 review: a map point that isn't a number is refused, never dropped.
-    const bad = page.locator('[data-place-form=new]');
-    await bad.locator('[name=name]').fill(`Fictional Comma ${tag}`); await bad.locator('[name=line1]').fill('2 Fictional Rd');
-    await bad.locator('[name=suburb]').fill('Norwood'); await bad.locator('[name=country]').fill('AU');
-    await bad.locator('[name=latitude]').fill('-34,9285'); await bad.locator('[name=longitude]').fill('138,6007');
-    await bad.locator('[data-place-save]').click();
-    await page.waitForSelector('[data-result=invalid-request]'); pass();
-    assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional comma ' + tag)}`)).body.length, 0, 'not saved without its map point'); pass();
-
     // D528 (issue 823): structured details. Hours (overnight, several openings, 24 hours, closed vs unknown), the venue's IANA
     // time zone, a relative price level and the phone's parts; an older client's edit keeps them; members read them on the
     // place card (listed and claimed only), with no staff or owner details. Fictional place, 2KW-shaped hours.
@@ -139,11 +101,106 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal((await cardOf(detailed.body.id)).status, 404, 'a retired place has no card'); pass();
     await call(st, `/api/admin/swoovr-places/${detailed.body.id}/restore`, { method: 'POST' });
 
+    // D529 (issue 824): the new admin routes are staff only; Support needs no MFA elevation to ask about previews.
+    assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}`)).status, 403, 'members never open a place in Admin'); pass();
+    assert.equal((await call(mt, '/api/admin/swoovr-places/google-preview')).status, 403); pass();
+    assert.equal((await call(support, `/api/admin/swoovr-places/${grounds.body.id}`)).body.canEdit, false, 'Support reads only'); pass();
+    const availability = await call(support, '/api/admin/swoovr-places/google-preview');
+    assert.deepEqual([availability.status, availability.body.available, availability.body.status], [200, false, 'disabled'], 'Google Maps is off by default'); pass();
+    const offPreview = await call(support, '/api/admin/swoovr-places/google-preview', { method: 'POST', body: { url: 'https://maps.app.goo.gl/FictionalToken' } });
+    assert.deepEqual([offPreview.status, offPreview.body.status, offPreview.body.prefill], [200, 'disabled', null], 'off: no provider call, no suggestion'); pass();
+    assert.ok((await call(st, `/api/admin/swoovr-places?view=attention&q=${tag}`)).body.some(p => p.id === grounds.body.id && p.attention.includes('no-hours')), 'Needs attention: no hours'); pass();
+    assert.equal((await call(st, `/api/admin/swoovr-places?view=attention&q=${encodeURIComponent('fictional details ' + tag)}`)).body.length, 0, 'a place with its details needs nothing'); pass();
+    // Enough places for a second page (25 a page).
+    for (let i = 0; i < 26; i++) assert.equal((await add({ name: `Fictional Page ${tag} ${String(i).padStart(2, '0')}`, latitude: null, longitude: null })).status, 200);
+    pass();
+
+    // Admin › Places in the browser (Admin with MFA).
+    const signIn = async (context, who) => {
+      const page = await context.newPage();
+      await page.goto(admin + '/sign-in'); await page.fill('#username', who.email); await page.fill('#password', who.password); await page.click('#kc-login');
+      await fillStaffOtp(page, who); await page.waitForURL(u => u.href.startsWith(admin) && !u.href.includes('/realms/'), { timeout: 30000 });
+      return page;
+    };
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await signIn(context, adm);
+    const theme = scheme => page.evaluate(t => { document.documentElement.dataset.theme = t; }, scheme); // as the Theme button does
+    // No two controls overlap (buttons and links in the given containers), and nothing scrolls sideways.
+    const noOverlap = async (label, selector) => {
+      const clash = await page.evaluate(sel => {
+        const boxes = [...document.querySelectorAll(sel)].flatMap(c => [...c.querySelectorAll('a, button, input, select')])
+          .filter(e => !e.classList.contains('sr-only') && e.type !== 'hidden' && e.offsetWidth > 0).map(e => [e, e.getBoundingClientRect()]);
+        for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+          const [a, r] = boxes[i], [b, q] = boxes[j];
+          if (a.contains(b) || b.contains(a)) continue;
+          if (r.left < q.right - 1 && q.left < r.right - 1 && r.top < q.bottom - 1 && q.top < r.bottom - 1) return `${a.outerHTML.slice(0, 50)} / ${b.outerHTML.slice(0, 50)}`;
+        }
+        return document.documentElement.scrollWidth > window.innerWidth + 1 ? 'sideways scroll' : null;
+      }, selector);
+      assert.equal(clash, null, `no overlapping controls: ${label}`); pass();
+    };
+
+    // Tabs: All places by default, as on Bot conversations; URL state and back navigation; keyboard.
+    await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]');
+    assert.equal(await page.locator(`[data-place="${grounds.body.id}"]`).getAttribute('data-place-state'), 'listed'); pass();
+    assert.ok(await page.locator('[data-nav-places][aria-current=page]').count() >= 1, 'nav marks Places'); pass();
+    assert.deepEqual(await page.locator('nav.ui-tabs [data-places-tab]').evaluateAll(t => t.map(a => a.dataset.placesTab)), ['all', 'add', 'attention']); pass();
+    assert.equal(await page.locator('[data-places-tab=all]').getAttribute('aria-current'), 'page', 'All places is the default'); pass();
+    assert.equal(await page.locator('[data-place-form]').count(), 0, 'no form above the list'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor: All places'); pass();
+    await page.focus('[data-places-tab=attention]'); await page.keyboard.press('Enter');
+    await page.waitForURL(/tab=attention/); await page.waitForSelector('[data-places-tab=attention][aria-current=page]'); pass();
+    await page.goBack(); await page.waitForURL(u => !u.href.includes('tab=attention')); await page.waitForSelector('[data-places-tab=all][aria-current=page]'); pass();
+    // Needs attention with its reasons.
+    await page.goto(admin + `/places?tab=attention&q=${tag}`); await page.waitForSelector('[data-places]');
+    assert.match(await page.locator(`[data-place="${grounds.body.id}"] [data-place-attention]`).innerText(), /No opening hours/); pass();
+    assert.equal(await page.locator(`[data-place="${detailed.body.id}"]`).count(), 0, 'a complete place is not listed'); pass();
+    // Filters (status, kind) keep their room under the row (issue 815) and the URL holds them.
+    await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]');
+    await page.locator('[data-places-search] [name=kind]').selectOption('bar'); await page.locator('[data-places-search-go]').click();
+    await page.waitForURL(/kind=bar/); await page.waitForSelector(`[data-place="${detailed.body.id}"]`);
+    assert.equal(await page.locator(`[data-place="${grounds.body.id}"]`).count(), 0, 'kind filter'); pass();
+    // Pages.
+    await page.goto(admin + `/places?q=${encodeURIComponent('fictional page ' + tag)}`); await page.waitForSelector('[data-places]');
+    assert.equal(await page.locator('[data-place]').count(), 25); pass();
+    await page.locator('[data-places-page=next]').click(); await page.waitForURL(/page=2/); await page.waitForSelector('[data-places="1"]'); pass();
+    // The place page, and back to the list as it was.
+    await page.goto(admin + `/places?q=${tag}&status=listed`); await page.waitForSelector('[data-places]');
+    await page.locator(`[data-place="${detailed.body.id}"] [data-place-open]`).click();
+    await page.waitForSelector(`[data-place-page="${detailed.body.id}"]`);
+    assert.equal(await page.locator('[data-place-back]').getAttribute('href'), `/places?q=${tag}&status=listed`); pass();
+    assert.equal(await page.locator('[data-place-hours-lines] li').count(), 7, 'the week on the place page'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor: place page'); pass();
+    await page.locator('[data-place-back]').click(); await page.waitForURL(u => u.href.includes(`q=${tag}`) && u.href.includes('status=listed')); await page.waitForSelector('[data-places]'); pass();
+
+    // Add a place: Google Maps is off by default, so the tab is manual only; typed values survive a refused save.
+    await page.goto(admin + '/places?tab=add'); await page.waitForSelector('[data-place-form=new]');
+    assert.equal(await page.locator('[data-place-google]').getAttribute('data-place-google'), 'disabled'); pass();
+    assert.match(await page.locator('[data-place-google-off]').innerText(), /turned off.*by hand/s); pass();
+    assert.ok(await page.locator('[data-place-retrieve]').isDisabled() && await page.locator('[data-place-google-url]').isDisabled(), 'retrieve is disabled'); pass();
+    assert.deepEqual(await page.evaluate(audit), [], 'accessibility floor: Add a place'); pass();
+    const form = page.locator('[data-place-form=new]');
+    await form.locator('[name=name]').fill(`Fictional Comma ${tag}`); await form.locator('[name=kind]').selectOption('park');
+    await form.locator('[name=line1]').fill('2 Fictional Rd'); await form.locator('[name=suburb]').fill('Norwood'); await form.locator('[name=country]').fill('AU');
+    await form.locator('[name=latitude]').fill('-34,9285'); await form.locator('[name=longitude]').fill('138,6007');
+    await form.locator('[data-place-save]').click();
+    await page.waitForSelector('[data-result=invalid-request]'); pass(); // PR 739 review: refused, never dropped
+    assert.equal(await page.locator('[data-place-form=new] [name=name]').inputValue(), `Fictional Comma ${tag}`, 'typed values are kept'); pass();
+    assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional comma ' + tag)}`)).body.length, 0, 'not saved without its map point'); pass();
+    // Enter in a field adds the place (never retrieves); then its own page opens.
+    await page.goto(admin + '/places?tab=add'); await page.waitForSelector('[data-place-form=new]');
+    await form.locator('[name=name]').fill(`Fictional Park ${tag}`); await form.locator('[name=kind]').selectOption('park');
+    await form.locator('[name=line1]').fill('1 Fictional Rd'); await form.locator('[name=suburb]').fill('Norwood'); await form.locator('[name=country]').fill('AU');
+    await form.locator('[name=suburb]').press('Enter');
+    await page.waitForSelector('[data-result=added]');
+    const parkId = await page.locator('[data-place-page]').getAttribute('data-place-page');
+    assert.equal(await page.locator('[data-place-page]').getAttribute('data-place-state'), 'listed', 'added through the form'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action = 'swoovr-place.added' AND target_id = '${parkId}' AND detail IS NULL`), '1', 'a manual add records no source'); pass();
+    if (output) await page.screenshot({ path: `${output}/places-admin-1440.png`, fullPage: true });
+
     // Admin › Places: the weekly editor (copy the day above, closed, 24 hours, not known), time zone and price level.
-    await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
-    const parkRow = page.locator('[data-place-state=listed]').first(); const parkId = await parkRow.getAttribute('data-place');
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector(`[data-place-page="${parkId}"]`);
     const editor = page.locator(`[data-place-form="${parkId}"]`);
-    await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
     assert.equal(await editor.locator('[data-place-hours-day]').count(), 7, 'one row a day'); pass();
     assert.equal(await editor.locator('[data-place-hours-day=monday] [data-place-hours-times]').isVisible(), false, 'times only when open at set times'); pass();
     const day = (d, state, times) => editor.locator(`[data-place-hours-day=${d}] [data-place-hours-state]`).selectOption(state)
@@ -160,26 +217,56 @@ const output = process.env.SWOOVR_SCREENSHOTS;
         ['friday', 'open', '12:00-02:00+'], ['saturday', 'closed', '']],
       'copied days, closed, overnight, 24 hours; Sunday left unknown'); pass();
     assert.deepEqual([park.timeZone, park.priceLevel], ['Australia/Adelaide', 'inexpensive']); pass();
+    await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
     assert.match(await page.locator(`[data-place="${parkId}"] [data-place-details]`).innerText(), /Hours for 6 of 7 days · \$ · Australia\/Adelaide/); pass();
-    // Saved hours come back into the editor; unreadable times are refused with the reason.
-    await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
+    // Saved hours come back into the editor; unreadable times are refused with the reason, and what was typed stays.
+    await page.goto(admin + `/places/${parkId}`); await page.waitForSelector(`[data-place-page="${parkId}"]`);
     assert.equal(await editor.locator('[data-place-hours-day=friday] [data-place-hours-times]').inputValue(), '12:00-02:00'); pass();
     await day('sunday', 'open', 'noon till late'); await editor.locator('[data-place-save]').click();
     await page.waitForSelector('[data-result=invalid-request]');
     assert.match(await page.locator('[data-result=invalid-request]').innerText(), /Sunday/); pass();
+    assert.equal(await editor.locator('[data-place-hours-day=sunday] [data-place-hours-times]').inputValue(), 'noon till late', 'typed hours are kept'); pass();
     assert.equal((await call(st, `/api/admin/swoovr-places?q=${encodeURIComponent('fictional park ' + tag)}`)).body[0].hours.days.some(d => d.day === 'sunday'), false, 'not saved'); pass();
-    // Light and dark, desktop and phone.
+    // Light and dark, desktop and phone: the place page, the list (issue 815 room, no overlapping buttons) and Add a place.
     for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 900 }); await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme);
-      await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
-      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme);
-      await page.locator(`tr:has([data-place-form="${parkId}"]) summary`).click();
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(admin + `/places/${parkId}`); await page.waitForSelector(`[data-place-page="${parkId}"]`); await theme(scheme);
       const overflow = await page.evaluate(() => [...document.querySelectorAll('[data-place-hours-day]')].some(r => r.scrollWidth > r.clientWidth + 1));
       assert.equal(overflow, false, `hours rows fit (${scheme} ${width})`); pass();
       const narrowest = await page.evaluate(() => Math.min(...[...document.querySelectorAll('[data-place-hours-times]')].filter(i => getComputedStyle(i).visibility === 'visible' && i.offsetWidth > 0).map(i => i.offsetWidth)));
       assert.ok(narrowest >= 150, `times fields wide enough to read (${scheme} ${width}): ${narrowest}`); pass();
       if (output) await page.screenshot({ path: `${output}/places-hours-editor-${scheme}-${width}.png`, fullPage: true });
+      await noOverlap(`place page ${scheme} ${width}`, '.place-save, .breadcrumb, [data-place-retire]');
+      await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]'); await theme(scheme);
+      const gap = await page.evaluate(() => { const search = document.querySelector('[data-places-search]'), next = search.nextElementSibling; return next.getBoundingClientRect().top - search.getBoundingClientRect().bottom; });
+      assert.ok(gap >= 16, `space under the Places search (${scheme} ${width}): ${gap}`); pass();
+      await noOverlap(`list ${scheme} ${width}`, '.ui-tabs, [data-places-search], .place-actions');
+      assert.deepEqual(await page.evaluate(audit), [], `accessibility floor: list ${scheme} ${width}`); pass();
+      if (output) await page.screenshot({ path: `${output}/places-list-${scheme}-${width}.png`, fullPage: true });
+      await page.goto(admin + '/places?tab=add'); await page.waitForSelector('[data-place-form=new]'); await theme(scheme);
+      await noOverlap(`add ${scheme} ${width}`, '.place-google-row, .place-save');
+      assert.deepEqual(await page.evaluate(audit), [], `accessibility floor: add ${scheme} ${width}`); pass();
+      if (output) await page.screenshot({ path: `${output}/places-add-${scheme}-${width}.png`, fullPage: true });
     }
+    await theme('light'); await page.setViewportSize({ width: 1440, height: 900 });
+    // Retire and restore still work, from the place page and from the list row.
+    await page.goto(admin + `/places/${parkId}`); await page.locator('[data-place-retire=retire]').click();
+    await page.waitForSelector(`[data-place-page="${parkId}"][data-place-state=retired]`); pass();
+    await page.locator('[data-place-retire=restore]').click(); await page.waitForSelector(`[data-place-page="${parkId}"][data-place-state=listed]`); pass();
+    await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.locator(`[data-place="${parkId}"] [data-place-retire=retire]`).click();
+    await page.waitForSelector(`[data-place="${parkId}"][data-place-state=retired]`); pass();
+    await page.locator(`[data-place="${parkId}"] [data-place-retire=restore]`).click(); await page.waitForSelector(`[data-place="${parkId}"][data-place-state=listed]`); pass();
+    // Support: All places and Needs attention only; a place page without the form; Add a place falls back to the list.
+    const supportContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const sp = await signIn(supportContext, sup);
+    await sp.goto(admin + `/places?q=${tag}`); await sp.waitForSelector('[data-places]');
+    assert.deepEqual(await sp.locator('nav.ui-tabs [data-places-tab]').evaluateAll(t => t.map(a => a.dataset.placesTab)), ['all', 'attention']); pass();
+    assert.equal(await sp.locator('[data-place-retire]').count(), 0, 'Support has no retire'); pass();
+    await sp.goto(admin + '/places?tab=add'); await sp.waitForSelector('[data-places-tab=all][aria-current=page]');
+    assert.equal(await sp.locator('[data-place-form]').count(), 0); pass();
+    await sp.goto(admin + `/places/${grounds.body.id}`); await sp.waitForSelector(`[data-place-page="${grounds.body.id}"]`);
+    assert.equal(await sp.locator('[data-place-form], [data-place-retire]').count(), 0, 'Support reads the place page'); pass();
+    await supportContext.close();
     await context.close();
     console.log(`PASS: Swoovr places (D491, issue 712), ${passed} checks.`);
   } finally {

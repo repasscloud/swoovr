@@ -6,14 +6,24 @@ namespace Swoovr.Contracts;
 /// never wipes them; to clear, send an empty Hours (no days), PriceLevel "unknown" or an empty string.</summary>
 public sealed record SwoovrPlaceRequest(string? Name, string? Kind, string? AddressLine1, string? AddressLine2, string? Suburb, string? State,
     string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone, string? Website,
-    SwoovrPlaceHours? Hours = null, string? TimeZone = null, string? PriceLevel = null, string? DependentLocality = null, string? RegionName = null);
+    SwoovrPlaceHours? Hours = null, string? TimeZone = null, string? PriceLevel = null, string? DependentLocality = null, string? RegionName = null,
+    string? Source = null);
+
+/// <summary>D529 (issue 824): where a saved form's values came from, recorded in the audit entry (never stored on the place).</summary>
+public static class SwoovrPlaceSources
+{
+    /// <summary>Typed by staff (also the meaning of no source).</summary>
+    public const string Manual = "manual";
+    /// <summary>Staff retrieved a Google Maps preview into the form, then reviewed and saved it.</summary>
+    public const string GoogleMapsPrefill = "google-maps-prefill";
+}
 
 /// <summary>D491: a Swoovr place in Admin › Places. Status: listed, claimed or retired. D528 adds the optional details.</summary>
 public sealed record SwoovrPlaceAdminView(Guid Id, string Name, string Kind, string AddressLine1, string? AddressLine2, string Suburb, string? State,
     string? Postcode, string Country, double? Latitude, double? Longitude, string? Phone, string? Website, string Status, string Address,
     string? AddedBy, DateTimeOffset AddedAt, string? UpdatedBy, DateTimeOffset UpdatedAt, bool CanEdit,
     SwoovrPlaceHours? Hours = null, string? TimeZone = null, string PriceLevel = "unknown", string? DependentLocality = null, string? RegionName = null,
-    SwoovrPlacePhone? PhoneParts = null);
+    SwoovrPlacePhone? PhoneParts = null, IReadOnlyList<string>? Attention = null, IReadOnlyList<Guid>? DuplicateOf = null);
 
 /// <summary>D491: a Swoovr place offered in the meet-up place type-ahead. Claimed: a business runs it (violet mark), else teal.</summary>
 public sealed record SwoovrPlaceMatch(Guid Id, string Name, string Kind, string Address, bool Claimed);
@@ -53,7 +63,22 @@ public sealed record GooglePlacePreviewRequest(string? Url);
 /// no-opening-hours, website-not-https. Nothing in it is saved: staff copy what they check into the place form.
 /// </summary>
 public sealed record GooglePlacePreview(string Status, string Message, GooglePlaceDetails? Place, IReadOnlyList<string> MissingFields,
-    IReadOnlyList<string> Warnings, DateTimeOffset RetrievedAt);
+    IReadOnlyList<string> Warnings, DateTimeOffset RetrievedAt, GooglePlacePrefill? Prefill = null, IReadOnlyList<SwoovrPlaceDuplicate>? Duplicates = null);
+
+/// <summary>
+/// D529 (issue 824): a found preview turned into Swoovr's own form values by D524's normaliser (country-aware address, phone
+/// parts, kind) and D528's details (weekly hours, price level). A suggestion for staff to review and edit; nothing is saved.
+/// KindSource: primary-type, secondary-type or fallback. TimeZone is never suggested (Google gives an offset, not a zone).
+/// </summary>
+public sealed record GooglePlacePrefill(string? Name, string Kind, string KindSource, string? AddressLine1, string? AddressLine2, string? DependentLocality,
+    string? Suburb, string? State, string? RegionName, string? Postcode, string? Country, double? Latitude, double? Longitude, string? Phone,
+    SwoovrPlacePhone? PhoneParts, string? Website, SwoovrPlaceHours? Hours, string PriceLevel);
+
+/// <summary>D529: a saved place a preview may repeat (same name in the same suburb or close by). Status: listed, claimed or retired.</summary>
+public sealed record SwoovrPlaceDuplicate(Guid Id, string Name, string Address, string Status);
+
+/// <summary>D529: whether Google Maps previews can run on this server (without calling Google). Status: ready, disabled or missing-key.</summary>
+public sealed record GooglePlaceAvailability(bool Available, string Status, string Message);
 
 /// <summary>D523: the place as Google returned it, typed (never the raw response). Attribution must be shown with it.</summary>
 public sealed record GooglePlaceDetails(string PlaceId, string? Name, string? PrimaryType, IReadOnlyList<string> Types, string? FormattedAddress,

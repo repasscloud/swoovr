@@ -1,156 +1,317 @@
 @page "/places"
 @inject AdminClient Admin
+@inject NavigationManager Navigation
+@inject IHttpClientFactory Clients
 @* D491 (issue 712, Q204 A): Swoovr places members can pick for a meet-up. Admin adds, edits, retires and restores them;
-   Support can see them. Members see listed and claimed places only. D528 (issue 823): each form also holds the optional
-   details (PlaceDetailsFields: time zone, price level, weekly hours) members see on the place card. *@
+   Support can see them. Members see listed and claimed places only.
+   D529 (issue 824): underline tabs as on Bot conversations: All places (default; search, status and kind filters, pages),
+   Add a place (Admin; a Google Maps link can fill the form for review, never published on its own) and Needs attention
+   (from saved data only). Each place opens on its own page (/places/{id}) to edit or retire it. Issue 815: the filter row
+   keeps its room before the list. *@
 <PageTitle>Places — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Places</h1>
     <p>Places members can pick for a meet-up. A chosen place gives the invitation and the calendar file its full address.</p>
 </header>
-@if (message is not null) { <p class="notice" role="status" data-result="@resultCode">@message</p> }
-<form method="get" action="/places" class="banner-form" data-places-search>
-    <label class="ui-field banner-text"><span>Search</span><input name="q" value="@Query" maxlength="60" placeholder="Name or suburb" /></label>
-    <label class="ui-field"><span>Status</span><select name="status">
-        @foreach (var (value, label) in Statuses) { <option value="@value" selected="@((Status ?? "") == value)">@label</option> }
-    </select></label>
-    <div class="beta-filter-actions"><button type="submit" class="ui-button-ghost" data-places-search-go>Search</button></div>
-</form>
-@if (admin)
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain(Here)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+<nav class="ui-tabs" aria-label="Places">
+    @foreach (var (key, label) in PlaceAdminText.Tabs.Where(t => t.Value != "add" || admin))
+    {
+        <a href="@(key == "all" ? "/places" : $"/places?tab={key}")" class="@(CurrentTab == key ? "active" : null)" aria-current="@(CurrentTab == key ? "page" : null)" data-places-tab="@key">@label</a>
+    }
+</nav>
+@if (CurrentTab == "add")
 {
-    @* Merge chain (3 December 2026): the time zone list sits inside the card, so the Add a place card follows the search
-       form directly (issue 815's spacing). *@
-    <section class="ui-card" aria-labelledby="new-place-heading">
-        <PlaceTimeZones />
-        <h2 id="new-place-heading">Add a place</h2>
-        <p class="ui-help">It's listed straight away: members see it in the meet-up place search.</p>
-        @PlaceForm(null)
-    </section>
+    <PlaceTimeZones />
+    <form method="post" @formname="place-new" @onsubmit="AddAsync" class="place-add" data-enhance="true" data-place-form="new">
+        <AntiforgeryToken />
+        @* Enter in a field adds the place (the first submit button is the form's default); Enter in the link field retrieves (admin-ui.js). *@
+        <button type="submit" name="op" value="save" class="sr-only" tabindex="-1" aria-hidden="true">Add place</button>
+        <input type="hidden" name="source" value="@Draft("source")" />
+        <input type="hidden" name="google-preview" value="@Draft("google-preview")" />
+        <section class="ui-card place-google" aria-labelledby="place-google-heading" data-place-google="@(availability?.Status ?? "unknown")">
+            <h2 id="place-google-heading">Retrieve from Google Maps</h2>
+            @if (availability is { Available: true })
+            {
+                <p class="ui-help">Paste the place's Google Maps link to fill in the form below. Check every detail before you add it: nothing is saved or shown to members until you choose <strong>Add place</strong>.</p>
+            }
+            else
+            {
+                <p class="ui-help" data-place-google-off>@(availability?.Message ?? "Google Maps import isn't available right now. Add the place by hand.")</p>
+            }
+            <div class="place-google-row">
+                <label class="ui-field"><span>Google Maps link</span><input name="google-url" type="url" inputmode="url" maxlength="2048" value="@Draft("google-url")" placeholder="https://maps.app.goo.gl/…"
+                    autocomplete="off" spellcheck="false" disabled="@(availability is not { Available: true })" data-place-google-url /></label>
+                <button type="submit" name="op" value="retrieve" formnovalidate class="ui-button-ghost" disabled="@(availability is not { Available: true })" data-place-retrieve>Retrieve details</button>
+            </div>
+            <p class="ui-help place-google-status" role="status" aria-live="polite" data-place-retrieve-status>@retrieveNote</p>
+            @if (googleResult is { } result && result.Status != "found")
+            {
+                <p class="notice" role="alert" data-google-result="@result.Status">@result.Message Your typed details are kept.</p>
+            }
+            @if (preview is { Place: { } g, Prefill: { } prefill })
+            {
+                <div class="place-preview" data-google-result="found">
+                    @if (preview.Duplicates is { Count: > 0 } duplicates)
+                    {
+                        <div class="notice" role="alert" data-place-duplicates="@duplicates.Count">
+                            <strong>This place may already be in Swoovr.</strong>
+                            <ul class="place-duplicate-list">
+                                @foreach (var d in duplicates)
+                                {
+                                    <li><a href="/places/@d.Id" data-place-duplicate="@d.Id">@d.Name</a> <span class="ui-sub">@d.Address · @PlaceAdminText.StatusLabel(d.Status)</span></li>
+                                }
+                            </ul>
+                            <span>Open it to update or restore it instead of adding it again.</span>
+                        </div>
+                    }
+                    <dl class="place-preview-facts">
+                        <div><dt>Name</dt><dd>@(g.Name ?? "Not given")</dd></div>
+                        <div><dt>Address</dt><dd>@(g.FormattedAddress ?? "Not given")</dd></div>
+                        <div><dt>Kind</dt><dd>@PlaceDetailsText.KindLabel(prefill.Kind) <span class="ui-sub">@PlaceAdminText.KindSource(prefill.KindSource)</span></dd></div>
+                        @if (g.WeekdayHours.Count > 0) { <div><dt>Hours</dt><dd><ul class="place-preview-hours">@foreach (var line in g.WeekdayHours) { <li>@line</li> }</ul></dd></div> }
+                    </dl>
+                    @if (preview.Warnings.Count > 0)
+                    {
+                        <ul class="place-preview-warnings" data-google-warnings>@foreach (var w in preview.Warnings) { <li>@PlaceAdminText.Warning(w)</li> }</ul>
+                    }
+                    <p class="ui-help" data-google-missing>
+                        @if (preview.MissingFields.Count > 0) { <span>Google Maps didn't give: @string.Join(", ", preview.MissingFields.Select(PlaceAdminText.MissingField).Distinct()). </span> }
+                        <span>Choose the venue's time zone yourself; Google Maps doesn't give one.</span>
+                    </p>
+                    @if (filled.Count > 0) { <p class="ui-help" data-google-filled="@filled.Count">Filled in @filled.Count empty @(filled.Count == 1 ? "field" : "fields") from Google Maps. Review them below.</p> }
+                    @if (conflicts.Count > 0)
+                    {
+                        <div class="place-conflicts" data-google-conflicts="@conflicts.Count">
+                            <p><strong>You already filled in @(conflicts.Count == 1 ? "a field" : "some fields") differently.</strong> Your values are kept unless you choose Google's.</p>
+                            <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Your values and Google Maps' values">
+                                <table><thead><tr><th scope="col">Field</th><th scope="col">Yours</th><th scope="col">Google Maps</th><th scope="col"><span class="sr-only">Choose</span></th></tr></thead><tbody>
+                                @foreach (var c in conflicts)
+                                {
+                                    <tr data-google-conflict="@c.Key"><td>@c.Label</td><td>@c.Yours</td><td>@c.Google</td>
+                                        <td class="ui-right"><button type="submit" name="op" value="@($"use:{c.Key}")" formnovalidate class="ui-button-ghost" aria-label="@($"Use Google Maps' {c.Label.ToLowerInvariant()}")">Use Google's</button></td></tr>
+                                }
+                                </tbody></table>
+                            </div>
+                            <button type="submit" name="op" value="use:*" formnovalidate class="ui-button-ghost place-use-all" data-google-use-all>Use all of Google's values</button>
+                        </div>
+                    }
+                    <p class="place-attribution" data-google-attribution>Details from @g.Attribution@if (g.GoogleMapsUri is { } maps && maps.StartsWith("https://", StringComparison.Ordinal)) { <span> · <a href="@maps" target="_blank" rel="noopener noreferrer">View on Google Maps</a></span> }</p>
+                </div>
+            }
+        </section>
+        <section class="ui-card" aria-labelledby="new-place-heading">
+            <h2 id="new-place-heading">Place details</h2>
+            <p class="ui-help">It's listed when you add it: members see it in the meet-up place search.</p>
+            <PlaceFields FormKey="place-new" Draft="@(draft is null ? null : (Func<string, string?>)Draft)" />
+            <div class="beta-filter-actions place-save"><button type="submit" name="op" value="save" data-place-save>Add place</button></div>
+        </section>
+    </form>
 }
-@if (places.Count == 0) { <div class="ui-empty" data-places="none"><strong>No places</strong>@(string.IsNullOrWhiteSpace(Query) && string.IsNullOrEmpty(Status) ? "Places you add appear here." : "Nothing matches that search.")</div> }
 else
 {
-    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Places">
-    <table data-places="@places.Count"><thead><tr><th scope="col">Place</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
-    @foreach (var p in places)
+    <form method="get" action="/places" class="place-filters" role="search" aria-label="Find places" data-places-search>
+        @if (CurrentTab == "attention") { <input type="hidden" name="tab" value="attention" /> }
+        <label class="ui-field beta-search"><span>Search</span><input name="q" value="@Query" maxlength="60" placeholder="Name or suburb" /></label>
+        <label class="ui-field"><span>Status</span><select name="status">
+            @foreach (var (value, label) in PlaceAdminText.Statuses) { <option value="@value" selected="@((Status ?? "") == value)">@label</option> }
+        </select></label>
+        <label class="ui-field"><span>Kind</span><select name="kind">
+            <option value="" selected="@string.IsNullOrEmpty(Kind)">Any kind</option>
+            @foreach (var (value, label) in PlaceDetailsText.Kinds) { <option value="@value" selected="@(Kind == value)">@label</option> }
+        </select></label>
+        <div class="beta-filter-actions"><button type="submit" class="ui-button-ghost" data-places-search-go>Search</button>@if (Filtered) { <a class="ui-button-ghost" href="@(CurrentTab == "attention" ? "/places?tab=attention" : "/places")" data-places-clear>Clear</a> }</div>
+    </form>
+    @if (CurrentTab == "attention")
     {
-        <tr data-place="@p.Id" data-place-state="@p.Status">
-            <td><strong>@p.Name</strong><span class="ui-sub">@p.Address</span>@if (p.Phone is not null || p.Website is not null) { <span class="ui-sub">@(Contact(p))</span> }@if (Details(p) is { } details) { <span class="ui-sub" data-place-details>@details</span> }</td>
-            <td>@KindLabel(p.Kind)</td>
-            <td><span class="ui-pill" data-tone="@(p.Status == "retired" ? "quiet" : "approve")">@StatusLabel(p.Status)</span></td>
-            <td>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") <span class="ui-sub">@(p.UpdatedBy ?? "Staff")</span></td>
-            <td class="ui-right">
-                @if (p.CanEdit)
-                {
-                    <form method="post" @formname="@($"retire-{p.Id}")" @onsubmit="() => RetireAsync(p.Id, !Retired(p))" class="appeal-decide" data-enhance="true">
-                        <AntiforgeryToken />
-                        <button type="submit" class="ui-button-ghost" data-place-retire="@(p.Status == "retired" ? "restore" : "retire")">@(p.Status == "retired" ? "Restore" : "Retire")</button>
-                    </form>
-                }
-            </td>
-        </tr>
-        @if (p.CanEdit)
-        {
-            <tr class="banner-edit-row"><td colspan="5"><details open="@(failed == p.Id)"><summary>Edit</summary>@PlaceForm(p)</details></td></tr>
-        }
+        <p class="ui-help place-attention-help" data-places-attention-help>Listed and claimed places missing a postcode, a map point, opening hours or a time zone, and places that may repeat another (the same name in the same suburb or within 200 m). Worked out from Swoovr's own details; nothing is checked with Google.</p>
     }
-    </tbody></table></div>
+    @if (places.Count == 0)
+    {
+        <div class="ui-empty" data-places="none"><strong>@(CurrentTab == "attention" && !Filtered ? "Nothing needs attention" : "No places")</strong>@(Filtered ? "Nothing matches that search." : CurrentTab == "attention" ? "Every place has its details." : "Places you add appear here.")</div>
+    }
+    else
+    {
+        <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Places">
+        <table data-places="@places.Count"><thead><tr><th scope="col">Place</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+        @foreach (var p in places)
+        {
+            <tr data-place="@p.Id" data-place-state="@p.Status">
+                <td><a class="place-name" href="@PlaceUrl(p.Id)" data-place-open><strong>@p.Name</strong></a><span class="ui-sub">@p.Address</span>@if (p.Phone is not null || p.Website is not null) { <span class="ui-sub">@(Contact(p))</span> }@if (Details(p) is { } details) { <span class="ui-sub" data-place-details>@details</span> }</td>
+                <td>@PlaceDetailsText.KindLabel(p.Kind)</td>
+                <td>
+                    <span class="ui-pill" data-tone="@PlaceAdminText.StatusTone(p.Status)">@PlaceAdminText.StatusLabel(p.Status)</span>
+                    @if (p.Attention is { Count: > 0 } needs)
+                    {
+                        @if (CurrentTab == "attention")
+                        {
+                            <span class="ui-sub place-needs" data-place-attention="@string.Join(" ", needs)">@string.Join(" · ", needs.Select(PlaceAdminText.Attention))</span>
+                            @foreach (var twin in p.DuplicateOf ?? []) { <a class="ui-sub" href="@PlaceUrl(twin)" data-place-twin="@twin">Compare with the other place</a> }
+                        }
+                        else { <span class="ui-sub" data-place-attention="@string.Join(" ", needs)">Needs attention</span> }
+                    }
+                </td>
+                <td>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") <span class="ui-sub">@(p.UpdatedBy ?? "Staff")</span></td>
+                <td class="ui-right">
+                    <div class="place-actions">
+                        <a class="ui-button-ghost" href="@PlaceUrl(p.Id)" aria-label="@($"{(p.CanEdit ? "Edit" : "View")} {p.Name}")" data-place-edit>@(p.CanEdit ? "Edit" : "View")</a>
+                        @if (p.CanEdit)
+                        {
+                            <form method="post" @formname="@($"retire-{p.Id}")" @onsubmit="() => RetireAsync(p.Id, !Retired(p))" data-enhance="true">
+                                <AntiforgeryToken />
+                                <button type="submit" class="ui-button-ghost" aria-label="@($"{(p.Status == "retired" ? "Restore" : "Retire")} {p.Name}")" data-place-retire="@(p.Status == "retired" ? "restore" : "retire")">@(p.Status == "retired" ? "Restore" : "Retire")</button>
+                            </form>
+                        }
+                    </div>
+                </td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
+    @if (Page > 1 || more)
+    {
+        <nav class="ui-paging" aria-label="Place pages"><span class="ui-help">Page @Page</span><span class="ui-paging-links">@if (Page > 1) { <a class="ui-button-ghost" href="@ListUrl(Page - 1)" data-places-page="previous">Previous</a> } else { <span class="ui-button-ghost" aria-disabled="true">Previous</span> }@if (more) { <a class="ui-button-ghost" href="@ListUrl(Page + 1)" data-places-page="next">Next</a> } else { <span class="ui-button-ghost" aria-disabled="true">Next</span> }</span></nav>
+    }
 }
 @code {
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
     [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
     [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "kind")] public string? Kind { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageNumber { get; set; }
     [CascadingParameter] private HttpContext? Context { get; set; }
     private List<SwoovrPlaceAdminView> places = [];
-    private bool admin;
-    private string? message, resultCode;
-    private Guid? failed;
+    private bool admin, more, reauth;
+    private string? message, resultCode, retrieveNote;
+    private GooglePlaceAvailability? availability;
+    private Dictionary<string, string>? draft;
+    private GooglePlacePreview? preview, googleResult;
+    private List<string> filled = [];
+    private List<(string Key, string Label, string Yours, string Google)> conflicts = [];
+    private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+    private string CurrentTab => Tab switch { "add" when admin => "add", "attention" => "attention", _ => "all" };
+    private int Page => PageNumber is > 1 and < 10_000 ? PageNumber.Value : 1;
+    private bool Filtered => !string.IsNullOrWhiteSpace(Query) || !string.IsNullOrEmpty(Status) || !string.IsNullOrEmpty(Kind);
+    private string Here => Navigation.ToBaseRelativePath(Navigation.Uri) is var path ? "/" + path : "/places";
+    private string? Draft(string key) => draft?.GetValueOrDefault(key);
 
     protected override async Task OnInitializedAsync()
     {
         admin = (await Admin.WorkspaceAsync()).Value?.Administration == true;
-        await LoadAsync();
+        if (CurrentTab == "add") availability = (await Admin.GooglePlaceAvailabilityAsync()).Value;
+        else await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        var result = await Admin.SwoovrPlacesAsync(Query, Status);
+        var result = await Admin.SwoovrPlacesAsync(Query, Status, Kind, CurrentTab == "attention" ? "attention" : null, (Page - 1) * PlaceAdminText.PageSize, PlaceAdminText.PageSize + 1);
         places = result.Value ?? [];
-        if (!result.Ok && message is null) (resultCode, message) = (result.Code ?? result.Status.ToString(), result.Status == 400 ? "Search with up to 60 letters." : AdminText.Refusal(result.Status, result.Code));
+        more = places.Count > PlaceAdminText.PageSize;
+        if (more) places = places.Take(PlaceAdminText.PageSize).ToList();
+        if (!result.Ok && message is null) Refused(result.Status, result.Code, result.Status == 400 ? "Search with up to 60 letters, and choose a listed status and kind." : null);
     }
 
-    private RenderFragment PlaceForm(SwoovrPlaceAdminView? p) => @<form method="post" @formname="@(p is null ? "place-new" : $"place-{p.Id}")" @onsubmit="() => SaveAsync(p?.Id)" class="banner-form" data-enhance="true" data-place-form="@(p?.Id.ToString() ?? "new")">
-        <AntiforgeryToken />
-        <label class="ui-field banner-text"><span>Name</span><input name="name" maxlength="120" required value="@p?.Name" /></label>
-        <label class="ui-field"><span>Kind</span><select name="kind">
-            @foreach (var (value, label) in Kinds) { <option value="@value" selected="@(p?.Kind == value)">@label</option> }
-        </select></label>
-        <label class="ui-field banner-text"><span>Street address</span><input name="line1" maxlength="120" required value="@p?.AddressLine1" autocomplete="off" /></label>
-        <label class="ui-field banner-text"><span>Address line 2 (optional)</span><input name="line2" maxlength="120" value="@p?.AddressLine2" autocomplete="off" /></label>
-        <label class="ui-field"><span>Suburb or town</span><input name="suburb" maxlength="80" required value="@p?.Suburb" autocomplete="off" /></label>
-        <label class="ui-field"><span>State (optional)</span><input name="state" maxlength="80" value="@p?.State" autocomplete="off" /></label>
-        <label class="ui-field"><span>Postcode (optional)</span><input name="postcode" maxlength="16" value="@p?.Postcode" autocomplete="off" /></label>
-        <label class="ui-field"><span>Country (two letters)</span><input name="country" maxlength="2" minlength="2" required value="@(p?.Country ?? "AU")" autocomplete="off" /></label>
-        <label class="ui-field"><span>Latitude (optional)</span><input name="latitude" inputmode="decimal" value="@Number(p?.Latitude)" autocomplete="off" /></label>
-        <label class="ui-field"><span>Longitude (optional)</span><input name="longitude" inputmode="decimal" value="@Number(p?.Longitude)" autocomplete="off" /></label>
-        <label class="ui-field"><span>Phone (optional)</span><input name="phone" type="tel" maxlength="32" value="@p?.Phone" autocomplete="off" /></label>
-        <label class="ui-field"><span>Website (optional)</span><input name="website" type="url" maxlength="200" value="@p?.Website" placeholder="https://" autocomplete="off" /></label>
-        <PlaceDetailsFields Place="p" FormKey="@(p is null ? "place-new" : $"place-{p.Id:N}")" />
-        <div class="beta-filter-actions"><button type="submit" data-place-save>@(p is null ? "Add place" : "Save changes")</button></div>
-    </form>;
+    private void Refused(int status, string? code, string? text = null)
+    {
+        (resultCode, message) = (code ?? status.ToString(), text ?? AdminText.Refusal(status, code));
+        reauth = AdminText.NeedsSignIn(status, code);
+    }
 
-    private async Task SaveAsync(Guid? id)
+    /// <summary>The list's own address, for back navigation from a place's page.</summary>
+    private string ListUrl(int page)
+    {
+        var parts = new List<string>();
+        if (CurrentTab == "attention") parts.Add("tab=attention");
+        if (!string.IsNullOrWhiteSpace(Query)) parts.Add("q=" + Uri.EscapeDataString(Query));
+        if (!string.IsNullOrEmpty(Status)) parts.Add("status=" + Uri.EscapeDataString(Status));
+        if (!string.IsNullOrEmpty(Kind)) parts.Add("kind=" + Uri.EscapeDataString(Kind));
+        if (page > 1) parts.Add("page=" + page);
+        return parts.Count == 0 ? "/places" : "/places?" + string.Join("&", parts);
+    }
+
+    private string PlaceUrl(Guid id) => ListUrl(Page) is var back && back == "/places" ? $"/places/{id}" : $"/places/{id}?back={Uri.EscapeDataString(back)}";
+
+    // ---- Add a place (Admin) ----
+
+    private async Task AddAsync()
     {
         var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
-        string? F(string key) => form?[key].ToString();
-        // PR 739 review: a blank coordinate means none; anything else must be a number (a dot for decimals), never silently dropped.
-        var bad = false;
-        double? D(string key)
+        if (form is null) return;
+        draft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k is not ("_handler" or "op")).ToDictionary(k => k, k => form[k].ToString());
+        preview = ReadPreview();
+        var op = form["op"].ToString();
+        if (op == "retrieve") await RetrieveAsync();
+        else if (op.StartsWith("use:", StringComparison.Ordinal) && preview?.Prefill is { } prefill)
         {
-            if (string.IsNullOrWhiteSpace(F(key))) return null;
-            if (double.TryParse(F(key), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && double.IsFinite(v)) return v;
-            bad = true;
-            return null;
+            (filled, conflicts) = PlaceAdminText.Apply(draft, prefill, op[4..]);
+            draft["source"] = SwoovrPlaceSources.GoogleMapsPrefill;
+            retrieveNote = filled.Count > 0 ? "Google Maps' values are in the form." : null;
         }
-        var (latitude, longitude) = (D("latitude"), D("longitude"));
-        if (bad)
-        {
-            (resultCode, message, failed) = ("invalid-request", "Give the latitude and longitude as decimal numbers with a dot, for example -34.9285 and 138.6007, or leave both blank.", id);
-            await LoadAsync();
-            return;
-        }
-        // D528: the weekly hours editor; a day it can't read is refused with the reason, never dropped.
-        var (hours, hoursProblem) = PlaceDetailsText.ReadEditor(F);
-        if (hoursProblem is not null)
-        {
-            (resultCode, message, failed) = ("invalid-request", hoursProblem, id);
-            await LoadAsync();
-            return;
-        }
-        var request = new SwoovrPlaceRequest(F("name"), F("kind"), F("line1"), F("line2"), F("suburb"), F("state"), F("postcode"), F("country"), latitude, longitude, F("phone"), F("website"),
-            hours, F("time-zone") ?? "", F("price-level") ?? "unknown", F("dependent") ?? "", F("region-name") ?? "");
-        var result = id is { } existing ? await Admin.UpdateSwoovrPlaceAsync(existing, request) : await Admin.AddSwoovrPlaceAsync(request);
-        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
-        message = result.Ok ? (id is null ? "Place added. Members can pick it now." : "Changes saved.") : result.Status == 400 ? result.Detail ?? "Check the place's details." : AdminText.Refusal(result.Status, result.Code);
-        failed = result.Ok ? null : id;
-        await LoadAsync();
+        else await SaveNewAsync();
     }
+
+    private GooglePlacePreview? ReadPreview()
+    {
+        if (Draft("google-preview") is not { Length: > 0 } text) return null;
+        try { return System.Text.Json.JsonSerializer.Deserialize<GooglePlacePreview>(text, Json); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    private async Task RetrieveAsync()
+    {
+        var url = Draft("google-url")?.Trim();
+        if (string.IsNullOrEmpty(url))
+        {
+            (resultCode, message) = ("invalid-url", "Paste a Google Maps place link first.");
+            return;
+        }
+        // PR 872 review: its own longer-waiting client; a timeout or transport failure is a typed outcome and keeps the draft.
+        var previews = new AdminClient(Clients.CreateClient(PlaceAdminText.PreviewClient));
+        var (result, failed) = await PlaceAdminText.PreviewAsync(token => previews.PreviewGooglePlaceAsync(url, token), Context?.RequestAborted ?? default);
+        if (failed is not null) { (googleResult, preview, draft!["google-preview"]) = (failed, null, ""); return; }
+        if (!result!.Ok || result.Value is not { } answer) { Refused(result.Status, result.Code); return; }
+        if (answer.Status != "found" || answer.Prefill is null)
+        {
+            // Typed values stay; an earlier preview no longer applies.
+            googleResult = answer;
+            (preview, draft!["google-preview"]) = (null, "");
+            return;
+        }
+        preview = answer;
+        draft!["google-preview"] = System.Text.Json.JsonSerializer.Serialize(answer, Json);
+        (filled, conflicts) = PlaceAdminText.Apply(draft, answer.Prefill);
+        draft["source"] = SwoovrPlaceSources.GoogleMapsPrefill;
+        retrieveNote = "Google Maps found the place. Review the details below before adding it.";
+    }
+
+    private async Task SaveNewAsync()
+    {
+        var (request, problem) = PlaceAdminText.Read(Draft, Draft("source"));
+        if (request is null) { (resultCode, message) = ("invalid-request", problem); return; }
+        var result = await Admin.AddSwoovrPlaceAsync(request);
+        if (result.Ok && result.Value is { } added)
+        {
+            Navigation.NavigateTo($"/places/{added.Id}?added=1");
+            return;
+        }
+        if (result.Status == 400) (resultCode, message) = (result.Code ?? "invalid-request", result.Detail ?? "Check the place's details.");
+        else Refused(result.Status, result.Code);
+    }
+
+    // ---- The list ----
 
     private async Task RetireAsync(Guid id, bool retire)
     {
         var result = await Admin.RetireSwoovrPlaceAsync(id, retire);
-        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
-        message = result.Ok ? (retire ? "Retired. Members no longer see it; meet-ups that used it keep its address." : "Restored. Members can pick it again.") : AdminText.Refusal(result.Status, result.Code);
+        if (result.Ok) (resultCode, message) = ("ok", retire ? "Retired. Members no longer see it; meet-ups that used it keep its address." : "Restored. Members can pick it again.");
+        else Refused(result.Status, result.Code);
         await LoadAsync();
     }
 
-    private static readonly (string Value, string Label)[] Kinds = PlaceDetailsText.Kinds;
-    private static readonly (string Value, string Label)[] Statuses = [("", "Any"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
-    private static string KindLabel(string kind) => Kinds.FirstOrDefault(k => k.Value == kind).Label ?? kind;
-    private static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };
     private static bool Retired(SwoovrPlaceAdminView p) => p.Status == "retired";
     private static string Contact(SwoovrPlaceAdminView p) => string.Join(" · ", new[] { PlaceDetailsText.Phone(p.Phone, p.PhoneParts), p.Website }.Where(s => s is not null));
     /// <summary>D528: which optional details are set, for the list row.</summary>
     private static string? Details(SwoovrPlaceAdminView p) =>
         string.Join(" · ", new[] { p.Hours is { Days.Count: > 0 } h ? $"Hours for {h.Days.Count} of 7 days" : null, PlaceDetailsText.Price(p.PriceLevel)?.Symbol, p.TimeZone }.Where(s => s is not null)) is { Length: > 0 } text ? text : null;
-    private static string? Number(double? value) => value?.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
 }
