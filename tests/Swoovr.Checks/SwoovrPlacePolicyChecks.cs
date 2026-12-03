@@ -13,7 +13,7 @@ static class SwoovrPlacePolicyChecks
         Check(P() is null, "a complete place saves");
         Check(P(name: " ") is not null && P(name: new string('a', SwoovrPlacePolicy.NameMax + 1)) is not null, "a name is required and bounded");
         Check(P(name: "Bad\u0007name") is not null, "control characters refused");
-        Check(P(kind: "nightclub") is not null && P(kind: "event-space") is null, "only the seven kinds");
+        Check(P(kind: "nightclub") is not null && P(kind: "event-space") is null && P(kind: "sport-recreation") is null, "only the known kinds (D524 adds five)");
         Check(P(line1: null) is not null && P(suburb: "") is not null, "street and suburb required");
         Check(P(country: "AUS") is not null && P(country: "1A") is not null && P(country: "nz") is null, "country is two letters");
         Check(P(lat: -34.9) is not null && P(lat: -91, lon: 0) is not null && P(lat: -34.9, lon: 138.6) is null, "map point: both or neither, in range");
