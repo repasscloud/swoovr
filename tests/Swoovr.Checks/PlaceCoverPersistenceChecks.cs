@@ -268,6 +268,39 @@ static class PlaceCoverPersistenceChecks
             check("place cover: a rejected photo never replaces the cover", view.Body.GetProperty("pending").GetProperty("state").GetString() == "not-approved"
                 && view.Body.GetProperty("cover").GetProperty("source").GetString() == "upload" && (await MemberCover(place.Id))!.Attribution == "Photo: Fictional Studio");
 
+            // PR 871 review: reconsidering a rejected cover promotes it exactly as an approval does (D298: an independent Admin,
+            // after a fresh screening pass); the uploader and the Admin who rejected it can't.
+            Guid reconsidered;
+            await using (var db = new SwoovrDbContext(options))
+            {
+                reconsidered = (await db.MediaItems.SingleAsync(i => i.Status == MediaStatus.Rejected && i.Purpose == PlacePhotoPolicy.Purpose)).Id;
+                db.Set<MediaSafetyAcknowledgement>().Add(new MediaSafetyAcknowledgement { StaffAccountId = staffAdmin.Id, Version = PhotoReviewPolicy.NoticeVersion, AcknowledgedAt = DateTimeOffset.UtcNow });
+                db.Set<MediaSafetyAcknowledgement>().Add(new MediaSafetyAcknowledgement { StaffAccountId = support.Id, Version = PhotoReviewPolicy.NoticeVersion, AcknowledgedAt = DateTimeOffset.UtcNow });
+                await db.SaveChangesAsync();
+            }
+            screening.Next = ScreeningVerdict.Passed;
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
+                var own = await db.MediaItems.SingleAsync(i => i.Id == reconsidered);
+                check("place cover: the uploader can't reconsider their own rejected cover", own.AccountId == support.Id
+                    && !await scope.ServiceProvider.GetRequiredService<MediaPipeline>().ReconsiderAsync(own, support.Id, "Own photo", DateTimeOffset.UtcNow, default));
+            }
+            check("place cover: the Admin who rejected it can't reconsider it", (await send(HttpMethod.Post, $"/api/admin/media/{reconsidered}/reconsider", "reviewer",
+                new PhotoAppealResolution("approve", "Fictional second look"), null)).Status == HttpStatusCode.Forbidden);
+            var reconsider = await send(HttpMethod.Post, $"/api/admin/media/{reconsidered}/reconsider", "admin", new PhotoAppealResolution("approve", "Fictional second look"), null);
+            rows = await Rows(place.Id);
+            view = await send(HttpMethod.Get, Cover(place.Id), "support", null, null);
+            check("place cover: an independent Admin's reconsideration makes it the one cover", reconsider.Status == HttpStatusCode.OK
+                && rows.Single(r => r.MediaId == reconsidered) is { State: PlacePhotoState.Active, IsCover: true } && rows.Count(r => r.IsCover) == 1
+                && view.Body.GetProperty("cover").GetProperty("id").GetGuid() == rows.Single(r => r.MediaId == reconsidered).Id && view.Body.GetProperty("pending").ValueKind == JsonValueKind.Null);
+            check("place cover: the cover it replaced is retired and members see the new one", rows.Count(r => r.State == PlacePhotoState.Replaced) >= 2
+                && (await MemberCover(place.Id)) is { } shownNow && shownNow.Attribution != "Photo: Fictional Studio");
+            var reconsideredRow = rows.Single(r => r.MediaId == reconsidered).Id.ToString();
+            await using (var db = new SwoovrDbContext(options))
+                check("place cover: a reconsidered cover is passed and audited as approved", await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == reconsidered) is { Status: MediaStatus.Passed, RemovedAt: null }
+                    && await db.AuditEntries.AnyAsync(a => a.Action == "swoovr-place.cover-approved" && a.TargetId == place.Id.ToString() && a.Detail == reconsideredRow));
+
             // Overlapping uploads leave exactly one waiting; a withdrawn one is never promoted.
             var racing = await Task.WhenAll(send(HttpMethod.Put, Cover(place.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(740, 540))),
                 send(HttpMethod.Put, Cover(place.Id), "support", null, Upload(MediaChecks.SyntheticJpeg(760, 560))));
