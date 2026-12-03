@@ -134,11 +134,13 @@ public static class TravelEndpoints
             var shown = visits.Skip((p - 1) * PageSize).Take(PageSize + 1).ToList();
             var chips = await ChipsAsync(db, shown.Select(v => v.Person.Profile.AccountId).ToList(), selected.Id, cancellationToken);
             var shownAccounts = shown.Select(v => v.Person.Profile.AccountId).ToList();
-            var aliases = await db.MemberModes.Where(m => m.ModeId == selected.Id && shownAccounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, m => m.DisplayName, cancellationToken);
+            var settings = await db.MemberModes.Where(m => m.ModeId == selected.Id && shownAccounts.Contains(m.AccountId)).ToDictionaryAsync(m => m.AccountId, cancellationToken);
             var order = await ProfileEndpoints.BadgeOrderAsync(db, cancellationToken);
+            // D534 (issue 833): a traveller who paused new requests in this mode still shows; only the request action is unavailable.
             return Results.Ok(new VisitorPage(selected.Id, market!.Name, shown.Take(PageSize).Select(v => new VisitorCard(v.Person.Profile.PublicId,
-                ModePrivacy.DisplayName(aliases.GetValueOrDefault(v.Person.Profile.AccountId), v.Person.Profile.DisplayName)!, ProfileEndpoints.Badges(v.Person.Profile, order, now), chips.GetValueOrDefault(v.Person.Profile.AccountId, []),
-                Visit(v.Trip, v.City) with { Upcoming = TravelPolicy.LocalToday(v.City.TimeZone, now) < v.Trip.Arrival })).ToList(), p, shown.Count > PageSize));
+                ModePrivacy.DisplayName(settings.GetValueOrDefault(v.Person.Profile.AccountId)?.DisplayName, v.Person.Profile.DisplayName)!, ProfileEndpoints.Badges(v.Person.Profile, order, now), chips.GetValueOrDefault(v.Person.Profile.AccountId, []),
+                Visit(v.Trip, v.City) with { Upcoming = TravelPolicy.LocalToday(v.City.TimeZone, now) < v.Trip.Arrival },
+                !ConnectionRequestPolicy.TakesRequests(settings.GetValueOrDefault(v.Person.Profile.AccountId)))).ToList(), p, shown.Count > PageSize));
         });
     }
 

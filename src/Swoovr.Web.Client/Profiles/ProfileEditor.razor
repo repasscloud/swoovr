@@ -95,6 +95,15 @@
                     <button type="button" class="button button-secondary button-xs" aria-expanded="@(open ? "true" : "false")" aria-controls="@($"mode-body-{mode.Id}")" @onclick="() => Fold(mode.Id)" data-mode-toggle="@mode.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @mode.Label</span></button>
                 </div>
                 <div class="rd-mode-body" id="@($"mode-body-{mode.Id}")" hidden="@(!open)">
+                    @* D534 (issue 833): pause new requests in this mode only. Separate from "Show my profile": the profile stays shown. *@
+                    @if (setting.Enabled)
+                    {
+                        <div class="rd-requests" data-mode-requests="@mode.Id" data-requests-paused="@(setting.RequestsPaused ? "true" : "false")">
+                            <label class="rd-switch"><input type="checkbox" class="ph-switch" data-pause-requests="@mode.Id" checked="@setting.RequestsPaused" disabled="@busy"
+                                aria-describedby="@($"requests-help-{mode.Id}")" @onchange="e => PauseRequestsAsync(mode.Id, e.Value is true)" /><span>Pause new requests<span class="visually-hidden"> in @mode.Label</span></span></label>
+                            <p class="field-help" id="@($"requests-help-{mode.Id}")">@MemberText.PauseRequestsHelp</p>
+                        </div>
+                    }
                     @if (mode.Intentions.Count > 0)
                     {
                         var picked = setting.Intentions.Count(id => mode.Intentions.Any(i => i.Id == id));
@@ -223,6 +232,18 @@
         modeSaved = modeId;
         if (result.Value is { } saved) { profile = saved; modeMessage = $"{modes.FirstOrDefault(m => m.Id == modeId)?.Label ?? "Mode"} settings saved."; }
         else modeMessage = result.Code == ProblemCodes.TooManyIntentions ? "You can pick up to five in each mode." : "That change wasn't saved. Try again.";
+    }
+
+    // D534 (issue 833): only the request pause changes (PUT /api/me/modes/{mode}/requests); the rest of the mode stays as saved.
+    private async Task PauseRequestsAsync(string modeId, bool paused)
+    {
+        busy = true;
+        var result = await Members.SaveModeRequestsAsync(modeId, paused);
+        busy = false;
+        modeSaved = modeId;
+        var label = modes.FirstOrDefault(m => m.Id == modeId)?.Label ?? "this mode";
+        if (result.Value is { } saved) { profile = saved; modeMessage = paused ? $"New requests paused in {label}." : $"New requests open again in {label}."; }
+        else modeMessage = "That change wasn't saved. Try again.";
     }
 
     private static IReadOnlyList<Guid> Toggle(IReadOnlyList<Guid> current, Guid id) =>

@@ -5968,6 +5968,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
 
+                    b.Property<DateTimeOffset?>("RequestsPausedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requests_paused_at");
+
                     b.Property<bool?>("ShareCoreAbout")
                         .HasColumnType("boolean")
                         .HasColumnName("share_core_about");

@@ -40,6 +40,11 @@ public sealed class MemberMode
     public Guid? TextRevision { get; set; }
     /// <summary>#91 (policy §6): the member agreed to show their core about in this mode. Null (never asked) means no.</summary>
     public bool? ShareCoreAbout { get; set; }
+    /// <summary>
+    /// D534 (issue 833): when the member paused new requests in this mode; null means requests are open (DEFAULT). The
+    /// profile stays as it is, pending requests stay answerable and chats are untouched; only new requests in this mode wait.
+    /// </summary>
+    public DateTimeOffset? RequestsPausedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

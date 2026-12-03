@@ -282,6 +282,10 @@
                             <button type="button" class="button" disabled="@busy" @onclick='() => AnswerAsync(mode.RequestId!.Value, "accept")'>Accept</button>
                             <button type="button" class="button button-secondary" disabled="@busy" @onclick='() => AnswerAsync(mode.RequestId!.Value, "decline")'>Decline</button>
                             break;
+                        case "none" when mode.RequestsUnavailable:
+                            @* D534 (issue 833): neutral; it never says why. The API refuses a send too. *@
+                            <span class="field-help" data-request-unavailable="requests">@MemberText.RequestsUnavailable</span>
+                            break;
                         case "none" when !mode.CanRequest && mode.ArrivalRequired:
                             @* D142, D149: a traveller may look before arriving but not start contact. *@
                             <span class="field-help" data-request-unavailable="arrival">@MemberText.RequestProblem(ProblemCodes.ArrivalRequired)</span>
