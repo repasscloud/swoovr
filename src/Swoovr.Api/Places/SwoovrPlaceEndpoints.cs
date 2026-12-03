@@ -44,7 +44,8 @@ public static class SwoovrPlaceEndpoints
         // D529 (issue 824): Admin › Places lists by page (offset and limit, up to AdminLimit), filters by kind, and shows the
         // Needs attention view (view=attention). What each place needs comes from saved data only (PlaceAttention), never a
         // provider call.
-        admin.MapGet("", async (string? q, string? status, string? kind, string? view, int? offset, int? limit, ClaimsPrincipal user, AccountResolver accounts,
+        // D531 (issue 826): ownership=claimed|unclaimed|pending filters by owner (an approved claim) or a claim waiting.
+        admin.MapGet("", async (string? q, string? status, string? kind, string? view, string? ownership, int? offset, int? limit, ClaimsPrincipal user, AccountResolver accounts,
             CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
@@ -62,6 +63,15 @@ public static class SwoovrPlaceEndpoints
                 if (SwoovrPlacePolicy.Kind(kind) is not { } wantedKind) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Choose a listed kind of place.");
                 rows = rows.Where(p => p.Kind == wantedKind);
             }
+            if (!PlaceOwnershipPolicy.ValidFilter(ownership))
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Ownership is claimed, unclaimed or pending.");
+            rows = ownership switch
+            {
+                "claimed" => rows.Where(p => p.ClaimedByVenueId != null),
+                "unclaimed" => rows.Where(p => p.ClaimedByVenueId == null),
+                "pending" => rows.Where(p => db.PlaceClaims.Any(c => c.PlaceId == p.Id && c.Status == PlaceClaimStatus.Pending)),
+                _ => rows,
+            };
             if (view is { Length: > 0 } and not ("all" or "attention"))
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "View is all or attention.");
             if (offset is < 0 or > 1_000_000 || limit is < 1 or > SwoovrPlacePolicy.AdminLimit)
@@ -164,6 +174,8 @@ public static class SwoovrPlaceEndpoints
                 ? new GooglePlaceAvailability(false, PlaceLookupStatuses.Wire(why), PlaceLookupStatuses.Message(why))
                 : new GooglePlaceAvailability(true, "ready", "Paste a Google Maps place link to retrieve its details."));
         });
+        // D531 (issue 826): ownership (claims, organisations) under the same admin group's rules.
+        PlaceOwnershipEndpoints.Map(app);
         // Retire hides it from members (meet-ups keep their own copy of its name and address); restore lists it again, as
         // claimed when a business holds it.
         admin.MapPost("/{id:guid}/{action:regex(^(retire|restore)$)}", async (Guid id, string action, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
@@ -172,15 +184,10 @@ public static class SwoovrPlaceEndpoints
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Admin, token);
             if (denied is not null) return denied;
             var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
-            var place = await db.SwoovrPlaces.SingleOrDefaultAsync(p => p.Id == id, token);
-            if (place is null) return Results.NotFound();
-            var next = action == "retire" ? SwoovrPlaceStatus.Retired : place.ClaimedByVenueId is null ? SwoovrPlaceStatus.Listed : SwoovrPlaceStatus.Claimed;
-            if (place.Status != next)
-            {
-                (place.Status, place.UpdatedBy, place.UpdatedAt) = (next, actor, now);
-                Audit.Record(db, now, actor, "account", action == "retire" ? "swoovr-place.retired" : "swoovr-place.restored", "swoovr-place", place.Id.ToString());
-                if (await SaveAsync(db, token) is { } refused) return refused;
-            }
+            // D531 (PR 882 review): under the place row lock, so restore reads the owner as committed (claimed iff owned).
+            var result = await new PlaceOwnershipService(db).RetireAsync(id, action == "retire", actor, now, token);
+            if (result.Outcome == PlaceOwnershipOutcome.NotFound) return Results.NotFound();
+            var place = await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == id, token);
             return Results.Ok((await ViewsAsync(db, [place], true, token)).Single());
         });
         MapChecks(admin);
@@ -484,8 +491,12 @@ public static class SwoovrPlaceEndpoints
         IReadOnlyDictionary<Guid, (IReadOnlyList<PlaceAttentionReason> Reasons, IReadOnlyList<Guid> DuplicateOf)>? attention = null)
     {
         var ids = rows.SelectMany(p => new[] { p.AddedBy, p.UpdatedBy }).Distinct().ToList();
-        var staff = await db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id,
-            a => string.Join(" ", new[] { a.RegisteredFirstName, a.RegisteredLastName }.Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } name ? name : a.Email ?? "Staff", token);
+        var staff = await StaffNamesAsync(db, ids, token);
+        // D531: the owner (approved claim) and waiting claims, for the Ownership column and the place page's head.
+        var placeIds = rows.Select(p => p.Id).ToList();
+        var owners = await PlaceOwnershipEndpoints.OwnersAsync(db, rows, token);
+        var pending = await db.PlaceClaims.AsNoTracking().Where(c => placeIds.Contains(c.PlaceId) && c.Status == PlaceClaimStatus.Pending)
+            .GroupBy(c => c.PlaceId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, token);
         return rows.Select(p => new SwoovrPlaceAdminView(p.Id, p.Name, SwoovrPlacePolicy.Wire(p.Kind), p.AddressLine1, p.AddressLine2, p.Suburb, p.State, p.Postcode,
             p.CountryCode, p.Latitude, p.Longitude, p.Phone, p.Website, SwoovrPlacePolicy.Wire(p.Status), SwoovrPlacePolicy.Address(p),
             staff.GetValueOrDefault(p.AddedBy), p.AddedAt, staff.GetValueOrDefault(p.UpdatedBy), p.UpdatedAt, admin,
@@ -494,6 +505,12 @@ public static class SwoovrPlaceEndpoints
             attention is null ? null : attention.TryGetValue(p.Id, out var needs) ? needs.Reasons.Select(PlaceAttention.Wire).ToList() : [],
             attention is null ? null : attention.TryGetValue(p.Id, out var twins) ? twins.DuplicateOf : [],
             p.GooglePlaceId, p.LastCheckedAt, p.LastCheckOutcome is { } outcome ? PlaceProvenance.Wire(outcome) : null,
-            p.FieldSources?.ToDictionary(f => f.Key, f => PlaceProvenance.Wire(f.Value)), p.Revision)).ToList();
+            p.FieldSources?.ToDictionary(f => f.Key, f => PlaceProvenance.Wire(f.Value)), p.Revision,
+            owners.GetValueOrDefault(p.Id), pending.GetValueOrDefault(p.Id))).ToList();
     }
+
+    /// <summary>Staff display names (registered name, else email) for the "by" columns.</summary>
+    internal static Task<Dictionary<Guid, string>> StaffNamesAsync(SwoovrDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken token) =>
+        db.Accounts.AsNoTracking().Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id,
+            a => string.Join(" ", new[] { a.RegisteredFirstName, a.RegisteredLastName }.Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } name ? name : a.Email ?? "Staff", token);
 }

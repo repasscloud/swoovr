@@ -4,7 +4,10 @@
 @inject IHttpClientFactory Clients
 @* D529 (issue 824): one Swoovr place on its own page, instead of the long inline form under each list row. Support reads it;
    Admin edits it (the shared PlaceFields and D528's PlaceDetailsFields) and retires or restores it. "← Places" goes back to
-   the list as it was (its search, filters, tab and page). *@
+   the list as it was (its search, filters, tab and page).
+   D531 (issue 826): an Ownership card. Support reads the owner, claim status and timestamps; Admin also sees who verified
+   it, the reference and the owner's partner accounts and places, and assigns, transfers or removes the owner (MFA
+   elevation; a transfer or removal is confirmed in a dialog first, so those forms post without enhanced navigation). Only an approved claim makes an owner; nothing is claimed automatically. *@
 <PageTitle>@(place?.Name ?? "Place") — Swoovr admin</PageTitle>
 <a class="breadcrumb" href="@PlaceAdminText.Back(Back)" data-place-back>← Places</a>
 @if (place is not { } p)
@@ -45,6 +48,84 @@ else
             <div><dt>Added</dt><dd>@p.AddedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.AddedBy ?? "Staff")</dd><dd></dd></div>
             <div><dt>Changed</dt><dd>@p.UpdatedAt.ToUniversalTime().ToString("d MMM yyyy") · @(p.UpdatedBy ?? "Staff")</dd><dd></dd></div>
         </dl>
+    </section>
+    <section class="ui-card" aria-labelledby="place-owner-heading" data-place-ownership="@(ownership?.Owner?.OrganisationId.ToString() ?? "none")">
+        <h2 id="place-owner-heading">Ownership</h2>
+        @if (ownership is not { } o)
+        {
+            <p class="ui-help">Ownership isn't available right now.</p>
+        }
+        else
+        {
+            @if (o.Owner is { } owner)
+            {
+                <dl class="ad-dl" data-place-owner-facts>
+                    <div><dt>Owner</dt><dd data-place-owner-name>@owner.Organisation</dd><dd></dd></div>
+                    <div><dt>Claim</dt><dd><span class="ui-pill" data-tone="approve">Approved</span></dd><dd></dd></div>
+                    <div><dt>Owner since</dt><dd>@PlaceAdminText.When(owner.Since)</dd><dd></dd></div>
+                    @if (o.Claims.FirstOrDefault(c => c.Status == "approved") is { } current)
+                    {
+                        <div><dt>Requested</dt><dd>@PlaceAdminText.When(current.RequestedAt)</dd><dd></dd></div>
+                        @if (current.DecidedBy is not null) { <div><dt>Verified by</dt><dd>@current.DecidedBy</dd><dd></dd></div> }
+                        @if (current.Reference is not null) { <div><dt>Reference</dt><dd data-place-owner-reference>@current.Reference</dd><dd></dd></div> }
+                    }
+                    @if (o.PartnerAccounts is { } partners) { <div><dt>Partner accounts</dt><dd data-place-owner-accounts="@partners">@(partners == 0 ? "None yet" : partners == 1 ? "1 venue partner account" : $"{partners} venue partner accounts")</dd><dd></dd></div> }
+                    @if (o.OwnerPlaces is { } owned) { <div><dt>Places it owns</dt><dd data-place-owner-places="@owned">@owned</dd><dd></dd></div> }
+                </dl>
+            }
+            else
+            {
+                <p class="ui-help" data-place-unclaimed>Unclaimed. No business owns this place. A business becomes its owner only when Swoovr approves its claim after checking it runs the place.</p>
+            }
+            @if (o.Claims.Count > 0)
+            {
+                <h3 class="place-claims-heading">Claims</h3>
+                <ul class="place-claims" data-place-claims="@o.Claims.Count">
+                    @foreach (var claim in o.Claims)
+                    {
+                        <li data-place-claim="@claim.Status">
+                            <span class="place-claim-head"><strong>@claim.Organisation</strong><span class="ui-pill" data-tone="@PlaceAdminText.ClaimTone(claim.Status)">@PlaceAdminText.ClaimLabel(claim.Status, claim.EndReason)</span></span>
+                            <span class="ui-sub">Requested @PlaceAdminText.When(claim.RequestedAt)@if (claim.DecidedAt is { } decided) { <span> · @(claim.Status == "rejected" ? "rejected" : "approved") @PlaceAdminText.When(decided)@(claim.DecidedBy is null ? "" : $" by {claim.DecidedBy}")</span> }@if (claim.EndedAt is { } ended) { <span> · ended @PlaceAdminText.When(ended)@(claim.EndedBy is null ? "" : $" by {claim.EndedBy}")</span> }</span>
+                        </li>
+                    }
+                </ul>
+            }
+            @if (o.CanChange)
+            {
+                <form method="post" @formname="place-owner" @onsubmit="AssignAsync" class="place-owner-form" data-place-owner-form
+                    data-confirm="@(o.Owner is { } from ? $"Move this place from {from.Organisation} to the organisation you chose? {from.Organisation} stops being its owner now." : null)">
+                    <AntiforgeryToken />
+                    <p class="ui-help">@(o.Owner is null ? "Assign an owner only after checking the business runs this place. A Google listing, an email address or a website is not enough on its own." : "Transfer ownership to another organisation after checking it now runs this place.")</p>
+                    @* PR 882 review: the list holds at most 200 organisations, so Find searches all of them by name (the first submit
+                       button, so Enter in a field finds instead of changing the owner). *@
+                    <div class="place-owner-find">
+                        <label class="ui-field"><span>Find an organisation</span><input name="organisation-q" maxlength="120" value="@OwnerDraft("organisation-q")" autocomplete="off" placeholder="Name" data-place-owner-find /></label>
+                        <button type="submit" name="op" value="find" formnovalidate class="ui-button-ghost" data-place-owner-find-go>Find</button>
+                    </div>
+                    @if (organisationsCapped) { <p class="ui-help" data-place-owner-capped>Showing the first @organisations.Count organisations. Find one by name to see the rest.</p> }
+                    else if (!string.IsNullOrWhiteSpace(OwnerDraft("organisation-q"))) { <p class="ui-help" data-place-owner-found="@organisations.Count">@(organisations.Count == 0 ? "No organisation matches that name. Give a new organisation's name instead." : $"{organisations.Count} matching {(organisations.Count == 1 ? "organisation" : "organisations")}.")</p> }
+                    <label class="ui-field"><span>Organisation</span><select name="organisation" data-place-owner-organisation>
+                        <option value="">New organisation…</option>
+                        @foreach (var org in organisations.Where(x => x.Id != o.Owner?.OrganisationId)) { <option value="@org.Id" selected="@(OwnerDraft("organisation") == org.Id.ToString())">@org.Name (@(org.Places == 1 ? "1 place" : $"{org.Places} places"))</option> }
+                    </select></label>
+                    <label class="ui-field"><span>New organisation's name</span><input name="new-organisation" maxlength="120" value="@OwnerDraft("new-organisation")" autocomplete="off" data-place-owner-new /></label>
+                    <label class="ui-field place-owner-reference"><span>How it was verified</span><input name="reference" maxlength="120" required value="@OwnerDraft("reference")" placeholder="For example: partner agreement PA-0042" autocomplete="off" data-place-owner-reference-input /></label>
+                    <input type="hidden" name="expected" value="@(o.Owner?.OrganisationId.ToString() ?? "")" />
+                    <div class="beta-filter-actions place-save"><button type="submit" data-place-owner-save="@(o.Owner is null ? "assign" : "transfer")">@(o.Owner is null ? "Assign owner" : "Transfer ownership")</button></div>
+                </form>
+                @if (o.Owner is { } current)
+                {
+                    <div class="place-owner-actions">
+                        <form method="post" @formname="place-owner-revoke" @onsubmit="RevokeAsync"
+                            data-confirm="@($"Remove {current.Organisation} as this place's owner? The place stays listed for members, without the claimed mark.")">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="expected" value="@current.OrganisationId" />
+                            <button type="submit" class="ui-button-ghost" data-place-owner-revoke>Remove owner</button>
+                        </form>
+                    </div>
+                }
+            }
+        }
     </section>
     @* D530 (issue 825): the Google Maps link and the manual re-run check. Support runs a check; Admin links, unlinks and takes
        fields from a check, each one ticked by name. With Google Maps off (the default) the card says so and nothing is asked. *@
@@ -181,6 +262,11 @@ else
     [SupplyParameterFromQuery(Name = "added")] public string? Added { get; set; }
     [CascadingParameter] private HttpContext? Context { get; set; }
     private SwoovrPlaceAdminView? place;
+    private SwoovrPlaceOwnership? ownership;
+    private List<VenueOrganisationView> organisations = [];
+    private bool organisationsCapped;
+    private Dictionary<string, string>? ownerDraft;
+    private string? OwnerDraft(string key) => ownerDraft?.GetValueOrDefault(key);
     private Dictionary<string, string>? draft;
     private string? message, resultCode;
     private bool reauth;
@@ -266,6 +352,50 @@ else
         var result = await Admin.SwoovrPlaceAsync(Id);
         place = result.Value;
         if (!result.Ok && message is null) Refused(result.Status, result.Code);
+        if (place is null) return;
+        ownership = (await Admin.SwoovrPlaceOwnershipAsync(Id)).Value;
+        if (ownership is { CanChange: true }) await FindOrganisationsAsync();
+    }
+
+    /// <summary>PR 882 review: the organisations to choose from, searched by name on the server (the list returns at most 200).</summary>
+    private async Task FindOrganisationsAsync()
+    {
+        organisations = (await Admin.VenueOrganisationsAsync(OwnerDraft("organisation-q")?.Trim())).Value ?? [];
+        organisationsCapped = organisations.Count >= PlaceAdminText.OrganisationLimit;
+    }
+
+    // ---- D531: ownership (Admin) ----
+
+    private async Task AssignAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null) return;
+        ownerDraft = form.Keys.Where(k => !k.StartsWith("__", StringComparison.Ordinal) && k is not ("_handler" or "op")).ToDictionary(k => k, k => form[k].ToString());
+        if (form["op"].ToString() == "find") { await FindOrganisationsAsync(); return; }
+        Guid? organisation = Guid.TryParse(OwnerDraft("organisation"), out var chosen) ? chosen : null;
+        var request = new SwoovrPlaceOwnerRequest(organisation, organisation is null ? OwnerDraft("new-organisation") : null, OwnerDraft("reference"),
+            Guid.TryParse(OwnerDraft("expected"), out var expected) ? expected : null);
+        var result = await Admin.SetSwoovrPlaceOwnerAsync(Id, request);
+        if (result.Ok) (resultCode, message, ownerDraft) = ("ok", request.ExpectedOwnerId is null ? "Owner assigned. Members see the place as claimed." : "Ownership transferred.", null);
+        else OwnerRefused(result.Status, result.Code, result.Detail);
+        await LoadAsync();
+    }
+
+    private async Task RevokeAsync()
+    {
+        var form = Context?.Request.HasFormContentType == true ? Context.Request.Form : null;
+        if (form is null || !Guid.TryParse(form["expected"], out var expected)) return;
+        var result = await Admin.RevokeSwoovrPlaceOwnerAsync(Id, expected);
+        if (result.Ok) (resultCode, message) = ("ok", "Owner removed. The place is unclaimed and still listed.");
+        else OwnerRefused(result.Status, result.Code, result.Detail);
+        await LoadAsync();
+    }
+
+    private void OwnerRefused(int status, string? code, string? detail)
+    {
+        if (PlaceAdminText.OwnershipRefusal(status, code) is { } text) (resultCode, message) = (code, text);
+        else if (status == 400) (resultCode, message) = (code ?? "invalid-request", detail ?? "Check the ownership details.");
+        else Refused(status, code);
     }
 
     private void Refused(int status, string? code)

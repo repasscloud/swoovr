@@ -1031,7 +1031,7 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 
 /* D529 (issue 824): Admin › Places tabs (the shared .ui-tabs), the compact filter row, the place page and Add a place with its
    Google Maps preview. Issue 815: the filter row keeps 24px before whatever follows it. */
-.place-filters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin: 0 0 24px; }
+.place-filters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin: 0 0 24px; }
 .place-attention-help { margin: -8px 0 16px; }
 .place-name { color: inherit; text-decoration: none; }
 .place-name:hover strong, .place-name:focus-visible strong { text-decoration: underline; }
@@ -1071,18 +1071,36 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .place-conflicts .ui-button-ghost { min-height: 36px; white-space: nowrap; }
 .place-use-all { justify-self: start; }
 .place-attribution { margin: 0; color: var(--muted); font-size: .75rem; }
+/* D531 (issue 826): ownership on the list and the place page. */
+.place-owner-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; align-items: end; margin-top: 12px; }
+.place-owner-form .ui-help { grid-column: 1 / -1; margin: 0; }
+.place-owner-form .place-save { grid-column: 1 / -1; margin-top: 0; }
+.place-owner-find { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.place-owner-find > button { height: 40px; min-height: 40px; padding: 0 16px; white-space: nowrap; }
+.place-owner-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.place-owner-actions form { margin: 0; }
+.place-owner-inline { display: none; }
+.place-claims-heading { margin: 16px 0 0; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.place-claims { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.place-claims li { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+.place-claims li:first-child { padding-top: 0; border-top: 0; }
+.place-claims .ui-sub { display: block; }
+.place-claim-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 @media (max-width: 900px) {
   .place-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .place-filters .beta-search, .place-filters .beta-filter-actions { grid-column: 1 / -1; }
 }
 @media (max-width: 600px) {
   .place-filters { grid-template-columns: minmax(0, 1fr); }
+  .place-owner-form { grid-template-columns: minmax(0, 1fr); }
   .place-google-row { grid-template-columns: minmax(0, 1fr); }
   .place-preview-facts { grid-template-columns: minmax(0, 1fr); }
   .place-preview-facts dd { margin-bottom: 6px; }
   .place-save > button { flex: 1 1 auto; }
-  /* Phones: the place, its status and the actions; kind and last change are on the place page. */
-  table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4) { display: none; }
+  /* Phones: the place, its status (with its owner) and the actions; kind, the Ownership column and last change are on the place page. */
+  table[data-places] th:nth-child(2), table[data-places] td:nth-child(2), table[data-places] th:nth-child(4), table[data-places] td:nth-child(4),
+  table[data-places] th:nth-child(5), table[data-places] td:nth-child(5) { display: none; }
+  table[data-places] .place-owner-inline { display: block; }
   table[data-places] .place-actions { flex-direction: column; align-items: stretch; }
 }
 

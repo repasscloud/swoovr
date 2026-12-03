@@ -51,6 +51,35 @@ public static class PlaceAdminText
     public static readonly (string Value, string Label)[] Statuses = [("", "Any status"), ("listed", "Listed"), ("claimed", "Claimed by a business"), ("retired", "Retired")];
     public static readonly (string Value, string Label)[] Tabs = [("all", "All places"), ("add", "Add a place"), ("attention", "Needs attention")];
 
+    /// <summary>D531 (PR 882 review): the organisations list returns at most this many; more need a search by name.</summary>
+    public const int OrganisationLimit = 200;
+
+    /// <summary>D531 (issue 826): the Ownership filter on All places.</summary>
+    public static readonly (string Value, string Label)[] Ownerships = [("", "Any owner"), ("claimed", "Claimed"), ("unclaimed", "Unclaimed"), ("pending", "Claim waiting")];
+
+    /// <summary>D531: a claim's status and why an approved one ended.</summary>
+    public static string ClaimLabel(string status, string? endReason = null) => status switch
+    {
+        "pending" => "Waiting for review",
+        "approved" => "Owner",
+        "rejected" => "Rejected",
+        _ => endReason == "transferred" ? "Ended (transferred)" : "Ended (revoked)",
+    };
+
+    public static string ClaimTone(string status) => status switch { "approved" => "approve", "pending" => "pending", _ => "quiet" };
+
+    /// <summary>D531: a timestamp for ownership (UTC, as the rest of Admin › Places).</summary>
+    public static string When(DateTimeOffset at) => at.ToUniversalTime().ToString("d MMM yyyy, HH:mm 'UTC'", CultureInfo.InvariantCulture);
+
+    /// <summary>D531: what a refused ownership change means, in the page's words (409s have their own codes).</summary>
+    public static string? OwnershipRefusal(int status, string? code) => (status, code) switch
+    {
+        (409, "owner-changed") => "Someone changed this place's owner meanwhile. The page shows it now; check before trying again.",
+        (409, "organisation-exists") => "An organisation with that name is already in Swoovr. Choose it from the list instead.",
+        (409, "already-owner") => "That organisation already owns this place.",
+        _ => null,
+    };
+
     public static string StatusLabel(string status) => status switch { "listed" => "Listed", "claimed" => "Claimed by a business", _ => "Retired" };
     public static string StatusTone(string status) => status == "retired" ? "quiet" : "approve";
 

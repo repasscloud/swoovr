@@ -2,6 +2,9 @@
 // members search listed and claimed places, never retired ones; Admin › Places lists them with the form. Fictional data only.
 // D529 (issue 824): Admin › Places tabs, Needs attention, pages, the place page with back navigation, Add a place (Google Maps
 // off by default: manual only), keyboard, light/dark, desktop/phone, no overlapping controls, Support's read-only view.
+// D531 (issue 826): ownership. Admin (MFA) assigns, transfers and removes an owner (confirmed in a dialog); the list's
+// Ownership column and filter; the place page's owner, claim status and timestamps; Support reads without the verification
+// reference; members see "claimed" and never the owner; audit with ids only.
 // D530 (issue 825): with Google Maps off (the default) a re-run check, a link review and a link ask nothing and change nothing;
 // the place page's Google Maps card in its reachable states (not linked; linked with a stored outcome), Needs attention from a
 // stored outcome, Remove link, and Support's view.
@@ -301,6 +304,92 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.locator(`[data-place="${parkId}"] [data-place-retire=retire]`).click();
     await page.waitForSelector(`[data-place="${parkId}"][data-place-state=retired]`); pass();
     await page.locator(`[data-place="${parkId}"] [data-place-retire=restore]`).click(); await page.waitForSelector(`[data-place="${parkId}"][data-place-state=listed]`); pass();
+    // D531 (issue 826): ownership. API first: Support can't assign; Admin assigns a new organisation with a reference.
+    const group = `Fictional Grounds Group ${tag}`, second = `Fictional Second Group ${tag}`;
+    const ownerBody = extra => ({ organisationId: null, newOrganisation: group, reference: 'Partner agreement PA-0042', expectedOwnerId: null, ...extra });
+    assert.equal((await call(support, `/api/admin/swoovr-places/${grounds.body.id}/owner`, { method: 'PUT', body: ownerBody() })).status, 403, 'Support cannot assign an owner'); pass();
+    assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}/owner`, { method: 'PUT', body: ownerBody() })).status, 403, 'members cannot assign an owner'); pass();
+    assert.equal((await call(st, `/api/admin/swoovr-places/${grounds.body.id}/owner`, { method: 'PUT', body: ownerBody({ reference: '' }) })).status, 400, 'a verification reference is required'); pass();
+    const owned = await call(st, `/api/admin/swoovr-places/${grounds.body.id}/owner`, { method: 'PUT', body: ownerBody() });
+    assert.equal(owned.status, 200, JSON.stringify(owned.body));
+    const groupId = owned.body.owner.organisationId;
+    assert.deepEqual([owned.body.owner.organisation, owned.body.claims[0].status, owned.body.ownerPlaces], [group, 'approved', 1]); pass();
+    // Members: claimed, never the owner.
+    found = await search(`grounds cafe ${tag}`);
+    assert.deepEqual(found.body.find(p => p.id === grounds.body.id), { id: grounds.body.id, name: `Fictional Grounds Café ${tag}`, kind: 'cafe', address: '7 Fictional St, Level 2, Adelaide SA 5000, Australia', claimed: true }); pass();
+    const ownedCard = await cardOf(grounds.body.id);
+    assert.deepEqual(Object.keys(ownedCard.body).sort(), ['address', 'claimed', 'country', 'hours', 'id', 'kind', 'name', 'phone', 'phoneParts', 'priceLevel', 'timeZone', 'today', 'website'].sort()); pass();
+    assert.ok(ownedCard.body.claimed && !JSON.stringify(ownedCard.body).includes(groupId) && !JSON.stringify(ownedCard.body).includes('Grounds Group'), 'no owner on the member card'); pass();
+    assert.equal((await call(mt, `/api/admin/swoovr-places/${grounds.body.id}/ownership`)).status, 403, 'members never read ownership'); pass();
+    // The list: column and filter (API and page).
+    assert.ok((await call(support, `/api/admin/swoovr-places?q=${tag}&ownership=claimed`)).body.some(p => p.id === grounds.body.id && p.owner.organisation === group)); pass();
+    assert.ok(!(await call(support, `/api/admin/swoovr-places?q=${tag}&ownership=unclaimed`)).body.some(p => p.id === grounds.body.id)); pass();
+    await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]');
+    assert.equal(await page.locator(`[data-place="${grounds.body.id}"] [data-place-owner]`).getAttribute('data-place-owner'), groupId); pass();
+    assert.match(await page.locator(`[data-place="${grounds.body.id}"] [data-place-owner]`).innerText(), new RegExp(`Grounds Group ${tag}`)); pass();
+    assert.match(await page.locator(`[data-place="${detailed.body.id}"] [data-place-owner]`).innerText(), /Unclaimed/); pass();
+    await page.locator('[data-places-ownership]').selectOption('unclaimed'); await page.locator('[data-places-search-go]').click();
+    await page.waitForURL(/ownership=unclaimed/); await page.waitForSelector(`[data-place="${detailed.body.id}"]`);
+    assert.equal(await page.locator(`[data-place="${grounds.body.id}"]`).count(), 0, 'Ownership filter: unclaimed'); pass();
+    await page.locator('[data-places-ownership]').selectOption('claimed'); await page.locator('[data-places-search-go]').click();
+    await page.waitForURL(/ownership=claimed/); await page.waitForSelector(`[data-place="${grounds.body.id}"]`);
+    assert.equal(await page.locator(`[data-place="${detailed.body.id}"]`).count(), 0, 'Ownership filter: claimed'); pass();
+    // The place page: owner, claim status, timestamps, the reference for Admin.
+    await page.goto(admin + `/places/${grounds.body.id}`); await page.waitForSelector(`[data-place-page="${grounds.body.id}"]`);
+    assert.equal(await page.locator('[data-place-ownership]').getAttribute('data-place-ownership'), groupId); pass();
+    assert.equal(await page.locator('[data-place-owner-name]').innerText(), group); pass();
+    assert.equal(await page.locator('[data-place-owner-reference]').innerText(), 'Partner agreement PA-0042'); pass();
+    assert.match(await page.locator('[data-place-owner-facts]').innerText(), /Owner since\s+\d{1,2} \w{3} \d{4}, \d{2}:\d{2} UTC/); pass();
+    assert.equal(await page.locator('[data-place-page]').getAttribute('data-place-state'), 'claimed'); pass();
+    // Assign in the page: the detailed bar joins the same organisation (a second location).
+    await page.goto(admin + `/places/${detailed.body.id}`); await page.waitForSelector('[data-place-owner-form]');
+    assert.equal(await page.locator('[data-place-unclaimed]').count(), 1); pass();
+    // PR 882 review: Find searches every organisation by name (the list alone holds at most 200); typed values stay.
+    await page.locator('[data-place-owner-reference-input]').fill('Partner agreement PA-0042');
+    await page.locator('[data-place-owner-find]').fill(`grounds group ${tag}`); await page.locator('[data-place-owner-find]').press('Enter');
+    await page.waitForSelector('[data-place-owner-found="1"]');
+    assert.deepEqual(await page.locator('[data-place-owner-organisation] option').evaluateAll(o => o.map(x => x.value)), ['', groupId], 'only the match'); pass();
+    assert.equal(await page.locator('[data-place-owner-reference-input]').inputValue(), 'Partner agreement PA-0042', 'Find keeps what was typed'); pass();
+    assert.equal(await page.locator('[data-place-unclaimed]').count(), 1, 'Enter finds; it never changes the owner'); pass();
+    await page.locator('[data-place-owner-organisation]').selectOption(groupId);
+    await page.locator('[data-place-owner-reference-input]').fill('Partner agreement PA-0042');
+    await page.locator('[data-place-owner-save=assign]').click();
+    await page.waitForSelector(`[data-place-ownership="${groupId}"]`);
+    assert.equal(await page.locator('[data-place-owner-places]').getAttribute('data-place-owner-places'), '2', 'one organisation, two places'); pass();
+    // Transfer to a new organisation (confirmed in a dialog), then remove the owner (confirmed).
+    await page.locator('[data-place-owner-new]').fill(second); await page.locator('[data-place-owner-reference-input]').fill('Sale contract SC-7');
+    await page.locator('[data-place-owner-save=transfer]').click();
+    await page.locator('dialog.ad-dialog button[value=ok]').click();
+    await page.waitForSelector(`[data-place-ownership]:not([data-place-ownership="${groupId}"]):not([data-place-ownership=none])`);
+    assert.equal(await page.locator('[data-place-owner-name]').innerText(), second); pass();
+    assert.match(await page.locator('[data-place-claims]').innerText(), /Ended \(transferred\)/); pass();
+    for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 }); await theme(scheme);
+      await noOverlap(`ownership ${scheme} ${width}`, '.place-owner-form, .place-owner-actions, .place-claims');
+      assert.deepEqual(await page.evaluate(audit), [], `accessibility floor: ownership ${scheme} ${width}`); pass();
+      if (output) await page.locator('[data-place-ownership]').screenshot({ path: `${output}/places-ownership-${scheme}-${width}.png` });
+    }
+    await theme('light'); await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('[data-place-owner-revoke]').click();
+    await page.locator('dialog.ad-dialog button[value=ok]').click();
+    await page.waitForSelector('[data-place-ownership=none] [data-place-unclaimed]');
+    assert.equal(await page.locator('[data-place-page]').getAttribute('data-place-state'), 'listed', 'removing the owner lists it again'); pass();
+    if (output) await page.screenshot({ path: `${output}/places-ownership-history-1440.png`, fullPage: true });
+    await page.goto(admin + `/places?q=${tag}`); await page.waitForSelector('[data-places]');
+    for (const scheme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 }); await theme(scheme);
+      // Phones hide the Ownership column and show the owner under the status instead.
+      const shown = width > 600 ? '[data-place-owner]' : '[data-place-owner-inline]';
+      assert.equal(await page.locator(`[data-place="${grounds.body.id}"] ${shown}`).isVisible(), true, `the owner shows (${scheme} ${width})`); pass();
+      assert.match(await page.locator(`[data-place="${grounds.body.id}"] ${shown}`).innerText(), /Grounds Group/); pass();
+      assert.equal(await page.locator(`[data-place="${grounds.body.id}"] [data-place-owner-inline]`).isVisible(), width <= 600, 'shown once'); pass();
+      await noOverlap(`list with ownership ${scheme} ${width}`, '.ui-tabs, [data-places-search], .place-actions');
+      if (output) await page.screenshot({ path: `${output}/places-list-ownership-${scheme}-${width}.png`, fullPage: true });
+    }
+    await theme('light'); await page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'swoovr-place.owner-%' AND target_id IN ('${grounds.body.id}', '${detailed.body.id}')`), '4', 'assign, assign, transfer, revoke'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE action LIKE 'swoovr-place.owner-%' AND (detail ILIKE '%Fictional%' OR detail ILIKE '%PA-%' OR detail ILIKE '%SC-%')`), '0', 'ids only'); pass();
+
     // Support: All places and Needs attention only; a place page without the form; Add a place falls back to the list.
     const supportContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const sp = await signIn(supportContext, sup);
@@ -311,6 +400,9 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await sp.locator('[data-place-form]').count(), 0); pass();
     await sp.goto(admin + `/places/${grounds.body.id}`); await sp.waitForSelector(`[data-place-page="${grounds.body.id}"]`);
     assert.equal(await sp.locator('[data-place-form], [data-place-retire]').count(), 0, 'Support reads the place page'); pass();
+    // D531: Support reads the owner and timestamps, never the verification reference, and can't change ownership.
+    assert.equal(await sp.locator('[data-place-owner-name]').innerText(), group); pass();
+    assert.equal(await sp.locator('[data-place-owner-form], [data-place-owner-revoke], [data-place-owner-reference]').count(), 0, 'Support has no ownership controls or reference'); pass();
     // Support sees the link and the Re-run check (off here), never Remove link or the link review.
     await sp.goto(admin + `/places/${parkId}`); await sp.waitForSelector(`[data-place-page="${parkId}"]`);
     assert.equal(await sp.locator('[data-place-last-check]').getAttribute('data-place-last-check'), 'not-found'); pass();
