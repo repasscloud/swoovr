@@ -80,6 +80,20 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(admin + `/places?q=${encodeURIComponent('fictional park ' + tag)}`); await page.waitForSelector('[data-places]');
     assert.equal(await page.locator('[data-place-state=listed]').count(), 1, 'added through the form'); pass();
     if (output) await page.screenshot({ path: `${output}/places-admin-1440.png`, fullPage: true });
+    // Issue 815: room between the search row (Status, Search) and the Add a place card, light and dark, wide and narrow.
+    for (const scheme of ['light', 'dark']) {
+      await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, scheme); // as the Theme button does
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(200);
+        const gap = await page.evaluate(() => {
+          const search = document.querySelector('[data-places-search]'), next = search.nextElementSibling;
+          return next.getBoundingClientRect().top - search.getBoundingClientRect().bottom;
+        });
+        assert.ok(gap >= 16, `space under the Places search (${scheme} ${width}): ${gap}`); pass();
+        if (output) await page.screenshot({ path: `${output}/places-admin-search-${scheme}-${width}.png`, clip: { x: 0, y: 0, width, height: 700 } });
+      }
+    }
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); await page.setViewportSize({ width: 1440, height: 900 });
     // PR 739 review: a map point that isn't a number is refused, never dropped.
     const bad = page.locator('[data-place-form=new]');
     await bad.locator('[name=name]').fill(`Fictional Comma ${tag}`); await bad.locator('[name=line1]').fill('2 Fictional Rd');
