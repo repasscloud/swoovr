@@ -169,6 +169,28 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await call(root, `/api/admin/accounts/${id.pub}/social-platforms/instagram/reinstate`, { method: 'POST', body: { reason: 'Fictional review' } })).status, 200);
     assert.equal((await put('pub', 'instagram', 'fictional.social', [{ mode: 'friends' }])).status, 200, 'the member can add it again'); pass();
 
+    // Issue 891: "Record decision" in Admin posts back to the page for Approve, Reject and Escalate. Radios named "action" hid
+    // form.action, so the enhanced form posted to "/[object RadioNodeList]" and got a bare 404.
+    for (const who of ['con', 'str']) assert.equal((await put(who, 'instagram', 'fictional.social.' + who, [{ mode: 'friends' }])).status, 200);
+    const waiting = (await call(st1, '/api/admin/social-links?view=pending')).body;
+    const waitingLink = who => { const l = waiting.find(r => r.accountId === id[who] && r.platform === 'instagram'); assert.ok(l, who + ' waits'); return l; };
+    const decideInAdmin = async (link, choice, fill) => {
+      await page.goto(`${admin}/social-links?view=pending&link=${link.id}`); await page.waitForSelector('[data-social-decide-form]', { timeout: 20000 });
+      await page.check(`[data-social-action=${choice}]`);
+      if (fill) await fill();
+      const [posted] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST', { timeout: 20000 }), page.click('[data-social-decide]')]);
+      assert.deepEqual([new URL(posted.url()).pathname, posted.status()], ['/social-links', 200], choice + ' posts back to the page, not a 404'); pass();
+      await page.waitForSelector('[data-social-result=ok]', { timeout: 20000 }); pass();
+      return (await call(st1, `/api/admin/social-links/${link.id}`)).body.link;
+    };
+    const approved = await decideInAdmin(waitingLink('pub'), 'approve');
+    assert.equal(approved.status, 'approved', 'Approve in Admin'); pass();
+    const rejected = await decideInAdmin(waitingLink('con'), 'reject', () => page.selectOption('[data-social-decide-form] select[name=reasonCode]', 'wrong-destination'));
+    assert.deepEqual([rejected.status, rejected.reasonCode], ['rejected', 'wrong-destination'], 'Reject in Admin'); pass();
+    const escalated = await decideInAdmin(waitingLink('str'), 'escalate', () => page.fill('[data-social-decide-form] textarea[name=note]', 'Fictional escalation note'));
+    assert.deepEqual([escalated.status, escalated.escalated], ['pending', true], 'Escalate in Admin'); pass();
+    if (output) await page.screenshot({ path: `${output}/social-admin-decided-1440.png`, fullPage: true });
+
     // Export and the audit: the member's own links and decisions, never a staff note; the audit never holds an address.
     const ticket = await call(tk.pub, '/api/me/export', { method: 'POST' });
     const exported = await (await fetch(api + '/' + ticket.body.path, { headers: { Authorization: 'Bearer ' + tk.pub } })).json();
