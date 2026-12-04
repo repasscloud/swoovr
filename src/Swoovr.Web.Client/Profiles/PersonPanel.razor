@@ -143,7 +143,7 @@
                     data-favourite="@(person.Favourite ? "on" : "off")"><Icon Name="star" Size="20" /></button>
             <div class="safety-menu">
                 <button type="button" class="person-more" @ref="safetyButton" aria-expanded="@(safetyOpen ? "true" : "false")" aria-controls="person-safety-menu"
-                        aria-label="More: report, block or manage this member" @onclick="() => safetyOpen = !safetyOpen" data-safety-menu><Icon Name="more" Size="20" /></button>
+                        aria-label="More: report, block, share or manage this member" @onclick="() => safetyOpen = !safetyOpen" data-safety-menu><Icon Name="more" Size="20" /></button>
                 @if (safetyOpen)
                 {
                     <ul id="person-safety-menu" class="safety-menu-list" data-safety-menu-list>
@@ -151,6 +151,8 @@
                         @* D525 (Q208): their voice introduction in the viewed mode can be reported on its own. *@
                         @if (!IsBot && Viewed?.Voice is not null) { <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.ReportVoice)" data-report-voice-open><Icon Name="flag" Size="16" />Report voice introduction</button></li> }
                         <li><button type="button" class="safety-menu-item" @onclick="() => Open(Dialogs.Block)" data-block-open><Icon Name="ban" Size="16" />Block member</button></li>
+                        @* D547 (Issue 573): a private link to this profile in the viewed mode; never someone else's Dating profile. *@
+                        @if (CanShare) { <li><button type="button" class="safety-menu-item" @onclick="ShareAsync" data-profile-share-open><Icon Name="share" Size="16" />Share profile link</button></li> }
                         @* D190: the separate Serious Safety Incident pathway, its own page. D441 (issue 591): every row has an icon and says
                            "member", never the name; the dialogs they open keep the name. *@
                         <li><a class="safety-menu-item" href="@($"/me/safety/report?type=profile&id={Id}")" data-serious-link><Icon Name="shield" Size="16" />Report a serious safety incident</a></li>
@@ -171,6 +173,7 @@
             </div>
         </div>
         <p role="status" aria-live="polite" class="field-help person-message-status" data-message-status="@messageStatus">@messageError<RestrictedNoticeLink Status="@messageStatus" /></p>
+        @if (CanShare) { <ProfileShare @ref="share" Person="Id" Mode="@Viewed!.Id" ModeLabel="@Viewed.Label" ShowButton="false" /> }
         @* D175: the about shown once when it's the same in every shown mode; otherwise the viewed mode's own words here and
            each other mode's in its card below. *@
         @if (person.Bot is { } bot)
@@ -404,6 +407,10 @@
     private ElementReference connectButton, safetyButton;
 
     private void Open(Dialogs which) => (dialog, safetyOpen) = (which, false);
+    // D547 (Issue 573): sharing someone else's profile, in the viewed mode, except Dating (the API decides again).
+    private ProfileShare? share;
+    private bool CanShare => Viewed is { Id: not "dating" };
+    private async Task ShareAsync() { safetyOpen = false; if (share is not null) await share.StartAsync(); }
     /// <summary>Issue 763 (D505): the API returned an official bot's details block (null for every person).</summary>
     private bool IsBot => person?.Bot is not null;
     /// <summary>The hero has a picture column: photos, the text picture, or (issue 763) a bot's grey-bird tile.</summary>

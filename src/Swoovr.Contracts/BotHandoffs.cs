@@ -49,8 +49,16 @@ public sealed record BotInsightRow(Guid BotId, string? BotName, string? ModeId, 
 
 /// <summary>D511: counts for a period, totals by metric (suppressed the same way) and the handoff queue's state, all without text.</summary>
 /// <param name="Truncated">More detail rows exist than are listed (totals still cover the whole period).</param>
+/// <param name="ByBot">Issue 894: the whole period summed per bot (Key: the bot's id, Label: its display name).</param>
+/// <param name="ByMode">Issue 894: summed per mode (Key: the mode id; "" for counts without a mode).</param>
+/// <param name="ByTopic">Issue 894: summed per topic (Key: the flow topic; counts without a topic are left out), most reached first.</param>
 public sealed record BotInsightsView(DateOnly From, DateOnly To, IReadOnlyList<BotInsightRow> Rows, IReadOnlyDictionary<string, int?> Totals, int Waiting, int Claimed,
-    int? ResolvedInPeriod, int? CancelledInPeriod, bool Truncated = false);
+    int? ResolvedInPeriod, int? CancelledInPeriod, bool Truncated = false, IReadOnlyList<BotInsightGroup>? ByBot = null, IReadOnlyList<BotInsightGroup>? ByMode = null,
+    IReadOnlyList<BotInsightGroup>? ByTopic = null);
+
+/// <summary>Issue 894 (D511 rule): one summary line, every metric summed over the whole period and then suppressed like the rows
+/// (1–4 is null, "fewer than 5"). Counts only: no text and no members.</summary>
+public sealed record BotInsightGroup(string Key, string? Label, IReadOnlyDictionary<string, int?> Counts);
 
 /// <summary>D511: a draft step started from a resolved handoff; the editor opens the flow's draft at that step.</summary>
 public sealed record BotDraftImprovementView(Guid FlowId, Guid DraftVersionId, string NodeId);
