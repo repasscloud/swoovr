@@ -31,7 +31,7 @@ using Swoovr.Infrastructure.Persistence;
 /// The member:
 /// - unanswered text becomes the question a handoff would share; declining shares nothing;
 /// - "yes, pass it on" creates one handoff holding that one question only, audited without its text;
-/// - more unanswered text while it waits gets the waiting card, never a second handoff;
+/// - more unanswered text while it waits gets one line (D541: the waiting card is posted once per request), never a second handoff;
 /// - without a question, the bot asks for one first;
 /// - the member can cancel.
 ///
@@ -156,6 +156,13 @@ static class BotHandoffPersistenceChecks
         async Task<BotCard> Card(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.BotCards.Where(c => c.ConversationId == conversation).OrderByDescending(c => c.CreatedAt).FirstAsync(); }
         async Task<List<BotHandoff>> Handoffs(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.BotHandoffs.Where(h => h.ConversationId == conversation).OrderBy(h => h.CreatedAt).ToListAsync(); }
         async Task<Message> Last(Guid conversation) { await using var db = new SwoovrDbContext(options); return await db.Messages.Where(m => m.ConversationId == conversation).OrderByDescending(m => m.SentAt).ThenByDescending(m => m.Id).FirstAsync(); }
+        // D541 (#893): the waiting cards posted in a chat since a request was made, and how many of them are still open.
+        async Task<(int Posted, int Open)> WaitingCards(Guid conversation, BotHandoff since)
+        {
+            await using var db = new SwoovrDbContext(options);
+            var cards = await db.BotCards.Where(c => c.ConversationId == conversation && c.NodeId == BotCopy.PendingNodeId && c.CreatedAt >= since.CreatedAt).ToListAsync();
+            return (cards.Count, cards.Count(c => c.SupersededAt == null && c.ChosenAt == null));
+        }
 
         var chat = await Connect(ana);
         // Unknown text, then "Ask the Swoovr team", then "No thanks": nothing is shared.
@@ -185,8 +192,10 @@ static class BotHandoffPersistenceChecks
                 && a.TargetId == handoff.Id.ToString() && a.Detail == ConnectionModeIds.Dating) && !await db.AuditEntries.AnyAsync(a => a.Detail != null && a.Detail.Contains("username")));
         }
         await Say(chat, ana, "Also what's the weather like?");
-        check("D510 more unanswered text while it waits gets the waiting card, never a second handoff", (await Card(chat)).NodeId == BotCopy.PendingNodeId
+        check("D510 more unanswered text while it waits never makes a second handoff", (await Card(chat)).NodeId == BotCopy.PendingNodeId
             && (await Handoffs(chat)) is [{ Question: var q }] && q == question.Body);
+        check("D541 it gets one line, not the waiting card again, and the card already in the chat stays open",
+            (await Last(chat)) is { Kind: MessageKind.Text, Body: BotCopy.HandoffStillOpen } && await WaitingCards(chat, handoff) == (1, 1));
         // PR 785 review: a photo while the question waits never brings back the offer (or a false "nothing has been shared").
         await using (var db = new SwoovrDbContext(options))
         {
@@ -196,7 +205,8 @@ static class BotHandoffPersistenceChecks
             await db.SaveChangesAsync();
         }
         await Answer(chat);
-        check("PR 785 a photo while waiting gets the waiting card, not the offer", (await Card(chat)).NodeId == BotCopy.PendingNodeId && (await Handoffs(chat)).Count(h => h.Status == BotHandoffStatus.Pending) == 1);
+        check("PR 785 a photo while waiting never brings back the offer", (await Card(chat)).NodeId == BotCopy.PendingNodeId && (await Handoffs(chat)).Count(h => h.Status == BotHandoffStatus.Pending) == 1);
+        check("D541 nor the waiting card again", (await Last(chat)).Kind == MessageKind.Text && await WaitingCards(chat, handoff) == (1, 1));
         await Say(chat, ana, "No");
         check("PR 785 'No' while waiting never says nothing was shared", (await Last(chat)).Body != BotCopy.HandoffDeclined && (await Handoffs(chat)).Count(h => h.Status == BotHandoffStatus.Pending) == 1);
         await Say(chat, ana, "icebreakers");
@@ -504,8 +514,21 @@ static class BotHandoffPersistenceChecks
             await db.SaveChangesAsync();
         }
         await Answer(caraChat);
-        check("D527 a photo isn't passed on; the bot says so and shows the request's card again", (await Thread(request.Id)).Count == 2 && (await Card(caraChat)) is { NodeId: BotCopy.PendingNodeId, SupersededAt: null }
-            && await BotMessages(caraChat) == quiet + 2 && (await Last(caraChat)).Kind == MessageKind.BotCard);
+        check("D527 a photo isn't passed on; the bot says so in one line", (await Thread(request.Id)).Count == 2 && (await Last(caraChat)) is { Kind: MessageKind.Text, Body: BotCopy.HandoffMediaNotShared }
+            && await BotMessages(caraChat) == quiet + 1);
+        check("D541 the request's card isn't posted again; the one in the chat stays open with Close request", (await Card(caraChat)) is { NodeId: BotCopy.PendingNodeId, SupersededAt: null, ChosenAt: null }
+            && await WaitingCards(caraChat, request) == (1, 1));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var secondPhoto = new Message { Id = Guid.NewGuid(), ConversationId = caraChat, SenderAccountId = cara.Id, Kind = MessageKind.Photo, Body = "", SentAt = await Latest(db, caraChat) };
+            db.Messages.Add(secondPhoto);
+            await BotTurns.EnqueueAsync(db, secondPhoto, cara.Id, guide.Id, secondPhoto.SentAt, default);
+            await db.SaveChangesAsync();
+        }
+        await Answer(caraChat);
+        check("D541 a second photo gets the line again, still no second card", await BotMessages(caraChat) == quiet + 2 && (await Last(caraChat)).Body == BotCopy.HandoffMediaNotShared
+            && await WaitingCards(caraChat, request) == (1, 1) && (await Thread(request.Id)).Count == 2);
+        quiet = await BotMessages(caraChat);
 
         // Staff: the whole request in one read, a reply joins the thread, Release puts it back in the queue for someone else.
         var caraClaim = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/claim", "support", new BotHandoffAction(request.Revision));
@@ -522,7 +545,8 @@ static class BotHandoffPersistenceChecks
         var thanks = await Say(caraChat, cara, "Perfect, and can I keep my chats?");
         check("D527 the team's reply and the member's answer join the thread in order", caraReply.Status == HttpStatusCode.OK
             && (await Thread(request.Id)).Select(m => (m.FromTeam, m.Text)).SequenceEqual([(false, followUp.Body), (false, "2"), (true, teamReply), (false, thanks.Body)])
-            && await BotMessages(caraChat) == quiet + 3);
+            && await BotMessages(caraChat) == quiet + 1);
+        check("D541 once claimed and answered, the member still has the one waiting card from the start, open", await WaitingCards(caraChat, request) == (1, 1));
         check("D527 another Support member can't release someone else's claim", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/release", "support2", new BotHandoffAction(Rev(caraReply.Body)))).Raw.Contains(BotHandoffCodes.NotAssignee));
         var released = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{request.Id}/release", "support", new BotHandoffAction(Rev(caraReply.Body)));
         check("D527 Release puts it back in the queue, unassigned, at a new revision", released.Status == HttpStatusCode.OK && released.Body.GetProperty("status").GetString() == "pending"
@@ -665,6 +689,21 @@ static class BotHandoffPersistenceChecks
                 && readOld.Body.GetProperty("conversation").GetBoolean() == false
                 && await BotMessages(danChat) > beforeOld && (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId } oldCard && oldCard.Prompt == BotCopy.HandoffPendingPrompt
                 && await db.BotTurns.AnyAsync(t => t.TriggerMessageId == oldScope.Id && t.Outcome != BotOutcomes.ToTeam));
+        // D541 (#893): such a request's follow-ups get one line each, never its waiting card again (the owner saw it repeated).
+        check("D541 a question-only request's follow-up gets one line, not the waiting card again", (await Last(danChat)) is { Kind: MessageKind.Text, Body: BotCopy.HandoffStillOpen }
+            && await WaitingCards(danChat, questionOnly) == (1, 1));
+        await Say(danChat, dan, "Another follow-up for a question-only request");
+        check("D541 every later one too, and nothing is shared", (await Last(danChat)).Body == BotCopy.HandoffStillOpen && await WaitingCards(danChat, questionOnly) == (1, 1)
+            && (await Thread(questionOnly.Id)).Count == 0);
+        // D541 (PR 906 review): a flow card the member moved on to (a topic) closes the waiting card; the next unanswered
+        // message brings it back, so Close request is always there to press, and then it isn't repeated again.
+        await Say(danChat, dan, "icebreakers");
+        check("D541 a topic while a question-only request is open closes its waiting card", (await Card(danChat)).NodeId == "icebreakers" && await WaitingCards(danChat, questionOnly) == (1, 0));
+        await Say(danChat, dan, "What else can I ask about the florist?");
+        check("D541 the next unanswered message posts the waiting card again, open", (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId, SupersededAt: null } back
+            && back.Prompt == BotCopy.HandoffPendingPrompt && await WaitingCards(danChat, questionOnly) == (2, 1) && (await Thread(questionOnly.Id)).Count == 0);
+        await Say(danChat, dan, "And one more florist question");
+        check("D541 while it is open again, the next one gets one line", (await Last(danChat)).Body == BotCopy.HandoffStillOpen && await WaitingCards(danChat, questionOnly) == (2, 1));
         await Queue(danChat, dan, "cancel");
         await Answer(danChat);
 
@@ -677,6 +716,10 @@ static class BotHandoffPersistenceChecks
         await Answer(danChat);
         check("PR 868 with the switch off mid-request, follow-ups stop being shared", shared.SharesFollowUps && !await BotThreadHas(whileOff.Id)
             && (await Thread(shared.Id)).Count == 0 && (await Card(danChat)) is { NodeId: BotCopy.PendingNodeId } offCard && offCard.Prompt == BotCopy.HandoffPendingPrompt);
+        // D541: the card was posted again because what it says changed; a second message while off gets one line.
+        await Say(danChat, dan, "A second follow-up while the switch is off");
+        check("D541 the card comes back only when what it says changed, then one line again", await WaitingCards(danChat, shared) == (2, 1)
+            && (await Last(danChat)).Body == BotCopy.HandoffStillOpen && (await Thread(shared.Id)).Count == 0);
         conversationOn = true;
         var whileOn = await Queue(danChat, dan, "A follow-up once the switch is on again");
         await Answer(danChat);

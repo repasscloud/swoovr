@@ -34,6 +34,11 @@ public static class BotCopy
     /// <summary>D527 (PR 868 review): a text that wasn't passed on when it was sent (switch off, or a Close request was waiting).</summary>
     public const string HandoffTextNotShared = "I haven't passed that message on to the Swoovr team. Send it again if it's for them.";
     public const string HandoffMediaNotShared = "Only text goes to the Swoovr team, so I haven't passed that on. Type your message instead.";
+    /// <summary>
+    /// D541 (#893): said instead of the waiting card when the request's card is already in the chat and still says what is
+    /// shared, for a message that isn't passed on (the card is posted at most once per request, never again with each reply).
+    /// </summary>
+    public const string HandoffStillOpen = "Your question is still with the Swoovr team, and I haven't passed that message on. Type “close request” if you want to close it.";
     public const string HandoffNeedsQuestion = "Type your question first, then choose Ask the Swoovr team, and I'll pass that question on.";
     public const string HandoffCancelled = "Your request is closed. Nothing more will be shared with the team.";
     /// <summary>D510: the card shown while a question is with the team. D527 (#860): its cancel option reads "Close request".</summary>
