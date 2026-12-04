@@ -46,17 +46,23 @@ static class ProfileShownChangeChecks
 
         // D542: what stamps the member's own "public content updated" time.
         static string Hidden(string json) => json.Replace("\"visible\":true", "\"visible\":false");
-        Check("first visible version", ProfileShownChange.Meaningful("friends", null, Mode("null", P("a"))));
-        Check("no change", !ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a"))));
-        Check("a hidden mode's edit", !ProfileShownChange.Meaningful("friends", Hidden(Mode("null", "")), Hidden(Mode("null", "", "\"New\""))));
-        Check("turning a mode off", !ProfileShownChange.Meaningful("friends", Mode("null", ""), Hidden(Mode("null", "", "\"New\""))));
-        Check("a hidden consent", !ProfileShownChange.Meaningful("friends", Mode("null", "", "\"Words\""), Mode("null", "", "\"Words\"", share: true)));
-        Check("a main-photo flag only", !ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a").Replace("false", "true"))));
-        Check("new About", ProfileShownChange.Meaningful("friends", Mode("null", ""), Mode("null", "", "\"New\"")));
-        Check("a photo added", ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a") + "," + P("b"))));
-        Check("details", ProfileShownChange.Meaningful("friends", details[0].ContentJson, details[1].ContentJson));
-        Check("core text picture", ProfileShownChange.Meaningful("core", "{\"displayName\":\"F\",\"about\":\"x\"}", "{\"displayName\":\"F\",\"about\":\"x\",\"pictureText\":\"Hi\"}"));
-        Check("core About alone (it shows through the modes)", !ProfileShownChange.Meaningful("core", "{\"displayName\":\"F\",\"about\":\"x\"}", "{\"displayName\":\"F\",\"about\":\"y\"}"));
+        Check("first visible version", ProfileShownChange.Meaningful("friends", null, Mode("null", P("a")), true));
+        Check("no change", !ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a")), true));
+        Check("a hidden mode's edit", !ProfileShownChange.Meaningful("friends", Hidden(Mode("null", "")), Hidden(Mode("null", "", "\"New\"")), true));
+        Check("turning a mode off", !ProfileShownChange.Meaningful("friends", Mode("null", ""), Hidden(Mode("null", "", "\"New\"")), true));
+        Check("a hidden consent", !ProfileShownChange.Meaningful("friends", Mode("null", "", "\"Words\""), Mode("null", "", "\"Words\"", share: true), true));
+        Check("a main-photo flag only", !ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a").Replace("false", "true")), true));
+        Check("new About", ProfileShownChange.Meaningful("friends", Mode("null", ""), Mode("null", "", "\"New\""), true));
+        Check("a photo added", ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a") + "," + P("b")), true));
+        Check("details", ProfileShownChange.Meaningful("friends", details[0].ContentJson, details[1].ContentJson, true));
+        Check("core text picture", ProfileShownChange.Meaningful("core", "{\"displayName\":\"F\",\"about\":\"x\"}", "{\"displayName\":\"F\",\"about\":\"x\",\"pictureText\":\"Hi\"}", true));
+        Check("core About alone (it shows through the modes)", !ProfileShownChange.Meaningful("core", "{\"displayName\":\"F\",\"about\":\"x\"}", "{\"displayName\":\"F\",\"about\":\"y\"}", true));
+
+        // PR 912 review: the text picture counts only where it shows; a photo's public caption counts.
+        Check("core text picture behind photos", !ProfileShownChange.Meaningful("core", "{\"displayName\":\"F\",\"about\":\"x\"}", "{\"displayName\":\"F\",\"about\":\"x\",\"pictureText\":\"Hi\"}", false));
+        static string Captioned(string id, string caption) => $$"""{"id":"{{id}}","sha256":"h{{id}}","isMain":false,"caption":{{caption}}}""";
+        Check("a caption edit", ProfileShownChange.Meaningful("friends", Mode("null", Captioned("a", "\"Old\"")), Mode("null", Captioned("a", "\"New\"")), false));
+        Check("a caption edit moves the viewer's band", ProfileShownChange.Last([V("friends", 0, Mode("null", Captioned("a", "null"))), V("friends", 3, Mode("null", Captioned("a", "\"Hi\"")))], friends, "friends", false) == t0.AddDays(3));
 
         // D542: the bands, whole UTC days, never a date; reminders once per stale update.
         var now = new DateTimeOffset(2026, 12, 4, 9, 0, 0, TimeSpan.Zero);

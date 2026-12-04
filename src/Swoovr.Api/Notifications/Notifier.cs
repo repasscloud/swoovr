@@ -361,6 +361,10 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
                              && (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt) <= cutoff
                              && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible)
                              && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.ProfileReminders)
+                             // PR 912 review: a suspended or terminated member gets no reminder (BarredAsync), so leave them out
+                             // before the batch limit, or they would fill every batch and starve everyone else.
+                             && !db.Sanctions.Any(s => s.AccountId == p.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
+                                 && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination))
                              // Already reminded about this update: skipped here so the batch always reaches the rest.
                              && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.ProfileReminder
                                  && n.CreatedAt >= (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt))

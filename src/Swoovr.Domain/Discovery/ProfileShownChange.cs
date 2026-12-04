@@ -39,12 +39,14 @@ public static class ProfileShownChange
     /// test for stamping <see cref="MemberProfile.PublicContentUpdatedAt"/>. A mode counts only while it is on and visible
     /// after the change: an edit to a hidden mode, or turning a mode off, shows nobody anything new. What counts is the mode's
     /// shown name, About, "Looking for" chips, published details, voice introduction, main photo and photos in order; the
-    /// core version counts only for its text picture (the name and About show through each mode's own version). Settings
-    /// nobody sees (the raw mode name or About behind what shows, Share my About, main-photo flags) never count.
+    /// core version counts only for its text picture, and only while <paramref name="pictureTextShown"/> (some visible mode
+    /// shows no photos, so the text picture stands in there; PR 912 review); the name and About show through each mode's own
+    /// version. Settings nobody sees (the raw mode name or About behind what shows, Share my About, main-photo flags) never
+    /// count; a photo's caption does (PR 912 review).
     /// </summary>
-    public static bool Meaningful(string modeId, string? before, string after)
+    public static bool Meaningful(string modeId, string? before, string after, bool pictureTextShown)
     {
-        if (modeId == ProfileVersions.Core) return PictureText(before) != PictureText(after);
+        if (modeId == ProfileVersions.Core) return pictureTextShown && PictureText(before) != PictureText(after);
         if (!Public(after)) return false;
         var (was, now) = (before is null ? null : Read(before), Read(after));
         if (now is null) return false;
@@ -109,6 +111,6 @@ public static class ProfileShownChange
 
     private static string Raw(JsonElement root, string name, string missing) => root.TryGetProperty(name, out var value) ? value.GetRawText() : missing;
 
-    /// <summary>A photo as seen: which image, never its main-photo flag.</summary>
-    private static string Photo(JsonElement photo) => Raw(photo, "id", "null") + ":" + Raw(photo, "sha256", "null");
+    /// <summary>A photo as seen: which image and its public caption (D463; PR 912 review), never its main-photo flag.</summary>
+    private static string Photo(JsonElement photo) => Raw(photo, "id", "null") + ":" + Raw(photo, "sha256", "null") + ":" + Raw(photo, "caption", "null");
 }

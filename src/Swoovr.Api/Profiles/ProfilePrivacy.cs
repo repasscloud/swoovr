@@ -100,6 +100,9 @@ public static class ProfilePrivacy
         var latest = (await db.ProfileVersions.Where(v => v.AccountId == account).ToListAsync(cancellationToken))
             .GroupBy(v => v.ModeId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.CapturedAt).First());
         var meaningful = false;
+        // PR 912 review: the text picture is seen only where a visible mode shows no photos (PersonPanel draws it only for an
+        // empty gallery), so a text-picture edit counts only then.
+        var pictureTextShown = modes.Any(m => m.Enabled && m.Visible && photos.GetValueOrDefault(m.ModeId) is not { Count: > 0 });
         foreach (var (mode, content) in snapshots)
         {
             var json = JsonSerializer.Serialize(content, Json);
@@ -108,7 +111,7 @@ public static class ProfilePrivacy
             if (!ProfileVersions.Changed(before, hash)) continue;
             db.ProfileVersions.Add(new ProfileVersion { Id = Guid.NewGuid(), AccountId = account, ModeId = mode, CapturedAt = now, ContentJson = json, Sha256 = hash, Origin = origin });
             // D542: a bot's profile is an Admin's, never a member's update.
-            meaningful |= origin == ProfileChangeOrigin.Member && !profile.Bot && ProfileShownChange.Meaningful(mode, before?.ContentJson, json);
+            meaningful |= origin == ProfileChangeOrigin.Member && !profile.Bot && ProfileShownChange.Meaningful(mode, before?.ContentJson, json, pictureTextShown);
         }
         if (meaningful) await StampAsync(db, profile, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
