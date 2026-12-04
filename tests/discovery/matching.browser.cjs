@@ -18,7 +18,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
   const output = process.env.SWOOVR_SCREENSHOTS;
   try {
     const root = await elevatedRootToken(browser);
-    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth', 'det', 'val', 'dcl'];
+    const names = ['ana', 'bob', 'cal', 'dex', 'eve', 'fay', 'gus', 'hal', 'ivy', 'tom', 'gle', 'pns', 'oth', 'det', 'val', 'dcl', 'act', 'acp'];
     const members = Object.fromEntries(await Promise.all(names.map(async n => [n, await createMember('match-' + n)])));
     await cli('beta', 'add', ...Object.values(members).map(m => m.email));
     const homes = { tom: MELBOURNE, gle: GLENELG };
@@ -38,7 +38,7 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await matchReady(tokens.cal, { gender: 'man', showMe: ['man'] });
     await matchReady(tokens.dex, { gender: 'non-binary', showMe: everyone });
     await call(tokens.fay, '/api/me/age', { method: 'PUT', body: { dateOfBirth: '1992-02-02', confirmed:true } });
-    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle', 'det', 'val', 'dcl']) await matchReady(tokens[n]);
+    for (const n of ['gus', 'hal', 'ivy', 'tom', 'gle', 'det', 'val', 'dcl', 'act', 'acp']) await matchReady(tokens[n]);
     await call(tokens.eve, '/api/me/identity', { method: 'PUT', body: { gender: 'woman', showGender: true, showOrientation: false, showAge: true, datingShowMe: everyone } });
     const code = r => [r.status, r.body?.code];
     const explore = async (who, mode = 'friends') => { const r = await call(tokens[who], '/api/explore?mode=' + mode); return r.status === 200 ? r.body.people : r; };
@@ -275,6 +275,46 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     assert.equal((await filters('dcl', { hideDeclined: false })).body.hideDeclined, false); pass();
     assert.deepEqual(ids_(await explore('dcl')), dclBefore, 'turning it off restores the list'); pass();
 
+    // Issue 830 (D544): activity filters and the recent-activity band. act is the viewer, acp the person; nobody else takes part.
+    const status = (who, body) => call(tokens[who], '/api/me/online-status', body ? { method: 'PUT', body } : {});
+    r = await status('act');
+    assert.equal(r.status, 200); assert.equal(r.body.activityAvailable, true); assert.equal(r.body.showRecentActivity, false); assert.equal(r.body.activityFilters, false, 'opt-in: off by default'); pass();
+    r = await call(tokens.act, '/api/me/modes/friends/filters');
+    assert.equal(r.body.activity, 'all'); assert.deepEqual(r.body.activityOptions, ['all'], 'nothing to use before taking part'); pass();
+    assert.deepEqual(code(await filters('act', { activity: '7d' })), [400, 'invalid-filter'], 'mutual: not before taking part'); pass();
+    assert.deepEqual(code(await filters('act', { activity: '2h' })), [400, 'invalid-filter'], 'unknown values refused'); pass();
+    r = await status('act', { showOnline: false, showRecentActivity: true });
+    assert.equal(r.body.showRecentActivity, true); assert.equal(r.body.activityFilters, false, 'separate switches'); assert.equal(r.body.band, 'day'); pass();
+    assert.deepEqual((await call(tokens.act, '/api/me/modes/friends/filters')).body.activityOptions, ['all'], 'showing recent activity alone: still All'); pass();
+    r = await status('act', { showOnline: false, activityFilters: true });
+    assert.equal(r.body.showRecentActivity, true, 'null keeps the saved switch'); assert.equal(r.body.activityFilters, true); pass();
+    r = await call(tokens.act, '/api/me/modes/friends/filters');
+    assert.deepEqual(r.body.activityOptions, ['all', '24h', '3d', '7d', '14d', '30d'], 'online hidden: no Online now'); pass();
+    assert.deepEqual(code(await filters('act', { activity: 'online' })), [400, 'invalid-filter'], 'Online now needs the viewer online'); pass();
+    r = await filters('act', { activity: '7d' });
+    assert.equal(r.status, 200); assert.equal(r.body.activity, '7d'); pass();
+    const suite = names.filter(n => n !== 'act').map(n => pid[n]);
+    assert.ok(!ids_(await explore('act')).some(p => suite.includes(p)), 'nobody here takes part yet: none of them listed, never padded'); pass();
+    await status('acp', { showOnline: false, showRecentActivity: true, activityFilters: true });
+    const activeList = ids_(await explore('act'));
+    assert.ok(activeList.includes(pid.acp) && activeList.filter(p => suite.includes(p)).length === 1, 'only the person who takes part and shows recent activity'); pass();
+    await filters('act', {});
+    assert.equal((await call(tokens.act, '/api/me/modes/friends/filters')).body.activity, '7d', 'an older client keeps the saved choice'); pass();
+    assert.equal((await call(tokens.act, '/api/me/modes/dating/filters')).body.activity, 'all', 'per mode'); pass();
+    r = await call(tokens.act, `/api/profiles/${pid.acp}?mode=friends`);
+    assert.equal(r.status, 200); assert.equal(r.body.active, 'day', 'mutual band on the profile'); pass();
+    assert.ok(!/activeOn|activeAt|lastSeen/i.test(JSON.stringify(r.body)), 'never a time or day on a profile'); pass();
+    r = await call(tokens.gus, `/api/profiles/${pid.acp}?mode=friends`);
+    assert.equal(r.status, 200); assert.equal(r.body.active ?? null, null, 'a viewer who hides theirs sees no band'); pass();
+    assert.ok(!/activeOn|activeAt|"active"/i.test(JSON.stringify(await explore('act'))), 'cards carry no activity'); pass();
+    // Turning recent activity off forgets the day and puts saved day filters back to All.
+    r = await status('act', { showOnline: false, showRecentActivity: false });
+    assert.equal(r.body.band ?? null, null); pass();
+    assert.equal(await sql(`SELECT coalesce(active_on::text, 'none') FROM member_profiles WHERE account_id = '${ids.act}'`), 'none'); pass();
+    assert.equal(await sql(`SELECT coalesce(activity, 'null') FROM mode_filters WHERE account_id = '${ids.act}' AND mode_id = 'friends'`), 'null'); pass();
+    assert.ok(ids_(await explore('act')).filter(p => suite.includes(p)).length > 1, 'back to everyone'); pass();
+    await status('act', { showOnline: false, showRecentActivity: true, activityFilters: true });
+
     // D472 (#682): Must have and Must not have on profile details. Saved answers count, shown or hidden; unanswered and
     // Prefer not to say never exclude; viewer-only; nothing about answers in any response; order unchanged. Det is the viewer
     // and val tries the refusals (each has its own hourly filter-change limit, #90).
@@ -485,8 +525,51 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
     await page.click('[data-preset-delete-confirm]');
     await page.waitForSelector('[data-filter-presets][data-preset-count="0"]'); pass();
     await call(root, `/api/admin/entitlements/${fayGrant.body.id}/revoke`, { method: 'POST' });
+    // Issue 830 (D544) in Edge: the three switches on Your profile, the band on a profile, and the Activity filter.
+    const activityPage = await context.newPage();
+    await context.clearCookies();
+    await signIn(activityPage, members.act);
+    await activityPage.goto(web + '/me/profile');
+    await activityPage.waitForSelector('[data-show-recent-activity]', { timeout: 20000 });
+    assert.equal(await activityPage.isChecked('[data-show-recent-activity]'), true); assert.equal(await activityPage.isChecked('[data-activity-filters]'), true); pass();
+    assert.equal(await activityPage.getAttribute('[data-own-activity-band]', 'data-own-activity-band'), 'day'); pass();
+    for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await activityPage.emulateMedia({ colorScheme: theme }); await activityPage.setViewportSize({ width, height: 900 });
+      await activityPage.locator('[data-activity-filters]').scrollIntoViewIfNeeded();
+      assert.ok(await activityPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `profile no sideways scroll ${theme} ${width}`); pass();
+      if (output) await activityPage.screenshot({ path: output + `/830-settings-${theme}-${width}.png` });
+    }
+    // Nothing between requests may keep a filtered list or a band (the API and the BFF both say no-store).
+    for (const path of ['api/explore?mode=friends', `api/profiles/${pid.acp}?mode=friends`])
+      assert.match((await activityPage.request.fetch(web + '/bff/' + path, { headers: { 'X-Swoovr-Bff': '1' } })).headers()['cache-control'] ?? '', /no-store/, path), pass();
+    await activityPage.goto(`${web}/people/${pid.acp}?mode=friends`);
+    await activityPage.waitForSelector('[data-person=ready]', { timeout: 20000 });
+    assert.equal(await activityPage.getAttribute('[data-person-active]', 'data-person-active'), 'day'); pass();
+    assert.match(await activityPage.textContent('[data-person-active]'), /^Active in the last day$/); pass();
+    for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await activityPage.emulateMedia({ colorScheme: theme }); await activityPage.setViewportSize({ width, height: 900 });
+      if (output) await activityPage.screenshot({ path: output + `/830-profile-${theme}-${width}.png` });
+    }
+    await activityPage.goto(web + '/me/matching');
+    await activityPage.waitForSelector('[data-matching=ready]', { timeout: 20000 });
+    await activityPage.locator('[data-mode=friends], button:has-text("Friends")').first().click().catch(() => {});
+    await activityPage.waitForSelector('[data-filter-form] [data-activity-select]', { timeout: 20000 });
+    assert.equal(await activityPage.isDisabled('[data-filter-form] [data-activity-option=online]'), true, 'Online now off while hidden'); pass();
+    assert.equal(await activityPage.isDisabled('[data-filter-form] [data-activity-option="7d"]'), false); pass();
+    await activityPage.selectOption('[data-filter-form] [data-activity-select]', '3d');
+    await Promise.all([activityPage.waitForResponse(res => res.url().includes('/filters') && res.request().method() === 'PUT'), activityPage.click('[data-filter-form] button[type=submit]')]);
+    await activityPage.waitForSelector('[data-filter-status=saved]');
+    const activityMode = await activityPage.getAttribute('[data-filter-form]', 'data-filter-form');
+    assert.equal(await sql(`SELECT activity FROM mode_filters WHERE account_id = '${ids.act}' AND mode_id = '${activityMode}'`), '3d'); pass();
+    for (const theme of ['light', 'dark']) for (const width of [1440, 390]) {
+      await activityPage.emulateMedia({ colorScheme: theme }); await activityPage.setViewportSize({ width, height: 900 });
+      await activityPage.locator('[data-filter-form] [data-activity-select]').scrollIntoViewIfNeeded();
+      assert.ok(await activityPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `filters no sideways scroll ${theme} ${width}`); pass();
+      if (output) await activityPage.screenshot({ path: output + `/830-filter-${theme}-${width}.png` });
+    }
+    await activityPage.close();
     await context.close();
-    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, Available now (D526: this mode only, gone at its end, older clients keep it, page and dialog), Hide people I've declined (D536: viewer's own declines only, per mode, withdrawn kept, order unchanged, older clients keep it, page and dialog), detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, filter presets (D538: Plus or Premium to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying, Available now and Hide people I've declined kept in a preset; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
+    console.log(`PASS: matching acceptance, ${passed} checks (option lists as data, date of birth required and never shown, no age-only entry, out of discovery without one, age and gender hidden on cards but still filtered, date of birth locked after verification, Dating needs gender and show me, show me reciprocal in Explore/profiles/requests, identity validation, orientation never decides and never audited, required chips any/all narrow only the viewer, ID Verified only, Photo Verified only (D486: current badges only, older clients keep it, page and dialog), excluded chips both ways in Explore/profiles/requests, filter validation, Plus distance and compatibility only on Plus and ignored after revocation, visitor visibility, Available now (D526: this mode only, gone at its end, older clients keep it, page and dialog), Hide people I've declined (D536: viewer's own declines only, per mode, withdrawn kept, order unchanged, older clients keep it, page and dialog), detail filters (D472: hidden answers count, unanswered and prefer-not kept, viewer-only, order unchanged, removal at once, ineligible refused, older clients keep them), BFF allow-list, web Dating notice, identity/filter forms and the detail filters page and dialog summary in Edge, activity filters (D544: opt-in, separate switches, mutual use, empty never padded, per mode, older clients keep it, band on profiles only, off resets; settings, band and filter in Edge), filter presets (D538: Plus or Premium to save, per mode and member, unique names, revisions, applied under today's plan with notices, never saved by applying, Available now and Hide people I've declined kept in a preset; the Presets menu saved, applied, renamed and deleted in the Explore dialog, light and dark, 1280 and 390 px)).`);
   } finally {
     await browser.close();
   }

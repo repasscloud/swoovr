@@ -19,7 +19,11 @@ public static class OnlineStatusPolicy
     /// doing anything, so a tab left open doesn't keep them online. Any other automatic refresh says so with the background
     /// header (PR 526 review: a support ticket refreshing every 5 seconds while a file is checked), so opening it still counts.
     /// </summary>
-    public static bool Counts(string method, string path, bool background = false) => !background && !(method == "GET"
+    /// <remarks>Issue 830 (D544): this is also what counts as "meaningful activity" for recent-activity bands and filters. Push
+    /// device registration (a token refresh, any method) and the live messaging connection are never the member doing anything.</remarks>
+    public static bool Counts(string method, string path, bool background = false) => !background
+        && !path.Contains("/me/devices", StringComparison.Ordinal) && !path.StartsWith("/hubs/", StringComparison.Ordinal)
+        && !(method == "GET"
         && (path.EndsWith("/me/notifications", StringComparison.Ordinal)
             || path.EndsWith("/me/meeting-safety", StringComparison.Ordinal) || path.EndsWith("/session", StringComparison.Ordinal)));
 }

@@ -123,7 +123,7 @@ public static class MediaEndpoints
                 // The audit says the caption changed, never what it says.
                 Audit.Record(db, now, me, "account", "photo.caption.updated", "media", item.Id.ToString(), caption is null ? "removed" : "set");
                 await db.SaveChangesAsync(cancellationToken);
-                await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+                await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             }
             return Results.Ok(await OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, cancellationToken));
         });
@@ -149,7 +149,7 @@ public static class MediaEndpoints
             db.MediaPlacements.AddRange(ids.Select((id, i) => new MediaPlacement { AccountId = me, Scope = update.Scope, Position = i, MediaId = id, IsMain = update.MainMediaId == id }));
             Audit.Record(db, now, me, "account", "media.placed", "connection-mode", update.Scope, $"photos:{ids.Count}");
             await db.SaveChangesAsync(cancellationToken);
-            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(await OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, cancellationToken));
         });

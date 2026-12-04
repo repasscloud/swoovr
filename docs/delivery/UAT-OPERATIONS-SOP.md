@@ -681,6 +681,8 @@ Locally and in UAT, the three member features below are on so they can be tried 
 | `Bots:Handoff:Conversation:Enabled` | `Bots__Handoff__Conversation__Enabled` | Bot requests as a conversation (D527): when a member asks a Swoovr bot to pass a question to the team, the messages they send in that bot chat while the request is open also reach the team, and the team's replies (labelled "Swoovr team") come back into the chat. Off: only the first question is shared (the 0.25 behaviour). It only matters when `Bots:Handoff:Enabled` is also on. | on | on | **off** (no value set) | Needs notice 0.26 in force |
 | `Profiles:SocialLinks:Enabled` | `Profiles__SocialLinks__Enabled` | Social links and websites on profiles (D539): members can add Instagram, LinkedIn, a personal website and so on. Staff open and approve each link before it shows. Off: members can't add or change links and no link shows on any profile. | on | on | **off** (no value set) | Needs notice 0.26 in force |
 | `Profiles:SocialLinks:ReviewDays` | `Profiles__SocialLinks__ReviewDays` | How often an approved link comes back for another look (Q222.2 A: every 12 months). After this many days since its last approval, a link appears under **Admin → Social links → Re-review due**. It stays visible while it waits. | `365` | `365` | **365** (also when no value is set) | None (a number, not a feature) |
+| `Meetups:Feedback:Enabled` | `Meetups__Feedback__Enabled` | Private post-meet-up safety feedback (D543): after an accepted meet-up, each member is asked once, privately, how it went. "Something felt off" answers appear in **Admin → Meet-up feedback** for Trust & Safety. Off: nobody is asked and members can't answer; answers already given stay in Admin. | on | on | **off** (no value set) | Needs notice 0.27 in force (Q226) |
+| `Explore:Activity:Enabled` | `Explore__Activity__Enabled` | Recent activity and activity filters (D544): members can choose to show a broad recent-activity band (last day, week or month) and to be included in Explore's activity filter (Online now, Active in the last 24 hours to 30 days). Both are off for each member until they turn them on. Off: nothing is recorded, no band shows and every activity filter shows everyone. | on | on | **off** (no value set) | Needs notice 0.27 in force (Q227) |
 | `GoogleMaps:Enabled` | `GoogleMaps__Enabled` | Google Maps place previews for Support and Admin (D523): staff can look up a place on Google Maps while adding or checking a Swoovr place. Needs `GoogleMaps__ApiKey` as well. | off | off (`api.env`: `false`) | **off** | Stays off until the legal question on #820 is answered |
 | `Places:Photos:GoogleRehostAllowed` | `Places__Photos__GoogleRehostAllowed` | Whether a photo previewed from Google may be kept as a place's cover picture (D532). Off: staff can still upload their own authorised cover photo. | off | off (`api.env`: `false`) | **off** | Stays off until the legal question on #820 is answered |
 
@@ -694,8 +696,8 @@ Notes:
 On the UAT server, from `/opt/swoovr/swoovr-uat`:
 
 ```sh
-grep -E 'Voice|Handoff|SocialLinks|GoogleMaps|GoogleRehost' env/api.env
-./bin/swoovr compose exec api printenv | grep -E 'Voice|Handoff|SocialLinks|GoogleMaps|GoogleRehost'
+grep -E 'Voice|Handoff|SocialLinks|Meetups|Activity|GoogleMaps|GoogleRehost' env/api.env
+./bin/swoovr compose exec api printenv | grep -E 'Voice|Handoff|SocialLinks|Meetups|Activity|GoogleMaps|GoogleRehost'
 ```
 
 You should see each switch with the value from the table. If the second command shows a different value from the first, `deploy/vultr-uat/compose.yaml` sets it (that file wins); change it there and deploy.

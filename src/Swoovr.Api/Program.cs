@@ -111,6 +111,9 @@ if (persistence && app.Environment.IsDevelopment())
     await Swoovr.Api.Notifications.PushDeviceMaintenance.ProtectLegacyAsync(db, scope.ServiceProvider.GetRequiredService<Swoovr.Api.Notifications.PushKeys>(), CancellationToken.None);
 }
 app.Use(async(context,next)=>{if(context.Request.Path.StartsWithSegments("/api/safety/meeting-contact")||context.Request.Path.StartsWithSegments("/api/me/meeting-safety")){context.Response.Headers.CacheControl="no-store";context.Response.Headers["Referrer-Policy"]="no-referrer";context.Response.Headers["X-Robots-Tag"]="noindex, nofollow, noarchive";}await next();});
+// Issue 830 (D544): who is listed (activity filters) and a person's activity band change with time and with other members'
+// switches, so neither Explore lists, Traveller Search nor profiles may be kept by any cache between requests.
+app.Use(async(context,next)=>{var path=context.Request.Path;if(path.StartsWithSegments("/api/explore")||path.StartsWithSegments("/api/profiles")||path.StartsWithSegments("/api/travel/search"))context.Response.Headers.CacheControl="private, no-store";await next();});
 Swoovr.Api.Ticketing.TicketingHosting.Use(app);
 app.UseMiddleware<ApiVersionMiddleware>();
 app.UseAuthentication();
@@ -174,6 +177,8 @@ Swoovr.Api.Profiles.AvailabilityEndpoints.Map(app);
 Swoovr.Api.Travel.HomeCityCheckEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapMeetups(app);
+// Issue 839 (D543): private post-meet-up safety feedback (members) and its Trust & Safety list (staff).
+Swoovr.Api.Connections.MeetupFeedbackEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapLocations(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumShares(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumRequests(app);

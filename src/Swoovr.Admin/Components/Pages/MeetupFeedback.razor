@@ -1,0 +1,121 @@
+@page "/meetup-feedback"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* Issue 839 (D543): members' private "something felt off" answers after a meet-up, for Trust & Safety. Not a report and not a
+   case: nothing here sanctions anyone, and the other member is never told. The list carries no note; opening one is a
+   sensitive view (recent sign-in, logged). Counts are the last 30 days, aggregate only. *@
+<PageTitle>Meet-up feedback — Swoovr admin</PageTitle>
+<header class="ui-page-head">
+    <h1>Meet-up feedback</h1>
+</header>
+<nav class="ui-tabs" aria-label="Meet-up feedback sections">
+    <a href="/meetup-feedback" aria-current="@(Reviewed ? null : "page")">Waiting <span class="ui-tab-count">@(counts?.Waiting ?? waiting.Count)</span></a>
+    <a href="/meetup-feedback?view=reviewed" aria-current="@(Reviewed ? "page" : null)">Looked at</a>
+</nav>
+@if (message is not null && Selected is null) { <p class="notice" role="status" data-result="@resultCode">@message</p> }
+@if (counts is { } c)
+{
+    <div class="ui-stats ui-stats-4" data-meetup-feedback-counts>
+        <div class="ui-stat"><strong>@c.Safe</strong><span>Felt safe, 30 days</span></div>
+        <div class="ui-stat"><strong>@c.Off</strong><span>Something felt off, 30 days</span></div>
+        <div class="ui-stat"><strong>@c.Report</strong><span>Went on to report, 30 days</span></div>
+        <div class="ui-stat"><strong>@c.Dismissed</strong><span>Not answered, 30 days</span></div>
+    </div>
+}
+@if (Rows.Count == 0)
+{
+    <div class="ui-empty" data-meetup-feedback="none"><strong>@(Reviewed ? "Nothing looked at yet" : "Nothing waiting")</strong>@(Reviewed ? "Answers you look at appear here." : "New answers appear here.")</div>
+}
+else
+{
+    <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Meet-up feedback">
+    <table data-meetup-feedback="@Rows.Count"><thead><tr><th scope="col">From</th><th scope="col">About</th><th scope="col">Mode</th><th scope="col">Sent</th><th scope="col">@(Reviewed ? "Outcome" : "Note")</th><th scope="col"><span class="sr-only">Open</span></th></tr></thead><tbody>
+    @foreach (var f in Rows)
+    {
+        <tr data-meetup-feedback-row="@f.Id">
+            <td><strong>@(f.AccountName ?? "Member")</strong><span class="ui-sub"><a href="/accounts/@f.AccountId">Account</a></span></td>
+            <td><strong>@(f.AboutName ?? "Deleted member")</strong><span class="ui-sub"><a href="/accounts/@f.AboutAccountId">Account</a></span></td>
+            <td>@(f.ModeId ?? "—")</td>
+            <td>@f.CreatedAt.ToUniversalTime().ToString("d MMM HH:mm") UTC</td>
+            <td>@if (Reviewed) { <span class="ui-pill" data-tone="quiet">@Outcome(f.ReviewOutcome)</span><span class="ui-sub">@f.ReviewedByName</span> } else { @(f.HasNote ? "Yes" : "No") }</td>
+            <td class="ui-right">@if (!Reviewed) { <a class="ui-button-ghost" href="@Url(f.Id)" data-meetup-feedback-open="@f.Id">Open</a> }</td>
+        </tr>
+    }
+    </tbody></table></div>
+}
+@if (Selected is { } selected)
+{
+    <dialog open class="media-dialog" data-meetup-feedback-dialog aria-labelledby="feedback-heading">
+        <header class="media-dialog-head">
+            <div><h2 id="feedback-heading">@(selected.AccountName ?? "Member") about @(selected.AboutName ?? "Deleted member")</h2><p class="ui-sub">Something felt off · @selected.CreatedAt.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</p></div>
+            <nav class="media-dialog-nav" aria-label="Feedback"><a class="ui-icon-button" href="/meetup-feedback" data-meetup-feedback-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a></nav>
+        </header>
+        @if (detail is null)
+        {
+            <p class="media-error" role="alert" data-meetup-feedback-detail="unavailable">@(detailMessage ?? "Not available.")</p>
+        }
+        else
+        {
+            <form method="post" @formname="@($"review-{selected.Id}")" @onsubmit="() => ReviewAsync(selected.Id)" class="media-side" data-enhance="true" data-meetup-feedback-form>
+                <AntiforgeryToken />
+                <dl class="media-meta">
+                    <dt>Note</dt><dd data-meetup-feedback-note>@(detail.Note ?? "No note")</dd>
+                    <dt>Meet-up</dt><dd>@(detail.CategoryLabel is null ? "No longer kept" : $"{detail.CategoryLabel} · {detail.Venue}")</dd>
+                    @if (detail.StartsAt is { } at) { <dt>Planned</dt><dd>@at.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC@(detail.DurationMinutes is { } m ? $" · {m} min" : "")</dd> }
+                    <dt>Members</dt><dd><a href="/accounts/@selected.AccountId">From</a> · <a href="/accounts/@selected.AboutAccountId">About</a></dd>
+                </dl>
+                <fieldset class="ui-field"><legend>Outcome</legend>
+                    <div class="media-decide dob-decide" role="radiogroup">
+                        <label><input type="radio" name="outcome" value="no-action" required data-meetup-feedback-outcome="no-action" /><span>No action</span></label>
+                        <label><input type="radio" name="outcome" value="followed-up" required data-meetup-feedback-outcome="followed-up" /><span>Followed up</span></label>
+                    </div>
+                </fieldset>
+                @if (message is not null) { <p class="media-error" role="status" data-result="@resultCode">@message</p> }
+                <div class="media-side-actions"><span></span><button type="submit" data-meetup-feedback-save>Save</button></div>
+            </form>
+        }
+    </dialog>
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    [SupplyParameterFromQuery(Name = "item")] public Guid? Focus { get; set; }
+    private bool Reviewed => View == "reviewed";
+    private List<MeetupFeedbackSummary> waiting = [], reviewed = [];
+    private List<MeetupFeedbackSummary> Rows => Reviewed ? reviewed : waiting;
+    private MeetupFeedbackSummary? Selected => Reviewed ? null : waiting.FirstOrDefault(f => f.Id == Focus);
+    private MeetupFeedbackCounts? counts;
+    private MeetupFeedbackDetail? detail;
+    private string? message, resultCode, detailMessage;
+
+    private static string Url(Guid id) => $"/meetup-feedback?item={id}";
+    private static string Outcome(string? outcome) => outcome == "followed-up" ? "Followed up" : "No action";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var open = await Admin.MeetupFeedbackAsync();
+        waiting = open.Value ?? [];
+        reviewed = Reviewed ? (await Admin.MeetupFeedbackAsync(reviewed: true)).Value ?? [] : [];
+        counts = (await Admin.MeetupFeedbackCountsAsync()).Value;
+        if (!open.Ok) (resultCode, message) = (open.Code ?? open.Status.ToString(), AdminText.Refusal(open.Status, open.Code));
+        if (Selected is { } selected)
+        {
+            var read = await Admin.MeetupFeedbackDetailAsync(selected.Id);
+            detail = read.Value;
+            if (!read.Ok) detailMessage = AdminText.Refusal(read.Status, read.Code);
+        }
+    }
+
+    private async Task ReviewAsync(Guid id)
+    {
+        var outcome = Context?.Request.HasFormContentType == true ? Context.Request.Form["outcome"].ToString() : "";
+        if (outcome is not ("no-action" or "followed-up")) { (resultCode, message) = ("outcome-required", "Choose an outcome."); return; }
+        var result = await Admin.ReviewMeetupFeedbackAsync(id, outcome);
+        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
+        if (result.Ok) { Navigation.NavigateTo("/meetup-feedback"); return; }
+        message = AdminText.Refusal(result.Status, result.Code);
+        await LoadAsync();
+    }
+}
