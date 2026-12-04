@@ -51,21 +51,37 @@ public static class BotInsightEndpoints
             .GroupBy(d => d.Metric).Select(g => new { Metric = g.Key, Count = g.Sum(d => d.Count) }).ToDictionaryAsync(g => g.Metric, g => g.Count, token);
         var truncated = grouped.Count > RowLimit;
         if (truncated) grouped.RemoveAt(grouped.Count - 1);
-        var bots = grouped.Select(r => r.BotAccountId).Distinct().ToList();
+        // Issue 894: summaries per bot, mode and topic, also from the whole period, each sum suppressed on its own.
+        var period = db.BotInsightDays.AsNoTracking().Where(d => d.Day >= from && d.Day <= to && !excluded.Contains(d.BotAccountId));
+        var perBot = await period.GroupBy(d => new { d.BotAccountId, d.Metric }).Select(g => new { g.Key.BotAccountId, g.Key.Metric, Count = g.Sum(d => d.Count) }).ToListAsync(token);
+        var perMode = await period.GroupBy(d => new { d.ModeId, d.Metric }).Select(g => new { g.Key.ModeId, g.Key.Metric, Count = g.Sum(d => d.Count) }).ToListAsync(token);
+        var perTopic = await period.Where(d => d.Topic != "").GroupBy(d => new { d.Topic, d.Metric }).Select(g => new { g.Key.Topic, g.Key.Metric, Count = g.Sum(d => d.Count) }).ToListAsync(token);
+        var bots = grouped.Select(r => r.BotAccountId).Concat(perBot.Select(r => r.BotAccountId)).Distinct().ToList();
         var names = await db.MemberProfiles.AsNoTracking().Where(p => bots.Contains(p.AccountId)).ToDictionaryAsync(p => p.AccountId, p => p.DisplayName, token);
         var versions = grouped.Select(r => r.FlowVersionId).Distinct().ToList();
         var numbers = await db.BotFlowVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Number, token);
         var rows = grouped.Select(r => new BotInsightRow(r.BotAccountId, names.GetValueOrDefault(r.BotAccountId), r.ModeId.Length == 0 ? null : r.ModeId,
             numbers.TryGetValue(r.FlowVersionId, out var n) ? n : null, r.Topic, r.Metric, BotMetrics.Shown(r.Count))).ToList();
         var totals = BotMetrics.All.ToDictionary(m => m, m => BotMetrics.Shown(metricTotals.GetValueOrDefault(m)));
+        var byBot = Groups(perBot.Select(r => (r.BotAccountId.ToString(), names.GetValueOrDefault(r.BotAccountId), r.Metric, r.Count)))
+            .OrderBy(g => g.Label ?? "", StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
+        var byMode = Groups(perMode.Select(r => (r.ModeId, (string?)null, r.Metric, r.Count))).OrderBy(g => g.Key.Length == 0).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
+        // Ordered by the shown counts only, so the order never ranks counts the page hides ("fewer than 5" sort as one, by name).
+        var byTopic = Groups(perTopic.Select(r => (r.Topic, (string?)null, r.Metric, r.Count)))
+            .OrderByDescending(g => g.Counts[BotMetrics.Topic] ?? 0).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
         var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         var handoffs = db.BotHandoffs.AsNoTracking().Where(h => !excluded.Contains(h.MemberAccountId) && !excluded.Contains(h.BotAccountId));
         return Results.Ok(new BotInsightsView(from, to, rows, totals,
             await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Pending, token),
             await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Assigned, token),
             BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Resolved && h.ClosedAt >= start, token)),
-            BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Cancelled && h.ClosedAt >= start, token)), truncated));
+            BotMetrics.Shown(await handoffs.CountAsync(h => h.Status == BotHandoffStatus.Cancelled && h.ClosedAt >= start, token)), truncated, byBot, byMode, byTopic));
     }
+
+    /// <summary>Issue 894: one summary line per key with every metric (0 when none), each sum suppressed like the rows (D511).</summary>
+    private static IEnumerable<BotInsightGroup> Groups(IEnumerable<(string Key, string? Label, string Metric, int Count)> sums) =>
+        sums.GroupBy(r => r.Key).Select(g => new BotInsightGroup(g.Key, g.First().Label,
+            BotMetrics.All.ToDictionary(m => m, m => BotMetrics.Shown(g.Where(r => r.Metric == m).Sum(r => r.Count)))));
 
     private static async Task<IResult> DraftAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {

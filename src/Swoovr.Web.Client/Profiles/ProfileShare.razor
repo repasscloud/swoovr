@@ -1,0 +1,71 @@
+@* D547 (Issue 573): share a private link to a profile in one mode. The API makes the link only when sharing is allowed (your
+   own profile in a mode you show, or someone else's you can see there, never their Dating profile); the browser's share
+   sheet sends it, else it is copied, else it shows here to copy by hand. The share text names no one, and the link opens
+   only for members who can already see the profile in that mode. ShowButton false: another control (the profile's ⋯ menu)
+   calls StartAsync and this shows only the result. *@
+@inject MemberClient Members
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+<div class="profile-share" data-profile-share-mode="@Mode">
+    @if (ShowButton)
+    {
+        <button type="button" class="button button-secondary button-xs profile-share-button" disabled="@busy" @onclick="StartAsync" data-profile-share-start="@Mode">
+            <Icon Name="share" Size="14" />@ButtonLabel</button>
+    }
+    @if (manual is not null)
+    {
+        <div class="profile-share-manual" data-profile-share-manual>
+            <label class="visually-hidden" for="@($"profile-share-link-{Mode}")">Profile link</label>
+            <input id="@($"profile-share-link-{Mode}")" class="profile-share-link" readonly value="@manual" data-profile-share-link />
+            <button type="button" class="button button-secondary button-xs" @onclick="CopyAsync" data-profile-share-copy>Copy</button>
+        </div>
+    }
+    <p role="status" aria-live="polite" class="field-help profile-share-status" data-profile-share-status="@state">@message</p>
+</div>
+@code {
+    /// <summary>The member whose profile is shared; null for the member's own.</summary>
+    [Parameter] public Guid? Person { get; set; }
+    [Parameter, EditorRequired] public string Mode { get; set; } = "";
+    [Parameter] public string ModeLabel { get; set; } = "";
+    [Parameter] public bool ShowButton { get; set; } = true;
+    [Parameter] public string ButtonLabel { get; set; } = "Share profile link";
+    private bool busy;
+    private string? manual, message, state;
+
+    public async Task StartAsync()
+    {
+        if (busy) return;
+        busy = true; manual = null; message = null; state = "working";
+        StateHasChanged();
+        try
+        {
+            var made = await Members.ShareProfileAsync(Person, Mode);
+            if (made.Value is not { } link)
+            {
+                state = "refused";
+                message = made.Status == 409 && made.Detail is { Length: > 0 } detail ? detail : "This profile can't be shared.";
+                return;
+            }
+            var url = Navigation.ToAbsoluteUri(link.Path).AbsoluteUri;
+            var outcome = await JS.InvokeAsync<string>("swoovrShare.link", url, "A profile on Swoovr");
+            state = outcome;
+            switch (outcome)
+            {
+                case "shared": message = "Link shared. " + Note; break;
+                case "copied": message = "Link copied. " + Note; break;
+                case "cancelled": message = null; break;
+                default: manual = url; message = Note; break;
+            }
+        }
+        catch (JSException) { state = "failed"; message = "This profile can't be shared right now."; }
+        finally { busy = false; StateHasChanged(); }
+    }
+
+    private async Task CopyAsync()
+    {
+        if (manual is null) return;
+        if (await JS.InvokeAsync<bool>("swoovrShare.copy", manual)) { state = "copied"; message = "Link copied. " + Note; }
+    }
+
+    private string Note => $"It works for {ProfileShareWire.LifetimeDays} days, only for members who can already see this profile in {(ModeLabel is { Length: > 0 } label ? label : "this mode")}.";
+}

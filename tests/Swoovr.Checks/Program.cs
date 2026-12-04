@@ -22,6 +22,7 @@ if(args is ["--ticketing-checks"]){TicketingRuntimeChecks.Run();await TicketingG
 if(args is ["--chat-location-checks"]){MessagingChecks.Run();ChatLocationChecks.Run();ProfileAttributeChecks.Run();return;}
 if(args is ["--place-normalization-checks"]){SwoovrPlacePolicyChecks.Run();PlaceNormalizationChecks.Run();PlaceDetailsChecks.Run();PlaceAdminChecks.Run();PlaceRecheckChecks.Run();PlaceOwnershipChecks.Run();return;}
 if(args is ["--media-checks"]){MediaChecks.Run();ImageProcessingChecks.Run();ScannerFreshnessChecks.Run();return;}
+if(args is ["--form-field-checks"]){FormFieldNameChecks.Run();return;}
 if(args is ["--device-client-checks"]){await DeviceClientChecks.Run();return;}
 if(args is ["--place-photo-checks"]){await GooglePlacePhotoChecks.Run();await PersistenceChecks.Run(placesOnly:true);return;}
 if(args is ["--google-places-checks"]){await GooglePlaceProviderChecks.Run();await GooglePlacePhotoChecks.Run();return;}
@@ -116,6 +117,7 @@ RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();
 IntimateDetailChecks.Run();
 SocialLinkChecks.Run();
+ProfileSharingChecks.Run();
 SessionRetirementChecks.Run();
 DobCorrectionChecks.Run();
 AccountInspectionChecks.Run();
@@ -149,6 +151,7 @@ ReportDialogChecks.Run();
 ImpersonationReportChecks.Run();
 ReportAttachmentChecks.Run();
 DialogFocusChecks.Run();
+FormFieldNameChecks.Run();
 StandingChecks.Run();
 ChatAttachmentChecks.Run();
 PhotoAlbumChecks.Run();

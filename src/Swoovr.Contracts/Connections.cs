@@ -32,6 +32,26 @@ public sealed record BlockedPerson(Guid Id, string? DisplayName, DateTimeOffset 
 /// <summary>Issue 572 (D448): whether the viewer has privately saved this member.</summary>
 public sealed record FavouriteState(bool Favourite);
 
+/// <summary>
+/// Issue 573 (D547): ask for a private share link to a profile in one mode. Profile null means the member's own profile.
+/// </summary>
+public sealed record ProfileShareRequest(Guid? Profile, string Mode);
+
+/// <summary>Issue 573 (D547): the member-facing copy of ProfileSharePolicy.Lifetime (a check keeps them equal).</summary>
+public static class ProfileShareWire
+{
+    public const int LifetimeDays = 7;
+}
+
+/// <summary>Issue 573 (D547): the share link's path (`/p/{token}`, an opaque token only) and when it stops working.</summary>
+public sealed record ProfileShareLink(string Path, DateTimeOffset ExpiresAt);
+
+/// <summary>
+/// Issue 573 (D547): where a share link leads for this viewer, only when they can already see that profile in that mode.
+/// Own is true when the link is to the viewer's own profile.
+/// </summary>
+public sealed record ProfileShareTarget(Guid Profile, string Mode, bool Own);
+
 /// <summary>One member the viewer saved, while their profile is open to the viewer.</summary>
 /// <param name="Modes">D450: the mode ids the viewer can open this profile in now, each a link on the Favourites page. The first
 /// is the mode the row's name, photo and age come from (PR 605 review).</param>

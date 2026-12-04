@@ -1,16 +1,17 @@
 @page "/bot-insights"
 @inject AdminClient Admin
 @* D511 (Issue 769): Admin → Bot insights. Counts only, by bot, mode, flow version, topic and metric, with small counts shown
-   as "fewer than 5". No message text and no members. Admin only. *@
+   as "fewer than 5". No message text and no members. Admin only.
+   Issue 894: crisp and short. Period tabs; a Summary view (stat tiles for the totals, then per bot, per mode and the top
+   topics, each summed and suppressed by the API) and an All counts view with every detail row. No explanatory text. *@
 <PageTitle>Bot insights — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Bot insights</h1>
-    <p>@BotInsightText.Explainer</p>
 </header>
 <nav class="ui-tabs" aria-label="Period">
     @foreach (var d in new[] { 7, 30, 90, 365 })
     {
-        <a href="/bot-insights?days=@d" class="@(Days == d ? "active" : null)" aria-current="@(Days == d ? "page" : null)" data-insight-days="@d">Last @d days</a>
+        <a href="@Url(d, View)" aria-current="@(Days == d ? "page" : null)" data-insight-days="@d">Last @d days</a>
     }
 </nav>
 @if (error is not null)
@@ -19,54 +20,145 @@
 }
 else if (view is { } v)
 {
-    <section class="ui-card" aria-labelledby="insight-totals">
-        <h2 id="insight-totals">@v.From.ToString("d MMM yyyy") to @v.To.ToString("d MMM yyyy")</h2>
-        @* .ad-dl is a three-column grid (label, value, action): each row has an empty action cell, as on the account page. *@
-        <dl class="ad-dl" data-insight-totals>
-            @foreach (var (metric, count) in v.Totals)
-            {
-                <div><dt>@BotInsightText.Metric(metric)</dt><dd data-insight-total="@metric">@BotInsightText.Count(count)</dd><dd></dd></div>
-            }
-            <div><dt>Waiting for the team now</dt><dd data-insight-waiting="@v.Waiting">@v.Waiting</dd><dd></dd></div>
-            <div><dt>Claimed now</dt><dd>@v.Claimed</dd><dd></dd></div>
-        </dl>
-    </section>
-    @if (v.Truncated) { <p class="ui-help" data-insights-truncated>Showing the first rows only; the totals above cover the whole period. Choose a shorter period to see every row.</p> }
-    @if (v.Rows.Count == 0)
+    <div class="ui-results-head">
+        <nav class="ui-segmented" aria-label="View">
+            <a href="@Url(Days, "summary")" aria-current="@(View == "summary" ? "page" : null)" data-insight-view="summary">Summary</a>
+            <a href="@Url(Days, "all")" aria-current="@(View == "all" ? "page" : null)" data-insight-view="all">All counts</a>
+        </nav>
+        <p data-insight-period>@v.From.ToString("d MMM yyyy") to @v.To.ToString("d MMM yyyy")</p>
+    </div>
+    @if (View == "summary")
     {
-        <p class="ui-help" data-insights="0">No bot activity in this period.</p>
+        <section class="insight-tiles" aria-label="Totals" data-insight-totals>
+            @foreach (var metric in TileOrder)
+            {
+                @Tile(BotInsightText.Metric(metric), v.Totals.GetValueOrDefault(metric), metric)
+            }
+            <div class="ui-stat" data-insight-tile="waiting"><strong data-insight-waiting="@v.Waiting">@v.Waiting.ToString("N0")</strong><span>Waiting for the team now</span></div>
+            <div class="ui-stat" data-insight-tile="claimed"><strong data-insight-claimed="@v.Claimed">@v.Claimed.ToString("N0")</strong><span>Claimed now</span></div>
+        </section>
+        @if (v.Rows.Count == 0 && (v.ByBot is null || v.ByBot.Count == 0))
+        {
+            <div class="ui-empty" data-insights="0"><strong>No bot activity in this period</strong></div>
+        }
+        else
+        {
+            <h2 class="ad-h2" id="insight-bots">By bot</h2>
+            @Summary("insight-bots", "Bot", v.ByBot ?? [], g => g.Label ?? "Bot", "bot")
+            <div class="insight-pair">
+                <div>
+                    <h2 class="ad-h2" id="insight-modes">By mode</h2>
+                    @Summary("insight-modes", "Mode", v.ByMode ?? [], g => g.Key.Length == 0 ? "No mode" : BotText.Mode(g.Key), "mode", compact: true)
+                </div>
+                <div>
+                    <h2 class="ad-h2" id="insight-topics">Top topics</h2>
+                    @if (v.ByTopic is not { Count: > 0 } topics)
+                    {
+                        <div class="ui-empty" data-insight-topics="0"><strong>No topics reached</strong></div>
+                    }
+                    else
+                    {
+                        <div class="ui-table table-scroll" role="region" aria-labelledby="insight-topics" tabindex="0">
+                            <table data-insight-topics="@Math.Min(TopTopics, topics.Count)">
+                                <thead><tr><th scope="col">Topic</th><th scope="col" class="ui-right">Reached</th><th scope="col" class="ui-right">Answered</th></tr></thead>
+                                <tbody>
+                                    @foreach (var topic in topics.Take(TopTopics))
+                                    {
+                                        <tr data-insight-topic-row="@topic.Key">
+                                            <td>@topic.Key</td>
+                                            <td class="ui-right">@BotInsightText.Count(topic.Counts.GetValueOrDefault(BotMetricIds.Topic))</td>
+                                            <td class="ui-right">@BotInsightText.Count(topic.Counts.GetValueOrDefault(BotMetricIds.Answered))</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (topics.Count > TopTopics) { <a class="ui-button-ghost" href="@Url(Days, "all")" data-insight-more-topics>All @topics.Count topics</a> }
+                    }
+                </div>
+            </div>
+        }
     }
     else
     {
-        <div class="ui-table table-scroll" role="region" aria-label="Bot counts" tabindex="0">
-            <table data-insights="@v.Rows.Count">
-                <thead><tr><th scope="col">Bot</th><th scope="col">Mode</th><th scope="col">Flow version</th><th scope="col">Topic</th><th scope="col">What happened</th><th scope="col">Count</th></tr></thead>
-                <tbody>
-                    @foreach (var row in v.Rows)
-                    {
-                        <tr data-insight-row="@row.Metric" data-insight-topic="@row.Topic">
-                            <td>@(row.BotName ?? "Bot")</td>
-                            <td>@(row.ModeId is { } mode ? BotText.Mode(mode) : "—")</td>
-                            <td>@(row.FlowVersion is { } n ? "v" + n : "None")</td>
-                            <td>@(row.Topic.Length == 0 ? "—" : row.Topic)</td>
-                            <td>@BotInsightText.Metric(row.Metric)</td>
-                            <td>@BotInsightText.Count(row.Count)</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        @if (v.Truncated) { <p class="notice" data-insights-truncated>Only the first rows are listed. Choose a shorter period to see every row.</p> }
+        @if (v.Rows.Count == 0)
+        {
+            <div class="ui-empty" data-insights="0"><strong>No bot activity in this period</strong></div>
+        }
+        else
+        {
+            <div class="ui-table table-scroll" role="region" aria-label="Bot counts" tabindex="0">
+                <table data-insights="@v.Rows.Count">
+                    <thead><tr><th scope="col">Bot</th><th scope="col">Mode</th><th scope="col">Flow version</th><th scope="col">Topic</th><th scope="col">What happened</th><th scope="col" class="ui-right">Count</th></tr></thead>
+                    <tbody>
+                        @foreach (var row in v.Rows)
+                        {
+                            <tr data-insight-row="@row.Metric" data-insight-topic="@row.Topic">
+                                <td>@(row.BotName ?? "Bot")</td>
+                                <td>@(row.ModeId is { } mode ? BotText.Mode(mode) : "—")</td>
+                                <td>@(row.FlowVersion is { } n ? "v" + n : "None")</td>
+                                <td>@(row.Topic.Length == 0 ? "—" : row.Topic)</td>
+                                <td>@BotInsightText.Metric(row.Metric)</td>
+                                <td class="ui-right">@BotInsightText.Count(row.Count)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     }
 }
 @code {
     [SupplyParameterFromQuery(Name = "days")] public int? DaysQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewQuery { get; set; }
     private int Days => DaysQuery is 7 or 90 or 365 ? DaysQuery.Value : 30;
+    private string View => ViewQuery == "all" ? "all" : "summary";
+    private const int TopTopics = 10;
     private BotInsightsView? view;
     private string? error;
+
+    /// <summary>The metric ids (BotMetrics in the domain), as the API names them.</summary>
+    private static class BotMetricIds
+    {
+        public const string Answered = "answered", Fallback = "fallback", Offered = "handoff-offered", Accepted = "handoff-accepted", Declined = "handoff-declined",
+            Cancelled = "handoff-cancelled", Resolved = "handoff-resolved", Topic = "topic";
+    }
+
+    /// <summary>Tiles, most asked-for first: what the bots answered, then what went to the team.</summary>
+    private static readonly string[] TileOrder = [BotMetricIds.Answered, BotMetricIds.Fallback, BotMetricIds.Accepted, BotMetricIds.Resolved,
+        BotMetricIds.Topic, BotMetricIds.Offered, BotMetricIds.Declined, BotMetricIds.Cancelled];
+
+    /// <summary>Columns of the per-bot and per-mode summaries.</summary>
+    private static readonly string[] SummaryColumns = [BotMetricIds.Answered, BotMetricIds.Fallback, BotMetricIds.Offered, BotMetricIds.Accepted, BotMetricIds.Resolved];
+
+    private static string Url(int days, string view) => $"/bot-insights?days={days}" + (view == "all" ? "&view=all" : "");
 
     protected override async Task OnInitializedAsync()
     {
         var result = await Admin.BotInsightsAsync(Days);
         if (result.Ok) view = result.Value; else error = AdminText.Refusal(result.Status, result.Code);
     }
+
+    private static RenderFragment Tile(string label, int? count, string metric) =>
+        @<div class="ui-stat@(count is null ? " is-suppressed" : "")" data-insight-tile="@metric"><strong data-insight-total="@metric">@BotInsightText.Count(count)</strong><span>@label</span></div>;
+
+    private static RenderFragment Summary(string labelledBy, string first, IReadOnlyList<BotInsightGroup> groups, Func<BotInsightGroup, string> name, string kind, bool compact = false) =>
+        @<div class="ui-table table-scroll" role="region" aria-labelledby="@labelledBy" tabindex="0">
+            <table data-insight-summary="@kind" data-insight-groups="@groups.Count">
+                <thead><tr><th scope="col">@first</th>@foreach (var metric in compact ? SummaryColumns.Where(m => m != BotMetricIds.Offered) : SummaryColumns) { <th scope="col" class="ui-right">@BotInsightText.Metric(metric)</th> }</tr></thead>
+                <tbody>
+                    @foreach (var group in groups)
+                    {
+                        <tr data-insight-group="@group.Key">
+                            <td class="insight-name">@name(group)</td>
+                            @foreach (var metric in compact ? SummaryColumns.Where(m => m != BotMetricIds.Offered) : SummaryColumns)
+                            {
+                                <td class="ui-right" data-insight-count="@metric">@BotInsightText.Count(group.Counts.GetValueOrDefault(metric))</td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>;
 }
