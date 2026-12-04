@@ -14,8 +14,8 @@ static class MeetupFeedbackChecks
         var checks = 0;
         void Check(string name, bool ok) { if (!ok) throw new Exception("Meetup feedback: " + name); checks++; }
         var now = new DateTimeOffset(2026, 12, 4, 12, 0, 0, TimeSpan.Zero);
-        Meetup Plan(MeetupStatus status, DateTimeOffset starts, int? minutes = 60, DateTimeOffset? answered = null) =>
-            new() { Id = Guid.NewGuid(), Status = status, StartsAt = starts, DurationMinutes = minutes, AnsweredAt = answered };
+        Meetup Plan(MeetupStatus status, DateTimeOffset starts, int? minutes = 60, DateTimeOffset? answered = null, bool accepted = true) =>
+            new() { Id = Guid.NewGuid(), Status = status, StartsAt = starts, DurationMinutes = minutes, AnsweredAt = answered, AcceptedAt = accepted ? starts.AddDays(-1) : null };
 
         var met = Plan(MeetupStatus.Accepted, now.AddHours(-5));
         Check("opens three hours after the planned end", MeetupFeedbackPolicy.DueAt(met) == now.AddHours(-1) && MeetupFeedbackPolicy.Open(met, now));
@@ -26,10 +26,22 @@ static class MeetupFeedbackChecks
             Check($"{status} never happened", !MeetupFeedbackPolicy.Open(Plan(status, now.AddHours(-5)), now));
         Check("called off before it started never happened", !MeetupFeedbackPolicy.Happened(Plan(MeetupStatus.Cancelled, now.AddHours(-5), answered: now.AddHours(-6))));
         Check("called off after it started (a later block or disconnect) still happened", MeetupFeedbackPolicy.Happened(Plan(MeetupStatus.Cancelled, now.AddHours(-5), answered: now.AddHours(-1))));
+        // PR 914 review: an invitation never accepted doesn't count, even when a later disconnect or ended chat calls it off
+        // after its start (the call-off overwrites the answer time).
+        Check("an invitation never accepted, called off after its start, never happened", !MeetupFeedbackPolicy.Happened(Plan(MeetupStatus.Cancelled, now.AddHours(-5), answered: now.AddHours(-1), accepted: false)));
+        Check("nor counts while it waits", !MeetupFeedbackPolicy.Open(Plan(MeetupStatus.Accepted, now.AddHours(-5), accepted: false), now));
         MeetingSafetySession Session(MeetingSafetyStatus status, DateTimeOffset? closed) => new() { Status = status, ClosedAt = closed };
         Check("no session, or one closed normally, allows the question",
             MeetupFeedbackPolicy.SessionAllows(null) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.HomeSafe, now)) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Ended, now)));
         Check("a running session holds it back", !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Active, null)));
+        // PR 914 review: one question per meet-up. While the feature is on, a session started from the meet-up asks nothing of its
+        // own; a session question already answered or dismissed (the feature was off) means no meet-up question either.
+        Check("an answered session question means no meet-up question", !MeetupFeedbackPolicy.SessionAllows(new() { Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now, PrivateFeedback = "Fictional" })
+            && !MeetupFeedbackPolicy.SessionAllows(new() { Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now, AfterPromptDismissedAt = now }));
+        var linked = new MeetingSafetySession { Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now.AddHours(-3), FinalCheckInAt = now.AddHours(-3), MeetupId = Guid.NewGuid() };
+        Check("with the feature on, a linked session asks nothing of its own", !MeetingSafetyPolicy.AfterPrompt(linked, now, meetupAsks: true));
+        Check("with it off (production today), the session still asks", MeetingSafetyPolicy.AfterPrompt(linked, now, meetupAsks: false) && MeetingSafetyPolicy.AfterPrompt(linked, now));
+        Check("an unlinked session always asks", MeetingSafetyPolicy.AfterPrompt(new() { Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now.AddHours(-3), FinalCheckInAt = now.AddHours(-3) }, now, meetupAsks: true));
         Check("a help request or missed check-in holds it back",
             !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.HelpRequested, now)) && !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.MissedCheckIn, now)));
 

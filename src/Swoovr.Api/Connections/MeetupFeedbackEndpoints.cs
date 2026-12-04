@@ -57,17 +57,19 @@ public static class MeetupFeedbackEndpoints
         var query = from m in db.Meetups.AsNoTracking()
                     join c in MessagingEndpoints.Listed(db, me) on m.ConversationId equals c.Id
                     where (m.ProposerAccountId == me || m.RecipientAccountId == me) && m.StartsAt >= earliest && m.StartsAt < now
-                        && (m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt >= m.StartsAt)
+                        && m.AcceptedAt != null && (m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt >= m.StartsAt)
                         && !db.MeetupFeedback.Any(f => f.MeetupId == m.Id && f.AccountId == me)
                     select m;
         if (candidates is not null) query = query.Where(m => candidates.Contains(m.Id));
-        var meetups = (await query.OrderByDescending(m => m.StartsAt).Take(50).ToListAsync(token)).Where(m => MeetupFeedbackPolicy.Open(m, now)).ToList();
+        // PR 914 review: every filter runs before the cap. The time window bounds one member's rows, so nothing not yet due
+        // or held back by a session can crowd out an open question.
+        var meetups = (await query.OrderByDescending(m => m.StartsAt).ToListAsync(token)).Where(m => MeetupFeedbackPolicy.Open(m, now)).ToList();
         if (meetups.Count == 0) return [];
         var ids = meetups.Select(m => m.Id).ToList();
         var sessions = await db.MeetingSafetySessions.AsNoTracking().Where(s => s.MemberId == me && s.MeetupId != null && ids.Contains(s.MeetupId.Value))
             .OrderByDescending(s => s.CreatedAt).ToListAsync(token);
         return meetups.Select(m => (m, sessions.FirstOrDefault(s => s.MeetupId == m.Id)))
-            .Where(p => MeetupFeedbackPolicy.SessionAllows(p.Item2)).Select(p => new Candidate(p.m, p.Item2?.Id)).ToList();
+            .Where(p => MeetupFeedbackPolicy.SessionAllows(p.Item2)).Select(p => new Candidate(p.m, p.Item2?.Id)).Take(50).ToList();
     }
 
     private static async Task<IResult> PromptsAsync(ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken token)

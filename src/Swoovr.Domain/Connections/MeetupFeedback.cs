@@ -52,17 +52,21 @@ public static class MeetupFeedbackPolicy
     public static DateTimeOffset DueAt(Meetup m) =>
         m.StartsAt + (m.DurationMinutes is { } minutes ? TimeSpan.FromMinutes(minutes) : AssumedLength) + Delay;
 
-    /// <summary>The meet-up was agreed and its time came: accepted, or called off only after it started (a block, disconnect,
-    /// ended chat or deleted account after the meet-up; members can't call off one that has started).</summary>
-    public static bool Happened(Meetup m) =>
-        m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt is { } at && at >= m.StartsAt;
+    /// <summary>The meet-up was agreed (<see cref="Meetup.AcceptedAt"/>, which a call-off never clears) and its time came: still
+    /// accepted, or called off only after it started (a block, disconnect, ended chat or deleted account after the meet-up;
+    /// members can't call off one that has started). An invitation never accepted never counts, however it closed.</summary>
+    public static bool Happened(Meetup m) => m.AcceptedAt is not null
+        && (m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt is { } at && at >= m.StartsAt);
 
     public static bool Open(Meetup m, DateTimeOffset now) => Happened(m) && now >= DueAt(m) && now < DueAt(m) + Window;
 
     /// <summary>A linked I'm meeting someone session still running (or one that ended in a help request or a missed
-    /// check-in) holds the prompt back: the member is asked only once the session has closed normally.</summary>
+    /// check-in) holds the prompt back: the member is asked only once the session has closed normally. While this feature is
+    /// on, a linked session asks no question of its own (<see cref="MeetingSafetyPolicy.AfterPrompt"/>); if the member already
+    /// answered or dismissed the session's question (the feature was off then), they aren't asked again here.</summary>
     public static bool SessionAllows(MeetingSafetySession? session) => session is null
-        || session.ClosedAt is not null && session.Status is not (MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn);
+        || session.ClosedAt is not null && session.Status is not (MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn)
+            && session.AfterPromptDismissedAt is null && session.PrivateFeedback is null;
 
     public static MeetupFeedbackChoice? Parse(string? choice) => choice switch
     {
