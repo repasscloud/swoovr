@@ -447,6 +447,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             version.Property(v => v.ModeId).HasMaxLength(32);
             version.Property(v => v.ContentJson).HasMaxLength(8000);
             version.HasIndex(v => new { v.AccountId, v.ModeId, v.CapturedAt });
+            // Issue 835 (D542): `origin` (who made the change, stored as its name like every enum) is null for versions captured before D542.
         });
         // D201, D203 (policy §5, §6): photos in quarantine, where they show, and staff views of uncertain ones. No foreign
         // keys to accounts, so a held or blocked item outlives the account it came from.
@@ -574,6 +575,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             settings.Property(s => s.TimeZone).HasMaxLength(64);
             // #300 (D380): Off (null, the default for new and existing rows) or 3, 5 or 10 consecutive unanswered messages.
             settings.ToTable(t => t.HasCheckConstraint("ck_notification_settings_unanswered_limit", "unanswered_limit IS NULL OR unanswered_limit IN (3, 5, 10)"));
+            // Issue 835 (D542): profile review reminders are on for new and existing rows; false is saved as false.
+            settings.Property(s => s.ProfileReminders).HasDefaultValue(true).HasSentinel(true);
             settings.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationModeMute>(mute =>

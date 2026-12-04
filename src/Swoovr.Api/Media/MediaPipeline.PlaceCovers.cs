@@ -43,7 +43,7 @@ public sealed partial class MediaPipeline
             await db.Entry(item).ReloadAsync(cancellationToken);
             item.RemovedAt ??= now;
             // Inside a caller's transaction only the intent is saved; the deferred sweep removes it once that commits.
-            if (deferDeletion) await db.SaveChangesAsync(cancellationToken); else await RemoveCoreAsync(item, now, cancellationToken);
+            if (deferDeletion) await db.SaveChangesAsync(cancellationToken); else await RemoveCoreAsync(item, now, cancellationToken, ProfileChangeOrigin.System);
             // The copy just published is referenced by no committed row whatever happens, so it can go now.
             if (published != item.ObjectKey) await DeleteSupersededCopyAsync(published, cancellationToken);
             return false;

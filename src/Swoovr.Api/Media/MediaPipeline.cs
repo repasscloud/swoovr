@@ -437,7 +437,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         await SaveModerationAsync(item,inspectionCompleted,false,false,now,cancellationToken);
         if (quarantined != published) await DeleteSupersededCopyAsync(quarantined, cancellationToken);
         foreach (var gone in retired) await DeleteObjectIfAllowedAsync(gone, now, cancellationToken);
-        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, ProfileChangeOrigin.Member, cancellationToken);
         return true;
     }
 
@@ -491,7 +491,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             await Swoovr.Api.Verification.PhotoVerificationEndpoints.ClosedByScreeningAsync(db, item, now, cancellationToken);
             await SaveModerationAsync(item,inspectionCompleted,false,true,now,cancellationToken); // Source, fact and inspection total precede effects.
             // PR 870 review: an approved photo or voice clip that is blocked leaves the profile at once; record that, as a rejection does.
-            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, actor is null ? ProfileChangeOrigin.System : ProfileChangeOrigin.Staff, cancellationToken);
         }
         await RecoverBlockedAsync(item.Id, now, cancellationToken);
     }
@@ -512,7 +512,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         await SaveModerationAsync(item,false,false,true,now,cancellationToken);
         await DeleteObjectIfAllowedAsync(item, now, cancellationToken);
         await AttachmentChangedAsync(item, now, cancellationToken);
-        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, ProfileChangeOrigin.Staff, cancellationToken);
         return true;
     }
 
@@ -535,14 +535,15 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if (db.Entry(item).State != EntityState.Detached) await RemoveCoreAsync(item, now, cancellationToken);
     }
 
-    private async Task RemoveCoreAsync(MediaItem item, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <param name="origin">Issue 835 (D542): a removal finishes the member's own Remove unless a caller says otherwise.</param>
+    private async Task RemoveCoreAsync(MediaItem item, DateTimeOffset now, CancellationToken cancellationToken, ProfileChangeOrigin origin = ProfileChangeOrigin.Member)
     {
         if (item.Status is MediaStatus.Pending or MediaStatus.Passed or MediaStatus.Uncertain) (item.Status, item.NextScreenAt) = (MediaStatus.Removed, null);
         await db.MediaPlacements.Where(p => p.MediaId == item.Id).ExecuteDeleteAsync(cancellationToken);
         await db.PhotoAlbumItems.Where(e => e.MediaId == item.Id).ExecuteDeleteAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         if (item.ObjectKey is not null) await DeleteObjectIfAllowedAsync(item, now, cancellationToken);
-        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, origin, cancellationToken);
     }
 
     /// <summary>A chat photo's state changed: the sender's chat shows it, and once it passed the recipient sees it (#41).</summary>
@@ -734,13 +735,13 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             if (transaction is null) return promoted; // A caller's transaction (an appeal): the deferred sweep removes them after it commits.
             await transaction.CommitAsync(token);
             // PR 871 review: only now, after the commit, are the replaced covers' objects deleted.
-            foreach (var gone in retired) await RemoveCoreAsync(gone, now, token);
+            foreach (var gone in retired) await RemoveCoreAsync(gone, now, token, ProfileChangeOrigin.System);
             return promoted;
         }
         await SaveModerationAsync(item, false, false, false, now, token);
         // PR 870 review: a restored voice clip plays again in its chosen modes (and retires any other), so the profile version
         // is captured in the same transaction. A restored photo returns to the library only, so its capture records no change.
-        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, token);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, ProfileChangeOrigin.Staff, token);
         if (transaction is not null) await transaction.CommitAsync(token);
         await AttachmentChangedAsync(item, now, token); return true;
     }

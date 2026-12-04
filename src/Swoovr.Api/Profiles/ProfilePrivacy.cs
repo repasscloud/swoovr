@@ -35,7 +35,9 @@ public static class ProfilePrivacy
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Snapshots the core profile and every mode setting whose public presentation changed since its latest version.</summary>
-    public static async Task CaptureAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <param name="origin">Issue 835 (D542): who made the change. Only a member's own meaningful change stamps
+    /// <see cref="MemberProfile.PublicContentUpdatedAt"/> and settles a pending review reminder.</param>
+    public static async Task CaptureAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, ProfileChangeOrigin origin, CancellationToken cancellationToken)
     {
         var profile = await db.MemberProfiles.FindAsync([account], cancellationToken);
         if (profile is null) return;
@@ -97,14 +99,31 @@ public static class ProfilePrivacy
         snapshots.AddRange(modes.Select(m => (m.ModeId, ModeSnapshot(m))));
         var latest = (await db.ProfileVersions.Where(v => v.AccountId == account).ToListAsync(cancellationToken))
             .GroupBy(v => v.ModeId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.CapturedAt).First());
+        var meaningful = false;
         foreach (var (mode, content) in snapshots)
         {
             var json = JsonSerializer.Serialize(content, Json);
             var hash = ProfileVersions.Hash(json);
-            if (ProfileVersions.Changed(latest.GetValueOrDefault(mode), hash))
-                db.ProfileVersions.Add(new ProfileVersion { Id = Guid.NewGuid(), AccountId = account, ModeId = mode, CapturedAt = now, ContentJson = json, Sha256 = hash });
+            var before = latest.GetValueOrDefault(mode);
+            if (!ProfileVersions.Changed(before, hash)) continue;
+            db.ProfileVersions.Add(new ProfileVersion { Id = Guid.NewGuid(), AccountId = account, ModeId = mode, CapturedAt = now, ContentJson = json, Sha256 = hash, Origin = origin });
+            // D542: a bot's profile is an Admin's, never a member's update.
+            meaningful |= origin == ProfileChangeOrigin.Member && !profile.Bot && ProfileShownChange.Meaningful(mode, before?.ContentJson, json);
         }
+        if (meaningful) await StampAsync(db, profile, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Issue 835 (D542): the member made a meaningful change to what others see. Records the time (private to them) and
+    /// settles any review reminder still unread, so an update suppresses it at once. Unsaved.
+    /// </summary>
+    public static async Task StampAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        profile.PublicContentUpdatedAt = now;
+        foreach (var reminder in await db.Notifications.Where(n => n.AccountId == profile.AccountId && n.Kind == NotificationKind.ProfileReminder && n.ReadAt == null)
+                     .ToListAsync(cancellationToken))
+            reminder.ReadAt = now;
     }
 
     public static void Map(WebApplication app)

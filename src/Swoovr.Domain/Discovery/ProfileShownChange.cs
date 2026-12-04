@@ -8,6 +8,10 @@ namespace Swoovr.Domain;
 /// is reduced to the profile as shown and compared with the moment before (PR 582 review): every shown mode's name, About
 /// and "Looking for" chips, the gallery exactly as PhotoText.Gallery builds it (the lead mode's main photo first, then
 /// each shown mode's photos in order, each photo once), and the core text picture only while that is what's shown.
+/// Issue 835 (D542): a moment counts only when the member made it (<see cref="ProfileVersion.Origin"/> Member, or null for a
+/// version from before D542). Staff moderation, an Admin's edit and the system's own changes still update what is shown,
+/// so the next member edit is compared with the profile as it then stood, but they never move the time themselves. Each
+/// mode's published details and voice introduction count as part of what is shown.
 /// </summary>
 public static class ProfileShownChange
 {
@@ -21,10 +25,53 @@ public static class ProfileShownChange
         {
             foreach (var version in moment) if (Read(version.ContentJson) is { } snapshot) state[version.ModeId] = snapshot;
             var shown = Shown(state, shownModes, lead, pictureTextShown);
-            if (shown != previous) changed = moment.Key;
+            if (shown != previous && moment.Any(ByMember)) changed = moment.Key;
             previous = shown;
         }
         return changed;
+    }
+
+    /// <summary>Issue 835 (D542): the member made this version (or it predates D542, when nobody recorded who did).</summary>
+    public static bool ByMember(ProfileVersion version) => version.Origin is null or ProfileChangeOrigin.Member;
+
+    /// <summary>
+    /// Issue 835 (D542): whether a new version of one mode (or the core profile) changed something members can see there, the
+    /// test for stamping <see cref="MemberProfile.PublicContentUpdatedAt"/>. A mode counts only while it is on and visible
+    /// after the change: an edit to a hidden mode, or turning a mode off, shows nobody anything new. What counts is the mode's
+    /// shown name, About, "Looking for" chips, published details, voice introduction, main photo and photos in order; the
+    /// core version counts only for its text picture (the name and About show through each mode's own version). Settings
+    /// nobody sees (the raw mode name or About behind what shows, Share my About, main-photo flags) never count.
+    /// </summary>
+    public static bool Meaningful(string modeId, string? before, string after)
+    {
+        if (modeId == ProfileVersions.Core) return PictureText(before) != PictureText(after);
+        if (!Public(after)) return false;
+        var (was, now) = (before is null ? null : Read(before), Read(after));
+        if (now is null) return false;
+        return was is null || was.Text != now.Text || was.Main != now.Main || !was.Photos.SequenceEqual(now.Photos);
+    }
+
+    private static string? PictureText(string? json)
+    {
+        if (json is null) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty("pictureText", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private static bool Public(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            return root.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True
+                && root.TryGetProperty("visible", out var v) && v.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException) { return false; }
     }
 
     private sealed record Snapshot(string Text, string? Main, IReadOnlyList<string> Photos, string? PictureText);
@@ -49,7 +96,9 @@ public static class ProfileShownChange
         {
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
-            var text = string.Join('\u001e', Raw(root, "shownName", "null"), Raw(root, "shownAbout", "null"), Raw(root, "intentions", "[]"));
+            // D542: published details and the voice introduction are shown too (absent in older snapshots, so those compare as before).
+            var text = string.Join('\u001e', Raw(root, "shownName", "null"), Raw(root, "shownAbout", "null"), Raw(root, "intentions", "[]"),
+                Raw(root, "details", "[]"), Raw(root, "voice", "null"));
             var main = root.TryGetProperty("mainPhoto", out var m) && m.ValueKind == JsonValueKind.Object ? Photo(m) : null;
             var photos = root.TryGetProperty("photos", out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray().Select(Photo).ToList() : [];
             var picture = root.TryGetProperty("pictureText", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;

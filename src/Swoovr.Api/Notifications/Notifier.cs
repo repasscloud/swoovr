@@ -19,7 +19,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     /// <summary>Issue 355 (07-something-new, approved): never names the person or quotes a message.</summary>
     public static string NotificationHtml(EmailBranding branding, NotificationKind kind)
     {
-        var what = kind switch { NotificationKind.Request => "a new request", NotificationKind.Connection => "a new connection", _ => "a travel reminder" };
+        var what = kind switch { NotificationKind.Request => "a new request", NotificationKind.Connection => "a new connection",
+            NotificationKind.ProfileReminder => "a reminder to review your profile", _ => "a travel reminder" };
         return EmailHtml.Page(branding, "Sign in to Swoovr to see it.", "You have " + what,
             EmailHtml.P($"You have {what} on Swoovr. Sign in to Swoovr to see it.")
             + EmailHtml.Button("Open Swoovr", branding.Member("/"))
@@ -340,6 +341,42 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         }
         return sent;
     }
+
+    /// <summary>
+    /// Issue 835 (D542): private profile review reminders. One per stale update, to an active member who isn't barred, whose
+    /// last meaningful update (or, never updated since D542, the end of their profile steps) is at least the reminder age old,
+    /// who has a mode on and visible, and whose "Profile review reminders" switch is on. Push and email follow their switches
+    /// and quiet hours (NotificationPolicy). The dedupe key carries the update it is about, so the sweep is idempotent and a
+    /// new update starts over. Nothing here touches Explore or ranking. Returns how many were written.
+    /// </summary>
+    public async Task<int> ProfileRemindersAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var db = Db;
+        var days = Profiles.ProfileEndpoints.ReminderDays(services.GetRequiredService<IConfiguration>());
+        if (days <= 0) return 0;
+        var cutoff = now.AddDays(-days);
+        var due = await (from p in db.MemberProfiles.AsNoTracking()
+                         join a in db.Accounts on p.AccountId equals a.Id
+                         where a.Status == AccountStatus.Active && !p.Bot && p.OnboardingCompletedAt != null
+                             && (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt) <= cutoff
+                             && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible)
+                             && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.ProfileReminders)
+                             // Already reminded about this update: skipped here so the batch always reaches the rest.
+                             && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.ProfileReminder
+                                 && n.CreatedAt >= (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt))
+                         orderby p.AccountId
+                         select p).Take(500).ToListAsync(cancellationToken);
+        var sent = 0;
+        foreach (var profile in due)
+        {
+            if (ProfileFreshness.ReminderBasis(profile, now, days) is not { } basis) continue;
+            var key = ProfileFreshness.Dedupe(basis);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == profile.AccountId && n.DedupeKey == key, cancellationToken)) continue;
+            await NotifyAsync(profile.AccountId, NotificationKind.ProfileReminder, null, null, null, now, cancellationToken, dedupe: key);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == profile.AccountId && n.DedupeKey == key, cancellationToken)) sent++;
+        }
+        return sent;
+    }
 }
 
 /// <summary>Recovers pending closure notifications and writes travel reminders every 15 minutes (the `notifications sweep` command does the same once).</summary>
@@ -353,6 +390,8 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, TimeProvider
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<Notifier>().TravelRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 835 (D542): profile review reminders, in the same sweep.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().ProfileRemindersAsync(clock.GetUtcNow(), stoppingToken);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {

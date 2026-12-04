@@ -30,7 +30,7 @@ public static class ProfileEndpoints
         api.MapGet("/me/profile", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
-            return denied ?? Results.Ok(await OwnAsync(accounts.Db!, current!.Profile!, cancellationToken));
+            return denied ?? Results.Ok(await OwnAsync(accounts.Db!, current!.Profile!, cancellationToken, accounts.Services));
         });
         // D348: the two independent location privacy settings, both off until the member turns them on.
         api.MapGet("/me/location-settings", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
@@ -121,8 +121,8 @@ public static class ProfileEndpoints
                 Audit.Record(db, now, null, "system", "founder.eligible", "account", profile.AccountId.ToString());
             await db.SaveChangesAsync(cancellationToken);
             // #91: what others can see is versioned for moderation.
-            await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, ProfileChangeOrigin.Member, cancellationToken);
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         api.MapPut("/me/modes/{modeId}", async (string modeId, ModeUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
             CancellationToken cancellationToken) =>
@@ -169,8 +169,8 @@ public static class ProfileEndpoints
             Audit.Record(db, now, profile.AccountId, "account", "mode.updated", "connection-mode", modeId,
                 $"{(update.Enabled ? "on" : "off")}:{(update.Visible ? "visible" : "hidden")}:intentions:{change.Stored.Count}");
             await db.SaveChangesAsync(cancellationToken);
-            await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, ProfileChangeOrigin.Member, cancellationToken);
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // D534 (issue 833): pause or resume new requests in one mode. Only this setting changes: the profile stays shown,
         // pending requests stay answerable both ways, connections and chats are untouched, and other modes keep their own.
@@ -185,7 +185,7 @@ public static class ProfileEndpoints
             var setting = await db.MemberModes.SingleOrDefaultAsync(m => m.AccountId == profile.AccountId && m.ModeId == modeId, cancellationToken);
             if (setting is null) db.MemberModes.Add(setting = new MemberMode { AccountId = profile.AccountId, ModeId = modeId, UpdatedAt = now });
             if (Connections.RequestEndpoints.SetRequestsPaused(db, setting, update.Paused, now)) await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // D535 (issue 832): pause or resume one whole mode. Paused, the member is out of new discovery in this mode both ways
         // (Explore, Near me, Traveller Search, visitor lists, profile links) and takes no new requests here; connections,
@@ -208,7 +208,7 @@ public static class ProfileEndpoints
                 Audit.Record(db, now, profile.AccountId, "account", update.Paused ? "mode.paused" : "mode.resumed", "connection-mode", modeId);
                 await db.SaveChangesAsync(cancellationToken);
             }
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // Issue 389 (D382, Q181.5 A): "What would you like your picture to say?" Moderated like the about (text-harm queue,
         // content removal); contact details are refused here. Blank removes it.
@@ -234,9 +234,9 @@ public static class ProfileEndpoints
                 // The audit says the picture changed, never what it says.
                 Audit.Record(db, now, profile.AccountId, "account", "picture-text.updated", "account", profile.AccountId.ToString(), text is null ? "removed" : "set");
                 await db.SaveChangesAsync(cancellationToken);
-                await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
+                await ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, ProfileChangeOrigin.Member, cancellationToken);
             }
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // D468 (#644): metric or imperial, for reading and entering measurements on every device.
         api.MapPut("/me/units", async (UnitsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -251,7 +251,7 @@ public static class ProfileEndpoints
                 Audit.Record(db, clock.GetUtcNow(), profile.AccountId, "account", "units.changed", "account", profile.AccountId.ToString(), profile.Units);
                 await db.SaveChangesAsync(cancellationToken);
             }
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // D500 (#573): the order of the profile's cards and an optional header accent from a personal scheme, replaced whole.
         api.MapPut("/me/profile-layout", async (ProfileLayoutUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -261,7 +261,7 @@ public static class ProfileEndpoints
             var (profile, db) = (current!.Profile!, accounts.Db!);
             if (await SaveLayoutAsync(db, profile, update, clock.GetUtcNow(), cancellationToken) is { } problem)
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidProfile, problem);
-            return Results.Ok(await OwnAsync(db, profile, cancellationToken));
+            return Results.Ok(await OwnAsync(db, profile, cancellationToken, accounts.Services));
         });
         // Issue 566: closing the Explore notice is for good, on every device. Setting it again keeps the first time.
         api.MapPost("/me/explore-notice/dismiss", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -405,9 +405,10 @@ public static class ProfileEndpoints
                     // Issue 568: the green dot as on Explore cards (D410, D422), and the day what the viewer can see last changed.
                     Online = OnlineStatusPolicy.Shows(OnlineStatus(configuration), current.Profile!, person.Profile, clock.GetUtcNow()),
                     // The text picture shows only while the whole gallery is empty, as PersonPanel renders it (PR 582 review).
-                    LastUpdated = await LastUpdatedAsync(db, person.Profile.AccountId, shownIds, mode ?? shownIds[0], identity,
+                    // Issue 835 (D542): only a coarse band of the member's own last change to what this viewer can see; never a date.
+                    Updated = ProfileFreshness.Band(await LastUpdatedAsync(db, person.Profile.AccountId, shownIds, mode ?? shownIds[0], identity,
                         photos.Main.GetValueOrDefault((person.Profile.AccountId, mode ?? shownIds[0])) is null
-                        && shownIds.All(m => photos.Modes.GetValueOrDefault((person.Profile.AccountId, m)) is not { Count: > 0 }), cancellationToken),
+                        && shownIds.All(m => photos.Modes.GetValueOrDefault((person.Profile.AccountId, m)) is not { Count: > 0 }), cancellationToken), clock.GetUtcNow()),
                     // D500 (#573): their card order and header accent; the cards themselves follow the same visibility rules.
                     SectionOrder = Layout(person.Profile).Order,
                     Accent = Layout(person.Profile).Accent,
@@ -425,8 +426,9 @@ public static class ProfileEndpoints
     /// Issue 568 (D436): the day what the viewer can see of a profile last changed: the profile versions as shown
     /// (ProfileShownChange), and gender, pronouns and age as shown, and the orientation when Dating is shown, from their own
     /// change times (MemberIdentity), since profile versions never hold them.
+    /// Issue 835 (D542): only the member's own changes count (ProfileShownChange.ByMember); the caller turns this into a band.
     /// </summary>
-    private static async Task<DateOnly?> LastUpdatedAsync(SwoovrDbContext db, Guid account, IReadOnlyList<string> shownIds, string lead, MemberIdentity? identity,
+    private static async Task<DateTimeOffset?> LastUpdatedAsync(SwoovrDbContext db, Guid account, IReadOnlyList<string> shownIds, string lead, MemberIdentity? identity,
         bool pictureTextShown, CancellationToken cancellationToken)
     {
         var versions = await db.ProfileVersions.AsNoTracking()
@@ -436,7 +438,7 @@ public static class ProfileEndpoints
             ProfileShownChange.Last(versions, shownIds, lead, pictureTextShown),
             identity?.PresentationChangedAt, shownIds.Contains(ConnectionModeIds.Dating) ? identity?.OrientationChangedAt : null,
         }.Max();
-        return changed is { } at ? DateOnly.FromDateTime(at.UtcDateTime) : null;
+        return changed;
     }
 
     /// <summary>
@@ -452,6 +454,9 @@ public static class ProfileEndpoints
         var identity = await db.MemberIdentities.FindAsync([account], cancellationToken);
         if (identity is null) db.MemberIdentities.Add(new MemberIdentity { AccountId = account, UpdatedAt = now, PresentationChangedAt = now });
         else if (identity.ShowAge) identity.PresentationChangedAt = now;
+        else return;
+        // Issue 835 (D542): the age others see changed by the member's own entry or correction, a meaningful update.
+        if (await db.MemberProfiles.FindAsync([account], cancellationToken) is { } profile) await ProfilePrivacy.StampAsync(db, profile, now, cancellationToken);
     }
 
     /// <summary>One property's JSON, or the given empty value when an older snapshot shape has none.</summary>
@@ -1029,8 +1034,13 @@ public static class ProfileEndpoints
     public static (IReadOnlyList<string>? Order, string? Accent) Layout(MemberProfile profile) =>
         (profile.SectionOrder is null ? null : ProfileLayout.Apply(profile.SectionOrder), AppearanceValues.ValidScheme(profile.ProfileAccent) ? profile.ProfileAccent : null);
 
-    private static async Task<MyProfileView> OwnAsync(SwoovrDbContext db, MemberProfile profile, CancellationToken cancellationToken)
+    /// <summary>Issue 835 (D542): `Profiles:Freshness:ReminderDays` (default 180; 0 turns review reminders off).</summary>
+    public static int ReminderDays(IConfiguration configuration) =>
+        configuration.GetValue<int?>("Profiles:Freshness:ReminderDays") is { } days and >= 0 ? days : ProfileFreshness.ReminderDays;
+
+    private static async Task<MyProfileView> OwnAsync(SwoovrDbContext db, MemberProfile profile, CancellationToken cancellationToken, IServiceProvider services)
     {
+        var now = (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
         var modes = await db.ConnectionModes.Where(m => m.Available).OrderBy(m => m.SortOrder).ToListAsync(cancellationToken);
         var settings = await db.MemberModes.Where(m => m.AccountId == profile.AccountId).ToDictionaryAsync(m => m.ModeId, cancellationToken);
         // Retired chips stay stored but hidden, from the member too (D113).
@@ -1045,7 +1055,10 @@ public static class ProfileEndpoints
                 s.RequestsPausedAt is not null, s.PausedAt)
             : new MyModeView(m.Id, false, false, [])).ToList(), home is null ? null : Swoovr.Api.Travel.TravelEndpoints.Place(home),
             await db.MarketInterests.AnyAsync(i => i.AccountId == profile.AccountId, cancellationToken), profile.PictureText,
-            profile.ExploreNoticeDismissedAt is not null, profile.Units, Layout(profile).Order, Layout(profile).Accent);
+            profile.ExploreNoticeDismissedAt is not null, profile.Units, Layout(profile).Order, Layout(profile).Accent,
+            // Issue 835 (D542): their own band and whether a review is due; private to them.
+            ProfileFreshness.Band(profile.PublicContentUpdatedAt, now),
+            ProfileFreshness.ReminderBasis(profile, now, ReminderDays(services.GetRequiredService<IConfiguration>())) is not null);
     }
 
     /// <summary>Labels of the available intentions each person chose, by (account, mode).</summary>

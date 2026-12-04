@@ -257,7 +257,8 @@
             }
         </div>
     }
-    @if (!IsBot && person.LastUpdated is { } updated) { <p class="field-help person-updated" data-person-updated>Profile updated @updated.ToString("d MMM yyyy")</p> }
+    @* Issue 835 (D542): a coarse band only, never a date; it says nothing about when a photo was taken. *@
+    @if (!IsBot && ProfileFreshnessText.Label(person.Updated) is { } updated) { <p class="field-help person-updated" data-person-updated="@person.Updated" title="@ProfileFreshnessText.Meaning">@updated</p> }
     <MemberDialog Kind="connect" Title="@($"Connect with {person.DisplayName}")" Open="@(dialog == Dialogs.Connect)" Closed="Close" ReturnFocus="@(AnyConnected ? safetyButton : connectButton)" FocusRequest="connectFocus">
         @if (connectStatus == "sent")
         {

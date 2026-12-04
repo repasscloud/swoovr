@@ -69,6 +69,8 @@ public static class MatchingEndpoints
             var orientations = await db.ProfileOptions.Where(o => o.Kind == "orientation").ToDictionaryAsync(o => o.Id, o => o.Label, cancellationToken);
             if (ProfileEndpoints.Public(identity, 0, labels) != ProfileEndpoints.Public(candidate, 0, labels)) identity.PresentationChangedAt = now;
             if (ProfileEndpoints.OrientationIn("dating", identity, orientations) != ProfileEndpoints.OrientationIn("dating", candidate, orientations)) identity.OrientationChangedAt = now;
+            // Issue 835 (D542): gender, pronouns, age or orientation as shown changed, so the member made a meaningful update.
+            if (identity.PresentationChangedAt == now || identity.OrientationChangedAt == now) await ProfilePrivacy.StampAsync(db, current.Profile!, now, cancellationToken);
             (identity.GenderId, identity.GenderDescription, identity.PronounId, identity.Pronouns, identity.OrientationId, identity.ShowGender, identity.ShowOrientation, identity.ShowAge,
                 identity.ShowPronouns, identity.DatingShowMe, identity.UpdatedAt) = (candidate.GenderId, candidate.GenderDescription, candidate.PronounId, candidate.Pronouns,
                 candidate.OrientationId, candidate.ShowGender, candidate.ShowOrientation, candidate.ShowAge, candidate.ShowPronouns, candidate.DatingShowMe, now);

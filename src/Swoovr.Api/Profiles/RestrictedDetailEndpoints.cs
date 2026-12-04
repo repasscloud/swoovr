@@ -153,7 +153,7 @@ public static class RestrictedDetailEndpoints
         if (removed == 0 && ended == 0) return;
         Audit.Record(db, now, account, "account", category == RestrictedDetailConsents.Intimate ? "profile.intimate-consent.withdrawn" : "profile.restricted-consent.withdrawn", "account", account.ToString());
         await db.SaveChangesAsync(cancellationToken);
-        await ProfilePrivacy.CaptureAsync(db, account, now, cancellationToken);
+        await ProfilePrivacy.CaptureAsync(db, account, now, ProfileChangeOrigin.Member, cancellationToken);
     }
 
     /// <summary>Every restricted detail of a member, opened, for staff with a recorded reason (labels, never option ids).</summary>

@@ -51,7 +51,7 @@ public static class ProfileAttributeEndpoints
             {
                 Audit.Record(db, now, me, "account", "profile.detail.removed", "profile-detail", id);
                 await db.SaveChangesAsync(cancellationToken);
-                await ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+                await ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             }
             return Results.Ok(await MineAsync(db, me, cancellationToken, RestrictedDetails.From(accounts.Services)));
         });
@@ -120,7 +120,7 @@ public static class ProfileAttributeEndpoints
         existing.ConnectionsOnly = definition.Intimate && (previous is null || (request.ConnectionsOnly ?? existing.ConnectionsOnly));
         Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
         await db.SaveChangesAsync(token);
-        await ProfilePrivacy.CaptureAsync(db, me, now, token);
+        await ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, token);
         return Results.Ok(await MineAsync(db, me, token, restricted));
     }
 
