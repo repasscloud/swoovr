@@ -81,7 +81,7 @@ describe() {
     UAT_MAILERSEND_API_TOKEN) echo 'MailerSend token; only if a mail service is mailersend.' ;;
     UAT_POSTMARK_SERVER_TOKEN) echo 'Postmark Server API token (API and Keycloak mail, D368).' ;;
     UAT_POSTMARK_MESSAGE_STREAM) echo 'Postmark message stream ID; default outbound (the ID stays the same if the stream is renamed).' ;;
-    UAT_MAIL_FROM) echo 'Sender address, e.g. hello@repasscloud.com (D358).' ;;
+    UAT_MAIL_FROM) echo 'Sender address: support@swoovr.com (D368).' ;;
     UAT_MAIL_FROM_NAME) echo 'Sender name, e.g. Swoovr.' ;;
     UAT_MAIL_HELPDESK_FROM_NAME) echo 'Helpdesk sender name, e.g. Swoovr Helpdesk.' ;;
     UAT_API_MAIL_SERVICE) echo 'API mail service: postmark (D368), twilio, mailersend, smtp or mailpit.' ;;
