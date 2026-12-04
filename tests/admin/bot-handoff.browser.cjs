@@ -206,6 +206,26 @@ const ADELAIDE = 2078025;
     const insights = await signIn(adm);
     await insights.goto(admin + '/'); await insights.locator('#sidebar-home [data-nav-bot-insights]').waitFor();
     await insights.click('#sidebar-home [data-nav-bot-insights]'); await insights.locator('[data-insight-totals]').waitFor(); pass();
+    // Issue 894: the Summary view: no explanatory text, a tile per total, then per bot, per mode and the top topics.
+    assert.equal(await insights.locator('main .ui-page-head p').count(), 0, 'no explanatory text'); pass();
+    assert.equal(await insights.locator('[data-insight-view="summary"][aria-current=page]').count(), 1); pass();
+    assert.equal(await insights.locator('[data-insight-totals] [data-insight-total]').count(), 8, 'a tile for each total'); pass();
+    assert.equal(await insights.locator('tr[data-insight-row]').count(), 0, 'the detail rows wait for All counts'); pass();
+    const guideRow = insights.locator('[data-insight-summary="bot"] tr[data-insight-group]', { hasText: 'Fictional Handoff Guide' });
+    assert.equal(await guideRow.count(), 1, 'the bot has a summary row'); pass();
+    const summed = await guideRow.locator('[data-insight-count]').allInnerTexts();
+    assert.ok(summed.every(count => count === 'Fewer than 5' || /^[0-9,]+$/.test(count) && (count === '0' || Number(count.replace(/,/g, '')) >= 5)), 'summaries never show 1 to 4: ' + JSON.stringify(summed)); pass();
+    assert.equal(await insights.locator('[data-insight-summary="mode"]').count(), 1); pass();
+    assert.deepEqual(await insights.evaluate(audit), [], 'insights summary accessibility floor at 1440'); pass();
+    if (output) await insights.screenshot({ path: `${output}/bot-insights-summary-1440.png`, fullPage: true });
+    const summaryText = await insights.textContent('main');
+    for (const secret of [question, reply, 'Fictional Handoff Member']) assert.ok(!summaryText.includes(secret), 'no message text or member name in the summary: ' + secret);
+    pass();
+    await insights.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await insights.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), 'the Summary reflows at 390px'); pass();
+    if (output) await insights.screenshot({ path: `${output}/bot-insights-summary-390.png`, fullPage: true });
+    await insights.setViewportSize({ width: 1440, height: 1000 });
+    await insights.click('[data-insight-view="all"]'); await insights.locator('[data-insight-view="all"][aria-current=page]').waitFor();
     const mine = await insights.locator('tr[data-insight-row]').evaluateAll(rows => rows.filter(r => r.cells[0].textContent.trim() === 'Fictional Handoff Guide')
       .map(r => [r.dataset.insightRow, r.cells[1].textContent.trim(), r.cells[5].textContent.trim()]));
     for (const metric of ['fallback', 'handoff-offered', 'handoff-accepted', 'handoff-resolved'])
@@ -217,8 +237,6 @@ const ADELAIDE = 2078025;
     const shown = await insights.textContent('main');
     for (const secret of [question, question + ' again', reply, 'Fictional Handoff Member']) assert.ok(!shown.includes(secret), 'no message text or member name: ' + secret);
     pass();
-    assert.ok(await insights.evaluate(() => [...document.querySelectorAll('[data-insight-totals] > div')].every(row =>
-      Math.abs(row.querySelector('dt').getBoundingClientRect().top - row.querySelector('dd').getBoundingClientRect().top) < 2)), 'each total sits beside its label'); pass();
     assert.deepEqual(await insights.evaluate(audit), [], 'insights accessibility floor at 1440'); pass();
     if (output) await insights.screenshot({ path: `${output}/bot-insights-1440.png`, fullPage: true });
     await insights.setViewportSize({ width: 390, height: 844 });

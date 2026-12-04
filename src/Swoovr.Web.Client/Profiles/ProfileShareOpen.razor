@@ -1,0 +1,22 @@
+@* D547 (Issue 573): opens a share link for the signed-in member. The API answers only when they can already see that profile
+   in that mode (the profile view's rule, D448); the page then moves on to the profile in that mode, replacing this address
+   so the token doesn't stay in the history. Anything else is the neutral ProfileShareGone. *@
+@inject MemberClient Members
+@inject NavigationManager Navigation
+@if (gone) { <ProfileShareGone /> }
+else { <p role="status" data-profile-share="opening">Opening…</p> }
+@code {
+    [Parameter] public string Token { get; set; } = "";
+    private bool gone;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = Token.Length == 92 ? await Members.OpenProfileShareAsync(Token) : null;
+        if (result?.Value is { } target)
+        {
+            Navigation.NavigateTo(target.Own ? "/me/profile" : $"/people/{target.Profile}?mode={Uri.EscapeDataString(target.Mode)}", replace: true);
+            return;
+        }
+        gone = true;
+    }
+}

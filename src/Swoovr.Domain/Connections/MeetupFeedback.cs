@@ -70,6 +70,12 @@ public static class MeetupFeedbackPolicy
         || !incident && session.ClosedAt is not null && session.Status is not (MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn)
             && session.AfterPromptDismissedAt is null && session.PrivateFeedback is null;
 
+    /// <summary>PR 914 review round 3: a member may start several sessions from the same meet-up, so every linked session must
+    /// allow the question (<see cref="SessionAllows"/>): one still running, ended in an incident, or whose own question was
+    /// answered or dismissed holds it back, whichever session is newest. No linked session allows it.</summary>
+    public static bool SessionsAllow(IEnumerable<MeetingSafetySession> sessions, Func<Guid, bool> incident) =>
+        sessions.All(s => SessionAllows(s, incident(s.Id)));
+
     /// <summary>The session events that mark an incident for good: the member asked for help, or a check-in was missed.</summary>
     public static readonly string[] IncidentEvents = ["help", "missed-check-in"];
 

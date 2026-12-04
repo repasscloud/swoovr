@@ -55,6 +55,10 @@ public sealed record StaffSocialLinkView(Guid Id, Guid AccountId, string? Displa
     IReadOnlyList<SocialLinkModeView> Modes, DateTimeOffset SubmittedAt, DateTimeOffset? ReviewedAt, string? ReviewedBy, string? ReasonCode, bool Escalated,
     bool AppealPending, string? AppealText, int OpenReports, bool PlatformDisabled, bool DueForReview);
 
+/// <summary>Issue 889: how many links in each view need a person, for this staff member (conflicts of interest excluded). Total counts
+/// each link once, however many of the views it is in. Matches the queue's view filters.</summary>
+public sealed record StaffSocialLinkCounts(int Waiting, int Appeals, int Reported, int Due, int Escalated, int Total);
+
 public sealed record StaffSocialLinkDecisionView(string Action, int Revision, string? ReasonCode, string? Note, string Actor, DateTimeOffset At);
 public sealed record StaffSocialRestrictionView(Guid Id, string Platform, string ReasonCode, string? Note, string CreatedBy, DateTimeOffset CreatedAt,
     DateTimeOffset? LiftedAt, string? LiftedBy, string? LiftReason);

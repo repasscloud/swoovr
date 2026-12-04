@@ -44,9 +44,11 @@ public static class MeetupFeedbackEndpoints
         admin.MapPost("/meetup-feedback/{id:guid}/review", ReviewAsync);
     }
 
-    /// <summary>The member's meet-ups (of <paramref name="candidates"/>) whose question is open for them now.</summary>
-    public static async Task<HashSet<Guid>> OpenForAsync(SwoovrDbContext db, Guid me, IReadOnlyCollection<Guid>? candidates, DateTimeOffset now, CancellationToken token) =>
-        (await OpenAsync(db, me, candidates, now, token)).Select(r => r.Meetup.Id).ToHashSet();
+    /// <summary>The member's meet-ups (of <paramref name="candidates"/>) whose question is open for them now. PR 914 review
+    /// round 3: none while the feature is switched off (<paramref name="enabled"/>, <see cref="Enabled"/>), so the notification
+    /// centre and every push (first send or retry) follow the switch, not just the sweep.</summary>
+    public static async Task<HashSet<Guid>> OpenForAsync(SwoovrDbContext db, Guid me, IReadOnlyCollection<Guid>? candidates, DateTimeOffset now, bool enabled, CancellationToken token) =>
+        enabled ? (await OpenAsync(db, me, candidates, now, token)).Select(r => r.Meetup.Id).ToHashSet() : [];
 
     private sealed record Candidate(Meetup Meetup, Guid? Session);
 
@@ -71,8 +73,11 @@ public static class MeetupFeedbackEndpoints
         var sessionIds = sessions.Select(s => s.Id).ToList();
         var incidents = sessionIds.Count == 0 ? [] : (await db.MeetingSafetyEvents.AsNoTracking()
             .Where(e => sessionIds.Contains(e.SessionId) && MeetupFeedbackPolicy.IncidentEvents.Contains(e.Kind)).Select(e => e.SessionId).Distinct().ToListAsync(token)).ToHashSet();
-        return meetups.Select(m => (m, sessions.FirstOrDefault(s => s.MeetupId == m.Id)))
-            .Where(p => MeetupFeedbackPolicy.SessionAllows(p.Item2, sessions.Any(s => s.MeetupId == p.m.Id && incidents.Contains(s.Id)))).Select(p => new Candidate(p.m, p.Item2?.Id)).Take(50).ToList();
+        // PR 914 review round 3: every session the member started from the meet-up must allow it (an older one still running
+        // holds it back too); the newest is the one a report links to.
+        return meetups.Select(m => (Meetup: m, Linked: sessions.Where(s => s.MeetupId == m.Id).ToList()))
+            .Where(p => MeetupFeedbackPolicy.SessionsAllow(p.Linked, incidents.Contains))
+            .Select(p => new Candidate(p.Meetup, p.Linked.FirstOrDefault()?.Id)).Take(50).ToList();
     }
 
     private static async Task<IResult> PromptsAsync(ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken token)
@@ -114,7 +119,7 @@ public static class MeetupFeedbackEndpoints
         if (open is null && choice == MeetupFeedbackChoice.Report
             && await db.Meetups.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id && (m.ProposerAccountId == me || m.RecipientAccountId == me), token) is { } reported
             && MeetupFeedbackPolicy.Open(reported, now))
-            open = new(reported, await db.MeetingSafetySessions.AsNoTracking().Where(s => s.MemberId == me && s.MeetupId == id).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(token));
+            open = new(reported, await db.MeetingSafetySessions.AsNoTracking().Where(s => s.MemberId == me && s.MeetupId == id).OrderByDescending(s => s.CreatedAt).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(token));
         if (open is null) return Problem(StatusCodes.Status409Conflict, ProblemCodes.MeetupNotOpen, "This question has closed.");
         var meetup = open.Meetup;
         var other = meetup.ProposerAccountId == me ? meetup.RecipientAccountId : meetup.ProposerAccountId;
@@ -127,9 +132,10 @@ public static class MeetupFeedbackEndpoints
             Id = Guid.NewGuid(), MeetupId = meetup.Id, AccountId = me, AboutAccountId = other, ConversationId = meetup.ConversationId, ModeId = meetup.ModeId,
             Choice = choice, Note = MeetupFeedbackPolicy.KeptNote(choice, request.Note), CreatedAt = now,
         });
-        // A session started from this meet-up doesn't ask again.
-        if (open.Session is { } session)
-            await db.MeetingSafetySessions.Where(s => s.Id == session && s.AfterPromptDismissedAt == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.AfterPromptDismissedAt, now), token);
+        // No session started from this meet-up asks again (PR 914 review round 3: all of them, not only the newest), even if the
+        // switch is later turned off.
+        await db.MeetingSafetySessions.Where(s => s.MemberId == me && s.MeetupId == meetup.Id && s.AfterPromptDismissedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.AfterPromptDismissedAt, now), token);
         var asked = db.Notifications.Where(n => n.AccountId == me && n.DedupeKey == MeetupFeedbackPolicy.Dedupe(meetup.Id));
         await asked.Where(n => n.ReadAt == null).ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), token);
         await Notifications.Notifier.SuppressPendingAsync(db, asked, token); // PR 914 review: no push retry after the answer
