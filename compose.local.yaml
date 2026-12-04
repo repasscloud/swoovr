@@ -203,7 +203,11 @@ services:
   # check is recorded. A file over a limit is never cleared.
   clamav:
     <<: *app
-    image: clamav/clamav@sha256:c21aa18cc0a358678255a3dfb343a4555b58f71b97d7b869df8fdf7ea0a5b4b1
+    # D395, D550 (#230): Swoovr's own ClamAV 1.5.4 on Alpine, built here from containers/clamav (runs as UID 1000, not
+    # root). UAT moves to the same image once it is published to GHCR (docs/delivery/UAT-OPERATIONS-SOP.md).
+    image: swoovr-clamav:local
+    build:
+      context: ./containers/clamav
     environment:
       # Q173, D379: freshclam checks for new signatures every 2 hours (12 a day; the image's default is 1).
       FRESHCLAM_CHECKS: "12"
@@ -230,6 +234,7 @@ services:
     # a build) over the long-lived scanner. An 8 GB Docker VM is tight for the whole stack; 12 GB is comfortable.
     oom_score_adj: -500
     security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
   screening:
     <<: *app
     # Built by the launcher from services/image-moderation if missing. No provider credentials are copied.

@@ -71,12 +71,12 @@ else
             <div><dt>Malware scanner</dt><dd data-malware-scanner>@ImageProcessingText.Service(ip.MalwareScannerReady)</dd></div>
             @if (ip.Signatures is { } signatures)
             {
-                <div><dt>Malware signatures</dt><dd data-signature-freshness="@signatures.State">@ImageProcessingText.Signatures(signatures, ip.CheckedAt)</dd></div>
+                <div><dt>Malware signatures</dt><dd data-signature-freshness="@signatures.State" data-signature-database="@signatures.Database">@ImageProcessingText.Signatures(signatures, ip.CheckedAt)</dd></div>
                 <div><dt>Freshness gate</dt><dd data-freshness-gate="@signatures.Gate">@ImageProcessingText.Gate(signatures.Gate)</dd></div>
             }
             <div><dt>Oldest waiting photo</dt><dd data-oldest-pending>@(ip.OldestPendingAt is { } oldest ? Waited(ip.CheckedAt - oldest) : "None waiting")</dd></div>
         </dl>
-        @if (ip.Signatures is { } stale && (stale.State != "fresh" || stale.Gate == "holding"))
+        @if (ip.Signatures is { } stale && (stale.State != "fresh" || stale.Gate == "holding" || stale.Database == "outdated"))
         {
             <p class="help" data-signature-freshness-help>@ImageProcessingText.SignaturesHelp(stale)</p>
         }

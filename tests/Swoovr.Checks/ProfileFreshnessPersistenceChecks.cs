@@ -184,6 +184,56 @@ static class ProfileFreshnessPersistenceChecks
         await Sweep(now.AddMinutes(30));
         check("D542 no new reminder after an update", (await Reminders()).Count == 1);
 
+        // PR 912 review round 6: each reminder is revalidated from the database at the member's turn, under their profile row
+        // lock, never from the batch's detached copy.
+        var racer = Guid.NewGuid();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Accounts.Add(new Account { Id = racer, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                Email = $"fictional-racer-{racer:N}@example.test", CreatedAt = now.AddDays(-400), LastSeenAt = now });
+            db.MemberProfiles.Add(new MemberProfile { AccountId = racer, PublicId = Guid.NewGuid(), DisplayName = "Fictional racer", AgeStatus = AgeStatus.Attested,
+                OnboardingCompletedAt = now.AddDays(-400), PublicContentUpdatedAt = now.AddDays(-250) });
+            db.MemberModes.Add(new MemberMode { AccountId = racer, ModeId = ConnectionModeIds.Friends, Enabled = true, Visible = true, UpdatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        async Task<bool> Remind(DateTimeOffset at)
+        {
+            await using var db = new SwoovrDbContext(options);
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(configuration).BuildServiceProvider();
+            return await new Notifier(services, new NoPush(), mail, NullLogger<Notifier>.Instance).RemindAsync(racer, at, 180, default);
+        }
+        async Task<int> RacerReminders()
+        {
+            await using var db = new SwoovrDbContext(options);
+            return await db.Notifications.CountAsync(n => n.AccountId == racer && n.Kind == NotificationKind.ProfileReminder);
+        }
+        // A stamp after the batch was read but before the member's turn: no reminder.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await ProfilePrivacy.StampAsync(db, await db.MemberProfiles.SingleAsync(p => p.AccountId == racer), now.AddMinutes(40), default);
+            await db.SaveChangesAsync();
+        }
+        check("D542 a member who updated after the batch was read gets no reminder at their turn", !await Remind(now.AddMinutes(41)) && await RacerReminders() == 0);
+        // A stamp in flight holds the profile row: the reminder waits for it, then sees the update and writes nothing.
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberProfiles.Where(p => p.AccountId == racer).ExecuteUpdateAsync(u => u.SetProperty(p => p.PublicContentUpdatedAt, now.AddDays(-250)));
+        var sentBefore = mail.Sent;
+        await using (var stamping = new SwoovrDbContext(options))
+        {
+            await using var transaction = await stamping.Database.BeginTransactionAsync();
+            await ProfilePrivacy.StampAsync(stamping, await stamping.MemberProfiles.SingleAsync(p => p.AccountId == racer), now.AddMinutes(42), default);
+            await stamping.SaveChangesAsync();
+            var pendingRemind = Remind(now.AddMinutes(43));
+            await Task.Delay(500);
+            var blocked = !pendingRemind.IsCompleted;
+            await transaction.CommitAsync();
+            check("D542 a reminder waits for an in-flight update, then writes and sends nothing", blocked && !await pendingRemind && await RacerReminders() == 0 && mail.Sent == sentBefore);
+        }
+        // Still stale at its turn: written and delivered once.
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberProfiles.Where(p => p.AccountId == racer).ExecuteUpdateAsync(u => u.SetProperty(p => p.PublicContentUpdatedAt, now.AddDays(-250)));
+        check("D542 a member still stale at their turn gets one reminder", await Remind(now.AddMinutes(44)) && !await Remind(now.AddMinutes(45)) && await RacerReminders() == 1 && mail.Sent == sentBefore + 1);
+
         // The switch: off, nothing is written even for a stale profile.
         await using (var db = new SwoovrDbContext(options))
         {
@@ -207,6 +257,8 @@ static class ProfileFreshnessPersistenceChecks
             await db.ProfileVersions.Where(v => v.AccountId == owner).ExecuteDeleteAsync();
             await db.Notifications.Where(n => n.AccountId == owner).ExecuteDeleteAsync();
             await db.Sanctions.Where(s => s.AccountId == barred).ExecuteDeleteAsync();
+            await db.Notifications.Where(n => n.AccountId == racer).ExecuteDeleteAsync();
+            db.Accounts.Remove(await db.Accounts.SingleAsync(a => a.Id == racer));
             db.Accounts.Remove(await db.Accounts.SingleAsync(a => a.Id == barred));
             await db.SaveChangesAsync();
         }

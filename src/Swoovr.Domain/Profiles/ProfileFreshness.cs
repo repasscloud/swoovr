@@ -40,6 +40,18 @@ public static class ProfileFreshness
     /// <summary>One reminder per stale update: a new update starts a new key, so reminders never repeat for the same one.</summary>
     public static string Dedupe(DateTimeOffset basis) => "profile-review:" + basis.UtcTicks.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>A reminder written before the member's latest update no longer applies (it reads as handled).</summary>
-    public static bool Handled(DateTimeOffset reminderAt, DateTimeOffset? updated) => updated is { } at && at >= reminderAt;
+    /// <summary>
+    /// A reminder no longer applies once the member updated after the update it is about (the basis its dedupe key
+    /// carries; PR 912 review round 6: so an update racing the sweep settles it whatever the two clocks read), or, for a key
+    /// without one, after the reminder was written.
+    /// </summary>
+    public static bool Handled(DateTimeOffset reminderAt, DateTimeOffset? updated, string? dedupe = null) =>
+        updated is { } at && (BasisOf(dedupe) is { } basis ? at > basis : at >= reminderAt);
+
+    /// <summary>The update a reminder is about, read back from its dedupe key; null for any other key.</summary>
+    public static DateTimeOffset? BasisOf(string? dedupe) =>
+        dedupe is not null && dedupe.StartsWith("profile-review:", StringComparison.Ordinal)
+            && long.TryParse(dedupe.AsSpan("profile-review:".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var ticks)
+            && ticks >= DateTimeOffset.MinValue.UtcTicks && ticks <= DateTimeOffset.MaxValue.UtcTicks
+            ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 }
