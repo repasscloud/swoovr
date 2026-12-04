@@ -94,6 +94,22 @@ static class RestrictedDetailPersistenceChecks
         await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating"); await Save(on, "income", "\"75k-99k\"", "dating");
         check("D473 published: shown in that mode, labels only", (await Shown(on, "dating")).Single(d => d.Id == "ethnicity").Values.SequenceEqual(["Pacific Islander", "Southern European"])
             && (await Shown(on, "dating")).Single(d => d.Id == "income").Values.Single() == "AUD 75,000–99,999");
+        // PR 912 review (D542): a published restricted detail never enters profile versions, so its change stamps the member's
+        // private freshness time directly; a save that changes nothing doesn't. Viewers' bands never reflect it.
+        async Task<DateTimeOffset?> Fresh(DateTimeOffset? reset = null, bool set = false)
+        {
+            db.ChangeTracker.Clear();
+            if (set) await db.MemberProfiles.Where(p => p.AccountId == owner).ExecuteUpdateAsync(u => u.SetProperty(p => p.PublicContentUpdatedAt, reset));
+            return await db.MemberProfiles.Where(p => p.AccountId == owner).Select(p => p.PublicContentUpdatedAt).SingleAsync();
+        }
+        await Fresh(null, set: true);
+        await Save(on, "income", "\"75k-99k\"", "dating");
+        check("D542 an unchanged restricted save stamps nothing", await Fresh() is null);
+        await Save(on, "income", "\"75k-99k\"");
+        check("D542 unpublishing a restricted detail from a visible mode stamps the member's update", await Fresh() == now);
+        await Fresh(null, set: true);
+        await Save(on, "income", "\"75k-99k\"", "dating");
+        check("D542 publishing it again does too", await Fresh() == now);
         check("D473 never in another mode, without the sealer, or with the flag off (kept, hidden)", !(await Shown(on, "friends")).Any(d => d.Id == "ethnicity")
             && !(await Shown(null, "dating")).Any(d => d.Id is "ethnicity" or "income") && !(await Shown(off, "dating")).Any(d => d.Id is "ethnicity" or "income") && await Row("ethnicity") is not null);
         check("D473 unpublished restricted details stay hidden", (await Save(on, "religion", "\"buddhist\"")).Status == 200 && !(await Shown(on, "dating")).Any(d => d.Id == "religion"));

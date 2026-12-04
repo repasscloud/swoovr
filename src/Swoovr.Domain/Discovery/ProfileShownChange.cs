@@ -50,7 +50,17 @@ public static class ProfileShownChange
         if (!Public(after)) return false;
         var (was, now) = (before is null ? null : Read(before), Read(after));
         if (now is null) return false;
-        return was is null || was.Text != now.Text || was.Main != now.Main || !was.Photos.SequenceEqual(now.Photos);
+        // PR 912 review: the gallery as shown (main photo first, each photo once), so a reorder the gallery hides isn't an update.
+        return was is null || was.Text != now.Text || !Gallery(was).SequenceEqual(Gallery(now));
+    }
+
+    private static List<string> Gallery(Snapshot snapshot)
+    {
+        var seen = new HashSet<string>();
+        var gallery = new List<string>();
+        if (snapshot.Main is { } main && seen.Add(main)) gallery.Add(main);
+        foreach (var photo in snapshot.Photos) if (seen.Add(photo)) gallery.Add(photo);
+        return gallery;
     }
 
     private static string? PictureText(string? json)

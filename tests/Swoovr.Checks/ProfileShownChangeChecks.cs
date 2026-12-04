@@ -51,6 +51,8 @@ static class ProfileShownChangeChecks
         Check("a hidden mode's edit", !ProfileShownChange.Meaningful("friends", Hidden(Mode("null", "")), Hidden(Mode("null", "", "\"New\"")), true));
         Check("turning a mode off", !ProfileShownChange.Meaningful("friends", Mode("null", ""), Hidden(Mode("null", "", "\"New\"")), true));
         Check("a hidden consent", !ProfileShownChange.Meaningful("friends", Mode("null", "", "\"Words\""), Mode("null", "", "\"Words\"", share: true), true));
+        Check("a reorder the gallery hides (main A, [A, B] to [B, A])", !ProfileShownChange.Meaningful("friends", Mode(M("a"), P("a") + "," + P("b")), Mode(M("a"), P("b") + "," + P("a")), true));
+        Check("a reorder the gallery shows", ProfileShownChange.Meaningful("friends", Mode("null", P("a") + "," + P("b")), Mode("null", P("b") + "," + P("a")), true));
         Check("a main-photo flag only", !ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a").Replace("false", "true")), true));
         Check("new About", ProfileShownChange.Meaningful("friends", Mode("null", ""), Mode("null", "", "\"New\""), true));
         Check("a photo added", ProfileShownChange.Meaningful("friends", Mode("null", P("a")), Mode("null", P("a") + "," + P("b")), true));
