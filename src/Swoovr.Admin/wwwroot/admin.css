@@ -1190,3 +1190,14 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .place-id { font-size: 13px; overflow-wrap: anywhere; }
 .place-link-review, .place-check { display: grid; gap: 12px; margin-top: 12px; }
 .place-take { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+
+/* Issue 894: Admin › Bot insights. Totals as stat tiles (five a row on wide screens), then per bot, and per mode beside the
+   top topics. A suppressed count ("Fewer than 5") is set smaller so it doesn't read as a number. */
+.insight-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; margin: 0 0 8px; }
+.insight-tiles .ui-stat { min-width: 0; }
+.insight-tiles .ui-stat.is-suppressed strong { font-size: 1rem; line-height: 2.25rem; letter-spacing: 0; color: var(--muted); }
+.insight-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.insight-pair > div { min-width: 0; }
+.insight-name { font-weight: 600; }
+[data-insight-summary] td.ui-right, [data-insight-topics] td.ui-right, [data-insights] td.ui-right { white-space: nowrap; }
+@media (max-width: 900px) { .insight-pair { grid-template-columns: 1fr; } }
