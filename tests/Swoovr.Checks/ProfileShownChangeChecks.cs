@@ -82,6 +82,10 @@ static class ProfileShownChangeChecks
         Check("falls back to the end of the profile steps", ProfileFreshness.ReminderBasis(new MemberProfile { OnboardingCompletedAt = now.AddDays(-200) }, now, 180) == now.AddDays(-200));
         Check("one key per update", ProfileFreshness.Dedupe(now) == ProfileFreshness.Dedupe(now) && ProfileFreshness.Dedupe(now) != ProfileFreshness.Dedupe(now.AddDays(1)));
         Check("an update after a reminder settles it", ProfileFreshness.Handled(now, now.AddMinutes(1)) && !ProfileFreshness.Handled(now, now.AddDays(-1)) && !ProfileFreshness.Handled(now, null));
+        var basis = now.AddDays(-200);
+        Check("PR 912 review round 6: an update after the reminder's basis settles it, whatever the clocks read",
+            ProfileFreshness.Handled(now, now.AddMinutes(-1), ProfileFreshness.Dedupe(basis)) && !ProfileFreshness.Handled(now, basis, ProfileFreshness.Dedupe(basis))
+            && ProfileFreshness.BasisOf(ProfileFreshness.Dedupe(basis)) == basis && ProfileFreshness.BasisOf("profile-review:x") is null && ProfileFreshness.BasisOf(null) is null);
         var labels = new[] { ProfileFreshness.Month, ProfileFreshness.ThreeMonths, ProfileFreshness.SixMonths, ProfileFreshness.Older }.Select(Swoovr.Client.ProfileFreshnessText.Label).ToList();
         Check("the words", labels.SequenceEqual(["Profile updated in the last month", "Profile updated in the last 3 months", "Profile updated in the last 6 months", "Profile updated more than 6 months ago"])
             && Swoovr.Client.ProfileFreshnessText.Label(null) is null && Swoovr.Client.ProfileFreshnessText.Label("2026-12-04") is null);

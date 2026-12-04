@@ -294,7 +294,7 @@ public static class NotificationEndpoints
                 ||!ownPublicationIds.Contains(publicationId)||!publications.TryGetValue(publicationId,out var publication)
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
             if (n.ActorAccountId is { } actor && !allowed[actor]) continue;
-            if (n.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(n.CreatedAt, updatedAt)) continue;
+            if (n.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(n.CreatedAt, updatedAt, n.DedupeKey)) continue;
             if (n.Kind == NotificationKind.MeetupFeedback && (n.SubjectId is not { } asked || !openFeedback.Contains(asked) || n.ActorAccountId != null)) continue;
             // PR 785/787 review: a Swoovr team reply (no actor) shows only while the chat's other participant may still reach the member.
             if (n.Kind == NotificationKind.Message && n.ActorAccountId is null && (n.SubjectId is not { } teamChat || !teamAllowed.GetValueOrDefault(teamChat))) continue;

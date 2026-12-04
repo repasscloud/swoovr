@@ -3259,6 +3259,14 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.
 - **223.3 Saving over an existing preset.** **A (recommended, built):** no; delete and save again (rename is available). **B:** add "Save over" to replace a preset's values with the current filters.
 
+### Q224 — Bot chat with the team: member photos, Privacy Notice wording and staff quick links
+
+- Issue: [#896](https://github.com/repasscloud/swoovr/issues/896) (for #893, part of #762; amends D527). Status: **OPEN**.
+- **Why:** #893 says members should be able to send photos in a bot chat the team holds, and that staff should be able to send quick links. D527 (built, #868) passes only text to the team. Privacy Notice 0.26 (Q220.1) mentions messages, not images.
+- **224.1 How member photos reach the team.** **A (recommended):** use the report-image route (D499): quarantine, malware check and screening. Staff see a photo only once it has passed, as a sensitive view (MFA and a recent sign-in). A blocked image follows the known-content route. Photos are deleted with the request, 90 days after it is resolved or cancelled, unless a legal hold applies. The limit is 3 per message and 10 a day. Places and albums still aren't passed on. **B:** different limits or retention.
+- **224.2 Privacy Notice.** The switch `Bots:Handoff:Photos:Enabled` is on locally and in UAT (D321). Production waits for the revision that mentions photos. **A (recommended):** "…and any messages or photos you send in that bot chat while your request is open…", with the Retention sentence changed the same way, in the next revision after 0.26. **B:** other wording.
+- **224.3 What staff may send.** Text only, never files, photos or location (#893). **A (recommended):** typed text plus quick links from a fixed list of Swoovr pages: new case, one of the member's own cases, and the Trust and Safety, Help and policy pages. They open inside Swoovr, and a typed external URL stays plain text. **B:** also external links from an approved list of domains.
+
 ### Q226 — Privacy Notice 0.27: post-meet-up safety feedback
 
 - Issue: [#913](https://github.com/repasscloud/swoovr/issues/913) (for #839, part of #829; D543). Status: **OPEN**. Built behind `Meetups:Feedback:Enabled`: on locally and in UAT (D321); production refuses it until the revision that describes it is in force (`PrivacyNoticeVersion.MeetupFeedbackFrom`, 0.27, with Q217). `PrivacyNoticeChecks` fails if 0.27 is published without the sentence.
