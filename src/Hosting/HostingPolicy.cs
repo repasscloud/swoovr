@@ -134,6 +134,10 @@ public static class HostingPolicy
         // UAT run them as D321 does.
         if(Flag("Notifications:Inactivity:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversInactivityReminders(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Notifications:Inactivity:Enabled");
+        // D546 (issue 836, Q229): staff-requested Photo Verified reverification (a grace period, then the badge ends) only once a
+        // notice revision that says so is in force. Local and UAT run it as D321 does.
+        if(Flag("Verification:PhotoVerified:Reverification:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoReverification(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Verification:PhotoVerified:Reverification:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

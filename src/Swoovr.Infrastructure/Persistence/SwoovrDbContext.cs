@@ -100,6 +100,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<IdVerificationAttempt> IdVerificationAttempts => Set<IdVerificationAttempt>();
     public DbSet<PhotoVerificationAttempt> PhotoVerificationAttempts => Set<PhotoVerificationAttempt>();
     public DbSet<PhotoVerificationMatch> PhotoVerificationMatches => Set<PhotoVerificationMatch>();
+    public DbSet<PhotoReverificationRequest> PhotoReverificationRequests => Set<PhotoReverificationRequest>();
+    public DbSet<MediaReviewFlag> MediaReviewFlags => Set<MediaReviewFlag>();
     public DbSet<DiditWebhookEvent> DiditWebhookEvents => Set<DiditWebhookEvent>();
     public DbSet<ReportCategory> ReportCategories => Set<ReportCategory>();
     public DbSet<SafetyHandoff> SafetyHandoffs => Set<SafetyHandoff>();
@@ -1304,6 +1306,31 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             match.HasKey(m => new { m.AccountId, m.MediaId });
             match.HasOne<Account>().WithMany().HasForeignKey(m => m.AccountId).OnDelete(DeleteBehavior.Cascade);
             match.HasIndex(m => m.MediaId);
+        });
+        // D546 (issue 836): staff requests to verify photos again (one open per member) and staff flags that send a published
+        // photo to the review queue (one open per photo). Both go with the account; a flag goes with its photo.
+        model.Entity<PhotoReverificationRequest>(request =>
+        {
+            request.ToTable("photo_reverification_requests");
+            request.HasOne<Account>().WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Cascade);
+            request.Property(r => r.ReasonCode).HasMaxLength(32);
+            request.Property(r => r.State).HasConversion<string>().HasMaxLength(16);
+            request.Property(r => r.AppealStatus).HasConversion<string>().HasMaxLength(16);
+            request.Property(r => r.AppealText).HasMaxLength(PhotoReverificationPolicy.AppealMax);
+            request.HasIndex(r => r.AccountId, "ix_photo_reverification_requests_one_open").IsUnique().HasFilter("state = 'Open'");
+            request.HasIndex(r => new { r.State, r.DueAt });
+            request.HasIndex(r => r.ClosedAt);
+        });
+        model.Entity<MediaReviewFlag>(flag =>
+        {
+            flag.ToTable("media_review_flags");
+            flag.HasOne<MediaItem>().WithMany().HasForeignKey(f => f.MediaId).OnDelete(DeleteBehavior.Cascade);
+            flag.HasOne<Account>().WithMany().HasForeignKey(f => f.AccountId).OnDelete(DeleteBehavior.Cascade);
+            flag.Property(f => f.Reason).HasMaxLength(16);
+            flag.Property(f => f.Outcome).HasMaxLength(16);
+            flag.HasIndex(f => f.MediaId, "ix_media_review_flags_one_open").IsUnique().HasFilter("resolved_at IS NULL");
+            flag.HasIndex(f => f.AccountId);
+            flag.HasIndex(f => f.ResolvedAt);
         });
         // D152: durable webhook dedupe on Didit's event id.
         model.Entity<DiditWebhookEvent>(webhook =>

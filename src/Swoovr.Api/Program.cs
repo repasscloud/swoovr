@@ -163,6 +163,7 @@ Swoovr.Api.Places.SwoovrPlaceEndpoints.Map(app);
 Swoovr.Api.Notifications.BroadcastEndpoints.Map(app);
 Swoovr.Api.Profiles.FavouriteEndpoints.Map(app);
 Swoovr.Api.Verification.PhotoVerificationEndpoints.Map(app);
+Swoovr.Api.Verification.PhotoReverificationEndpoints.Map(app);
 AdminEndpoints.Map(app);
 BotEndpoints.Map(app);
 Swoovr.Api.Bots.BotFlowEndpoints.Map(app);

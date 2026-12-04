@@ -63,14 +63,16 @@ public sealed record PhotoPlacementUpdate(string Scope, IReadOnlyList<Guid> Medi
 /// <param name="PhotoVerifiedAt">Issue 475 (D399), reserved for photo verification (#372): the date an admin verified the member, only on PUBLIC
 /// photos that were on the profile at that time. Never on later uploads or approved explicit (album-only) photos. Always null until #372 is built.</param>
 /// <remarks>D463 (#569): Caption is shown only with a photo the viewer can already see.</remarks>
-public sealed record PhotoView(Guid Id, string Link, DateTimeOffset? UploadedAt = null, DateTimeOffset? PhotoVerifiedAt = null, string? Caption = null);
+/// <param name="PhotoVerifiedAge">D546 (issue 836): the band for how long ago the photo was matched (BadgeView.Age); other members
+/// get this instead of PhotoVerifiedAt.</param>
+public sealed record PhotoView(Guid Id, string Link, DateTimeOffset? UploadedAt = null, DateTimeOffset? PhotoVerifiedAt = null, string? Caption = null, string? PhotoVerifiedAge = null);
 
 /// <summary>An uncertain photo waiting for review (admins only). No image: viewing needs a recorded purpose.</summary>
 /// <param name="Purpose">Null for a profile photo; "attachment" for a photo sent in chat (#41).</param>
 /// <param name="Destination">#231: "album" when uploaded straight into a private album, else "library".</param>
 /// <param name="OwnerIdVerified">#231: whether APPROVED_ALBUM_EXPLICIT is possible (album upload from an ID Verified owner).</param>
 public sealed record MediaReviewItem(Guid Id, Guid AccountId, DateTimeOffset CreatedAt, string Reason, IReadOnlyList<string> Signals, string Screener, bool KnownContentChecked,
-    string? Purpose = null, string? Destination = null, bool OwnerIdVerified = false);
+    string? Purpose = null, string? Destination = null, bool OwnerIdVerified = false, string? Flag = null);
 
 /// <summary>The review queue and how many uploads are still waiting for a usable screening answer.</summary>
 public sealed record MediaReviewReasonView(string Code,string Decision,string Label,bool RequiresNotes,bool Selectable=true);

@@ -29,6 +29,7 @@ public static class MediaText
         "REJECT_EXPLICIT_NO_ID" => "Explicit content not allowed without ID verification",
         "REJECT_EXPLICIT_BETA" => "Explicit content not allowed here",
         "REJECT_IMPERSONATION" => "Impersonation or unauthorised use",
+        "REJECT_MISLEADING" => "Misleading: may not show the member as they are",
         "REJECT_PRIVACY" => "Personal or location information",
         "REJECT_VIOLENCE" => "Graphic violence",
         "REJECT_HATE" => "Hate or extremist imagery",

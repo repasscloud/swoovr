@@ -185,6 +185,11 @@ public static class DataExportBuilder
             // never Trust & Safety's review), and their "After a meet-up" notification choice.
             meetupFeedback = (await db.MeetupFeedback.AsNoTracking().Where(f => f.AccountId == id).OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken))
                 .Select(f => new { answer = MeetupFeedbackPolicy.Wire(f.Choice), f.Note, f.CreatedAt, mode = f.ModeId.Length == 0 ? null : f.ModeId }).ToList(),
+            // D546 (issue 836): requests to verify Photo Verified again, in member wording, with the member's own appeal and its
+            // outcome. Who asked is never included, and staff flags on photos are not (like reports about the member, D537).
+            photoReverification = (await db.PhotoReverificationRequests.AsNoTracking().Where(r => r.AccountId == id).OrderBy(r => r.RequestedAt).ToListAsync(cancellationToken))
+                .Select(r => new { reason = PhotoReverificationPolicy.Reasons.GetValueOrDefault(r.ReasonCode), r.RequestedAt, r.DueAt,
+                    state = r.State.ToString().ToLowerInvariant(), r.ClosedAt, appeal = r.AppealText, r.AppealedAt, appealOutcome = r.AppealStatus?.ToString().ToLowerInvariant() }).ToList(),
             afterMeetupNotifications = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.MeetupFeedback).SingleOrDefaultAsync(cancellationToken) ?? true,
             modes, filters, filterPresets, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),

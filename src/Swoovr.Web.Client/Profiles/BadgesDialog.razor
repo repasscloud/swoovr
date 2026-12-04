@@ -4,13 +4,13 @@
 <MemberDialog Kind="badges" Title="What badges mean" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus">
     <h3 class="person-subhead">@Name has</h3>
     <ul class="badge-list" data-badges-held>
-        @foreach (var badge in AccountText.CardBadges(Badges)) { @Row(badge.Badge, badge.CheckedAt) }
+        @foreach (var badge in AccountText.CardBadges(Badges)) { @Row(badge.Badge, badge.CheckedAt, badge.Age) }
     </ul>
     @if (AccountText.OtherBadges(Badges) is { Count: > 0 } others)
     {
         <h3 class="person-subhead">Other badges on Swoovr</h3>
         <ul class="badge-list" data-badges-other>
-            @foreach (var badge in others) { @Row(badge, null) }
+            @foreach (var badge in others) { @Row(badge, null, null) }
         </ul>
     }
 </MemberDialog>
@@ -21,6 +21,7 @@
     [Parameter] public EventCallback Closed { get; set; }
     /// <summary>The button that opened the dialog; focus returns to it on close.</summary>
     [Parameter] public ElementReference? ReturnFocus { get; set; }
-    private static RenderFragment Row(string badge, DateTimeOffset? checkedAt) =>
-        @<li data-badge-row="@badge"><Badge Kind="@AccountText.BadgeKind(badge)" Size="28" /><span><strong>@BadgeArtwork.Label(AccountText.BadgeKind(badge))</strong> <span class="field-help">@AccountText.BadgeMeaning(badge)</span>@if (checkedAt is { } at) { <span class="badge-date">Checked @at.ToString("d MMM yyyy")</span> }</span></li>;
+    // D546 (issue 836): Photo Verified shows how long ago as a band (data-badge-age), never a date.
+    private static RenderFragment Row(string badge, DateTimeOffset? checkedAt, string? age) =>
+        @<li data-badge-row="@badge"><Badge Kind="@AccountText.BadgeKind(badge)" Size="28" /><span><strong>@BadgeArtwork.Label(AccountText.BadgeKind(badge))</strong> <span class="field-help">@AccountText.BadgeMeaning(badge)</span>@if (AccountText.PhotoVerifiedAge(age) is { } band) { <span class="badge-date" data-badge-age="@age">@band</span> } else if (checkedAt is { } at) { <span class="badge-date">Checked @at.ToString("d MMM yyyy")</span> }</span></li>;
 }

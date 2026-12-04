@@ -1,7 +1,9 @@
 namespace Swoovr.Contracts;
 
 /// <summary>A badge the API decided the viewer may see (D55); clients draw only these.</summary>
-public sealed record BadgeView(string Badge, DateTimeOffset? CheckedAt);
+/// <param name="Age">D546 (issue 836): for Photo Verified, how long ago it was awarded as a band ("under-1-month", "1-3-months",
+/// "3-6-months", "6-12-months"). Other members get the band and no CheckedAt; only the member's own view keeps the date.</param>
+public sealed record BadgeView(string Badge, DateTimeOffset? CheckedAt, string? Age = null);
 
 /// <summary>The signed-in member's own account. Carries no email, issuer, subject or token.</summary>
 /// <param name="DateOfBirthVerified">An approved ID check reported the same date of birth (D158).</param>

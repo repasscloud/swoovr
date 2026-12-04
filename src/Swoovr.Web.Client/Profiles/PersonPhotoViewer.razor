@@ -26,9 +26,10 @@
             @* Issue 475 (D399): the upload date (no time) on every photo, the main one included, in place of the mode. *@
             @if (Current.Photo.UploadedAt is { } uploaded) { <p class="field-help" data-person-viewer-uploaded>Uploaded: @PhotoText.Day(uploaded)</p> }
             @* Reserved for photo verification (issue 372): only public photos on the profile when an admin verified the member. *@
-            @if (Current.Photo.PhotoVerifiedAt is { } verified)
+            @* D546 (issue 836): how long ago, as a band; never a date, and never when the photo was taken. *@
+            @if (AccountText.PhotoVerifiedAge(Current.Photo.PhotoVerifiedAge) is { } verified)
             {
-                <p class="field-help person-viewer-verified" data-person-viewer-verified><Badge Kind="photo" /> Photo verified: @PhotoText.Day(verified)</p>
+                <p class="field-help person-viewer-verified" data-person-viewer-verified><Badge Kind="photo" /> Photo @(verified[0..1].ToLowerInvariant() + verified[1..])</p>
             }
             <div class="ph-viewer-actions">
                 <button type="button" class="button button-secondary" @ref="reportButton" @onclick="ReportAsync" data-report-photo="@Current.Photo.Id"><Icon Name="flag" Size="16" /> Report photo</button>

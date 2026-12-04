@@ -290,7 +290,7 @@ public static class AccountEndpoints
 
     public static MemberAccount View(MemberProfile profile, DateTimeOffset now, IReadOnlyList<Badge> badgeOrder, string accountState = "active") => new(
         Wire(profile.AgeStatus), AgePolicy.CurrentAge(profile, DateOnly.FromDateTime(now.UtcDateTime)), profile.DateOfBirth, profile.DeclaredAge,
-        Swoovr.Api.Profiles.ProfileEndpoints.Badges(profile, badgeOrder, now), profile.DateOfBirthVerified, accountState, Wire(profile.DobCheck),
+        Swoovr.Api.Profiles.ProfileEndpoints.Badges(profile, badgeOrder, now, own: true), profile.DateOfBirthVerified, accountState, Wire(profile.DobCheck),
         NameCheck: Wire(profile.NameCheck));
 
 }

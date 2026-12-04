@@ -138,6 +138,12 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("haven't used Swoovr", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("reminder", StringComparison.OrdinalIgnoreCase) && p.Contains("pause", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens inactivity reminders (D545, Q228) must describe them");
+        // Q229 (D546, issue 836): from the revision that opens Photo Verified reverification, the notice must say Swoovr may ask a
+        // member to verify again and that the badge ends if they don't; otherwise move PhotoReverificationFrom on.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.PhotoReverificationFrom
+            || Text("photos").Contains("Photo Verified") && Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("verify again", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("Photo Verified", StringComparison.Ordinal) && p.Contains("appeal", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens Photo Verified reverification (D546, Q229) must describe it");
         Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
     }
 }

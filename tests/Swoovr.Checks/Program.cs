@@ -113,6 +113,7 @@ DetailFilterChecks.Run();
 DeclinedFilterChecks.Run();
 ActivityFilterChecks.Run();
 InactivityReminderChecks.Run();
+PhotoReverificationChecks.Run();
 FilterPresetChecks.Run();
 RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();

@@ -1051,9 +1051,13 @@ public static class ProfileEndpoints
         return order.Count > 0 ? order : BadgePolicy.DefaultOrder;
     }
 
-    /// <summary>Public badges only: never admin verified, evidence or roles (Q11 rule 64). D469: as of <paramref name="now"/>.</summary>
-    public static IReadOnlyList<BadgeView> Badges(MemberProfile profile, IReadOnlyList<Badge> order, DateTimeOffset now) =>
-        BadgePolicy.For(profile, order, now).Select(b => new BadgeView(Wire(b.Badge), b.CheckedAt)).ToList();
+    /// <summary>Public badges only: never admin verified, evidence or roles (Q11 rule 64). D469: as of <paramref name="now"/>.
+    /// D546 (issue 836): Photo Verified carries a band for how long ago it was awarded; other members never get its date
+    /// (<paramref name="own"/> is the member's own view, which keeps it).</summary>
+    public static IReadOnlyList<BadgeView> Badges(MemberProfile profile, IReadOnlyList<Badge> order, DateTimeOffset now, bool own = false) =>
+        BadgePolicy.For(profile, order, now).Select(b => b.Badge == Badge.PhotoVerified
+            ? new BadgeView(Wire(b.Badge), own ? b.CheckedAt : null, b.CheckedAt is { } at ? PhotoReverificationPolicy.Band(at, now) : null)
+            : new BadgeView(Wire(b.Badge), b.CheckedAt)).ToList();
 
     public static async Task<HashSet<string>> BotModesAsync(SwoovrDbContext db, Guid bot, CancellationToken cancellationToken) =>
         (await db.BotModeAuthorisations.Where(b => b.AccountId == bot).Select(b => b.ModeId).ToListAsync(cancellationToken)).ToHashSet();

@@ -127,7 +127,7 @@ public sealed record VerificationOverrideView(Guid Id, string Badge, bool Applie
 /// <summary>#665 (D471): Founding is the founding flag, FounderPlace its place and FoundingManual whether a staff grant set it.</summary>
 public sealed record VerificationStateView(string PhotoStatus, bool PhotoManual, DateTimeOffset? PhotoCheckedAt, string IdStatus, bool IdManual,
     DateTimeOffset? IdCheckedAt, IReadOnlyList<VerificationOverrideView> History, bool Founding = false, int? FounderPlace = null,
-    DateTimeOffset? FoundingSince = null, bool FoundingManual = false);
+    DateTimeOffset? FoundingSince = null, bool FoundingManual = false, PhotoReverificationAdminView? Reverification = null, bool ReverificationAvailable = false);
 
 /// <summary>#665 (D471): an Admin grants (Grant true) or removes founding membership with a written reason of 10 to 500 characters.</summary>
 public sealed record FoundingMemberRequest(bool Grant, string? Reason)
