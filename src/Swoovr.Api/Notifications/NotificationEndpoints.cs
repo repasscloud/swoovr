@@ -29,6 +29,8 @@ public static class NotificationLinks
         NotificationKind.SocialLinkDecision => "/me/profile#social-links",
         // Issue 835 (D542): the member's own profile editor.
         NotificationKind.ProfileReminder => "/me/profile",
+        // Issue 839 (D543): My meet-ups opens the question for that meet-up.
+        NotificationKind.MeetupFeedback => n.SubjectId is { } meetup ? $"/me/meetups?feedback={meetup}" : "/me/meetups",
         NotificationKind.Support => SupportNotice.Ticket(n.SubjectId) is { } ticket ? $"/me/support/{ticket}" : "/me/support",
         NotificationKind.Request => "/connections",
         NotificationKind.Connection when n.ActorAccountId is { } actor
@@ -120,6 +122,7 @@ public static class NotificationEndpoints
             settings.Connections = update.Connections ?? true;
             settings.Travel = update.Travel ?? true;
             settings.ProfileReminders = update.ProfileReminders ?? settings.ProfileReminders; // D542: omitted keeps the current choice
+            settings.MeetupFeedback = update.MeetupFeedback ?? settings.MeetupFeedback; // D543: omitted keeps the current choice
             settings.Push = update.Push ?? true;
             settings.Email = update.Email ?? true;
             settings.PrivatePreviews = update.PrivatePreviews ?? true;
@@ -237,7 +240,7 @@ public static class NotificationEndpoints
         var devices = await db.PushDevices.CountAsync(d => d.AccountId == account && d.InvalidatedAt == null, cancellationToken);
         return new(s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email, s.PrivatePreviews, s.QuietFrom?.ToString("HH:mm", CultureInfo.InvariantCulture),
             s.QuietUntil?.ToString("HH:mm", CultureInfo.InvariantCulture), s.TimeZone, muted, s.ChatPhotos, devices, s.UnansweredLimit ?? 0,
-            s.ProfileReminders);
+            s.ProfileReminders, s.MeetupFeedback);
     }
 
     /// <summary>The centre as the member may see it now: worded here, from ids, with the rules applied again.</summary>
@@ -272,6 +275,9 @@ public static class NotificationEndpoints
         // Issue 835 (D542): a review reminder the member has since acted on (a meaningful update after it) no longer shows.
         var updatedAt = rows.Any(n => n.Kind == NotificationKind.ProfileReminder)
             ? await db.MemberProfiles.Where(p => p.AccountId == me).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken) : null;
+        // Issue 839 (D543): the "How did it go?" item shows only while that question is still open for the member.
+        var feedbackMeetups = rows.Where(n => n.Kind == NotificationKind.MeetupFeedback && n.SubjectId != null).Select(n => n.SubjectId!.Value).ToList();
+        var openFeedback = feedbackMeetups.Count == 0 ? [] : await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, me, feedbackMeetups, now, cancellationToken);
         var broadcastIds = rows.Where(n => n.Kind == NotificationKind.Announcement && n.SubjectId != null).Select(n => n.SubjectId!.Value).ToList();
         var broadcasts = await db.Broadcasts.AsNoTracking().Where(b => broadcastIds.Contains(b.Id) && b.WithdrawnAt == null).ToDictionaryAsync(b => b.Id, b => b.Title, cancellationToken);
         var items = new List<NotificationView>();
@@ -285,6 +291,7 @@ public static class NotificationEndpoints
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
             if (n.ActorAccountId is { } actor && !allowed[actor]) continue;
             if (n.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(n.CreatedAt, updatedAt)) continue;
+            if (n.Kind == NotificationKind.MeetupFeedback && (n.SubjectId is not { } asked || !openFeedback.Contains(asked) || n.ActorAccountId != null)) continue;
             // PR 785/787 review: a Swoovr team reply (no actor) shows only while the chat's other participant may still reach the member.
             if (n.Kind == NotificationKind.Message && n.ActorAccountId is null && (n.SubjectId is not { } teamChat || !teamAllowed.GetValueOrDefault(teamChat))) continue;
             var name = n.ActorAccountId is { } who && names.TryGetValue(who, out var known) ? known
@@ -301,6 +308,7 @@ public static class NotificationEndpoints
                 NotificationKind.PhotoVerified => "There is an update to your Photo Verified request. Open Verification to see it.",
                 NotificationKind.SocialLinkDecision => "There is an update to one of your social links. Open your profile to see it.",
                 NotificationKind.ProfileReminder => ProfileFreshness.ReminderLine,
+                NotificationKind.MeetupFeedback => MeetupFeedbackPolicy.PromptLine,
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
                 NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),

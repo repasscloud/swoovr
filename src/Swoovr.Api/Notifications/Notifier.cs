@@ -377,6 +377,46 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         }
         return sent;
     }
+
+    /// <summary>
+    /// Issue 839 (D543): the private "How did it go?" question after an accepted meet-up, once per member per meet-up, three hours
+    /// after its planned end (MeetupFeedbackPolicy) and for 14 days after that. Only while <c>Meetups:Feedback:Enabled</c> is on;
+    /// never to a member whose "After a meet-up" switch is off, who already answered, whose chat they no longer list, or whose
+    /// session started from the meet-up is still running (or ended in a help request or a missed check-in). Only an accepted
+    /// meet-up is asked about here: one called off by a block or disconnect after it happened still waits on My meet-ups.
+    /// No actor or mode, so the item never names the other member; push follows the switches and quiet hours, and nothing
+    /// is emailed. The dedupe key (the meet-up) keeps the sweep idempotent. Returns how many were written.
+    /// </summary>
+    public async Task<int> MeetupFeedbackAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!Connections.MeetupFeedbackEndpoints.Enabled(services.GetRequiredService<IConfiguration>())) return 0;
+        var db = Db;
+        var earliest = now - MeetupFeedbackPolicy.Window - MeetupFeedbackPolicy.Delay - TimeSpan.FromMinutes(MeetupPolicy.Durations.Max());
+        var latest = now - MeetupFeedbackPolicy.Delay;
+        // Skipped here when both members are settled (asked, answered or switched off), so the batch always reaches the rest.
+        var due = await db.Meetups.AsNoTracking()
+            .Where(m => m.Status == MeetupStatus.Accepted && m.StartsAt >= earliest && m.StartsAt <= latest
+                && (!db.Notifications.Any(n => n.AccountId == m.ProposerAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
+                        && !db.MeetupFeedback.Any(f => f.AccountId == m.ProposerAccountId && f.MeetupId == m.Id)
+                        && !db.NotificationSettings.Any(s => s.AccountId == m.ProposerAccountId && !s.MeetupFeedback)
+                    || !db.Notifications.Any(n => n.AccountId == m.RecipientAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
+                        && !db.MeetupFeedback.Any(f => f.AccountId == m.RecipientAccountId && f.MeetupId == m.Id)
+                        && !db.NotificationSettings.Any(s => s.AccountId == m.RecipientAccountId && !s.MeetupFeedback)))
+            .OrderBy(m => m.StartsAt).Take(500).ToListAsync(cancellationToken);
+        var sent = 0;
+        foreach (var meetup in due.Where(m => MeetupFeedbackPolicy.Open(m, now)))
+            foreach (var member in new[] { meetup.ProposerAccountId, meetup.RecipientAccountId })
+            {
+                var key = MeetupFeedbackPolicy.Dedupe(meetup.Id);
+                if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) continue;
+                if (await db.NotificationSettings.AnyAsync(s => s.AccountId == member && !s.MeetupFeedback, cancellationToken)) continue;
+                if (await db.MemberProfiles.AnyAsync(p => p.AccountId == member && p.Bot, cancellationToken)) continue;
+                if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, cancellationToken)).Contains(meetup.Id)) continue;
+                await NotifyAsync(member, NotificationKind.MeetupFeedback, null, null, meetup.Id, now, cancellationToken, dedupe: key);
+                if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) sent++;
+            }
+        return sent;
+    }
 }
 
 /// <summary>Recovers pending closure notifications and writes travel reminders every 15 minutes (the `notifications sweep` command does the same once).</summary>
@@ -392,6 +432,8 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, TimeProvider
                 await scope.ServiceProvider.GetRequiredService<Notifier>().TravelRemindersAsync(clock.GetUtcNow(), stoppingToken);
                 // Issue 835 (D542): profile review reminders, in the same sweep.
                 await scope.ServiceProvider.GetRequiredService<Notifier>().ProfileRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 839 (D543): the private post-meet-up question, in the same sweep.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().MeetupFeedbackAsync(clock.GetUtcNow(), stoppingToken);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {

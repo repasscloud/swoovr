@@ -1,14 +1,39 @@
 @* Issue 545 (D430): My meet-ups. Upcoming plans both accepted, invitations waiting, then past and closed ones; each opens
-   its chat, where every action lives. Only chats the member still has (never across a block). *@
+   its chat, where every action lives. Only chats the member still has (never across a block).
+   Issue 839 (D543): above them, the private "How did it go?" question for each accepted meet-up whose time has passed (three
+   hours after its end, for 14 days). One answer per meet-up: felt safe, something felt off (with an optional note), or report
+   (the ordinary report dialog, pre-linked to the meet-up card and the member's own session); or don't ask again. The words say
+   who sees what; nothing here mentions a mode. ?feedback={meetup} (from the notification) opens that question. *@
 @inject MemberClient Members
+@inject NavigationManager Navigation
 <div class="page-heading" data-meetups="@(loaded ? "ready" : "loading")"><h1>Meet-ups</h1></div>
 @if (!loaded) { <p role="status">Loading…</p> }
-else if (all.Count == 0)
-{
-    <p class="field-help" data-meetups-empty>No meet-ups yet. Plan one from a chat with + then Plan a meet-up.</p>
-}
 else
 {
+    @if (status is not null) { <p class="field-help" role="status" data-meetup-feedback-status="@statusCode">@status</p> }
+    @if (prompts.Count > 0)
+    {
+        <section class="card meetups-section" aria-labelledby="meetups-feedback" data-meetups-section="feedback">
+            <h2 id="meetups-feedback">@MeetupFeedbackText.Heading</h2>
+            <p class="field-help">@MeetupFeedbackText.Intro</p>
+            <ul class="meetups-list">
+                @foreach (var p in prompts)
+                {
+                    <li class="meetups-row" data-meetup-feedback-row="@p.MeetupId">
+                        <div class="meetups-main">
+                            <p class="meetups-title">@MeetupFeedbackText.Row(p)</p>
+                            <p class="field-help">@MeetupFeedbackText.When(p)</p>
+                        </div>
+                        <button type="button" class="button button-secondary me-pill-button" @onclick="() => Ask(p)" data-meetup-feedback-open="@p.MeetupId">Answer privately</button>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    @if (all.Count == 0 && prompts.Count == 0)
+    {
+        <p class="field-help" data-meetups-empty>No meet-ups yet. Plan one from a chat with + then Plan a meet-up.</p>
+    }
     @foreach (var (key, title, list) in Sections)
     {
         @if (list.Count > 0)
@@ -32,9 +57,57 @@ else
         }
     }
 }
+<MemberDialog Kind="meetup-feedback" Title="@MeetupFeedbackText.Heading" Open="asking is not null" Closed="Close">
+    @if (asking is { } p)
+    {
+        <form class="stack meetup-feedback" @onsubmit="SendAsync" data-meetup-feedback-form="@p.MeetupId">
+            <p class="meetups-title">@MeetupFeedbackText.Row(p) · @MeetupFeedbackText.When(p)</p>
+            <p class="field-help" data-meetup-feedback-who>@MeetupFeedbackText.WhoSees</p>
+            <fieldset class="meetup-feedback-choices">
+                <legend class="sr-only">@MeetupFeedbackText.Heading</legend>
+                @foreach (var (value, label) in Choices)
+                {
+                    <label class="check"><input type="radio" name="meetup-feedback" checked="@(choice == value)" @onchange="() => choice = value" data-meetup-feedback-choice="@value" /> @label</label>
+                }
+            </fieldset>
+            @if (choice == "off")
+            {
+                <div class="field"><label for="meetup-feedback-note">@MeetupFeedbackText.NoteLabel</label>
+                    <textarea id="meetup-feedback-note" maxlength="500" rows="3" @bind="note" data-meetup-feedback-note></textarea></div>
+                <p class="field-help">@MeetupFeedbackText.OffHelp</p>
+            }
+            else if (choice == "report")
+            {
+                <p class="field-help" data-meetup-feedback-report-help>@MeetupFeedbackText.ReportHelp</p>
+            }
+            <div class="meetup-feedback-actions">
+                @if (choice == "report")
+                {
+                    <button type="button" class="button" @onclick="StartReport" data-meetup-feedback-report>@MeetupFeedbackText.ContinueReport</button>
+                    <a class="button button-secondary" href="@MeetupFeedbackText.SeriousPath(p)" data-meetup-feedback-serious>@MeetupFeedbackText.Serious</a>
+                }
+                else
+                {
+                    <button type="submit" class="button" disabled="@(busy || choice is null)" data-meetup-feedback-send>@MeetupFeedbackText.Send</button>
+                }
+                <button type="button" class="button button-secondary" disabled="@busy" @onclick='() => AnswerAsync("dismiss")' data-meetup-feedback-dismiss>@MeetupFeedbackText.Dismiss</button>
+            </div>
+            @if (error is not null) { <p class="field-help" role="alert" data-meetup-feedback-error>@error</p> }
+        </form>
+    }
+</MemberDialog>
+@if (reporting is { } r)
+{
+    <ReportDialog Kind="meetup-report" Title="@($"Report {r.WithName}")" Open="true" Closed="CloseReport" SubjectType="conversation" SubjectId="@r.ConversationId.ToString()"
+        Name="@r.WithName" MessageIds="@(new[] { r.MessageId })" MeetingSafetySessionId="r.MeetingSafetySessionId" Submitted="ReportedAsync" />
+}
 @code {
-    private bool loaded;
+    private bool loaded, busy;
     private List<MeetupView> all = [];
+    private List<MeetupFeedbackPrompt> prompts = [];
+    private MeetupFeedbackPrompt? asking, reporting, reported;
+    private string? choice, note, error, status, statusCode;
+    private static readonly (string, string)[] Choices = [("safe", MeetupFeedbackText.Safe), ("off", MeetupFeedbackText.Off), ("report", MeetupFeedbackText.Report)];
 
     private IEnumerable<(string, string, List<MeetupView>)> Sections =>
     [
@@ -46,6 +119,45 @@ else
     protected override async Task OnInitializedAsync()
     {
         all = (await Members.MeetupsAsync()).Value ?? [];
+        prompts = (await Members.MeetupFeedbackAsync()).Value ?? [];
         loaded = true;
+        var query = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Split('=', 2)).FirstOrDefault(p => p[0] == "feedback" && p.Length == 2);
+        if (query is not null && Guid.TryParse(Uri.UnescapeDataString(query[1]), out var focus) && prompts.FirstOrDefault(p => p.MeetupId == focus) is { } open) Ask(open);
+    }
+
+    private void Ask(MeetupFeedbackPrompt p) => (asking, choice, note, error) = (p, null, null, null);
+    private void Close() => asking = null;
+
+    private void StartReport() => (reporting, asking) = (asking, null);
+
+    private void CloseReport()
+    {
+        // Closing the report without sending it leaves the question open.
+        reporting = null;
+        if (reported is { } sent) { reported = null; _ = AnswerForAsync(sent, "report"); }
+    }
+
+    private Task ReportedAsync()
+    {
+        // The report went; the question closes once the member closes the dialog (the confirmation stays readable until then).
+        reported = reporting;
+        return Task.CompletedTask;
+    }
+
+    private Task SendAsync() => choice is "safe" or "off" ? AnswerAsync(choice) : Task.CompletedTask;
+
+    private Task AnswerAsync(string answer) => asking is { } p ? AnswerForAsync(p, answer) : Task.CompletedTask;
+
+    private async Task AnswerForAsync(MeetupFeedbackPrompt p, string answer)
+    {
+        busy = true;
+        var result = await Members.AnswerMeetupFeedbackAsync(p.MeetupId, new(answer, answer == "off" ? note : null));
+        busy = false;
+        if (!result.Ok) { error = MeetupFeedbackText.Problem(result.Code); (status, statusCode) = (error, result.Code ?? "failed"); StateHasChanged(); return; }
+        prompts.RemoveAll(x => x.MeetupId == p.MeetupId);
+        asking = null;
+        (status, statusCode) = (answer == "dismiss" ? MeetupFeedbackText.Dismissed : MeetupFeedbackText.Thanks, answer);
+        StateHasChanged();
     }
 }

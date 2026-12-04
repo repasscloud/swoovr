@@ -109,6 +109,9 @@
     [Parameter] public EventCallback Submitted { get; set; }
     /// <summary>Issue 840 (D537): the photos on the reported profile, offered on an impersonation reason; none elsewhere.</summary>
     [Parameter] public IReadOnlyList<PhotoView>? Photos { get; set; }
+    /// <summary>Issue 839 (D543): messages kept as the evidence (the meet-up card), and the reporter's own meeting-safety session.</summary>
+    [Parameter] public IReadOnlyList<Guid>? MessageIds { get; set; }
+    [Parameter] public Guid? MeetingSafetySessionId { get; set; }
 
     private bool busy, done, block, moved;
     private int step = 1;
@@ -181,7 +184,8 @@
         busy = true;
         // D537: photos go only with an impersonation reason, so changing the reason afterwards never sends them.
         var photoIds = ClaimsPhotos && claimed.Count > 0 ? claimed.ToList() : null;
-        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids, PhotoIds: photoIds, Mode: Mode));
+        var result = await Members.ReportAsync(new NewReport(SubjectType, SubjectId, category ?? "", text, block, AttachmentIds: images?.Ids, PhotoIds: photoIds, Mode: Mode,
+            MessageIds: MessageIds is { Count: > 0 } ids ? [.. ids] : null, MeetingSafetySessionId: MeetingSafetySessionId));
         busy = false;
         if (result.Ok)
         {

@@ -174,6 +174,8 @@ Swoovr.Api.Profiles.AvailabilityEndpoints.Map(app);
 Swoovr.Api.Travel.HomeCityCheckEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapMeetups(app);
+// Issue 839 (D543): private post-meet-up safety feedback (members) and its Trust & Safety list (staff).
+Swoovr.Api.Connections.MeetupFeedbackEndpoints.Map(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapLocations(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumShares(app);
 Swoovr.Api.Connections.MessagingEndpoints.MapAlbumRequests(app);

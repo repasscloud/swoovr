@@ -266,6 +266,9 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         // Issue 545: plans with a deleted member are called off (their own proposals go with their messages).
         await db.Meetups.Where(m => (m.ProposerAccountId == id || m.RecipientAccountId == id) && (m.Status == MeetupStatus.Pending || m.Status == MeetupStatus.Accepted))
             .ExecuteUpdateAsync(u => u.SetProperty(m => m.Status, MeetupStatus.Cancelled).SetProperty(m => m.AnsweredAt, now), cancellationToken);
+        // Issue 839 (D543): their own private answers about meet-ups. Answers others gave about them stay with those members
+        // (ids only on this side) and follow their own retention.
+        await db.MeetupFeedback.Where(f => f.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D479 (#569): their album requests, asked or received (their own cards go with their messages).
         await db.AlbumRequests.Where(r => r.AskerAccountId == id || r.OwnerAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Messages.Where(m => m.SenderAccountId == id).ExecuteDeleteAsync(cancellationToken);

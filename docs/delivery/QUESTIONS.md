@@ -3258,3 +3258,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **223.1 Who can save presets.** **A (recommended, built):** Plus only, as D137 says. Members whose Plus lapses keep their presets: list, apply (narrowed to their plan, with notices), rename, delete and export. **B:** every plan.
 - **223.2 How many per mode.** **A (recommended, built):** 5 per mode. **B:** another number.
 - **223.3 Saving over an existing preset.** **A (recommended, built):** no; delete and save again (rename is available). **B:** add "Save over" to replace a preset's values with the current filters.
+
+### Q226 — Privacy Notice 0.27: post-meet-up safety feedback
+
+- Issue: [#913](https://github.com/repasscloud/swoovr/issues/913) (for #839, part of #829; D543). Status: **OPEN**. Built behind `Meetups:Feedback:Enabled`: on locally and in UAT (D321); production refuses it until the revision that describes it is in force (`PrivacyNoticeVersion.MeetupFeedbackFrom`, 0.27, with Q217). `PrivacyNoticeChecks` fails if 0.27 is published without the sentence.
+- **Why:** notice 0.26 says "Optional after-meeting feedback appears only in your own member features". A "something felt off" answer to the new "How did it go?" question is read by Trust & Safety, so it doesn't.
+- **226.1** **A (recommended):** add to "Voluntary meeting safety and trusted contacts": "After an accepted meet-up, we may privately ask how it went. If you answer, we keep your meet-up feedback (your answer and any note you add), the meet-up and the other member it is about. Only our Trust & Safety team can read it, to follow up on safety and to count answers in aggregate. The other member is never told, and it never rates, ranks or automatically acts against anyone. We delete it 12 months after you give it, or with your account, unless a legal hold or safety investigation requires us to keep it longer." **B:** other wording.
+- **226.2** **A (recommended):** narrow the existing sentence to the session's own note: "Optional after-meeting feedback you save in a meeting-safety session appears only in your own member features and does not automatically change another person's reputation." **B:** leave it as it is.
+- **226.3** **A (recommended):** in 0.27, with Q217's report-images sentence, in force with the next release after legal approval. **B:** a later revision.

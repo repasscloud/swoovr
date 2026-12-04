@@ -42,6 +42,8 @@ public sealed class MeetingSafetySession
     public DateTimeOffset UpdatedAt {get;set;}
     public DateTimeOffset? AfterPromptDismissedAt {get;set;}
     public string? PrivateFeedback {get;set;}
+    /// <summary>Issue 839 (D543): the accepted meet-up this session was started from (I'm meeting someone from a meet-up), if any.</summary>
+    public Guid? MeetupId {get;set;}
 }
 public sealed class MeetingSafetyRecipient
 {

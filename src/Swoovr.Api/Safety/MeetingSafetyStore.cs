@@ -132,7 +132,10 @@ public sealed class MeetingSafetyStore(SwoovrDbContext db,ContactHistoryKeys key
         if(await db.MeetingSafetySessions.CountAsync(s=>s.MemberId==member&&s.ClosedAt==null,token)>=5||await db.MeetingSafetySessions.CountAsync(s=>s.MemberId==member&&s.CreatedAt>now.AddDays(-1),token)>=10)throw new MeetingSafetyRefusal(429,"meeting-safety-plan-limit");
         var contacts=await db.TrustedContacts.Where(c=>c.MemberId==member&&request.Contacts.Contains(c.Id)&&c.Consent==TrustedContactConsent.Confirmed&&c.ConfirmedAt!=null).ToListAsync(token);
         if(contacts.Count!=request.Contacts.Count)throw new MeetingSafetyRefusal(409,"trusted-contact-confirmation-required");
-        var session=new MeetingSafetySession{Id=Guid.NewGuid(),MemberId=member,PreferredFirstName=request.PreferredFirstName.Trim(),StartsAt=request.StartsAt,FinalCheckInAt=request.FinalCheckInAt,TimeZoneId=request.TimeZoneId,VenueOrArea=request.VenueOrArea?.Trim(),SharePlace=request.SharePlace,MemberNote=request.MemberNote?.Trim(),Status=request.StartsAt<=now?MeetingSafetyStatus.Active:MeetingSafetyStatus.Planned,CreatedAt=now,UpdatedAt=now};
+        // Issue 839 (D543): remember the meet-up the session was started from, only for the member's own accepted, upcoming one.
+        Guid? meetup=null;
+        if(request.MeetupId is{}fromMeetup&&await db.Meetups.AsNoTracking().SingleOrDefaultAsync(m=>m.Id==fromMeetup,token) is{}plan&&MeetupPolicy.MayPrefillSafety(plan,member,now))meetup=plan.Id;
+        var session=new MeetingSafetySession{Id=Guid.NewGuid(),MemberId=member,MeetupId=meetup,PreferredFirstName=request.PreferredFirstName.Trim(),StartsAt=request.StartsAt,FinalCheckInAt=request.FinalCheckInAt,TimeZoneId=request.TimeZoneId,VenueOrArea=request.VenueOrArea?.Trim(),SharePlace=request.SharePlace,MemberNote=request.MemberNote?.Trim(),Status=request.StartsAt<=now?MeetingSafetyStatus.Active:MeetingSafetyStatus.Planned,CreatedAt=now,UpdatedAt=now};
         db.MeetingSafetySessions.Add(session);
         foreach(var time in times)db.MeetingSafetyCheckIns.Add(new(){Id=Guid.NewGuid(),SessionId=session.Id,DueAt=time,GraceEndsAt=time.AddMinutes(30)});
         foreach(var contact in contacts)
