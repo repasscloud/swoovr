@@ -102,7 +102,6 @@ public static class BotHandoffText
 /// <summary>D511 (#769): wording for Admin → Bot insights.</summary>
 public static class BotInsightText
 {
-    public const string Explainer = "What official bots answered, by topic and mode, and how often a question went to the team. Counts only: no messages, no members. Counts from 1 to 4 show as “fewer than 5”.";
     public static string Count(int? count) => count is { } n ? n.ToString("N0") : "Fewer than 5";
     public static string Metric(string metric) => metric switch
     {

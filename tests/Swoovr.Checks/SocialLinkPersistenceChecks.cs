@@ -256,6 +256,19 @@ static class SocialLinkPersistenceChecks
         check("D539 an excluded staff member sees none of the member's links in any view", hidden
             && (await SocialLinkEndpoints.QueueAsync(db, supportA, "all", null, null, null, 0, now, default)).Any(r => r.AccountId == owner));
 
+        // Issue 889: the navigation badge and tab counts match the queue's views, conflicts of interest included; Total counts a
+        // link once even when it is in several views.
+        foreach (var (who, days, at) in new[] { (supportA, 0, now), (supportA, 90, now.AddYears(1)), (supportB, 90, now.AddYears(1)) })
+        {
+            var counts = await SocialLinkEndpoints.CountsAsync(db, who, days, at, default);
+            var lists = new Dictionary<string, List<StaffSocialLinkView>>();
+            foreach (var view in new[] { "pending", "appeals", "reported", "due", "escalated" }) lists[view] = await SocialLinkEndpoints.QueueAsync(db, who, view, null, null, null, days, at, default);
+            check($"Issue 889 counts match the views ({days} days)", (counts.Waiting, counts.Appeals, counts.Reported, counts.Due, counts.Escalated)
+                == (lists["pending"].Count, lists["appeals"].Count, lists["reported"].Count, lists["due"].Count, lists["escalated"].Count));
+            check($"Issue 889 total counts each link once ({days} days)", counts.Total == lists.Values.SelectMany(l => l).Select(r => r.Id).Distinct().Count()
+                && (who != supportA || counts.Total > 0));
+        }
+
         // Codex P2 on PR 885: views and search run before the 500-row limit. 528 older decided links can't push out a report or a match.
         var filler = new List<Guid>();
         for (var i = 0; i < 44; i++)

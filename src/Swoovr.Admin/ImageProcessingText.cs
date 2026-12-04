@@ -26,6 +26,8 @@ public static class ImageProcessingText
     {
         var checkedText = freshness.LastCheckAt is { } at ? "last checked " + Ago(now - at) : "no successful check recorded";
         var daily = freshness.DailyVersion is { } version ? " (daily " + version + ")" : "";
+        // D548: an outdated database is shown even when the update checks themselves are fine.
+        if (freshness.Database == "outdated" && freshness.DailyBuiltAt is { } built) daily += "; database built " + Ago(now - built) + ", outdated";
         return freshness.State switch
         {
             "fresh" => "Up to date, " + checkedText + daily,
@@ -42,7 +44,10 @@ public static class ImageProcessingText
         var effect = freshness.Gate == "holding"
             ? "Uploads are held: new photos are refused and support files wait, unscanned and private, until the signatures are updated and the scanner answers."
             : "Files are still scanned and uploads continue.";
-        return effect + " The signature updater should check every 2 hours; ask an operator to look at the clamav service." + error;
+        var database = freshness.Database == "outdated"
+            ? " The signature database itself is over 3 days old although update checks succeed, so the updater's mirror may be serving an old database."
+            : "";
+        return effect + " The signature updater should check every 2 hours; ask an operator to look at the clamav service." + database + error;
     }
 
     /// <summary>D497: the 96-hour freshness gate, in words.</summary>

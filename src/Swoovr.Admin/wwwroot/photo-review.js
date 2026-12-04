@@ -1,7 +1,8 @@
 (() => {
-  // Issue 689: the name change review opens as the same centred modal (it has no photo or keyboard decisions).
-  // Issues 892 and 895: Admin › Bots and Conversation flows open their create, edit and detail dialogs the same way.
-  const reviews = '[data-photo-dialog],[data-review-dialog],[data-name-review-dialog],[data-admin-dialog]';
+  // Issue 689: the name change review opens as the same centred modal (it has no photo or keyboard decisions); so does the
+  // social link review (issue 890). Issues 892 and 895: Admin › Bots and Conversation flows open their create, edit and
+  // detail dialogs the same way.
+  const reviews = '[data-photo-dialog],[data-review-dialog],[data-name-review-dialog],dialog[data-social-detail],[data-admin-dialog]';
   let returnId;
   function openReview() {
     const dialog = document.querySelector(reviews);
@@ -17,7 +18,9 @@
   }
   document.addEventListener('click', event => {
     const dialog = event.target.closest?.(reviews);
-    if (dialog && event.target.closest('a[href]')) { returnId = dialog.querySelector('[data-reveal]')?.dataset.reveal; dialog.close(); }
+    // A link that opens in a new tab (the social link's address, issue 890) leaves the review open.
+    const link = event.target.closest('a[href]');
+    if (dialog && link && link.target !== '_blank') { returnId = dialog.querySelector('[data-reveal]')?.dataset.reveal; dialog.close(); }
   }, true);
   // Issue 488: an ID document leaves the page with it, so going back can't bring it up again.
   window.addEventListener('pagehide', () => document.querySelectorAll('[data-id-image] img').forEach(image => image.remove()));
