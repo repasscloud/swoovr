@@ -64,7 +64,7 @@ else
             <p class="meetups-title">@MeetupFeedbackText.Row(p) · @MeetupFeedbackText.When(p)</p>
             <p class="field-help" data-meetup-feedback-who>@MeetupFeedbackText.WhoSees</p>
             <fieldset class="meetup-feedback-choices">
-                <legend class="sr-only">@MeetupFeedbackText.Heading</legend>
+                <legend class="visually-hidden">@MeetupFeedbackText.Heading</legend>
                 @foreach (var (value, label) in Choices)
                 {
                     <label class="check"><input type="radio" name="meetup-feedback" checked="@(choice == value)" @onchange="() => choice = value" data-meetup-feedback-choice="@value" /> @label</label>
