@@ -126,6 +126,10 @@ public static class HostingPolicy
         // describes it is in force (0.26 says it appears only in the member's own features). Local and UAT run it as D321 does.
         if(Flag("Meetups:Feedback:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversMeetupFeedback(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Meetups:Feedback:Enabled");
+        // D544 (issue 830, Q227): recent-activity bands and activity filters only once a notice revision that describes them is
+        // in force (0.26 describes online status only). Local and UAT run them as D321 does.
+        if(Flag("Explore:Activity:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversActivity(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Explore:Activity:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

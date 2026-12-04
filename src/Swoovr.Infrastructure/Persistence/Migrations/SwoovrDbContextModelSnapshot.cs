@@ -6272,6 +6272,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("active_at");
 
+                    b.Property<DateOnly?>("ActiveOn")
+                        .HasColumnType("date")
+                        .HasColumnName("active_on");
+
+                    b.Property<bool>("ActivityFilters")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activity_filters");
+
                     b.Property<bool>("AdminVerified")
                         .HasColumnType("boolean")
                         .HasColumnName("admin_verified");
@@ -6491,6 +6499,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("show_online");
 
+                    b.Property<bool>("ShowRecentActivity")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_recent_activity");
+
                     b.Property<Guid?>("TextRevision")
                         .HasColumnType("uuid")
                         .HasColumnName("text_revision");
@@ -6697,6 +6709,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
+
+                    b.Property<string>("Activity")
+                        .HasColumnType("text")
+                        .HasColumnName("activity");
 
                     b.Property<bool>("AvailableNow")
                         .HasColumnType("boolean")

@@ -34,7 +34,9 @@ public static class DataExportBuilder
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).
                 detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList(),
                 // D536 (#834): the member's own setting only; never who they declined (that is in their requests).
-                f.HideDeclined });
+                f.HideDeclined,
+                // Issue 830 (D544): the member's activity filter (null is All).
+                f.Activity });
         // D538 (#837): the member's filter presets, with the saved values as stored.
         var filterPresets = (await db.FilterPresets.Where(p => p.AccountId == id).OrderBy(p => p.ModeId).ThenBy(p => p.CreatedAt).ToListAsync(cancellationToken))
             .Select(p => new { mode = p.ModeId, p.Name, filters = System.Text.Json.JsonDocument.Parse(p.Snapshot).RootElement.Clone(), p.SchemaVersion, p.CreatedAt, p.UpdatedAt }).ToList();
@@ -130,7 +132,9 @@ public static class DataExportBuilder
             account = new { email = account.Email, createdAt = account.CreatedAt, status = account.Status, deletionDueAt = account.DeletionDueAt },
             profile = profile is null ? null : new
             {
-                profile.DisplayName, profile.About, profile.AppearInNearby, profile.ShowDistance, profile.ShowOnline, profile.ActiveAt, homeCity = home is null ? null : $"{home.Name}, {home.CountryName}",
+                profile.DisplayName, profile.About, profile.AppearInNearby, profile.ShowDistance, profile.ShowOnline, profile.ActiveAt,
+                // Issue 830 (D544): the recent-activity switches and the one stored day.
+                profile.ShowRecentActivity, profile.ActivityFilters, profile.ActiveOn, homeCity = home is null ? null : $"{home.Name}, {home.CountryName}",
                 profile.DateOfBirth, profile.DateOfBirthVerified, profile.AgeStatus, profile.IdStatus, profile.IdCheckedAt, profile.PhotoStatus,
                 profile.FoundingMember, profile.FounderPlace, profile.FoundingSince,
                 // Issue 389 (D382).

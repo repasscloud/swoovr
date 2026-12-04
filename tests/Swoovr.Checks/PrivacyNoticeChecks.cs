@@ -126,6 +126,12 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("meet-up", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("feedback", StringComparison.OrdinalIgnoreCase) && p.Contains("Trust & Safety", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens meet-up feedback (D543, Q226) must say Trust & Safety can read it");
+        // Q227 (D544, issue 830): from the revision that opens recent activity and activity filters, the notice must describe
+        // both; otherwise move ActivityFrom on to the revision that will.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.ActivityFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("recent activity", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("activity filters", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens recent activity and activity filters (D544, Q227) must describe them");
         Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
     }
 }

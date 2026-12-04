@@ -56,10 +56,12 @@ public static class ProfileEndpoints
             return Results.Ok(new LocationSettingsView(profile.AppearInNearby, profile.ShowDistance));
         });
         // Issue 499 (D410): opt-in online status. Turning it off forgets the last activity at once.
-        api.MapGet("/me/online-status", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, CancellationToken cancellationToken) =>
+        // Issue 830 (D544): the same card holds "Show my recent activity" and "Include me in activity filters", each separate.
+        api.MapGet("/me/online-status", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock,
+            CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
-            return denied ?? Results.Ok(new OnlineStatusView(OnlineStatus(configuration), current!.Profile!.ShowOnline));
+            return denied ?? Results.Ok(StatusView(configuration, current!.Profile!, clock.GetUtcNow()));
         });
         api.MapPut("/me/online-status", async (OnlineStatusUpdate update, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock,
             CancellationToken cancellationToken) =>
@@ -67,16 +69,39 @@ public static class ProfileEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var available = OnlineStatus(configuration);
-            // Turning it off always works, so nobody is left on after the host stops offering it.
-            if (!available && update.ShowOnline) return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "Online status isn't available.");
+            var activity = Activity(configuration);
             var (profile, db, now) = (current!.Profile!, accounts.Db!, clock.GetUtcNow());
+            // Turning it off always works, so nobody is left on after the host stops offering it.
+            if (!available && update.ShowOnline && !profile.ShowOnline) return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "Online status isn't available.");
+            // D544: the recent-activity switches likewise only turn on where the host offers them; null keeps the saved choice.
+            var (recent, include) = (update.ShowRecentActivity ?? profile.ShowRecentActivity, update.ActivityFilters ?? profile.ActivityFilters);
+            if (!activity && (recent && !profile.ShowRecentActivity || include && !profile.ActivityFilters))
+                return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "Recent activity isn't available.");
+            var changed = false;
             if (profile.ShowOnline != update.ShowOnline)
             {
                 (profile.ShowOnline, profile.ActiveAt) = (update.ShowOnline, update.ShowOnline ? now : null);
                 Audit.Record(db, now, profile.AccountId, "account", "online-status.changed", "account", profile.AccountId.ToString());
-                await db.SaveChangesAsync(cancellationToken);
+                changed = true;
             }
-            return Results.Ok(new OnlineStatusView(available, profile.ShowOnline));
+            if (profile.ShowRecentActivity != recent || profile.ActivityFilters != include)
+            {
+                // D544: the day is kept only while recent activity shows; turning it off forgets it at once.
+                (profile.ShowRecentActivity, profile.ActiveOn) = (recent, recent ? ActivityPolicy.Today(now) : null);
+                profile.ActivityFilters = include;
+                Audit.Record(db, now, profile.AccountId, "account", "activity-settings.changed", "account", profile.AccountId.ToString());
+                changed = true;
+            }
+            if (changed)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                // D544 (mutual): saved activity filters this member can no longer use go back to All, so nothing is left narrowing
+                // their Explore without a choice they can see. Presets keep theirs and say so when applied.
+                var usable = ActivityOptions(configuration, profile).ToList();
+                await db.ModeFilters.Where(f => f.AccountId == profile.AccountId && f.Activity != null && !usable.Contains(f.Activity))
+                    .ExecuteUpdateAsync(u => u.SetProperty(f => f.Activity, (string?)null), cancellationToken);
+            }
+            return Results.Ok(StatusView(configuration, profile, now));
         });
         api.MapPut("/me/profile", async (ProfileUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
         {
@@ -404,6 +429,8 @@ public static class ProfileEndpoints
                     Favourite = await db.MemberFavourites.AnyAsync(f => f.AccountId == viewer && f.TargetAccountId == person.Profile.AccountId, cancellationToken),
                     // Issue 568: the green dot as on Explore cards (D410, D422), and the day what the viewer can see last changed.
                     Online = OnlineStatusPolicy.Shows(OnlineStatus(configuration), current.Profile!, person.Profile, clock.GetUtcNow()),
+                    // Issue 830 (D544): a broad recent-activity band, only when both show their recent activity; never a time.
+                    Active = ActivityPolicy.Band(Activity(configuration), current.Profile!, person.Profile, clock.GetUtcNow()),
                     // The text picture shows only while the whole gallery is empty, as PersonPanel renders it (PR 582 review).
                     // Issue 835 (D542): only a coarse band of the member's own last change to what this viewer can see; never a date.
                     Updated = ProfileFreshness.Band(await LastUpdatedAsync(db, person.Profile.AccountId, shownIds, mode ?? shownIds[0], identity,
@@ -582,13 +609,22 @@ public static class ProfileEndpoints
         // D536 (DEFAULT, #834): "Hide people I've declined" narrows the candidates in the database, so the recency window
         // below fills with people the viewer can see. A filter only: it changes who is listed, never the order.
         var hideDeclined = filter is { HideDeclined: true };
+        // Issue 830 (D544): the activity filter narrows the candidates in the database too, so the recency window can't cut out
+        // the people it is for. Only people who take part and show the matching signal; a saved value the viewer can no longer
+        // use is All. A filter only: it changes who is listed, never the order, and nothing says why anyone isn't listed.
+        var activity = ActivityPolicy.Effective(filter?.Activity, Activity(configuration), OnlineStatus(configuration), viewer);
+        var onlineFrom = now - OnlineStatusPolicy.Window;
+        var activeFrom = ActivityPolicy.Days(activity) is { } days ? ActivityPolicy.From(days, now) : (DateOnly?)null;
+        var onlineOnly = activity == ActivityPolicy.Online;
         // Every per-candidate rule the database can apply, used by both windows below so neither cap can be filled with people
         // FilterAllows would only reject later (Codex on PRs 874-878: Available now in the nearest window).
         IQueryable<Row> InMode(IQueryable<Row> rows) => rows
             .Where(c => db.MemberModes.Any(m => m.AccountId == c.Profile.AccountId
                 && m.ModeId == selected.Id && m.Enabled && m.Visible && m.PausedAt == null)
                 && (!c.Profile.Bot || db.BotModeAuthorisations.Any(b => b.AccountId == c.Profile.AccountId && b.ModeId == selected.Id))
-                && (!availableOnly || db.MemberAvailabilities.Any(a => a.AccountId == c.Profile.AccountId && a.Until > now && a.Modes.Contains(selected.Id))))
+                && (!availableOnly || db.MemberAvailabilities.Any(a => a.AccountId == c.Profile.AccountId && a.Until > now && a.Modes.Contains(selected.Id)))
+                && (!onlineOnly || !c.Profile.Bot && c.Profile.ActivityFilters && c.Profile.ShowOnline && c.Profile.ActiveAt > onlineFrom)
+                && (activeFrom == null || !c.Profile.Bot && c.Profile.ActivityFilters && c.Profile.ShowRecentActivity && c.Profile.ActiveOn >= activeFrom))
             .ExceptDeclined(db, viewer.AccountId, selected.Id, hideDeclined);
         var people = await InMode(Candidates(db, configuration, viewer.AccountId).InMarketOrVisiting(db, marketId, visitorIds))
             .OrderByDescending(c => db.MemberModes.Where(m => m.AccountId == c.Profile.AccountId && m.ModeId == selected.Id).Select(m => m.UpdatedAt).First())
@@ -639,7 +675,8 @@ public static class ProfileEndpoints
             && MatchPolicy.Reciprocal(selected.Id, mine, facts[c.Profile.AccountId])
             && MatchPolicy.FilterAllows(filter, mine, facts[c.Profile.AccountId], tier, Located(c.Profile.AccountId))
             && GpsFilterAllows(c.Profile.AccountId)
-            && answers.Allows(c.Profile.AccountId)).ToList();
+            && answers.Allows(c.Profile.AccountId)
+            && ActivityPolicy.Includes(activity, c.Profile, now)).ToList();
         if (filter is { Sort: ExploreSort.Compatibility } && tier >= PlanTier.Plus)
             shown = shown.OrderByDescending(c => MatchPolicy.Shared(mine, facts[c.Profile.AccountId])).ToList();
         // Q154: Near me puts the nearest visible band first (stable, so Recent or Compatibility orders within a band).
@@ -729,6 +766,25 @@ public static class ProfileEndpoints
 
     /// <summary>Issue 499 (D410): off until the owner turns it on for a host (`Explore:OnlineStatus`, Q189).</summary>
     internal static bool OnlineStatus(IConfiguration configuration) => configuration.GetValue("Explore:OnlineStatus", false);
+
+    /// <summary>
+    /// Issue 830 (D544, Q227): recent activity and activity filters, per host (`Explore:Activity:Enabled`, off by default; on
+    /// locally and in UAT). HostingPolicy refuses it elsewhere until the Privacy Notice that describes it is in force. Off:
+    /// no day is written, no band shows and every saved activity filter reads as All.
+    /// </summary>
+    internal static bool Activity(IConfiguration configuration) => configuration.GetValue("Explore:Activity:Enabled", false);
+
+    /// <summary>D544: the activity filter values this member can use now.</summary>
+    internal static IReadOnlyList<string> ActivityOptions(IConfiguration configuration, MemberProfile viewer) =>
+        ActivityPolicy.Usable(Activity(configuration), OnlineStatus(configuration), viewer);
+
+    /// <summary>D544: the same, for a filter view: null where the host doesn't offer activity filters, so clients hide them.</summary>
+    internal static IReadOnlyList<string>? OfferedActivityOptions(IConfiguration configuration, MemberProfile viewer) =>
+        Activity(configuration) ? ActivityOptions(configuration, viewer) : null;
+
+    internal static OnlineStatusView StatusView(IConfiguration configuration, MemberProfile profile, DateTimeOffset now) =>
+        new(OnlineStatus(configuration), profile.ShowOnline, Activity(configuration), profile.ShowRecentActivity, profile.ActivityFilters,
+            Activity(configuration) && profile.ShowRecentActivity ? ActivityPolicy.OwnBand(profile.ActiveOn, now) : null);
 
     internal static (int? Age, string? Gender, string? Pronouns) Public(MemberIdentity? identity, int? age, IReadOnlyDictionary<string, string> genders)
     {
