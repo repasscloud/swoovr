@@ -455,8 +455,9 @@ public static class ProfileEndpoints
         if (identity is null) db.MemberIdentities.Add(new MemberIdentity { AccountId = account, UpdatedAt = now, PresentationChangedAt = now });
         else if (identity.ShowAge) identity.PresentationChangedAt = now;
         else return;
-        // Issue 835 (D542): the age others see changed by the member's own entry or correction, a meaningful update.
-        if (await db.MemberProfiles.FindAsync([account], cancellationToken) is { } profile) await ProfilePrivacy.StampAsync(db, profile, now, cancellationToken);
+        // Issue 835 (D542): the age others see changed by the member's own entry or correction, a meaningful update
+        // (PR 912 review round 3: only while an enabled, visible mode shows it).
+        await ProfilePrivacy.StampIfShownAsync(db, account, null, now, cancellationToken);
     }
 
     /// <summary>One property's JSON, or the given empty value when an older snapshot shape has none.</summary>

@@ -129,6 +129,20 @@ public static class ProfilePrivacy
             reminder.ReadAt = now;
     }
 
+    /// <summary>
+    /// Issue 835 (D542, PR 912 review round 3): stamps a member's change only where others could see it: one of their
+    /// modes (any mode, or one of <paramref name="modes"/>) enabled and visible, and never for a bot. Returns whether it
+    /// stamped. Unsaved.
+    /// </summary>
+    public static async Task<bool> StampIfShownAsync(SwoovrDbContext db, Guid account, IReadOnlyCollection<string>? modes, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var shown = db.MemberModes.Where(m => m.AccountId == account && m.Enabled && m.Visible);
+        if (modes is not null) shown = shown.Where(m => modes.Contains(m.ModeId));
+        if (!await shown.AnyAsync(cancellationToken) || await db.MemberProfiles.FindAsync([account], cancellationToken) is not { Bot: false } profile) return false;
+        await StampAsync(db, profile, now, cancellationToken);
+        return true;
+    }
+
     public static void Map(WebApplication app)
     {
         // #91: the profile as others could see it when the case's reports were made. Same access as the case itself.
