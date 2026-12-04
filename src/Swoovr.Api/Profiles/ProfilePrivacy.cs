@@ -119,7 +119,7 @@ public static class ProfilePrivacy
 
     /// <summary>
     /// Issue 835 (D542): the member made a meaningful change to what others see. Records the time (private to them) and
-    /// settles any review reminder still unread, so an update suppresses it at once. Unsaved.
+    /// settles any review reminder still unread, and any reminder push awaiting a retry, so an update suppresses it at once. Unsaved.
     /// </summary>
     public static async Task StampAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -127,6 +127,12 @@ public static class ProfilePrivacy
         foreach (var reminder in await db.Notifications.Where(n => n.AccountId == profile.AccountId && n.Kind == NotificationKind.ProfileReminder && n.ReadAt == null)
                      .ToListAsync(cancellationToken))
             reminder.ReadAt = now;
+        // PR 912 review round 4: a reminder push still waiting on a provider retry would arrive after the update, so it is
+        // suppressed here (email is sent once and never retried).
+        foreach (var pending in await db.NotificationDeliveries.Where(d => d.Channel == "push" && (d.Status == "retry" || d.Status == "deferred")
+                         && db.Notifications.Any(n => n.Id == d.NotificationId && n.AccountId == profile.AccountId && n.Kind == NotificationKind.ProfileReminder))
+                     .ToListAsync(cancellationToken))
+            (pending.Status, pending.NextAttemptAt) = ("suppressed", null);
     }
 
     /// <summary>
