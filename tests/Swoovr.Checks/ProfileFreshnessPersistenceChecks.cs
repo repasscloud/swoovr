@@ -70,6 +70,30 @@ static class ProfileFreshnessPersistenceChecks
         await using (var db = new SwoovrDbContext(options))
             check("D542 the member's version records who made it", await db.ProfileVersions.AnyAsync(v => v.AccountId == owner && v.CapturedAt == t2 && v.Origin == ProfileChangeOrigin.Member));
 
+        // PR 912 review: with no photos in a visible mode the text picture shows there, so editing it is an update.
+        var t3 = t2.AddMinutes(1);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            (await db.MemberProfiles.SingleAsync(p => p.AccountId == owner)).PictureText = "Fictional text picture";
+            await db.SaveChangesAsync();
+            await ProfilePrivacy.CaptureAsync(db, owner, t3, ProfileChangeOrigin.Member, default);
+        }
+        check("D542 a text-picture edit counts while no photos show", await Stamp() == t3);
+
+        // PR 912 review: a suspended member is left out before the batch limit (they could never receive one).
+        var barred = Guid.NewGuid();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Accounts.Add(new Account { Id = barred, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                Email = $"fictional-barred-{barred:N}@example.test", CreatedAt = now.AddDays(-400), LastSeenAt = now });
+            db.MemberProfiles.Add(new MemberProfile { AccountId = barred, PublicId = Guid.NewGuid(), DisplayName = "Fictional suspended", AgeStatus = AgeStatus.Attested,
+                OnboardingCompletedAt = now.AddDays(-400), PublicContentUpdatedAt = now.AddDays(-300) });
+            db.MemberModes.Add(new MemberMode { AccountId = barred, ModeId = ConnectionModeIds.Friends, Enabled = true, Visible = true, UpdatedAt = now });
+            db.Sanctions.Add(new Sanction { Id = Guid.NewGuid(), AccountId = barred, Kind = SanctionKind.Suspension, Reason = "Fictional suspension", StartsAt = now.AddDays(-1),
+                CreatedBy = barred, CreatedByRole = AccountRole.Admin });
+            await db.SaveChangesAsync();
+        }
+
         // Reminders: due once the stamp is older than the reminder age, once per stale update, and settled by an update.
         var stale = now.AddDays(-200);
         await using (var db = new SwoovrDbContext(options))
@@ -93,6 +117,8 @@ static class ProfileFreshnessPersistenceChecks
             written.Count == 1 && written[0] is { ActorAccountId: null, ModeId: null, SubjectId: null } && written[0].DedupeKey == ProfileFreshness.Dedupe(stale));
         await Sweep(now.AddMinutes(15));
         check("D542 the sweep is idempotent", (await Reminders()).Count == 1);
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 912 review: a suspended member gets no reminder", !await db.Notifications.AnyAsync(n => n.AccountId == barred && n.Kind == NotificationKind.ProfileReminder));
         await using (var db = new SwoovrDbContext(options))
         {
             var deliveries = await db.NotificationDeliveries.Where(d => d.NotificationId == written[0].Id).ToListAsync();
@@ -135,6 +161,9 @@ static class ProfileFreshnessPersistenceChecks
                 !await db.MemberProfiles.AnyAsync(p => p.AccountId == owner) && !await db.NotificationSettings.AnyAsync(s => s.AccountId == owner));
             await db.ProfileVersions.Where(v => v.AccountId == owner).ExecuteDeleteAsync();
             await db.Notifications.Where(n => n.AccountId == owner).ExecuteDeleteAsync();
+            await db.Sanctions.Where(s => s.AccountId == barred).ExecuteDeleteAsync();
+            db.Accounts.Remove(await db.Accounts.SingleAsync(a => a.Id == barred));
+            await db.SaveChangesAsync();
         }
     }
 
