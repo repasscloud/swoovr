@@ -164,7 +164,10 @@ let checks = 0; const pass = () => checks++;
      const [name, badges] = await page.evaluate(() => ['#person-name', '[data-open-badges]'].map(q => document.querySelector(q).getBoundingClientRect()));
      assert.ok(badges.left - name.right < 24 || badges.top > name.top, 'badges beside the name'); pass();
     }
-    assert.match(await page.locator('[data-person-updated]').innerText(), /^Profile updated \d{1,2} [A-Z][a-z]{2} \d{4}$/); pass();
+    // Issue 835 (D542): a coarse band only, never a date, with a tooltip that it says nothing about when photos were taken.
+    assert.match(await page.locator('[data-person-updated]').innerText(), /^Profile updated (in the last (month|3 months|6 months)|more than 6 months ago)$/); pass();
+    assert.ok(!/\d{4}/.test(await page.locator('[data-person-updated]').innerText()), 'no year or date'); pass();
+    assert.match(await page.locator('[data-person-updated]').getAttribute('title'), /doesn't say when any photo was taken/); pass();
     // The pending Friends request keeps Friends (and its photos) on the Dating view too (D175); Dating never shows on Friends.
     assert.equal(await page.locator('[data-person-photos]').getAttribute('data-person-photos'), '2'); pass();
     assert.equal(await page.locator('[data-shared-modes]').getAttribute('data-shared-modes'), mode === 'friends' ? 'friends' : 'dating friends'); pass();
@@ -183,10 +186,11 @@ let checks = 0; const pass = () => checks++;
    // Shifted back a year, keeping their order (the latest version per mode must stay the latest).
    const shift = async () => { await sql(`UPDATE profile_versions SET captured_at = captured_at - interval '400 days' WHERE account_id = '${account}'`);
      await sql(`UPDATE member_identities SET presentation_changed_at = presentation_changed_at - interval '400 days', orientation_changed_at = orientation_changed_at - interval '400 days' WHERE account_id = '${account}'`); };
-   const updated = async mode => (await call(b, `/api/profiles/${id}?mode=${mode}`)).body.lastUpdated, today = new Date().toISOString().slice(0, 10);
+   const updated = async mode => (await call(b, `/api/profiles/${id}?mode=${mode}`)).body.updated, today = 'month';
+   // Issue 835 (D542): the API returns only the band, never a date ("month" now; "older" after the 400-day shift).
    await shift();
    let before = await updated('friends');
-   assert.ok(before < '2026-01-01', before); pass();
+   assert.equal(before, 'older', before); pass();
    assert.equal((await call(a, '/api/me/profile', { method: 'PUT', body: { displayName: 'Fictional Sam', homeCityId: 2078025, about: 'Fictional hidden core about.' } })).status, 200);
    assert.equal(await updated('friends'), before, 'an unshared core About is not a visible change'); pass();
    const shareCore = share => call(a, '/api/me/modes/friends', { method: 'PUT', body: { enabled: true, visible: true, intentions: chips('friends').map(c => c.id), shareCoreAbout: share } });
@@ -222,6 +226,8 @@ let checks = 0; const pass = () => checks++;
    assert.equal(await updated('dating'), datingBefore, "Friends' main photo isn't shown on the Dating view"); pass();
    assert.notEqual(await updated('friends'), friendsBefore, 'it leads the Friends view'); pass();
    assert.equal((await call(a, '/api/me/photos/placement', { method: 'PUT', body: { scope: 'friends', mediaIds: ids, mainMediaId: ids[0] } })).status, 200);
+   // Issue 835 (D542): the member's own band (private to them), and no review due right after an update.
+   { const own = (await call(a, '/api/me/profile')).body; assert.deepEqual([own.updated, own.reviewSuggested], ['month', false]); pass(); }
    // ---- Issue 467: the photo viewer (open, step, keyboard, swipe, focus), Report photo and the save deterrent.
    await page.setViewportSize({ width: 1280, height: 900 });
    await page.goto(`${web}/people/${id}?mode=friends`); await page.waitForSelector('[data-person=ready]', { timeout: 20000 });

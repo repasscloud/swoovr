@@ -83,7 +83,7 @@ public static class RestrictedDetailEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me) = (accounts.Db!, current!.Profile!.AccountId);
-            await WithdrawAsync(db, me, clock.GetUtcNow(), cancellationToken);
+            await WithdrawAsync(db, me, clock.GetUtcNow(), cancellationToken, restricted: RestrictedDetails.From(accounts.Services));
             return Results.Ok(await StateAsync(db, RestrictedDetails.From(accounts.Services), me, cancellationToken));
         });
 
@@ -143,17 +143,24 @@ public static class RestrictedDetailEndpoints
     /// lifecycle lease, so a save racing it can't put a detail back without consent.
     /// </summary>
     /// <remarks>Part 2: per scope. Withdrawing intimate consent removes every intimate detail and leaves identity ones alone, and the reverse.</remarks>
-    public static async Task WithdrawAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken, string category = RestrictedDetailConsents.SensitiveIdentity)
+    public static async Task WithdrawAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken, string category = RestrictedDetailConsents.SensitiveIdentity,
+        RestrictedDetails? restricted = null)
     {
         await using var lease = await AccountLifecycleLease.AcquireAsync(db, account, cancellationToken);
         var covered = RestrictedDetailConsents.Covered(category);
+        // PR 912 review round 3 (D542): the published details this removes, read first (ids and modes only, never values).
+        var published = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == account && covered.Contains(v.AttributeId) && v.Modes.Count > 0)
+            .Select(v => new { v.AttributeId, v.Modes }).ToListAsync(cancellationToken);
         var removed = await db.ProfileAttributeValues.Where(v => v.AccountId == account && covered.Contains(v.AttributeId)).ExecuteDeleteAsync(cancellationToken);
         var ended = await db.RestrictedDetailConsents.Where(c => c.AccountId == account && c.Category == category && c.WithdrawnAt == null)
             .ExecuteUpdateAsync(u => u.SetProperty(c => c.WithdrawnAt, now).SetProperty(c => c.WithdrawnReason, RestrictedDetailConsents.Withdrawn), cancellationToken);
         if (removed == 0 && ended == 0) return;
+        // Removing a published detail is the member's meaningful update (versions never hold restricted values).
+        foreach (var detail in published)
+            if (await ProfileAttributeEndpoints.RestrictedChangedAsync(db, account, restricted, ProfileAttributes.Find(detail.AttributeId), detail.Modes, [], true, now, cancellationToken)) break;
         Audit.Record(db, now, account, "account", category == RestrictedDetailConsents.Intimate ? "profile.intimate-consent.withdrawn" : "profile.restricted-consent.withdrawn", "account", account.ToString());
         await db.SaveChangesAsync(cancellationToken);
-        await ProfilePrivacy.CaptureAsync(db, account, now, cancellationToken);
+        await ProfilePrivacy.CaptureAsync(db, account, now, ProfileChangeOrigin.Member, cancellationToken);
     }
 
     /// <summary>Every restricted detail of a member, opened, for staff with a recorded reason (labels, never option ids).</summary>

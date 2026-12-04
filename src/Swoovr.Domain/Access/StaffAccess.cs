@@ -207,6 +207,10 @@ public static class StaffAccessPolicy
             "bot-handoffs" when parts.Length == 5 && parts[4] == "stamp" => null,
             // D510 (#768): a handed-off bot question (member-written text, shared with consent). D527: with its thread.
             "bot-handoffs" => ("bot-handoff", Id(3), false),
+            // D543 (issue 839): counts only (no member, no text), so not a view.
+            "meetup-feedback" when parts.Length == 4 && parts[3] == "counts" => null,
+            // D543: a member's private "something felt off" answer about a meet-up (its note is member-written).
+            "meetup-feedback" => ("meetup-feedback", Id(3), false),
             _ => null,
         };
         if (kind is not var (resource, id, export)) return null;

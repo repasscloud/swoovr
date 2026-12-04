@@ -84,7 +84,16 @@ public sealed class ProfileVersion
     public DateTimeOffset CapturedAt { get; set; }
     public string ContentJson { get; set; } = "";
     public byte[] Sha256 { get; set; } = [];
+    /// <summary>
+    /// Issue 835 (D542): who made the change this version records: the member, staff (moderation, an Admin editing a bot) or
+    /// the system (screening, preservation). Null for versions captured before D542, which count as the member's, as they did
+    /// for D436. Only the member's own changes move "Profile updated" (ProfileShownChange, ProfileFreshness).
+    /// </summary>
+    public ProfileChangeOrigin? Origin { get; set; }
 }
+
+/// <summary>Issue 835 (D542): who caused a profile version. Stored as its name.</summary>
+public enum ProfileChangeOrigin { Member, Staff, System }
 
 public static class ProfileVersions
 {

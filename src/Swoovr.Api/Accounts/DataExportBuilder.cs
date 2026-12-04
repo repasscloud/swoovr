@@ -22,6 +22,13 @@ public static class DataExportBuilder
         var adviceAcknowledgement = await AdviceAcknowledgements.ReadAsync(db,id,cancellationToken);
         var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
         var identity = await db.MemberIdentities.FindAsync([id], cancellationToken);
+        // Issue 835 (D542): the member's "Profile review reminders" choice (no row means the default, on).
+        var profileReminders = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.ProfileReminders).SingleOrDefaultAsync(cancellationToken) ?? true;
+        // Issue 831 (D545): the member's "Reminders while I'm away" choice (no row means the default, on).
+        var awayReminders = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.InactivityReminders).SingleOrDefaultAsync(cancellationToken) ?? true;
+        var awaySent = (await db.Notifications.AsNoTracking().Where(n => n.AccountId == id && n.Kind == NotificationKind.InactivityReminder).OrderBy(n => n.CreatedAt)
+            .Select(n => new { n.CreatedAt, n.DedupeKey }).ToListAsync(cancellationToken))
+            .Select(n => new { sentAt = n.CreatedAt, daysAway = n.DedupeKey == null ? null : n.DedupeKey[(n.DedupeKey.LastIndexOf(':') + 1)..] }).ToList();
         var home = profile?.HomeGeoNameId is { } homeId ? await db.GeoCities.FindAsync([homeId], cancellationToken) : null;
         var chips = await (from c in db.MemberModeIntentions join i in db.ModeIntentions on c.IntentionId equals i.Id
                            where c.AccountId == id select new { c.ModeId, i.Label }).ToListAsync(cancellationToken);
@@ -32,7 +39,9 @@ public static class DataExportBuilder
                 // D472 (#682): the member's own detail criteria, as saved (detail and option ids).
                 detailFilters = DetailFilterPolicy.Parse(f.DetailCriteria).Select(c => new { c.Detail, c.Mode, c.Options }).ToList(),
                 // D536 (#834): the member's own setting only; never who they declined (that is in their requests).
-                f.HideDeclined });
+                f.HideDeclined,
+                // Issue 830 (D544): the member's activity filter (null is All).
+                f.Activity });
         // D538 (#837): the member's filter presets, with the saved values as stored.
         var filterPresets = (await db.FilterPresets.Where(p => p.AccountId == id).OrderBy(p => p.ModeId).ThenBy(p => p.CreatedAt).ToListAsync(cancellationToken))
             .Select(p => new { mode = p.ModeId, p.Name, filters = System.Text.Json.JsonDocument.Parse(p.Snapshot).RootElement.Clone(), p.SchemaVersion, p.CreatedAt, p.UpdatedAt }).ToList();
@@ -128,7 +137,9 @@ public static class DataExportBuilder
             account = new { email = account.Email, createdAt = account.CreatedAt, status = account.Status, deletionDueAt = account.DeletionDueAt },
             profile = profile is null ? null : new
             {
-                profile.DisplayName, profile.About, profile.AppearInNearby, profile.ShowDistance, profile.ShowOnline, profile.ActiveAt, homeCity = home is null ? null : $"{home.Name}, {home.CountryName}",
+                profile.DisplayName, profile.About, profile.AppearInNearby, profile.ShowDistance, profile.ShowOnline, profile.ActiveAt,
+                // Issue 830 (D544): the recent-activity switches and the one stored day.
+                profile.ShowRecentActivity, profile.ActivityFilters, profile.ActiveOn, homeCity = home is null ? null : $"{home.Name}, {home.CountryName}",
                 profile.DateOfBirth, profile.DateOfBirthVerified, profile.AgeStatus, profile.IdStatus, profile.IdCheckedAt, profile.PhotoStatus,
                 profile.FoundingMember, profile.FounderPlace, profile.FoundingSince,
                 // Issue 389 (D382).
@@ -137,6 +148,10 @@ public static class DataExportBuilder
                 profile.ExploreNoticeDismissedAt,
                 // D500 (#573): the profile's card order (null: the default) and header accent (null: none).
                 profile.SectionOrder, profileAccent = profile.ProfileAccent,
+                // Issue 835 (D542): when they last made a meaningful update to what others see, and their review-reminder choice.
+                profile.PublicContentUpdatedAt, profileReviewReminders = profileReminders,
+                // Issue 831 (D545): the "Reminders while I'm away" choice, and when each reminder was sent (and at which threshold).
+                remindersWhileAway = awayReminders, remindersWhileAwaySent = awaySent,
             },
             identity = identity is null ? null : new
             {
@@ -166,6 +181,11 @@ public static class DataExportBuilder
                 .Select(d => new { d.Platform, d.Revision, d.Action, reason = SocialLinkPolicy.MemberReason(d.ReasonCode), d.At }).ToList(),
             socialPlatformRestrictions = (await db.SocialPlatformRestrictions.AsNoTracking().Where(r => r.AccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
                 .Select(r => new { r.Platform, reason = SocialLinkPolicy.MemberReason(r.ReasonCode), r.CreatedAt, r.LiftedAt }).ToList(),
+            // Issue 839 (D543): the member's own private answers about meet-ups (never what the other member said, if anything, and
+            // never Trust & Safety's review), and their "After a meet-up" notification choice.
+            meetupFeedback = (await db.MeetupFeedback.AsNoTracking().Where(f => f.AccountId == id).OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken))
+                .Select(f => new { answer = MeetupFeedbackPolicy.Wire(f.Choice), f.Note, f.CreatedAt, mode = f.ModeId.Length == 0 ? null : f.ModeId }).ToList(),
+            afterMeetupNotifications = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.MeetupFeedback).SingleOrDefaultAsync(cancellationToken) ?? true,
             modes, filters, filterPresets, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.

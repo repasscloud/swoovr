@@ -19,7 +19,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     /// <summary>Issue 355 (07-something-new, approved): never names the person or quotes a message.</summary>
     public static string NotificationHtml(EmailBranding branding, NotificationKind kind)
     {
-        var what = kind switch { NotificationKind.Request => "a new request", NotificationKind.Connection => "a new connection", _ => "a travel reminder" };
+        var what = kind switch { NotificationKind.Request => "a new request", NotificationKind.Connection => "a new connection",
+            NotificationKind.ProfileReminder => "a reminder to review your profile",
+            NotificationKind.InactivityReminder => InactivityPolicy.EmailWhat, _ => "a travel reminder" };
         return EmailHtml.Page(branding, "Sign in to Swoovr to see it.", "You have " + what,
             EmailHtml.P($"You have {what} on Swoovr. Sign in to Swoovr to see it.")
             + EmailHtml.Button("Open Swoovr", branding.Member("/"))
@@ -73,8 +75,10 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             await Db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({lockNamespace}, {lockKey})", cancellationToken);
             var notification = await Db.Notifications.SingleOrDefaultAsync(n => n.Id == id && (retry || n.Kind == NotificationKind.ConversationEnded), cancellationToken);
             if (notification is null || !retry && await Db.NotificationDeliveries.AnyAsync(d => d.NotificationId == id && d.Channel == "dispatch" && d.Status == "complete", cancellationToken)) return;
+            // PR 912 review round 4 (D542), generalised in PR 914 review: DeliverAsync's single pre-send recheck never retries a
+            // notification the member has handled (read it, or settled it in its feature); due retries fall through to suppressed below.
             await DeliverAsync(notification.AccountId, notification.Kind, notification.ActorAccountId, notification.ModeId, notification.SubjectId, now, null,
-                notification.DedupeKey, cancellationToken, notification);
+                notification.DedupeKey, cancellationToken, notification, retry);
             // A due retry that was not attempted is now suppressed/unavailable, not an endless retry loop.
             if (retry) await Db.NotificationDeliveries.Where(d => d.NotificationId == id && d.Status == "retry" && d.NextAttemptAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "suppressed").SetProperty(d => d.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
@@ -100,6 +104,27 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             finally { await Db.Database.CloseConnectionAsync(); }
         }
     }
+
+    /// <summary>
+    /// Whether a notification's feature still wants it delivered. A profile reminder stops once the member updated their
+    /// profile (D542); the post-meet-up question once it's answered, dismissed or closed (D543); an inactivity reminder once
+    /// the member has used Swoovr again (D545). Every other kind applies.
+    /// </summary>
+    public async Task<bool> StillAppliesAsync(Notification notification, DateTimeOffset now, CancellationToken cancellationToken) => notification.Kind switch
+    {
+        NotificationKind.ProfileReminder => !ProfileFreshness.Handled(notification.CreatedAt,
+            await Db.MemberProfiles.Where(p => p.AccountId == notification.AccountId).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken), notification.DedupeKey),
+        NotificationKind.InactivityReminder => !InactivityPolicy.Handled(notification.CreatedAt,
+            await Db.Accounts.Where(a => a.Id == notification.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken)),
+        NotificationKind.MeetupFeedback => notification.SubjectId is { } meetup
+            && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now, cancellationToken)).Contains(meetup),
+        _ => true,
+    };
+
+    /// <summary>PR 914 review: once a notification is handled, its pending push retries are suppressed, not left waiting.</summary>
+    public static Task<int> SuppressPendingAsync(SwoovrDbContext db, IQueryable<Notification> handled, CancellationToken cancellationToken) =>
+        db.NotificationDeliveries.Where(d => d.Status == "retry" && handled.Any(n => n.Id == d.NotificationId))
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "suppressed").SetProperty(d => d.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
 
     private async Task SendClosureDeviceAsync(Notification notification, PushDevice device, string title, string body, string link,
         DateTimeOffset now, CancellationToken cancellationToken)
@@ -153,12 +178,23 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     }
 
     private async Task DeliverAsync(Guid recipient, NotificationKind kind, Guid? actor, string? mode, Guid? subject, DateTimeOffset now, string? text, string? dedupe,
-        CancellationToken cancellationToken, Notification? prepared = null)
+        CancellationToken cancellationToken, Notification? prepared = null, bool retry = false)
     {
         var db = Db;
         // D506 (#764): nobody reads a bot's notifications; its answer comes from the responder, not a notice.
         if(kind==NotificationKind.Message&&await db.MemberProfiles.AnyAsync(p=>p.AccountId==recipient&&p.Bot,cancellationToken))return;
         if(kind==NotificationKind.Message&&!await Swoovr.Api.Connections.BetaMessageAudience.AllowsAsync(services,recipient,cancellationToken))return;
+        // PR 912 review rounds 4 and 6 (D542), generalised in PR 914 review: the one pre-send recheck for every kind, first
+        // delivery or retry. A notification whose feature says it no longer applies (StillAppliesAsync), or a retry for one the
+        // member has read, is settled and never pushed or emailed.
+        if (prepared is not null && (retry && prepared.ReadAt is not null || !await StillAppliesAsync(prepared, now, cancellationToken)))
+        {
+            prepared.ReadAt ??= now;
+            if (!await db.NotificationDeliveries.AnyAsync(d => d.NotificationId == prepared.Id && d.Channel == "push" && d.DeviceId == null, cancellationToken))
+                Record(db, prepared, "push", NotificationPolicy.Suppressed, null, now);
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         var settings = await SettingsAsync(db, recipient, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).Select(m => m.ModeId).ToListAsync(cancellationToken);
         var modeMuted = mode is not null && muted.Contains(mode);
@@ -340,6 +376,197 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         }
         return sent;
     }
+
+    /// <summary>
+    /// Issue 835 (D542): private profile review reminders. One per stale update, to an active member who isn't barred, whose
+    /// last meaningful update (or, never updated since D542, the end of their profile steps) is at least the reminder age old,
+    /// who has a mode on and visible, and whose "Profile review reminders" switch is on. Push and email follow their switches
+    /// and quiet hours (NotificationPolicy). The dedupe key carries the update it is about, so the sweep is idempotent and a
+    /// new update starts over. Nothing here touches Explore or ranking. Returns how many were written.
+    /// </summary>
+    public async Task<int> ProfileRemindersAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var db = Db;
+        var days = Profiles.ProfileEndpoints.ReminderDays(services.GetRequiredService<IConfiguration>());
+        if (days <= 0) return 0;
+        var cutoff = now.AddDays(-days);
+        var due = await Due(db, now, cutoff).OrderBy(p => p.AccountId).Select(p => p.AccountId).Take(500).ToListAsync(cancellationToken);
+        var sent = 0;
+        foreach (var account in due)
+            if (await RemindAsync(account, now, days, cancellationToken)) sent++;
+        return sent;
+    }
+
+    /// <summary>The members a reminder is due for (D542), as of the database now.</summary>
+    private static IQueryable<MemberProfile> Due(SwoovrDbContext db, DateTimeOffset now, DateTimeOffset cutoff) =>
+        from p in db.MemberProfiles.AsNoTracking()
+        join a in db.Accounts on p.AccountId equals a.Id
+        where a.Status == AccountStatus.Active && !p.Bot && p.OnboardingCompletedAt != null
+            && (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt) <= cutoff
+            && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible)
+            && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.ProfileReminders)
+            // PR 912 review: a suspended or terminated member gets no reminder (BarredAsync), so leave them out before the
+            // batch limit, or they would fill every batch and starve everyone else.
+            && !db.Sanctions.Any(s => s.AccountId == p.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
+                && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination))
+            // Already reminded about this update: skipped here so the batch always reaches the rest.
+            && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.ProfileReminder
+                && n.CreatedAt >= (p.PublicContentUpdatedAt ?? p.OnboardingCompletedAt))
+            // Issue 831 (D545): at most one re-engagement reminder in any 14 days; an inactivity reminder goes first.
+            && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.InactivityReminder && n.CreatedAt > now - InactivityPolicy.Spacing)
+        select p;
+
+    /// <summary>
+    /// PR 912 review round 6 (D542): one member's reminder, revalidated from the database at its turn, not from the batch.
+    /// Under a lock on their profile row (the row a freshness stamp updates), it rechecks the update basis, the switch, the
+    /// standing and the visible mode, and writes the reminder in that transaction: a stamp committed first means no
+    /// reminder; one committed after finds the reminder and settles it. The sends follow, and DeliverAsync rechecks the
+    /// basis right before them. Returns whether a reminder was written.
+    /// </summary>
+    public async Task<bool> RemindAsync(Guid account, DateTimeOffset now, int days, CancellationToken cancellationToken)
+    {
+        var db = Db;
+        Notification reminder;
+        try
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM member_profiles WHERE account_id = {account} FOR UPDATE", cancellationToken);
+            if (await Due(db, now, now.AddDays(-days)).Where(p => p.AccountId == account).SingleOrDefaultAsync(cancellationToken) is not { } profile
+                || ProfileFreshness.ReminderBasis(profile, now, days) is not { } basis) return false;
+            var key = ProfileFreshness.Dedupe(basis);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == account && n.DedupeKey == key, cancellationToken)) return false;
+            reminder = new Notification { Id = Guid.NewGuid(), AccountId = account, Kind = NotificationKind.ProfileReminder, CreatedAt = now, UpdatedAt = now, DedupeKey = key };
+            db.Notifications.Add(reminder);
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            return false;
+        }
+        try { await DeliverAsync(account, NotificationKind.ProfileReminder, null, null, null, now, null, reminder.DedupeKey, cancellationToken, reminder); }
+        catch (Exception error) when (error is DbUpdateException or InvalidOperationException or HttpRequestException or IOException)
+        {
+            db.ChangeTracker.Clear();
+            log.LogWarning("Notification {Kind} for {Account} not delivered: {Error}.", NotificationKind.ProfileReminder, account, error.GetType().Name);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Issue 831 (D545): private reminders while a member is away. Only while <c>Notifications:Inactivity:Enabled</c> is on (the
+    /// Privacy Notice gate, Q228). To an active member who isn't barred, isn't an official bot, finished their profile steps,
+    /// still shows in at least one mode (on, visible and not paused: otherwise there is nothing to pause) and hasn't turned
+    /// "Reminders while I'm away" off, once they haven't used Swoovr for 30, 60, 90 or 180 whole UTC days. Only the highest
+    /// threshold due is written, once per absence (the dedupe key carries the day the absence began), so the sweep is
+    /// idempotent and new activity starts over. Never during the member's quiet hours (it waits for the next sweep after them),
+    /// and never within 14 days of another re-engagement reminder (this or a profile review reminder). It only offers the
+    /// pause: nothing here pauses, hides or removes anyone, or touches Explore. Returns how many were written.
+    /// </summary>
+    public async Task<int> InactivityRemindersAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!services.GetRequiredService<IConfiguration>().GetValue<bool>(InactivityPolicy.Switch)) return 0;
+        var db = Db;
+        var spaced = now - InactivityPolicy.Spacing;
+        DateTimeOffset DayStart(int daysAgo) => new(InactivityPolicy.Day(now).AddDays(-daysAgo).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        // One query per threshold band (last seen between this threshold and the next, in whole UTC days), each leaving out
+        // members already reminded at that threshold since they were last seen, so settled members never fill a batch.
+        var due = new List<(Guid AccountId, DateTimeOffset LastSeenAt)>();
+        var thresholds = InactivityPolicy.Thresholds;
+        for (var i = thresholds.Count - 1; i >= 0 && due.Count < 500; i--)
+        {
+            var threshold = thresholds[i];
+            var newest = DayStart(threshold - 1);
+            DateTimeOffset? oldest = i + 1 < thresholds.Count ? DayStart(thresholds[i + 1] - 1) : null;
+            var suffix = ":" + threshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var band = await (from p in db.MemberProfiles.AsNoTracking()
+                              join a in db.Accounts on p.AccountId equals a.Id
+                              where a.Status == AccountStatus.Active && !p.Bot && p.OnboardingCompletedAt != null
+                                  && a.LastSeenAt < newest && (oldest == null || a.LastSeenAt >= oldest)
+                                  && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible && m.PausedAt == null)
+                                  && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.InactivityReminders)
+                                  && !db.Sanctions.Any(s => s.AccountId == p.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
+                                      && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination))
+                                  && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.InactivityReminder
+                                      && n.CreatedAt > a.LastSeenAt && n.DedupeKey != null && n.DedupeKey.EndsWith(suffix))
+                                  && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.CreatedAt > spaced
+                                      && (n.Kind == NotificationKind.InactivityReminder || n.Kind == NotificationKind.ProfileReminder))
+                              orderby a.LastSeenAt
+                              select new { p.AccountId, a.LastSeenAt }).Take(500 - due.Count).ToListAsync(cancellationToken);
+            due.AddRange(band.Select(b => (b.AccountId, b.LastSeenAt)));
+        }
+        var sent = 0;
+        foreach (var member in due)
+        {
+            if (InactivityPolicy.Due(member.LastSeenAt, now) is not { } threshold) continue;
+            var key = InactivityPolicy.Dedupe(member.LastSeenAt, threshold);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == member.AccountId && n.DedupeKey == key, cancellationToken)) continue;
+            // Race-safe: the switch is read again here (it may have changed since the query). Quiet hours: wait rather than
+            // land silently; a later sweep sends it once they end.
+            var settings = await SettingsAsync(db, member.AccountId, cancellationToken);
+            if (!settings.InactivityReminders || NotificationPolicy.InQuietHours(settings, now)) continue;
+            // Race-safe: and the absence, just before writing (the member may have come back since the query).
+            if (await db.Accounts.AsNoTracking().Where(a => a.Id == member.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken) != member.LastSeenAt) continue;
+            await NotifyAsync(member.AccountId, NotificationKind.InactivityReminder, null, null, null, now, cancellationToken, dedupe: key);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == member.AccountId && n.DedupeKey == key, cancellationToken)) sent++;
+        }
+        return sent;
+    }
+
+    /// <summary>
+    /// Issue 839 (D543): the private "How did it go?" question after an accepted meet-up, once per member per meet-up, three hours
+    /// after its planned end (MeetupFeedbackPolicy) and for 14 days after that. Only while <c>Meetups:Feedback:Enabled</c> is on;
+    /// never to a member whose "After a meet-up" switch is off, who already answered, whose chat they no longer list, or whose
+    /// session started from the meet-up is still running (or ended in a help request or a missed check-in). Only an accepted
+    /// meet-up is asked about here: one called off by a block or disconnect after it happened still waits on My meet-ups.
+    /// No actor or mode, so the item never names the other member; push follows the switches and quiet hours, and nothing
+    /// is emailed. The dedupe key (the meet-up) keeps the sweep idempotent. Returns how many were written.
+    /// </summary>
+    public async Task<int> MeetupFeedbackAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (!Connections.MeetupFeedbackEndpoints.Enabled(services.GetRequiredService<IConfiguration>())) return 0;
+        var db = Db;
+        var earliest = now - MeetupFeedbackPolicy.Window - MeetupFeedbackPolicy.Delay - TimeSpan.FromMinutes(MeetupPolicy.Durations.Max());
+        var latest = now - MeetupFeedbackPolicy.Delay;
+        // Skipped here when both members are settled (asked, answered, switched off or a bot). PR 914 review: the window is
+        // walked in keyset pages, so rows skipped below for other reasons (a hidden chat, a barred member, a session holding
+        // the question back) can't hold newer meet-ups out of the batch.
+        var candidates = db.Meetups.AsNoTracking()
+            .Where(m => m.AcceptedAt != null && (m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt >= m.StartsAt)
+                && m.StartsAt >= earliest && m.StartsAt <= latest
+                && (!db.Notifications.Any(n => n.AccountId == m.ProposerAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
+                        && !db.MeetupFeedback.Any(f => f.AccountId == m.ProposerAccountId && f.MeetupId == m.Id)
+                        && !db.NotificationSettings.Any(s => s.AccountId == m.ProposerAccountId && !s.MeetupFeedback)
+                        && !db.MemberProfiles.Any(p => p.AccountId == m.ProposerAccountId && p.Bot)
+                    || !db.Notifications.Any(n => n.AccountId == m.RecipientAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
+                        && !db.MeetupFeedback.Any(f => f.AccountId == m.RecipientAccountId && f.MeetupId == m.Id)
+                        && !db.NotificationSettings.Any(s => s.AccountId == m.RecipientAccountId && !s.MeetupFeedback)
+                        && !db.MemberProfiles.Any(p => p.AccountId == m.RecipientAccountId && p.Bot)));
+        var sent = 0;
+        (DateTimeOffset At, Guid Id)? cursor = null;
+        while (true)
+        {
+            var page = candidates;
+            if (cursor is { } c) page = page.Where(m => m.StartsAt > c.At || m.StartsAt == c.At && m.Id.CompareTo(c.Id) > 0);
+            var due = await page.OrderBy(m => m.StartsAt).ThenBy(m => m.Id).Take(500).ToListAsync(cancellationToken);
+            if (due.Count == 0) break;
+            cursor = (due[^1].StartsAt, due[^1].Id);
+            foreach (var meetup in due.Where(m => MeetupFeedbackPolicy.Open(m, now)))
+                foreach (var member in new[] { meetup.ProposerAccountId, meetup.RecipientAccountId })
+                {
+                    var key = MeetupFeedbackPolicy.Dedupe(meetup.Id);
+                    if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) continue;
+                    if (await db.NotificationSettings.AnyAsync(s => s.AccountId == member && !s.MeetupFeedback, cancellationToken)) continue;
+                    if (await db.MemberProfiles.AnyAsync(p => p.AccountId == member && p.Bot, cancellationToken)) continue;
+                    if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, cancellationToken)).Contains(meetup.Id)) continue;
+                    await NotifyAsync(member, NotificationKind.MeetupFeedback, null, null, meetup.Id, now, cancellationToken, dedupe: key);
+                    if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) sent++;
+                }
+            if (due.Count < 500) break;
+        }
+        return sent;
+    }
 }
 
 /// <summary>Recovers pending closure notifications and writes travel reminders every 15 minutes (the `notifications sweep` command does the same once).</summary>
@@ -353,6 +580,12 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, TimeProvider
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<Notifier>().TravelRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 831 (D545): inactivity reminders, before profile review reminders so they take the 14-day slot first.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().InactivityRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 835 (D542): profile review reminders, in the same sweep.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().ProfileRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 839 (D543): the private post-meet-up question, in the same sweep.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().MeetupFeedbackAsync(clock.GetUtcNow(), stoppingToken);
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {

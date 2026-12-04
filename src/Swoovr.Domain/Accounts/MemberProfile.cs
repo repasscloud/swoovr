@@ -109,12 +109,35 @@ public sealed class MemberProfile
     /// <summary>The member's last activity, to about a minute. Kept only while <see cref="ShowOnline"/> is on and never returned to anyone else.</summary>
     public DateTimeOffset? ActiveAt { get; set; }
     /// <summary>
+    /// Issue 830 (D544): "Show my recent activity". Off by default and separate from <see cref="ShowOnline"/>. While on, members
+    /// who also show theirs see one broad band on this member's profile (<see cref="ActivityPolicy.Band"/>), never a time.
+    /// </summary>
+    public bool ShowRecentActivity { get; set; }
+    /// <summary>
+    /// Issue 830 (D544, CONFIRMED opt-in): "Include me in activity filters". Off by default. Only members with this on (and the
+    /// matching visibility switch) can be found by Online now or Active in the last … filters; everyone stays in All.
+    /// </summary>
+    public bool ActivityFilters { get; set; }
+    /// <summary>
+    /// Issue 830 (D544): the UTC day of the member's last meaningful activity (<see cref="OnlineStatusPolicy.Counts"/>). A day,
+    /// never a time; kept only while <see cref="ShowRecentActivity"/> is on, cleared when it is turned off, and never returned to
+    /// anyone else.
+    /// </summary>
+    public DateOnly? ActiveOn { get; set; }
+    /// <summary>
     /// Issue 389 (D382, Q181.5 A): "What would you like your picture to say?" (up to 100 characters,
     /// <see cref="PictureTextPolicy"/>). Drawn by the app as a text tile on Explore while no main photo is approved; never an
     /// image file. Moderated like the about (its own <see cref="TextHarmSource"/> and revision).
     /// </summary>
     public string? PictureText { get; set; }
     public Guid? PictureTextRevision { get; set; }
+    /// <summary>
+    /// Issue 835 (D542): when the member last made a meaningful change to what others can see (ProfileShownChange.Meaningful:
+    /// shown text, details, voice, photos or the text picture in a visible mode, or gender, pronouns, age or orientation as
+    /// shown). Saves that change nothing, hidden modes, staff moderation and the system's own changes never move it. Private:
+    /// it drives the member's own band and review reminders; viewers get only a coarse band (ProfileFreshness), never this time.
+    /// </summary>
+    public DateTimeOffset? PublicContentUpdatedAt { get; set; }
     /// <summary>Issue 389 (D382): when the first-sign-in profile steps were finished. Null keeps the member in onboarding (181.7 A).</summary>
     public DateTimeOffset? OnboardingCompletedAt { get; set; }
     /// <summary>Issue 566: when the member closed the Explore notice. Once set it never shows again, on any device.</summary>

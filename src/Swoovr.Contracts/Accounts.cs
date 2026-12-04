@@ -277,6 +277,8 @@ public static class ProblemCodes
     public const string ConsentRequired = "consent-required";
     public const string MeetupPending = "meetup-pending";
     public const string MeetupNotOpen = "meetup-not-open";
+    /// <summary>Issue 839 (D543): a meet-up feedback answer that isn't one of the choices, or a note too long.</summary>
+    public const string InvalidMeetupFeedback = "invalid-meetup-feedback";
     /// <summary>Issue 533: the name on the ID isn't a valid registered name as it is; ask Swoovr to check it instead.</summary>
     public const string IdNameNotUsable = "id-name-not-usable";
     /// <summary>D166: the date of birth is changed through the one-time correction prompt, not the ordinary form.</summary>

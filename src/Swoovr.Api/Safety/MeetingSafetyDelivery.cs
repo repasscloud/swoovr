@@ -71,7 +71,7 @@ public sealed class MeetingSafetyDelivery(SwoovrDbContext db,MeetingSafetyStore 
             if(row.ContactId is null)
             {
                 var session=await db.MeetingSafetySessions.AsNoTracking().SingleOrDefaultAsync(s=>s.Id==row.SessionId,token);
-                if(session is null||session.MemberId!=row.MemberId||(row.Kind=="after"?!MeetingSafetyPolicy.AfterPrompt(session,now):session.ClosedAt!=null)||row.CheckInId!=null&&await db.MeetingSafetyCheckIns.AnyAsync(c=>c.Id==row.CheckInId&&c.RespondedAt!=null,token)){row.Status="suppressed";row.CompletedAt=now;await db.SaveChangesAsync(token);continue;}
+                if(session is null||session.MemberId!=row.MemberId||(row.Kind=="after"?!MeetingSafetyPolicy.AfterPrompt(session,now,Connections.MeetupFeedbackEndpoints.Enabled(config)):session.ClosedAt!=null)||row.CheckInId!=null&&await db.MeetingSafetyCheckIns.AnyAsync(c=>c.Id==row.CheckInId&&c.RespondedAt!=null,token)){row.Status="suppressed";row.CompletedAt=now;await db.SaveChangesAsync(token);continue;}
                 await notifier.NotifyAsync(row.MemberId,NotificationKind.MeetingSafety,null,null,row.SessionId,now,token,dedupe:"meeting-safety:"+row.Id);
                 row.Status=await db.Notifications.AnyAsync(n=>n.DedupeKey=="meeting-safety:"+row.Id,token)?"centre-recorded":"failed";row.CompletedAt=now;await db.SaveChangesAsync(token);continue;
             }

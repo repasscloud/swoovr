@@ -5,7 +5,7 @@
 <MemberDialog Kind="@Kind" Title="@Title" Open="Open" Closed="Closed" ReturnFocus="ReturnFocus" FocusRequest="focus">
     @if (Open)
     {
-        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Mode="@Mode" Name="@Name" Photos="Photos" Submitted="SubmittedAsync" Blocked="Blocked" />
+        <ReportForm @key="@($"{SubjectType}:{SubjectId}")" SubjectType="@SubjectType" SubjectId="@SubjectId" Mode="@Mode" Name="@Name" Photos="Photos" MessageIds="MessageIds" MeetingSafetySessionId="MeetingSafetySessionId" Submitted="SubmittedAsync" Blocked="Blocked" />
     }
 </MemberDialog>
 @code {
@@ -24,6 +24,10 @@
     [Parameter] public EventCallback Blocked { get; set; }
     /// <summary>Issue 840 (D537): the reported profile's photos, so an impersonation report can point to them.</summary>
     [Parameter] public IReadOnlyList<PhotoView>? Photos { get; set; }
+    /// <summary>Issue 839 (D543): a conversation report from a meet-up's question carries the meet-up card (so its plan is kept
+    /// in the case) and the member's own I'm meeting someone session started from it, if any.</summary>
+    [Parameter] public IReadOnlyList<Guid>? MessageIds { get; set; }
+    [Parameter] public Guid? MeetingSafetySessionId { get; set; }
     private int focus;
 
     private async Task SubmittedAsync() { focus++; await Submitted.InvokeAsync(); }

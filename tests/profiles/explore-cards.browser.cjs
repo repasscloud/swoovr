@@ -73,7 +73,9 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     const online = async (who, n) => (await explore(who, 'friends')).find(p => p.id === pid[n]).online;
     const turn = (who, on) => call(tokens[who], '/api/me/online-status', { method: 'PUT', body: { showOnline: on } });
     const activeAt = n => sql(`SELECT coalesce(active_at::text, '') FROM member_profiles WHERE account_id = '${ids[n]}'`);
-    assert.deepEqual((await call(tokens.viv, '/api/me/online-status')).body, { available: true, showOnline: false }); pass();
+    // Issue 830 (D544): the same view carries the recent-activity switches, both off by default.
+    { const v = (await call(tokens.viv, '/api/me/online-status')).body;
+      assert.deepEqual([v.available, v.showOnline, v.showRecentActivity, v.activityFilters, v.band ?? null], [true, false, false, false, null]); pass(); }
     assert.equal(await activeAt('con'), '', 'nothing is kept while it is off'); pass();
     const ordered = await order('friends');
     await turn('con', true); assert.notEqual(await activeAt('con'), '');

@@ -39,19 +39,23 @@ public sealed record IdentityUpdate(string? Gender, string? GenderDescription, s
 /// <param name="AvailableNow">D526 (Q210.3 A, #59): only people whose "Available for…" status is active in this mode. Every tier.</param>
 /// <param name="HideDeclined">D536 (DEFAULT, #834): leave out people whose request to this member, in this mode, this
 /// member declined. Off by default. Never about anyone declining this member.</param>
+/// <param name="Activity">Issue 830 (D544): "all", "online", "24h", "3d", "7d", "14d" or "30d". Every plan.</param>
+/// <param name="ActivityOptions">D544: the activity values this member can use now (their own switches decide, mutually);
+/// just "all" when they don't take part or the host doesn't offer it.</param>
 public sealed record FilterView(string Mode, int? MinAge, int? MaxAge, IReadOnlyList<Guid> RequiredChips, string RequiredMatch, IReadOnlyList<Guid> ExcludedChips,
     bool IdVerifiedOnly, string Visitors, int? MaxDistanceKm, string Sort, bool PlusAvailable, IReadOnlyList<int>? DistanceOptions = null,
     IReadOnlyList<DetailFilter>? Details = null, IReadOnlyList<DetailFilterChoice>? DetailOptions = null, bool PhotoVerifiedOnly = false, bool AvailableNow = false,
-    bool HideDeclined = false);
+    bool HideDeclined = false, string Activity = "all", IReadOnlyList<string>? ActivityOptions = null);
 /// <param name="Details">D472: the detail criteria (at most 5). Null keeps the saved ones (a client that predates them);
 /// an empty list clears them.</param>
 /// <param name="PhotoVerifiedOnly">D486 (DEFAULT, #718): Photo Verified only. Null keeps the saved choice (a client that
 /// predates it).</param>
 /// <param name="AvailableNow">D526 (Q210.3 A): Available now. Null keeps the saved choice (a client that predates it).</param>
 /// <param name="HideDeclined">D536 (DEFAULT, #834): Hide people I've declined. Null keeps the saved choice.</param>
+/// <param name="Activity">Issue 830 (D544): the activity filter. Null keeps the saved choice.</param>
 public sealed record FilterUpdate(int? MinAge, int? MaxAge, IReadOnlyList<Guid>? RequiredChips, string? RequiredMatch, IReadOnlyList<Guid>? ExcludedChips,
     bool IdVerifiedOnly, string? Visitors, int? MaxDistanceKm, string? Sort, IReadOnlyList<DetailFilter>? Details = null, bool? PhotoVerifiedOnly = null, bool? AvailableNow = null,
-    bool? HideDeclined = null);
+    bool? HideDeclined = null, string? Activity = null);
 
 /// <summary>
 /// D472 (#682): one detail filter. Mode is "must" (the person's saved answer includes any of Options) or "mustNot" (it

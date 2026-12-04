@@ -35,7 +35,9 @@ public static class ProfilePrivacy
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Snapshots the core profile and every mode setting whose public presentation changed since its latest version.</summary>
-    public static async Task CaptureAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, CancellationToken cancellationToken)
+    /// <param name="origin">Issue 835 (D542): who made the change. Only a member's own meaningful change stamps
+    /// <see cref="MemberProfile.PublicContentUpdatedAt"/> and settles a pending review reminder.</param>
+    public static async Task CaptureAsync(SwoovrDbContext db, Guid account, DateTimeOffset now, ProfileChangeOrigin origin, CancellationToken cancellationToken)
     {
         var profile = await db.MemberProfiles.FindAsync([account], cancellationToken);
         if (profile is null) return;
@@ -97,14 +99,54 @@ public static class ProfilePrivacy
         snapshots.AddRange(modes.Select(m => (m.ModeId, ModeSnapshot(m))));
         var latest = (await db.ProfileVersions.Where(v => v.AccountId == account).ToListAsync(cancellationToken))
             .GroupBy(v => v.ModeId).ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.CapturedAt).First());
+        var meaningful = false;
+        // PR 912 review: the text picture is seen only where a visible mode shows no photos (PersonPanel draws it only for an
+        // empty gallery), so a text-picture edit counts only then.
+        var pictureTextShown = modes.Any(m => m.Enabled && m.Visible && photos.GetValueOrDefault(m.ModeId) is not { Count: > 0 });
         foreach (var (mode, content) in snapshots)
         {
             var json = JsonSerializer.Serialize(content, Json);
             var hash = ProfileVersions.Hash(json);
-            if (ProfileVersions.Changed(latest.GetValueOrDefault(mode), hash))
-                db.ProfileVersions.Add(new ProfileVersion { Id = Guid.NewGuid(), AccountId = account, ModeId = mode, CapturedAt = now, ContentJson = json, Sha256 = hash });
+            var before = latest.GetValueOrDefault(mode);
+            if (!ProfileVersions.Changed(before, hash)) continue;
+            db.ProfileVersions.Add(new ProfileVersion { Id = Guid.NewGuid(), AccountId = account, ModeId = mode, CapturedAt = now, ContentJson = json, Sha256 = hash, Origin = origin });
+            // D542: a bot's profile is an Admin's, never a member's update.
+            meaningful |= origin == ProfileChangeOrigin.Member && !profile.Bot && ProfileShownChange.Meaningful(mode, before?.ContentJson, json, pictureTextShown);
         }
+        if (meaningful) await StampAsync(db, profile, now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Issue 835 (D542): the member made a meaningful change to what others see. Records the time (private to them) and
+    /// settles any review reminder still unread, and any reminder push awaiting a retry, so an update suppresses it at once. Unsaved.
+    /// </summary>
+    public static async Task StampAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        profile.PublicContentUpdatedAt = now;
+        foreach (var reminder in await db.Notifications.Where(n => n.AccountId == profile.AccountId && n.Kind == NotificationKind.ProfileReminder && n.ReadAt == null)
+                     .ToListAsync(cancellationToken))
+            reminder.ReadAt = now;
+        // PR 912 review round 4: a reminder push still waiting on a provider retry would arrive after the update, so it is
+        // suppressed here (email is sent once and never retried).
+        foreach (var pending in await db.NotificationDeliveries.Where(d => d.Channel == "push" && (d.Status == "retry" || d.Status == "deferred")
+                         && db.Notifications.Any(n => n.Id == d.NotificationId && n.AccountId == profile.AccountId && n.Kind == NotificationKind.ProfileReminder))
+                     .ToListAsync(cancellationToken))
+            (pending.Status, pending.NextAttemptAt) = ("suppressed", null);
+    }
+
+    /// <summary>
+    /// Issue 835 (D542, PR 912 review round 3): stamps a member's change only where others could see it: one of their
+    /// modes (any mode, or one of <paramref name="modes"/>) enabled and visible, and never for a bot. Returns whether it
+    /// stamped. Unsaved.
+    /// </summary>
+    public static async Task<bool> StampIfShownAsync(SwoovrDbContext db, Guid account, IReadOnlyCollection<string>? modes, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var shown = db.MemberModes.Where(m => m.AccountId == account && m.Enabled && m.Visible);
+        if (modes is not null) shown = shown.Where(m => modes.Contains(m.ModeId));
+        if (!await shown.AnyAsync(cancellationToken) || await db.MemberProfiles.FindAsync([account], cancellationToken) is not { Bot: false } profile) return false;
+        await StampAsync(db, profile, now, cancellationToken);
+        return true;
     }
 
     public static void Map(WebApplication app)

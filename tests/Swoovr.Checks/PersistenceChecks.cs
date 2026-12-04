@@ -130,6 +130,8 @@ static class PersistenceChecks
             await ModeNamePersistenceChecks.Run(options, Check);
             await RequestPausePersistenceChecks.Run(options, Check);
             await ModePausePersistenceChecks.Run(options, Check);
+            await ProfileFreshnessPersistenceChecks.Run(options, Check);
+            await MeetupFeedbackPersistenceChecks.Run(options, Check);
             await PhotoReviewPersistenceChecks.Run(options, Check);
             await ImageProcessingChecks.RunPersistence(options, Check);
             await MediaCopyProvenanceChecks.Run(options, Check);
@@ -142,6 +144,8 @@ static class PersistenceChecks
             await PhotoVerifiedFilterPersistenceChecks.Run(options, Check);
             await AvailabilityPersistenceChecks.Run(options, Check);
             await DeclinedFilterPersistenceChecks.Run(options, Check);
+            await ActivityFilterPersistenceChecks.Run(options, Check);
+            await InactivityReminderPersistenceChecks.Run(options, Check);
             await FilterPresetPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
             await PlaceCoverPersistenceChecks.Run(options, Check);

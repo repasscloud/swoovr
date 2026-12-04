@@ -5,8 +5,11 @@ namespace Swoovr.Domain;
 /// Message requests in Swoovr are connection requests: people can only message once connected (D143).
 /// </summary>
 /// <remarks>Issue 588 (D446): Announcement is a notification Swoovr sends to every member; it opens its own read-only page.
-/// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.</remarks>
-public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision }
+/// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.
+/// D542 (issue 835): ProfileReminder privately suggests reviewing a profile nobody has changed for a while (ProfileFreshness).
+/// D543 (issue 839): MeetupFeedback privately asks how an accepted meet-up went (MeetupFeedbackPolicy); its subject is the meet-up.
+/// D545 (issue 831): InactivityReminder privately says the member's profile is still shown while they're away (InactivityPolicy).</remarks>
+public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision, ProfileReminder, MeetupFeedback, InactivityReminder }
 
 /// <summary>
 /// D487 (issue 719): "we've received your report". One centre item per report (the dedupe key is the report's id), for the
@@ -102,6 +105,13 @@ public sealed class NotificationSettings
     /// or 10, or null for Off (the default for every account). See MessagingPolicy.UnansweredLimits.
     /// </summary>
     public int? UnansweredLimit { get; set; }
+    /// <summary>Issue 835 (D542): "Profile review reminders". On by default; off, no reminder is written at all.</summary>
+    public bool ProfileReminders { get; set; } = true;
+    /// <summary>Issue 839 (D543): "After a meet-up". On by default; off, the private "How did it go?" notification isn't written
+    /// (the question still waits on My meet-ups).</summary>
+    public bool MeetupFeedback { get; set; } = true;
+    /// <summary>Issue 831 (D545): "Reminders while I'm away". On by default; off, no inactivity reminder is written at all.</summary>
+    public bool InactivityReminders { get; set; } = true;
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -175,7 +185,7 @@ public static class NotificationPolicy
         var wanted = f.Kind is NotificationKind.Account or NotificationKind.Support || f.KindOn && !f.ModeMuted;
         string Channel(bool on, bool forKind) => !forKind ? NotForKind : !wanted || !on ? Off : f.QuietNow ? Quiet : Send;
         // Account notices are emailed by D135's own notice email; messages are never emailed.
-        return new(true, Channel(f.PushOn, true), Channel(f.EmailOn, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel));
+        return new(true, Channel(f.PushOn, true), Channel(f.EmailOn, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder or NotificationKind.InactivityReminder));
     }
 
     public static bool KindOn(NotificationSettings s, NotificationKind kind) => kind switch
@@ -184,6 +194,9 @@ public static class NotificationPolicy
         NotificationKind.Request => s.Requests,
         NotificationKind.Connection => s.Connections,
         NotificationKind.Travel => s.Travel,
+        NotificationKind.ProfileReminder => s.ProfileReminders,
+        NotificationKind.MeetupFeedback => s.MeetupFeedback,
+        NotificationKind.InactivityReminder => s.InactivityReminders,
         _ => true,
     };
 
@@ -220,6 +233,12 @@ public static class NotificationPolicy
         if (kind == NotificationKind.MeetingSafety) return ("Swoovr", "You have a meeting safety update. Open Swoovr to check in.");
         if (kind == NotificationKind.ConversationEnded) return ("Swoovr", ConversationEnding.Notification);
         if (kind == NotificationKind.Support) return ("Swoovr", "Swoovr support replied to your request.");
+        // D542: the same private line whatever the preview setting; never a mode, a name or what changed.
+        if (kind == NotificationKind.ProfileReminder) return ("Swoovr", ProfileFreshness.ReminderLine);
+        // D543: the same private line whatever the preview setting; never a name, mode, place or time.
+        if (kind == NotificationKind.MeetupFeedback) return ("Swoovr", MeetupFeedbackPolicy.PromptLine);
+        // D545: the same private line whatever the preview setting; never a mode, a name or a count.
+        if (kind == NotificationKind.InactivityReminder) return ("Swoovr", InactivityPolicy.ReminderLine);
         if (privatePreviews || kind == NotificationKind.Account)
             return ("Swoovr", kind switch
             {
@@ -245,6 +264,8 @@ public static class NotificationPolicy
         {
             NotificationKind.Request => "a new request",
             NotificationKind.Connection => "a new connection",
+            NotificationKind.ProfileReminder => "a reminder to review your profile",
+            NotificationKind.InactivityReminder => InactivityPolicy.EmailWhat,
             _ => "a travel reminder",
         }} on Swoovr. Sign in to Swoovr to see it.
 
