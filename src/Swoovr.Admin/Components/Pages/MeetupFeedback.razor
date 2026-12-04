@@ -7,7 +7,6 @@
 <PageTitle>Meet-up feedback — Swoovr admin</PageTitle>
 <header class="ui-page-head">
     <h1>Meet-up feedback</h1>
-    <p>Private answers after a meet-up that said something felt off.</p>
 </header>
 <nav class="ui-tabs" aria-label="Meet-up feedback sections">
     <a href="/meetup-feedback" aria-current="@(Reviewed ? null : "page")">Waiting <span class="ui-tab-count">@(counts?.Waiting ?? waiting.Count)</span></a>
@@ -66,7 +65,7 @@ else
                     <dt>Members</dt><dd><a href="/accounts/@selected.AccountId">From</a> · <a href="/accounts/@selected.AboutAccountId">About</a></dd>
                 </dl>
                 <fieldset class="ui-field"><legend>Outcome</legend>
-                    <div class="media-decide" role="radiogroup">
+                    <div class="media-decide dob-decide" role="radiogroup">
                         <label><input type="radio" name="outcome" value="no-action" required data-meetup-feedback-outcome="no-action" /><span>No action</span></label>
                         <label><input type="radio" name="outcome" value="followed-up" required data-meetup-feedback-outcome="followed-up" /><span>Followed up</span></label>
                     </div>
