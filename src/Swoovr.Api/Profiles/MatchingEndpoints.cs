@@ -70,7 +70,9 @@ public static class MatchingEndpoints
             if (ProfileEndpoints.Public(identity, 0, labels) != ProfileEndpoints.Public(candidate, 0, labels)) identity.PresentationChangedAt = now;
             if (ProfileEndpoints.OrientationIn("dating", identity, orientations) != ProfileEndpoints.OrientationIn("dating", candidate, orientations)) identity.OrientationChangedAt = now;
             // Issue 835 (D542): gender, pronouns, age or orientation as shown changed, so the member made a meaningful update.
-            if (identity.PresentationChangedAt == now || identity.OrientationChangedAt == now) await ProfilePrivacy.StampAsync(db, current.Profile!, now, cancellationToken);
+            // PR 912 review round 3: only where it shows: presentation in any enabled, visible mode; orientation only in an
+            // enabled, visible Dating mode (D175: orientation is Dating-only).
+            await IdentityShownChangedAsync(db, id, identity.PresentationChangedAt == now, identity.OrientationChangedAt == now, now, cancellationToken);
             (identity.GenderId, identity.GenderDescription, identity.PronounId, identity.Pronouns, identity.OrientationId, identity.ShowGender, identity.ShowOrientation, identity.ShowAge,
                 identity.ShowPronouns, identity.DatingShowMe, identity.UpdatedAt) = (candidate.GenderId, candidate.GenderDescription, candidate.PronounId, candidate.Pronouns,
                 candidate.OrientationId, candidate.ShowGender, candidate.ShowOrientation, candidate.ShowAge, candidate.ShowPronouns, candidate.DatingShowMe, now);
@@ -160,6 +162,17 @@ public static class MatchingEndpoints
             await db.SaveChangesAsync(cancellationToken);
             return Results.Ok(View(filter, modeId, tier, ProfileEndpoints.OfferedActivityOptions(configuration, current.Profile)));
         });
+    }
+
+    /// <summary>
+    /// Issue 835 (D542, PR 912 review round 3): an identity change others can see stamps the member's update, gated on the
+    /// modes that show it: gender, pronouns and age in any enabled, visible mode; orientation only in an enabled, visible
+    /// Dating mode (D175: orientation is Dating-only). Unsaved.
+    /// </summary>
+    public static async Task IdentityShownChangedAsync(SwoovrDbContext db, Guid account, bool presentation, bool orientation, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (presentation && await ProfilePrivacy.StampIfShownAsync(db, account, null, now, cancellationToken)) return;
+        if (orientation) await ProfilePrivacy.StampIfShownAsync(db, account, [ConnectionModeIds.Dating], now, cancellationToken);
     }
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

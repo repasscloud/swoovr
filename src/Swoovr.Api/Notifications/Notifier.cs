@@ -74,8 +74,12 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             await Db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({lockNamespace}, {lockKey})", cancellationToken);
             var notification = await Db.Notifications.SingleOrDefaultAsync(n => n.Id == id && (retry || n.Kind == NotificationKind.ConversationEnded), cancellationToken);
             if (notification is null || !retry && await Db.NotificationDeliveries.AnyAsync(d => d.NotificationId == id && d.Channel == "dispatch" && d.Status == "complete", cancellationToken)) return;
-            await DeliverAsync(notification.AccountId, notification.Kind, notification.ActorAccountId, notification.ModeId, notification.SubjectId, now, null,
-                notification.DedupeKey, cancellationToken, notification);
+            // PR 912 review round 4 (D542): a profile reminder the member has since handled by updating is never retried;
+            // its due retries fall through to suppressed below.
+            if (!(notification.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(notification.CreatedAt,
+                    await Db.MemberProfiles.Where(p => p.AccountId == notification.AccountId).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken))))
+                await DeliverAsync(notification.AccountId, notification.Kind, notification.ActorAccountId, notification.ModeId, notification.SubjectId, now, null,
+                    notification.DedupeKey, cancellationToken, notification);
             // A due retry that was not attempted is now suppressed/unavailable, not an endless retry loop.
             if (retry) await Db.NotificationDeliveries.Where(d => d.NotificationId == id && d.Status == "retry" && d.NextAttemptAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "suppressed").SetProperty(d => d.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
