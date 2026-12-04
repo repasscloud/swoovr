@@ -112,6 +112,7 @@ ProfileAttributeChecks.Run();
 DetailFilterChecks.Run();
 DeclinedFilterChecks.Run();
 ActivityFilterChecks.Run();
+InactivityReminderChecks.Run();
 FilterPresetChecks.Run();
 RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();

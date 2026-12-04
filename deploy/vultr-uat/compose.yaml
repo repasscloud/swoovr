@@ -262,6 +262,8 @@ services:
       Meetups__Feedback__Enabled: "true"
       # D544 (#830, Q227): recent-activity bands and activity filters are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
       Explore__Activity__Enabled: "true"
+      # D545 (#831, Q228): private reminders while a member is away are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
+      Notifications__Inactivity__Enabled: "true"
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

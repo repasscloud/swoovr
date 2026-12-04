@@ -132,6 +132,12 @@ static class PrivacyNoticeChecks
             || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("recent activity", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("activity filters", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens recent activity and activity filters (D544, Q227) must describe them");
+        // Q228 (D545, issue 831): from the revision that opens inactivity reminders, the notice must describe them and say the
+        // member can pause; otherwise move InactivityRemindersFrom on to the revision that will.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.InactivityRemindersFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("haven't used Swoovr", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("reminder", StringComparison.OrdinalIgnoreCase) && p.Contains("pause", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens inactivity reminders (D545, Q228) must describe them");
         Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
     }
 }

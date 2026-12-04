@@ -24,6 +24,11 @@ public static class DataExportBuilder
         var identity = await db.MemberIdentities.FindAsync([id], cancellationToken);
         // Issue 835 (D542): the member's "Profile review reminders" choice (no row means the default, on).
         var profileReminders = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.ProfileReminders).SingleOrDefaultAsync(cancellationToken) ?? true;
+        // Issue 831 (D545): the member's "Reminders while I'm away" choice (no row means the default, on).
+        var awayReminders = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.InactivityReminders).SingleOrDefaultAsync(cancellationToken) ?? true;
+        var awaySent = (await db.Notifications.AsNoTracking().Where(n => n.AccountId == id && n.Kind == NotificationKind.InactivityReminder).OrderBy(n => n.CreatedAt)
+            .Select(n => new { n.CreatedAt, n.DedupeKey }).ToListAsync(cancellationToken))
+            .Select(n => new { sentAt = n.CreatedAt, daysAway = n.DedupeKey == null ? null : n.DedupeKey[(n.DedupeKey.LastIndexOf(':') + 1)..] }).ToList();
         var home = profile?.HomeGeoNameId is { } homeId ? await db.GeoCities.FindAsync([homeId], cancellationToken) : null;
         var chips = await (from c in db.MemberModeIntentions join i in db.ModeIntentions on c.IntentionId equals i.Id
                            where c.AccountId == id select new { c.ModeId, i.Label }).ToListAsync(cancellationToken);
@@ -145,6 +150,8 @@ public static class DataExportBuilder
                 profile.SectionOrder, profileAccent = profile.ProfileAccent,
                 // Issue 835 (D542): when they last made a meaningful update to what others see, and their review-reminder choice.
                 profile.PublicContentUpdatedAt, profileReviewReminders = profileReminders,
+                // Issue 831 (D545): the "Reminders while I'm away" choice, and when each reminder was sent (and at which threshold).
+                remindersWhileAway = awayReminders, remindersWhileAwaySent = awaySent,
             },
             identity = identity is null ? null : new
             {
