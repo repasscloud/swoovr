@@ -70,6 +70,8 @@ const suites = Object.freeze([
   // Issue 818 (D539): social links and websites, each approved by a person.
   Object.freeze({ name: 'social-links', path: 'tests/profiles/social-links.browser.cjs', owned: true }),
   Object.freeze({ name: 'site-banner', path: 'tests/notifications/site-banner.browser.cjs', owned: true }),
+  // Issue 595: the screenshots in docs/sop/admin-announcements-site-banner.md (run it again to refresh them).
+  Object.freeze({ name: 'sop-announcements', path: 'tests/sop/announcements.browser.cjs', owned: true }),
   Object.freeze({ name: 'swoovr-places', path: 'tests/places/swoovr-places.browser.cjs', owned: true }),
   Object.freeze({ name: 'broadcast', path: 'tests/notifications/broadcast.browser.cjs', owned: true }),
   Object.freeze({ name: 'button-widths', path: 'tests/accessibility/button-widths.browser.cjs', owned: true }),

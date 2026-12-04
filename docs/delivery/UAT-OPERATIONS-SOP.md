@@ -624,6 +624,39 @@ Full detail: "Owner steps for the first deployment" in [IMAGE-MODERATION-UAT.md]
 3. Clear the photos that were stuck (above).
 4. After 7 healthy days, retire the old Vultr image servers and Cloudflare image Workers, using that page's checklist (issue 396).
 
+### Switching UAT to the Swoovr ClamAV image (D395, D550, once)
+
+**Why:** UAT's virus scanner still runs the Debian-based `clamav/clamav` image (D336), which a scan found with 9 Critical and 101 High known vulnerabilities in its Debian packages (#230). The owner chose (D395) Swoovr's own image instead: ClamAV 1.5.4 on Alpine 3.24.4, built from `containers/clamav/Dockerfile`. Localhost already uses it (`compose.local.yaml`). UAT can't use it until the image is published, because the server pulls every image from a registry. Until you do this, nothing changes on UAT.
+
+**What changes for the scanner:** the same ClamAV version, settings, port, limits and freshness checks (D467). It runs as an unprivileged user (UID 1000) instead of root. Its signature database volume keeps working as it is (the Debian image used the same UID). Only the freshness-marker folder needs its owner changed once (step 4).
+
+1. **Enable the build workflow.** In a pull request: remove the leading `# ` from the workflow lines in `.github/workflows/clamav-image.yml` (keep the explanatory header comments), and add `'.github/workflows/clamav-image.yml'` to `ENABLED_WORKFLOWS` in `scripts/check_design.py`. Run `./scripts/check.sh`, merge.
+2. **Build and publish.** GitHub → **Actions** → **ClamAV image** → **Run workflow** (from `main`). It builds amd64 and arm64, scans with Grype, and **stops without publishing** if it finds a fixable Critical or High vulnerability. It then pushes `ghcr.io/repasscloud/swoovr-clamav:1.5.4-<commit>` with its SBOM, provenance and a GitHub attestation. **You should see** a run summary with a line `SWOOVR_CLAMAV_IMAGE=ghcr.io/repasscloud/swoovr-clamav@sha256:…`. Copy it.
+3. **Make the package public** (first run only): GitHub → your organisation → **Packages** → `swoovr-clamav` → **Package settings** → **Change visibility** → Public (as for `swoovr-screening`, issue 396). Check the attestation from your own machine:
+   ```bash
+   gh attestation verify oci://ghcr.io/repasscloud/swoovr-clamav@sha256:<digest> --owner repasscloud
+   ```
+   **You should see** `Verification succeeded!`.
+4. **Hand the freshness folder to the new user**, on the server, while the old scanner is still running (it keeps working; root can still write there):
+   ```bash
+   cd /opt/swoovr/swoovr-uat
+   ./bin/swoovr compose exec clamav chown 1000:1000 /var/lib/swoovr-freshness
+   ./bin/swoovr compose exec clamav stat -c '%u:%g %n' /var/lib/swoovr-freshness /var/lib/clamav
+   ```
+   **You should see** `1000:1000` for both folders. (On a refresh the volumes are new and already owned correctly.)
+5. **Pin it.** In a pull request, replace the `SWOOVR_CLAMAV_IMAGE=` line in `deploy/vultr-uat/thirdparty.env` with the line from step 2, and its comment with "Swoovr ClamAV 1.5.4 on Alpine 3.24.4 (D395, D550), built by clamav-image.yml run <number>". Add the run's SBOM and scan report to a new folder under `docs/delivery/supply-chain/` (like `swoovr-clamav-1.5.4/`). Merge.
+6. **Deploy** as usual (section 3). The scanner restarts with the new image: files and photos wait for a minute or two while clamd loads its signatures, as on any restart.
+7. **Check it**, on the server:
+   ```bash
+   ./bin/swoovr compose exec clamav clamd --version
+   ./bin/swoovr compose exec clamav id
+   ./bin/swoovr compose exec clamav sh /opt/swoovr/swoovr-clamav.sh check-once
+   ./bin/swoovr status
+   ```
+   **You should see** `ClamAV 1.5.4/<daily version>/…`, `uid=1000(clamav) gid=1000(clamav)`, `daily.cld database is up-to-date` (or `updated`), and `clamav` healthy. Then Admin → **Overview** → **Image processing** says *Working normally* and **Malware signatures** says *Up to date* within a few minutes.
+
+**If it goes wrong:** roll back with the previous release (`./bin/swoovr rollback --to vX.Y.Z`, section 3) or revert the `thirdparty.env` line and deploy. The signature volume works with either image. **If the marker never updates** (Malware signatures says *Not checked* after 2 hours, and `./bin/swoovr logs clamav` shows `Permission denied` for `/var/lib/swoovr-freshness`), step 4 was missed: run `./bin/swoovr compose run --rm --no-deps --user 0:0 --entrypoint chown clamav -R 1000:1000 /var/lib/swoovr-freshness`, then `./bin/swoovr compose restart clamav`.
+
 ## 10. Feature switches
 
 Some features are built but only work where they have been switched on. A **switch** is a setting the API reads when it starts. This section lists the ones you are most likely to be asked about, in plain words. Decisions: D525, D527, D539, D523, D532 and D540 (Privacy Notice 0.26).
