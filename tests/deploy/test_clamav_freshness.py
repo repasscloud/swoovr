@@ -52,6 +52,7 @@ class MarkerScriptChecks(unittest.TestCase):
             marker = read(status / '.swoovr-last-check')
             self.assert_recent(marker['checked_at'])
             self.assertEqual(marker['daily'], '28190')
+            self.assertEqual(marker['daily_built'], '29 Nov 2026 06-24 +0000')  # D548
             self.assertEqual(marker['result'], result)
             self.assertFalse((status / '.swoovr-last-error').exists())
             self.assertEqual((status / '.swoovr-last-check').stat().st_mode & 0o777, 0o644)
@@ -68,6 +69,7 @@ class MarkerScriptChecks(unittest.TestCase):
     def test_missing_daily_database_leaves_the_version_empty(self):
         marker = read(self.run_check(1, daily_header=None) / '.swoovr-last-check')
         self.assertEqual(marker['daily'], '')
+        self.assertEqual(marker['daily_built'], '')
 
     def test_script_hands_over_to_the_image_init_and_replaces_its_freshclam_daemon(self):
         text = SCRIPT.read_text()

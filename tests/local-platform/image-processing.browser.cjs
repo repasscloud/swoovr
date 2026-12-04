@@ -29,6 +29,11 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     await member.waitForLoadState();
     if (await member.locator('[name=accept]').count()) await member.locator('[name=accept]').click();
     await member.waitForURL(url => url.origin === WEB, { timeout: 30000 });
+    // The API asks for registered names before a mobile can be verified, so confirm them first.
+    // Fictional fixture only (as tests/auth/local-tokens.cjs): confirm the registered names photo routes require.
+    const names = await members.request.get(WEB + '/bff/api/me/registered-names', { headers: BFF });
+    if (names.ok() && !(await names.json()).confirmed)
+      assert.ok((await members.request.put(WEB + '/bff/api/me/registered-names', { headers: BFF, data: { firstName: 'Fictional', lastName: 'Example', mononym: false, expectedRevision: (await names.json()).revision, confirm: true } })).ok(), 'fictional registered names confirmed');
     // First sign-in on a fresh local stack: verify a fictional mobile (ACMA 0491 570 test range); the code goes to Mailpit.
     const phone = await (await members.request.get(WEB + '/bff/api/me/phone', { headers: BFF })).json();
     if (!phone.verified && !phone.phoneVerified) {
@@ -50,10 +55,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
       const confirmed = await members.request.post(WEB + '/bff/api/me/phone/confirm', { headers: BFF, data: { number, code } });
       assert.ok(confirmed.ok(), 'fictional mobile verified: ' + confirmed.status() + ' ' + await confirmed.text());
     }
-    // Fictional fixture only (as tests/auth/local-tokens.cjs): confirm the registered names photo routes require.
-    const names = await members.request.get(WEB + '/bff/api/me/registered-names', { headers: BFF });
-    if (names.ok() && !(await names.json()).confirmed)
-      assert.ok((await members.request.put(WEB + '/bff/api/me/registered-names', { headers: BFF, data: { firstName: 'Fictional', lastName: 'Example', mononym: false, expectedRevision: (await names.json()).revision, confirm: true } })).ok(), 'fictional registered names confirmed');
     const send = async (bytes, name, type) => members.request.post(WEB + '/bff/api/me/photos', { headers: BFF, multipart: { file: { name, mimeType: type, buffer: bytes } } });
     const refused = await send(Buffer.from(EICAR), 'eicar.jpg', 'image/jpeg');
     const refusedBody = await refused.text();
