@@ -152,7 +152,7 @@ else
             <AntiforgeryToken />
             <input name="export" placeholder="Downloaded export id" required />
             <input name="recipient" placeholder="Verified recipient" maxlength="200" required />
-            <select name="method"><option value="secure-link">Secure link</option><option value="encrypted-media">Encrypted media</option><option value="agency-portal">Agency portal</option><option value="in-person">In person</option></select>
+            <select name="transferMethod" aria-label="Transfer method"><option value="secure-link">Secure link</option><option value="encrypted-media">Encrypted media</option><option value="agency-portal">Agency portal</option><option value="in-person">In person</option></select>
             <button type="submit" class="secondary" data-transfer>Record transfer</button>
         </form>
         <h2>Close (§13)</h2>
@@ -204,7 +204,7 @@ else
     private Task AddRequestAsync() => Step("requests", new NewLeRequest(Field("kind"), Field("description"), null, null), "Request added.");
     private Task PersonAsync() => Step("people", new LePerson(Guid(Field("account")), Field("kind")), "Added.");
     private Task FlagsAsync() => Step("flags", new LeFlags(Field("privileged") == "true", Field("confidential") == "true"), "Flags saved.");
-    private Task TransferAsync() => Step("transfers", new LeTransferRequest(Guid(Field("export")), Field("recipient"), Field("method"), null), "Transfer recorded.");
+    private Task TransferAsync() => Step("transfers", new LeTransferRequest(Guid(Field("export")), Field("recipient"), Field("transferMethod"), null), "Transfer recorded.");
     private Task CloseAsync() => Step("close", new LeClose(Field("note"), Field("confirm") == "true"), "Case closed; its holds stay until separately released.");
 
     private async Task HoldAsync()

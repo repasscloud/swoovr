@@ -109,6 +109,7 @@ BotTurnResult    Outputs = [Text | Card], NextNodeId, FlowVersionId,
 ## Insights and retention (D511, #769)
 
 - **Counts.** `bot_insight_days` holds counts only and is written in the turn transaction, so each turn is counted once. Small numbers are suppressed.
+- **Summaries (issue 894).** `GET /api/admin/bot-insights` also returns `byBot`, `byMode` and `byTopic`. Each line sums every metric over the whole period, and the API then suppresses that sum by the same rule (1–4 is null). Topics are ordered by their shown count only, so the order never ranks hidden counts.
 - **Retention.** Handoff text is purged 90 days after the item closes (D512, Q214 A), the request's thread with it (D527). Counts are kept 13 months. Both jobs run in `RetentionJobs`.
 - **Deletion and holds.** Account deletion, data export and evidence preservation cover the new tables.
 

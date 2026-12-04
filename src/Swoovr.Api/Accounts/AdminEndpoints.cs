@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Swoovr.Api.Bots;
+using Swoovr.Api.Profiles;
 using Swoovr.Api.Verification;
 using Swoovr.Contracts;
 using Swoovr.Domain;
@@ -19,7 +20,7 @@ public static class AdminEndpoints
         var admin = app.MapGroup("/api/admin").RequireAuthorization();
 
         // A landing projection is not a general staff permission. Every resource keeps its own existing gate.
-        admin.MapGet("/workspace", async (ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        admin.MapGet("/workspace", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken token) =>
         {
             var current = await accounts.ResolveAsync(user, token);
             if (current is null) return Results.Unauthorized();
@@ -37,9 +38,12 @@ public static class AdminEndpoints
             var nameReviews = administration ? await accounts.Db!.NameChangeReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             // Issue 813: bot handoffs waiting to be claimed, for Support and Admin (the Bot conversations queue, D510).
             var botHandoffs = administration || support ? await BotHandoffEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, clock.GetUtcNow(), token) : (int?)null;
+            // Issue 889: social links needing a person, per view, for those who may open the queue (Support or Admin, D539).
+            var socialLinks = administration || support
+                ? await SocialLinkEndpoints.CountsAsync(accounts.Db!, current.Account.Id, SocialLinkEndpoints.ReviewDays(configuration), clock.GetUtcNow(), token) : null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified, nameReviews, botHandoffs)) : Results.Forbid();
+                    photoVerified, nameReviews, botHandoffs, socialLinks)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>

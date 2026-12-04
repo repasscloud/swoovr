@@ -397,6 +397,14 @@ static class BotHandoffPersistenceChecks
             && insights.Body.GetProperty("totals").GetProperty(BotMetrics.HandoffDeclined).ValueKind == JsonValueKind.Null
             && insights.Body.GetProperty("totals").GetProperty(BotMetrics.Fallback).GetInt32() == 6
             && !insights.Raw.Contains("restaurant") && !insights.Raw.Contains(ana.Id.ToString()));
+        // Issue 894: the summaries sum the whole period per bot, mode and topic, and suppress each sum the same way (D511).
+        var botSummary = insights.Body.GetProperty("byBot").EnumerateArray().Single(g => g.GetProperty("key").GetString() == guide.Id.ToString()).GetProperty("counts");
+        check("Issue 894 the per-bot summary sums the period and suppresses 1-4", botSummary.GetProperty(BotMetrics.Fallback).GetInt32() == 6
+            && botSummary.GetProperty(BotMetrics.HandoffOffered).GetInt32() == 5 && botSummary.GetProperty(BotMetrics.HandoffDeclined).ValueKind == JsonValueKind.Null
+            && botSummary.GetProperty(BotMetrics.HandoffResolved).ValueKind == JsonValueKind.Null);
+        check("Issue 894 the per-mode summary has the bot's mode", insights.Body.GetProperty("byMode").EnumerateArray().Any(g => g.GetProperty("counts").GetProperty(BotMetrics.Fallback).ValueKind == JsonValueKind.Number));
+        check("Issue 894 a topic reached once shows as fewer than 5 in the topic summary", insights.Body.GetProperty("byTopic").EnumerateArray()
+            .Single(g => g.GetProperty("key").GetString() == "icebreakers").GetProperty("counts").GetProperty(BotMetrics.Topic).ValueKind == JsonValueKind.Null);
 
         // D511: a draft answer from a resolved question, marked for review, never published by itself.
         Guid resolvedId;
