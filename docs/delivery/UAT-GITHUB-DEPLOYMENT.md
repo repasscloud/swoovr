@@ -97,7 +97,7 @@ The photo screening key between the API and the `image-moderation` container is 
 | `UAT_GOOGLE_MAPS_ENABLED` | `api.env` `GoogleMaps__Enabled` | `false` (default). `true` turns on staff Google Maps previews (D523); production waits for owner/legal approval (#820) |
 | `UAT_R2_ENDPOINT`, `UAT_R2_BUCKET` | `api.env` `Media__R2__Endpoint`, `Media__R2__Bucket` | |
 | `UAT_TWILIO_SMS_FROM` | `api.env` `Sms__Twilio__From` | E.164 |
-| `UAT_MAIL_FROM`, `UAT_MAIL_FROM_NAME`, `UAT_MAIL_HELPDESK_FROM_NAME` | `mail.env` `SWOOVR_MAIL_FROM`, `_FROM_NAME`, `_HELPDESK_FROM_NAME` | `hello@repasscloud.com`, `Swoovr`, `Swoovr Helpdesk` (D358) |
+| `UAT_MAIL_FROM`, `UAT_MAIL_FROM_NAME`, `UAT_MAIL_HELPDESK_FROM_NAME` | `mail.env` `SWOOVR_MAIL_FROM`, `_FROM_NAME`, `_HELPDESK_FROM_NAME` | `support@swoovr.com`, `Swoovr`, `Swoovr Helpdesk` (D368; was D358) |
 | `UAT_API_MAIL_SERVICE`, `UAT_KEYCLOAK_MAIL_SERVICE`, `UAT_SMS_SERVICE` | `mail.env` `SWOOVR_API_MAIL_SERVICE`, `SWOOVR_KEYCLOAK_MAIL_SERVICE`, `SWOOVR_SMS_SERVICE` | `twilio`, `twilio`, `mailpit` (D360) |
 | `UAT_SMTP_HOST`, `UAT_SMTP_PORT`, `UAT_SMTP_USERNAME` | `mail.env` `SWOOVR_MAIL_SMTP_HOST`, `_PORT`, `_USERNAME` | `smtp.sendgrid.net`, `587`, `apikey` |
 | `UAT_ZAMMAD_MANAGE_MAIL` | `mail.env` `SWOOVR_ZAMMAD_MANAGE_MAIL` | `false` (default): Zammad's mail (Microsoft 365) is configured in Zammad and never touched by deployments. `true`: provisioning manages it from the SendGrid/IMAP values below |

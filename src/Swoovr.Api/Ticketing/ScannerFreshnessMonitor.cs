@@ -16,6 +16,7 @@ public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimePr
     private readonly Lock gate = new();
     private (DateTimeOffset At, SignatureFreshness Value)? cached;
     private ScannerFreshnessState? reported;
+    private SignatureDatabaseState? reportedDatabase;
 
     public string? MarkerPath { get; } = configuration["Attachments:Scanning:FreshnessMarkerPath"] is { Length: > 0 } path ? path : null;
     private readonly bool gateOn = ScannerFreshnessGate.IsSwitchedOn(configuration);
@@ -28,11 +29,14 @@ public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimePr
             if (cached is { } hit && now - hit.At < CacheFor) return hit.Value;
             var reading = MarkerPath is { } path
                 ? ScannerFreshness.Parse(ReadSmall(path), ReadSmall(Path.Combine(Path.GetDirectoryName(path) ?? ".", ".swoovr-last-error")))
-                : new ScannerFreshnessReading(null, null, null, null, null);
+                : new ScannerFreshnessReading(null, null, null, null, null, null);
             var state = ScannerFreshness.Classify(reading.LastCheckAt, now);
-            var value = new SignatureFreshness(ScannerFreshness.Name(state), reading.LastCheckAt, reading.DailyVersion, reading.LastErrorAt, reading.LastErrorCode, MarkerPath is not null);
+            var database = ScannerFreshness.ClassifyDatabase(reading.DailyBuiltAt, now);
+            var value = new SignatureFreshness(ScannerFreshness.Name(state), reading.LastCheckAt, reading.DailyVersion, reading.LastErrorAt, reading.LastErrorCode, MarkerPath is not null,
+                DailyBuiltAt: reading.DailyBuiltAt, Database: ScannerFreshness.Name(database));
             cached = (now, value);
             Report(state, value, now);
+            ReportDatabase(database, value, now);
             return value;
         }
     }
@@ -54,6 +58,24 @@ public sealed class ScannerFreshnessMonitor(IConfiguration configuration, TimePr
             value.State, value.LastCheckAt, hours, value.DailyVersion, value.LastErrorAt, value.LastErrorCode, value.Configured ? "configured" : "not configured",
             gateOn ? "the freshness gate is on (D497): at 96 h new scans are held until a successful update check and a scanner health check."
                 : "the freshness gate is off (Scanning:FreshnessGate:Enabled), so it is not enforced: scanning and uploads continue.");
+    }
+
+    /// <summary>
+    /// D548 (#376): a database built over 72 hours ago while checks still succeed is a different fault from updater
+    /// errors (a stale mirror or a stuck update), so it gets its own warning, once per change. Unknown is not reported:
+    /// an unreadable build time is already covered by the freshness state above.
+    /// </summary>
+    private void ReportDatabase(SignatureDatabaseState state, SignatureFreshness value, DateTimeOffset now)
+    {
+        if (state == SignatureDatabaseState.Unknown || reportedDatabase == state) return;
+        var previous = reportedDatabase;
+        reportedDatabase = state;
+        double? hours = value.DailyBuiltAt is { } built ? Math.Round((now - built).TotalHours, 1) : null;
+        if (state == SignatureDatabaseState.Outdated)
+            log.LogWarning("Malware signature database is outdated: daily {DailyVersion} was built {DailyBuiltAt} ({DatabaseAgeHours} h ago) although the last successful update check was {LastCheckAt}. " +
+                "Check the updater's mirror; scanning and uploads continue.", value.DailyVersion, value.DailyBuiltAt, hours, value.LastCheckAt);
+        else if (previous is not null)
+            log.LogInformation("Malware signature database is current again: daily {DailyVersion} built {DailyBuiltAt}.", value.DailyVersion, value.DailyBuiltAt);
     }
 
     private static string? ReadSmall(string path)
