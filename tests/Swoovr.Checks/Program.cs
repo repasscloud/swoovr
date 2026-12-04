@@ -116,6 +116,7 @@ RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();
 IntimateDetailChecks.Run();
 SocialLinkChecks.Run();
+ProfileSharingChecks.Run();
 SessionRetirementChecks.Run();
 DobCorrectionChecks.Run();
 AccountInspectionChecks.Run();

@@ -1,0 +1,22 @@
+@page "/p/{Token}"
+@* D547 (Issue 573): a private profile share link. Never a public page: no name, photo or preview metadata here, the same
+   neutral answer for anyone the profile doesn't open for, and nothing indexed, cached or sent on as a referrer. Nobody
+   signed in is sent to the home page before this renders (UseAccountEntry), whatever the token. *@
+<PageTitle>Shared profile — Swoovr</PageTitle>
+<div class="profile-page">
+@if (!signedIn)
+{
+    <ProfileShareGone />
+}
+else
+{
+    <ProfileShareOpen Token="@Token" @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+}
+</div>
+@code {
+    [Parameter] public string Token { get; set; } = "";
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+    private bool signedIn;
+    // Cache-Control, Referrer-Policy and X-Robots-Tag for /p/ are set in Program.cs, before the response starts.
+    protected override void OnInitialized() => signedIn = HttpContext.User.Identity?.IsAuthenticated == true;
+}

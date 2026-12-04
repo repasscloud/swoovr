@@ -96,6 +96,14 @@
                     <button type="button" class="button button-secondary button-xs" aria-expanded="@(open ? "true" : "false")" aria-controls="@($"mode-body-{mode.Id}")" @onclick="() => Fold(mode.Id)" data-mode-toggle="@mode.Id">@(open ? "Close" : "Edit")<span class="visually-hidden"> @mode.Label</span></button>
                 </div>
                 <div class="rd-mode-body" id="@($"mode-body-{mode.Id}")" hidden="@(!open)">
+                    @* D547 (Issue 573): a private link to your own profile in this mode, while it's on, shown and not paused. *@
+                    @if (setting is { Enabled: true, Visible: true, PausedAt: null })
+                    {
+                        <div class="rd-share" data-mode-share="@mode.Id">
+                            <p class="field-help">Send a private link to your @mode.Label profile. Only members who can already see you in @mode.Label can open it.</p>
+                            <ProfileShare Mode="@mode.Id" ModeLabel="@mode.Label" ButtonLabel="Share my profile" />
+                        </div>
+                    }
                     @* D535 (issue 832): pause the whole mode, with a preview first; Resume is explicit and there's no end date. *@
                     @if (setting.Enabled)
                     {
