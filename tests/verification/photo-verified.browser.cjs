@@ -432,7 +432,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal((await call(tk.ned, '/api/me/verification/photo/appeal', { method: 'POST', body: { text: 'again' } })).status, 409, 'one appeal'); pass();
 
     // Appeals → Photo Verified: never by whoever asked; fresh2 decides it in Admin.
-    assert.equal((await call(sup, `/api/admin/photo-reverification/${requestId}/appeal-decision`, { method: 'POST', body: { outcome: 'overturn' } })).status, 409, 'not by whoever asked'); pass();
+    assert.equal((await call(sup, `/api/admin/photo-reverification/${requestId}/appeal-decision`, { method: 'POST', body: { outcome: 'overturn' } })).status, 403, 'not by whoever asked'); pass();
     assert.ok(!(await call(sup, '/api/admin/photo-reverification/appeals')).body.some(a => a.id === requestId), 'not in the asker\'s list'); pass();
     await adminPage.goto(admin + '/appeals?view=photo-verified');
     const row = adminPage.locator(`[data-photo-reverification-appeal="${requestId}"]`);

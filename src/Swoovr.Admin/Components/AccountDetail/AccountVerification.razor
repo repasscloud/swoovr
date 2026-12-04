@@ -35,10 +35,10 @@
         @if (again is not null)
         {
             <dl class="ad-dl">
-                <div><dt>Reason</dt><dd>@PhotoReverificationLabels.Reason(again.ReasonCode)</dd></div>
-                <div><dt>Asked</dt><dd>@again.RequestedAt.ToString("d MMM yyyy")@if (again.CaseId is { } fromCase) { <span class="ui-sub"> · <a href="/cases/@fromCase">Case</a></span> }</dd></div>
-                <div><dt>@(open ? "Due" : "Closed")</dt><dd>@((open ? again.DueAt : again.ClosedAt ?? again.DueAt).ToString("d MMM yyyy"))</dd></div>
-                @if (again.AppealStatus is { } appeal) { <div><dt>Appeal</dt><dd data-reverification-appeal="@appeal">@(appeal switch { "pending" => "Waiting (Appeals)", "upheld" => "Upheld", _ => "Overturned" })</dd></div> }
+                <div><dt>Reason</dt><dd>@PhotoReverificationLabels.Reason(again.ReasonCode)</dd><dd class="ad-act"></dd></div>
+                <div><dt>Asked</dt><dd>@again.RequestedAt.ToString("d MMM yyyy")</dd><dd class="ad-act">@if (again.CaseId is { } fromCase) { <a class="ui-button-ghost" href="/cases/@fromCase" data-reverification-case>Open case</a> }</dd></div>
+                <div><dt>@(open ? "Due" : "Closed")</dt><dd>@((open ? again.DueAt : again.ClosedAt ?? again.DueAt).ToString("d MMM yyyy"))</dd><dd class="ad-act"></dd></div>
+                @if (again.AppealStatus is { } appeal) { <div><dt>Appeal</dt><dd data-reverification-appeal="@appeal">@(appeal switch { "pending" => "Waiting (Appeals)", "upheld" => "Upheld", _ => "Overturned" })</dd><dd class="ad-act"></dd></div> }
             </dl>
         }
         @if (Verification.ReverificationAvailable)
