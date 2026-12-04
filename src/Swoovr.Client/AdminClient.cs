@@ -200,6 +200,16 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<BotWelcomeView>> SetBotWelcomeAsync(Guid id, string? welcome, CancellationToken cancellationToken = default) =>
         SendAsync<BotWelcomeView>(HttpMethod.Put, $"api/admin/accounts/{id}/bot-welcome", new BotWelcomeRequest(welcome), cancellationToken);
     // D510 (#768): Admin → Bot conversations (Support and Admin). The list never carries a question; one handoff is read at a time.
+    /// <summary>Issue 839 (D543): "something felt off" answers, waiting or reviewed (no notes).</summary>
+    public Task<ApiResult<List<MeetupFeedbackSummary>>> MeetupFeedbackAsync(bool reviewed = false, CancellationToken cancellationToken = default) =>
+        SendAsync<List<MeetupFeedbackSummary>>(HttpMethod.Get, "api/admin/meetup-feedback" + (reviewed ? "?status=reviewed" : ""), null, cancellationToken);
+    public Task<ApiResult<MeetupFeedbackCounts>> MeetupFeedbackCountsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<MeetupFeedbackCounts>(HttpMethod.Get, "api/admin/meetup-feedback/counts", null, cancellationToken);
+    /// <summary>Issue 839 (D543): one answer with its note (a sensitive view; needs a recent sign-in).</summary>
+    public Task<ApiResult<MeetupFeedbackDetail>> MeetupFeedbackDetailAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<MeetupFeedbackDetail>(HttpMethod.Get, $"api/admin/meetup-feedback/{id}", null, cancellationToken);
+    public Task<ApiResult<MeetupFeedbackSummary>> ReviewMeetupFeedbackAsync(Guid id, string outcome, CancellationToken cancellationToken = default) =>
+        SendAsync<MeetupFeedbackSummary>(HttpMethod.Post, $"api/admin/meetup-feedback/{id}/review", new MeetupFeedbackReview(outcome), cancellationToken);
     public Task<ApiResult<List<BotHandoffSummary>>> BotHandoffsAsync(string? status = null, CancellationToken cancellationToken = default) =>
         SendAsync<List<BotHandoffSummary>>(HttpMethod.Get, "api/admin/bot-handoffs" + (status is null ? "" : "?status=" + Uri.EscapeDataString(status)), null, cancellationToken);
     public Task<ApiResult<BotHandoffDetail>> BotHandoffAsync(Guid id, CancellationToken cancellationToken = default) =>

@@ -172,6 +172,7 @@ public static partial class MessagingEndpoints
         };
         if (!allowed) return Problem(StatusCodes.Status409Conflict, ProblemCodes.MeetupNotOpen, "This invitation can't be changed any more.");
         (meetup.Status, meetup.AnsweredAt, meetup.AnsweredBy) = (next, now, me);
+        if (next == MeetupStatus.Accepted) meetup.AcceptedAt = now; // D543: the acceptance evidence a later call-off keeps
         Audit.Record(db, now, me, "account", "meetup." + action, "meetup", meetup.Id.ToString());
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

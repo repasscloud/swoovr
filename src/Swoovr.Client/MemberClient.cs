@@ -482,6 +482,14 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<List<MeetupView>>> MeetupsAsync(CancellationToken token = default) =>
         SendAsync<List<MeetupView>>(new HttpRequestMessage(HttpMethod.Get, "api/me/meetups"), token);
 
+    /// <summary>Issue 839 (D543): accepted meet-ups whose private "How did it go?" question is open for me.</summary>
+    public Task<ApiResult<List<MeetupFeedbackPrompt>>> MeetupFeedbackAsync(CancellationToken token = default) =>
+        SendAsync<List<MeetupFeedbackPrompt>>(new HttpRequestMessage(HttpMethod.Get, "api/me/meetup-feedback"), token);
+
+    /// <summary>Issue 839 (D543): my one private answer about a meet-up ("safe", "off", "report" or "dismiss").</summary>
+    public Task<ApiResult<MeetupFeedbackAnswer>> AnswerMeetupFeedbackAsync(Guid meetup, MeetupFeedbackAnswer answer, CancellationToken token = default) =>
+        SendAsync<MeetupFeedbackAnswer>(new HttpRequestMessage(HttpMethod.Post, $"api/me/meetups/{meetup}/feedback") { Content = JsonContent.Create(answer) }, token);
+
     /// <summary>D488 (issue 711): one accepted, upcoming meet-up of mine, to fill in I'm meeting someone; 404 otherwise.</summary>
     public Task<ApiResult<MeetupView>> MeetupAsync(Guid meetup, CancellationToken token = default) =>
         SendAsync<MeetupView>(new HttpRequestMessage(HttpMethod.Get, $"api/meetups/{meetup}"), token);

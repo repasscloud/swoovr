@@ -68,7 +68,17 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     { assert.equal((await call(sup, path)).status, 403, path); pass(); }
     let r = await call(tokens.ana, '/api/me/notification-settings');
     assert.deepEqual(r.body, { messages: true, requests: true, connections: true, travel: true, push: true, email: true, privatePreviews: true,
-      quietFrom: null, quietUntil: null, timeZone: 'Australia/Adelaide', mutedModes: [], chatPhotos: true, devices: 0, unansweredLimit: 0 }); pass(); // D380: the limit is Off by default
+      quietFrom: null, quietUntil: null, timeZone: 'Australia/Adelaide', mutedModes: [], chatPhotos: true, devices: 0, unansweredLimit: 0,
+      profileReminders: true, meetupFeedback: true }); pass(); // D380: the limit is Off by default; D542/D543: review reminders and after-meet-up questions on by default
+    // Issue 835 (D542): Profile review reminders turns off, and a save that omits it keeps the choice.
+    { const base = { messages: true, requests: true, connections: true, travel: true, push: true, email: true, privatePreviews: true, quietFrom: null, quietUntil: null, timeZone: 'Australia/Adelaide', mutedModes: [] };
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: { ...base, profileReminders: false } })).body.profileReminders, false); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: base })).body.profileReminders, false, 'omitted keeps it'); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: { ...base, profileReminders: true } })).body.profileReminders, true); pass();
+      // Issue 839 (D543): After a meet-up turns off the same way.
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: { ...base, meetupFeedback: false } })).body.meetupFeedback, false); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: base })).body.meetupFeedback, false, 'omitted keeps it'); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings', { method: 'PUT', body: { ...base, meetupFeedback: true } })).body.meetupFeedback, true); pass(); }
     assert.deepEqual(await centre('ana'), { items: [], unread: 0, pendingRequests: 0, unreadChats: 0 }); pass();
 
     // ---- Settings validation and tampered bodies.
@@ -415,6 +425,9 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     assert.equal(await page.locator(unreadRow).count(), 0, 'a saved read shows as read'); pass();
     await page.unroute(listUrl);
     assert.ok((await page.textContent('[data-notification-privacy]')).includes('never show names')); pass();
+    // Issue 835 (D542): the Profile review reminders switch sits with the other kinds, on by default.
+    assert.equal(await page.locator('[data-setting="profile-reminders"]').isChecked(), true); pass();
+    if (process.env.SWOOVR_SCREENSHOTS) await page.screenshot({ path: `${process.env.SWOOVR_SCREENSHOTS}/notification-settings-835.png`, fullPage: true });
     await page.$eval('[data-setting="email"]', el => el.click());
     await page.$eval('[data-mute="business"]', el => el.click());
     await page.fill('[data-setting="quiet-from"]', '22:00'); await page.fill('[data-setting="quiet-until"]', '07:00');

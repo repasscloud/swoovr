@@ -130,6 +130,8 @@ static class PersistenceChecks
             await ModeNamePersistenceChecks.Run(options, Check);
             await RequestPausePersistenceChecks.Run(options, Check);
             await ModePausePersistenceChecks.Run(options, Check);
+            await ProfileFreshnessPersistenceChecks.Run(options, Check);
+            await MeetupFeedbackPersistenceChecks.Run(options, Check);
             await PhotoReviewPersistenceChecks.Run(options, Check);
             await ImageProcessingChecks.RunPersistence(options, Check);
             await MediaCopyProvenanceChecks.Run(options, Check);

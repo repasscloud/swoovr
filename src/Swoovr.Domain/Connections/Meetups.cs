@@ -34,6 +34,9 @@ public sealed class Meetup
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? AnsweredAt { get; set; }
     public Guid? AnsweredBy { get; set; }
+    /// <summary>Issue 839 (D543): when the recipient accepted it. Set only by accepting and never cleared, so a plan called off
+    /// later (a block, disconnect, ended chat, deleted account or removal overwrites the answer) still shows it was agreed.</summary>
+    public DateTimeOffset? AcceptedAt { get; set; }
 }
 
 public enum MeetupRefusal { None, InvalidCategory, InvalidVenue, InvalidTime, InvalidDuration, InvalidNote }

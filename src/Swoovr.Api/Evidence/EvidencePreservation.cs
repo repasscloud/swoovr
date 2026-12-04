@@ -251,6 +251,9 @@ public sealed class EvidencePreservation(IServiceProvider services, EvidenceKeys
                 foreach(var message in await db.BotHandoffMessages.AsNoTracking().Where(m=>m.HandoffId==handoff.Id).OrderBy(m=>m.SentAt).ToListAsync(cancellationToken))
                     Add("bot-handoff-message","bot_handoff_messages",message.Id.ToString(),handoff.MemberAccountId,message);
             }
+            // Issue 839 (D543): private meet-up answers by or about a held member, before deletion or retention removes them.
+            foreach(var feedback in await db.MeetupFeedback.AsNoTracking().Where(f=>f.AccountId==id||f.AboutAccountId==id).ToListAsync(cancellationToken))
+                if(InPeriod(feedback.CreatedAt))Add("meetup-feedback","meetup_feedback",feedback.Id.ToString(),feedback.AccountId,feedback);
             if(await Accounts.AdviceAcknowledgements.ReadAsync(db,id,cancellationToken) is{}advice && advice.AcknowledgedAt is{}acknowledgedAt && InPeriod(acknowledgedAt))
                 Add("safety-advice-acknowledgement","safety_advice_acknowledgements",id+"/"+advice.Revision,id,new{accountId=id,advice.Revision,advice.AcknowledgedAt});
             foreach(var acceptance in await db.Set<PolicyAcceptance>().AsNoTracking().Where(p=>p.AccountId==id).ToListAsync(cancellationToken))

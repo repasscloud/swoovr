@@ -168,6 +168,7 @@ await PhoneChecks.Run();
 ConnectionChecks.Run();
 MeetingPlanChecks.Run();
 PrivateFeedbackChecks.Run();
+MeetupFeedbackChecks.Run();
 AppearanceSyncChecks.Run();
 AppearanceCacheChecks.Run();
 await AppearanceClientChecks.Run();

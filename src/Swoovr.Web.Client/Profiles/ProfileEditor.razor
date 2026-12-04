@@ -10,6 +10,12 @@
     @if (!loaded) { <p role="status">Loading…</p> }
     else if (refused is not null) { <p role="status" data-profile-refused="@refused">@(refused == ProblemCodes.BetaNotEnrolled ? "Your profile opens once your email is on the invitation list." : "We couldn't load your profile.")</p> }
     else { <p class="field-help">What people see in every mode. Each mode below can use its own name and about.</p> }
+    @* Issue 835 (D542): the member's own band and, once due, a private nudge to review. Never shown to anyone else. *@
+    @if (profile is not null && ProfileFreshnessText.Own(profile.Updated) is { } own)
+    {
+        <p class="field-help" data-profile-freshness="@profile.Updated" title="@ProfileFreshnessText.OwnHelp">@own</p>
+    }
+    @if (profile is { ReviewSuggested: true }) { <p class="field-help" role="note" data-profile-review>@ProfileFreshnessText.Review</p> }
 </div>
 @if (loaded && refused is null && profile is not null)
 {

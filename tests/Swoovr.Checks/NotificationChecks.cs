@@ -105,6 +105,24 @@ static class NotificationChecks
         Expect(!MessageText.IsReply(reply with { Mine = true }) && !MessageText.IsReply(reply with { Kind = "system" }) && !MessageText.IsReply(reply with { Kind = "farewell" }), "mine, system events and farewells aren't");
         Expect(NotificationText.Unread(0) == "No unread notifications" && NotificationText.Unread(2) == "2 unread", "unread wording");
 
+        // Issue 835 (D542): profile review reminders follow their own switch, push and email, quiet hours, and never say more.
+        {
+            var reminder = NotificationPolicy.Decide(Facts(NotificationKind.ProfileReminder, actor: false));
+            Expect(reminder == new NotificationDecision(true, send, send), "a review reminder may push and email");
+            Expect(NotificationPolicy.Decide(Facts(NotificationKind.ProfileReminder, actor: false, quiet: true)) == new NotificationDecision(true, NotificationPolicy.Quiet, NotificationPolicy.Quiet), "quiet hours hold it");
+            Expect(NotificationPolicy.Decide(Facts(NotificationKind.ProfileReminder, actor: false, barred: true)) == NotificationDecision.None, "never to a barred member");
+            Expect(!NotificationPolicy.KindOn(new NotificationSettings { ProfileReminders = false }, NotificationKind.ProfileReminder)
+                && NotificationPolicy.KindOn(new NotificationSettings(), NotificationKind.ProfileReminder), "its switch, on by default");
+            foreach (var previews in new[] { true, false })
+                Expect(NotificationPolicy.Push(NotificationKind.ProfileReminder, previews, "Fictional Ana", "Dating", "x", null) == ("Swoovr", ProfileFreshness.ReminderLine), "the same private line on every lock screen");
+            var (reminderSubject, reminderText) = NotificationPolicy.Email(NotificationKind.ProfileReminder);
+            Expect(reminderSubject == "Something new on Swoovr" && reminderText.Contains("a reminder to review your profile"), "its email says only that");
+            Expect(!ProfileFreshness.ReminderLine.Contains("Dating") && !ProfileFreshness.ReminderLine.Contains("mode"), "it never names a mode");
+            Expect(view.ProfileReminders && NotificationText.Update(view with { ProfileReminders = false }).ProfileReminders == false, "the switch round-trips");
+            Expect(new NotificationSettingsUpdate(null, null, null, null, null, null, null, null, null, null, null, null).ProfileReminders is null, "an older client's update omits it (kept)");
+            Expect(NotificationText.KindLabel("profileReminder") == "Your profile", "it files under Your profile");
+        }
+
         Console.WriteLine($"PASS: notification rules ({checks} checks).");
     }
 }

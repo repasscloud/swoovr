@@ -94,6 +94,45 @@ static class RestrictedDetailPersistenceChecks
         await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating"); await Save(on, "income", "\"75k-99k\"", "dating");
         check("D473 published: shown in that mode, labels only", (await Shown(on, "dating")).Single(d => d.Id == "ethnicity").Values.SequenceEqual(["Pacific Islander", "Southern European"])
             && (await Shown(on, "dating")).Single(d => d.Id == "income").Values.Single() == "AUD 75,000–99,999");
+        // PR 912 review (D542): a published restricted detail never enters profile versions, so its change stamps the member's
+        // private freshness time directly; a save that changes nothing doesn't. Viewers' bands never reflect it.
+        async Task<DateTimeOffset?> Fresh(DateTimeOffset? reset = null, bool set = false)
+        {
+            db.ChangeTracker.Clear();
+            if (set) await db.MemberProfiles.Where(p => p.AccountId == owner).ExecuteUpdateAsync(u => u.SetProperty(p => p.PublicContentUpdatedAt, reset));
+            return await db.MemberProfiles.Where(p => p.AccountId == owner).Select(p => p.PublicContentUpdatedAt).SingleAsync();
+        }
+        await Fresh(null, set: true);
+        await Save(on, "income", "\"75k-99k\"", "dating");
+        check("D542 an unchanged restricted save stamps nothing", await Fresh() is null);
+        await Save(on, "income", "\"75k-99k\"");
+        check("D542 unpublishing a restricted detail from a visible mode stamps the member's update", await Fresh() == now);
+        await Fresh(null, set: true);
+        await Save(on, "income", "\"75k-99k\"", "dating");
+        check("D542 publishing it again does too", await Fresh() == now);
+        // PR 912 review round 3: only where it shows: Dating hidden, unpublishing from it is no update.
+        await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == "dating").ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, false));
+        await Fresh(null, set: true);
+        await Save(on, "income", "\"75k-99k\"");
+        check("D542 a restricted change in a hidden mode stamps nothing", await Fresh() is null);
+        await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == "dating").ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, true));
+        await Save(on, "income", "\"75k-99k\"", "dating");
+        // PR 912 review round 5: a stamp only when what viewers see changes. With the value unchanged, adding or removing a
+        // hidden mode is no update; adding or removing a visible one is.
+        db.MemberModes.Add(new MemberMode { AccountId = owner, ModeId = "friends", Enabled = true, Visible = false, UpdatedAt = now });
+        await db.SaveChangesAsync();
+        await Fresh(null, set: true);
+        await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating", "friends");
+        check("D542 adding only a hidden mode to a published detail stamps nothing", await Fresh() is null && (await Row("ethnicity"))!.Modes.Contains("friends"));
+        await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating");
+        check("D542 removing only a hidden mode stamps nothing", await Fresh() is null);
+        await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == "friends").ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, true));
+        await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating", "friends");
+        check("D542 adding a visible mode stamps", await Fresh() == now);
+        await Fresh(null, set: true);
+        await Save(on, "ethnicity", "[\"southern-european\",\"pacific\"]", "dating");
+        check("D542 removing a visible mode stamps", await Fresh() == now);
+        await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == "friends").ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, false));
         check("D473 never in another mode, without the sealer, or with the flag off (kept, hidden)", !(await Shown(on, "friends")).Any(d => d.Id == "ethnicity")
             && !(await Shown(null, "dating")).Any(d => d.Id is "ethnicity" or "income") && !(await Shown(off, "dating")).Any(d => d.Id is "ethnicity" or "income") && await Row("ethnicity") is not null);
         check("D473 unpublished restricted details stay hidden", (await Save(on, "religion", "\"buddhist\"")).Status == 200 && !(await Shown(on, "dating")).Any(d => d.Id == "religion"));
@@ -122,8 +161,10 @@ static class RestrictedDetailPersistenceChecks
         check("D473 flag off: staff open no restricted details", hidden.Details.Count == 0
             && await db.ProfileAttributeValues.AnyAsync(v => v.AccountId == owner && v.AttributeId == "ethnicity"));
         // Withdrawal: every sensitive identity detail at once; income stays; only the consent row remains.
-        await RestrictedDetailEndpoints.WithdrawAsync(db, owner, now, default);
+        await Fresh(null, set: true);
+        await RestrictedDetailEndpoints.WithdrawAsync(db, owner, now, default, restricted: on);
         db.ChangeTracker.Clear();
+        check("D542 withdrawing consent removes published details, which stamps the member's update", await Fresh() == now);
         var identityIds = RestrictedDetailConsents.Covered(RestrictedDetailConsents.SensitiveIdentity);
         check("D473 withdrawal deletes every identity and background detail", !await db.ProfileAttributeValues.AnyAsync(v => v.AccountId == owner && identityIds.Contains(v.AttributeId))
             && await Row("income") is not null);

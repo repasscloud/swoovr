@@ -42,6 +42,8 @@ public sealed class MeetingSafetySession
     public DateTimeOffset UpdatedAt {get;set;}
     public DateTimeOffset? AfterPromptDismissedAt {get;set;}
     public string? PrivateFeedback {get;set;}
+    /// <summary>Issue 839 (D543): the accepted meet-up this session was started from (I'm meeting someone from a meet-up), if any.</summary>
+    public Guid? MeetupId {get;set;}
 }
 public sealed class MeetingSafetyRecipient
 {
@@ -123,7 +125,9 @@ public static class MeetingSafetyPolicy
     {
         var end=((session.Status is MeetingSafetyStatus.HomeSafe or MeetingSafetyStatus.Ended or MeetingSafetyStatus.Cancelled ? session.ClosedAt : null)??session.FinalCheckInAt).AddHours(24);var cap=created.AddDays(30);return end<cap?end:cap;
     }
-    public static bool AfterPrompt(MeetingSafetySession session,DateTimeOffset now)=>session.AfterPromptDismissedAt==null&&now>=session.FinalCheckInAt.AddHours(2)&&session.Status is not(MeetingSafetyStatus.Cancelled or MeetingSafetyStatus.Revoked or MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn);
+    /// <summary>The session's own after-meeting question. D543 (issue 839): while post-meet-up feedback is on
+    /// (<paramref name="meetupAsks"/>), a session started from a meet-up has none; the meet-up's question replaces it.</summary>
+    public static bool AfterPrompt(MeetingSafetySession session,DateTimeOffset now,bool meetupAsks=false)=>!(meetupAsks&&session.MeetupId!=null)&&session.AfterPromptDismissedAt==null&&now>=session.FinalCheckInAt.AddHours(2)&&session.Status is not(MeetingSafetyStatus.Cancelled or MeetingSafetyStatus.Revoked or MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn);
     public static bool Closed(MeetingSafetyStatus status)=>status is MeetingSafetyStatus.HomeSafe or MeetingSafetyStatus.Ended or MeetingSafetyStatus.Cancelled or MeetingSafetyStatus.Expired or MeetingSafetyStatus.Revoked;
     public static bool Missed(MeetingSafetyCheckIn item,DateTimeOffset now)=>item.RespondedAt==null&&item.EscalatedAt==null&&now>=item.GraceEndsAt;
     public static string State(MeetingSafetyStatus status)=>status switch{MeetingSafetyStatus.CheckInDue=>"check_in_due",MeetingSafetyStatus.MissedCheckIn=>"missed_check_in",MeetingSafetyStatus.HelpRequested=>"help_requested",MeetingSafetyStatus.HomeSafe=>"home_safe",_=>status.ToString().ToLowerInvariant()};

@@ -64,6 +64,8 @@ Feedback allowed after a genuine connection or agreed meeting; label whether cha
 
 Questions: did you meet; did the profile represent them; were intentions aligned; were boundaries respected; would you reconnect and in what capacity; optional private chemistry question; separate report concern action.
 
+**Post-meet-up safety feedback (D543, #839, DEFAULT; production waits for Privacy Notice 0.27, Q226):** after an accepted meet-up each member may be asked once, privately, "How did it go?" (felt safe / something felt off with an optional note / report, through the ordinary report flow pre-linked to the meet-up / don't ask again). Only Trust & Safety can read an answer (Admin → Meet-up feedback); the other person is never told and nothing they see changes. No rating, score, ranking or automatic action.
+
 Never public star scores or hot-or-not voting. Never disclose the counterpart's answers. Personal attraction informs the rater's preferences, not global human worth. Lack of attraction and rejection do not establish misconduct. Repeated independent intention-misrepresentation or boundary reports trigger a review queue. Use evidence, recency, confidence and appeal, not automatic sanctions from raw negative votes. No emotional sentiment model as proof of wrongdoing. Treat coordinated retaliation and reporting abuse as risks.
 
 Prototype recommendation logic: deterministic preference/eligibility filters and explainable ordering. Later ranking experiments require sufficient data, controlled evaluation and checks that protected or marginalised groups are not systematically buried. Keep safety adjudication separate from recommendation ranking.
