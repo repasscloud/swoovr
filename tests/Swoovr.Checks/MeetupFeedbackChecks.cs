@@ -33,6 +33,8 @@ static class MeetupFeedbackChecks
         MeetingSafetySession Session(MeetingSafetyStatus status, DateTimeOffset? closed) => new() { Status = status, ClosedAt = closed };
         Check("no session, or one closed normally, allows the question",
             MeetupFeedbackPolicy.SessionAllows(null) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.HomeSafe, now)) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Ended, now)));
+        Check("an incident in the session's history holds it back for good, even once expiry overwrote the status",
+            !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Expired, now), incident: true) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Expired, now)));
         Check("a running session holds it back", !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Active, null)));
         // PR 914 review: one question per meet-up. While the feature is on, a session started from the meet-up asks nothing of its
         // own; a session question already answered or dismissed (the feature was off) means no meet-up question either.

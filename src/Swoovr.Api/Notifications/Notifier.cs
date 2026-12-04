@@ -74,10 +74,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             await Db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_lock({lockNamespace}, {lockKey})", cancellationToken);
             var notification = await Db.Notifications.SingleOrDefaultAsync(n => n.Id == id && (retry || n.Kind == NotificationKind.ConversationEnded), cancellationToken);
             if (notification is null || !retry && await Db.NotificationDeliveries.AnyAsync(d => d.NotificationId == id && d.Channel == "dispatch" && d.Status == "complete", cancellationToken)) return;
-            // PR 912 review round 4 (D542): a profile reminder the member has since handled by updating is never retried;
-            // its due retries fall through to suppressed below.
-            if (!(notification.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(notification.CreatedAt,
-                    await Db.MemberProfiles.Where(p => p.AccountId == notification.AccountId).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken))))
+            // PR 912 review round 4 (D542), generalised in PR 914 review: a retry for a notification the member has handled
+            // (read it, or settled it in its feature) is never sent; its due retries fall through to suppressed below.
+            if (!(retry && notification.ReadAt is not null) && await StillAppliesAsync(notification, now, cancellationToken))
                 await DeliverAsync(notification.AccountId, notification.Kind, notification.ActorAccountId, notification.ModeId, notification.SubjectId, now, null,
                     notification.DedupeKey, cancellationToken, notification);
             // A due retry that was not attempted is now suppressed/unavailable, not an endless retry loop.
@@ -105,6 +104,24 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             finally { await Db.Database.CloseConnectionAsync(); }
         }
     }
+
+    /// <summary>
+    /// Whether a notification's feature still wants it delivered. A profile reminder stops once the member updated their
+    /// profile (D542); the post-meet-up question once it's answered, dismissed or closed (D543). Every other kind applies.
+    /// </summary>
+    public async Task<bool> StillAppliesAsync(Notification notification, DateTimeOffset now, CancellationToken cancellationToken) => notification.Kind switch
+    {
+        NotificationKind.ProfileReminder => !ProfileFreshness.Handled(notification.CreatedAt,
+            await Db.MemberProfiles.Where(p => p.AccountId == notification.AccountId).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken)),
+        NotificationKind.MeetupFeedback => notification.SubjectId is { } meetup
+            && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now, cancellationToken)).Contains(meetup),
+        _ => true,
+    };
+
+    /// <summary>PR 914 review: once a notification is handled, its pending push retries are suppressed, not left waiting.</summary>
+    public static Task<int> SuppressPendingAsync(SwoovrDbContext db, IQueryable<Notification> handled, CancellationToken cancellationToken) =>
+        db.NotificationDeliveries.Where(d => d.Status == "retry" && handled.Any(n => n.Id == d.NotificationId))
+            .ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "suppressed").SetProperty(d => d.NextAttemptAt, (DateTimeOffset?)null), cancellationToken);
 
     private async Task SendClosureDeviceAsync(Notification notification, PushDevice device, string title, string body, string link,
         DateTimeOffset now, CancellationToken cancellationToken)

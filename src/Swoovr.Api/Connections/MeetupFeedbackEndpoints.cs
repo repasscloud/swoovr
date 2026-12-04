@@ -68,8 +68,11 @@ public static class MeetupFeedbackEndpoints
         var ids = meetups.Select(m => m.Id).ToList();
         var sessions = await db.MeetingSafetySessions.AsNoTracking().Where(s => s.MemberId == me && s.MeetupId != null && ids.Contains(s.MeetupId.Value))
             .OrderByDescending(s => s.CreatedAt).ToListAsync(token);
+        var sessionIds = sessions.Select(s => s.Id).ToList();
+        var incidents = sessionIds.Count == 0 ? [] : (await db.MeetingSafetyEvents.AsNoTracking()
+            .Where(e => sessionIds.Contains(e.SessionId) && MeetupFeedbackPolicy.IncidentEvents.Contains(e.Kind)).Select(e => e.SessionId).Distinct().ToListAsync(token)).ToHashSet();
         return meetups.Select(m => (m, sessions.FirstOrDefault(s => s.MeetupId == m.Id)))
-            .Where(p => MeetupFeedbackPolicy.SessionAllows(p.Item2)).Select(p => new Candidate(p.m, p.Item2?.Id)).Take(50).ToList();
+            .Where(p => MeetupFeedbackPolicy.SessionAllows(p.Item2, sessions.Any(s => s.MeetupId == p.m.Id && incidents.Contains(s.Id)))).Select(p => new Candidate(p.m, p.Item2?.Id)).Take(50).ToList();
     }
 
     private static async Task<IResult> PromptsAsync(ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken token)
@@ -127,8 +130,9 @@ public static class MeetupFeedbackEndpoints
         // A session started from this meet-up doesn't ask again.
         if (open.Session is { } session)
             await db.MeetingSafetySessions.Where(s => s.Id == session && s.AfterPromptDismissedAt == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.AfterPromptDismissedAt, now), token);
-        await db.Notifications.Where(n => n.AccountId == me && n.DedupeKey == MeetupFeedbackPolicy.Dedupe(meetup.Id) && n.ReadAt == null)
-            .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), token);
+        var asked = db.Notifications.Where(n => n.AccountId == me && n.DedupeKey == MeetupFeedbackPolicy.Dedupe(meetup.Id));
+        await asked.Where(n => n.ReadAt == null).ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), token);
+        await Notifications.Notifier.SuppressPendingAsync(db, asked, token); // PR 914 review: no push retry after the answer
         // The audit names the action only, never the answer or the note.
         Audit.Record(db, now, me, "account", "meetup.feedback", "meetup", meetup.Id.ToString());
         try { await db.SaveChangesAsync(token); }

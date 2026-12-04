@@ -128,6 +128,82 @@ static class MeetupFeedbackPersistenceChecks
             await db.SaveChangesAsync();
         }
         await NeverAcceptedAndPagingAsync(options, check, now, Config(true));
+        await IncidentAndRetriesAsync(options, check, now, Config(true));
+    }
+
+    /// <summary>PR 914 review round 2: a linked session that had a help request or a missed check-in keeps the question away even
+    /// after expiry overwrote its status; and a push retry is never sent for a question already answered, or for any
+    /// notification the member has read.</summary>
+    private static async Task IncidentAndRetriesAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check, DateTimeOffset now, IConfiguration config)
+    {
+        var (me, ada) = (Guid.NewGuid(), Guid.NewGuid());
+        var (low, high) = me.CompareTo(ada) < 0 ? (me, ada) : (ada, me);
+        var (conversation, incident, answered) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var session = Guid.NewGuid();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            foreach (var id in new[] { me, ada })
+            {
+                db.Accounts.Add(new Account { Id = id, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                    Email = $"fictional-mfb-{id:N}@example.test", CreatedAt = now.AddDays(-30), LastSeenAt = now });
+                db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional MFB incident", AgeStatus = AgeStatus.Attested, OnboardingCompletedAt = now.AddDays(-30) });
+            }
+            await db.SaveChangesAsync();
+            db.Conversations.Add(new Conversation { Id = conversation, PairLow = low, PairHigh = high, OriginModeId = ConnectionModeIds.Friends, CreatedAt = now.AddDays(-4), LastMessageAt = now.AddDays(-4) });
+            await db.SaveChangesAsync();
+            foreach (var (id, starts) in new[] { (incident, now.AddHours(-30)), (answered, now.AddHours(-6)) })
+            {
+                var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = ada, Kind = MessageKind.Meetup, Body = "", SentAt = now.AddDays(-4) };
+                db.Messages.Add(message);
+                db.Meetups.Add(new Meetup { Id = id, ConversationId = conversation, MessageId = message.Id, ModeId = ConnectionModeIds.Friends, ProposerAccountId = ada, RecipientAccountId = me,
+                    Category = "coffee", Venue = "Fictional Cafe", StartsAt = starts, DurationMinutes = 60, Status = MeetupStatus.Accepted, CreatedAt = now.AddDays(-4), AnsweredAt = now.AddDays(-3), AcceptedAt = now.AddDays(-3) });
+            }
+            // A missed check-in, then expiry 24 hours after the final check-in: the status now reads Expired.
+            db.MeetingSafetySessions.Add(new MeetingSafetySession { Id = session, MemberId = me, PreferredFirstName = "Fictional", StartsAt = now.AddHours(-30), FinalCheckInAt = now.AddHours(-29),
+                TimeZoneId = "UTC", Status = MeetingSafetyStatus.Expired, ClosedAt = now.AddHours(-5), PurgeAfter = now.AddHours(-5).AddHours(720), CreatedAt = now.AddHours(-31), UpdatedAt = now.AddHours(-5), MeetupId = incident });
+            await db.SaveChangesAsync();
+            db.MeetingSafetyEvents.Add(new MeetingSafetyEvent { SessionId = session, Kind = "missed-check-in", At = now.AddHours(-28) });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var open = await MeetupFeedbackEndpoints.OpenForAsync(db, me, [incident, answered], now, default);
+            check("PR 914 a missed check-in keeps the question away after expiry", !open.Contains(incident) && open.Contains(answered));
+            check("PR 914 so does a help request", !MeetupFeedbackPolicy.SessionAllows(new MeetingSafetySession { Status = MeetingSafetyStatus.Expired, ClosedAt = now }, incident: true));
+        }
+        // The answered meet-up's question had a push the provider asked to retry; a read message notification too.
+        var (question, message2) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Notifications.AddRange(
+                new Notification { Id = question, AccountId = me, Kind = NotificationKind.MeetupFeedback, SubjectId = answered, CreatedAt = now.AddMinutes(-10), UpdatedAt = now.AddMinutes(-10), DedupeKey = MeetupFeedbackPolicy.Dedupe(answered) },
+                new Notification { Id = message2, AccountId = me, Kind = NotificationKind.Message, ActorAccountId = ada, SubjectId = conversation, CreatedAt = now.AddMinutes(-10), UpdatedAt = now.AddMinutes(-10), ReadAt = now.AddMinutes(-5) });
+            await db.SaveChangesAsync();
+            db.NotificationDeliveries.AddRange(
+                new NotificationDelivery { NotificationId = question, Channel = "push", Status = "retry", At = now.AddMinutes(-10), Attempts = 1, NextAttemptAt = now.AddMinutes(-1) },
+                new NotificationDelivery { NotificationId = message2, Channel = "push", Status = "retry", At = now.AddMinutes(-10), Attempts = 1, NextAttemptAt = now.AddMinutes(-1) });
+            db.MeetupFeedback.Add(new MeetupFeedback { Id = Guid.NewGuid(), MeetupId = answered, AccountId = me, AboutAccountId = ada, ConversationId = conversation, ModeId = ConnectionModeIds.Friends, Choice = MeetupFeedbackChoice.Safe, CreatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config).BuildServiceProvider();
+            var notifier = new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance);
+            check("PR 914 an answered question no longer applies", !await notifier.StillAppliesAsync(await db.Notifications.SingleAsync(n => n.Id == question), now, default));
+            foreach (var id in new[] { question, message2 }) await notifier.DispatchClosureAsync(id, now, default, retry: true);
+            var statuses = await db.NotificationDeliveries.AsNoTracking().Where(d => (d.NotificationId == question || d.NotificationId == message2) && d.Channel == "push").Select(d => d.Status).ToListAsync();
+            check("PR 914 their due push retries are suppressed, never sent", statuses.Count == 2 && statuses.All(x => x == "suppressed"));
+            await db.NotificationDeliveries.Where(d => d.NotificationId == question && d.Channel == "push").ExecuteUpdateAsync(u => u.SetProperty(d => d.Status, "retry").SetProperty(d => d.NextAttemptAt, now.AddHours(1)));
+            await Notifier.SuppressPendingAsync(db, db.Notifications.Where(n => n.Id == question), default);
+            check("PR 914 handling suppresses a retry that isn't due yet", await db.NotificationDeliveries.AnyAsync(d => d.NotificationId == question && d.Channel == "push" && d.Status == "suppressed" && d.NextAttemptAt == null));
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await db.Notifications.Where(n => n.AccountId == me || n.AccountId == ada).ExecuteDeleteAsync();
+            await db.MeetingSafetySessions.Where(x => x.Id == session).ExecuteDeleteAsync();
+            await db.Conversations.Where(c => c.Id == conversation).ExecuteDeleteAsync();
+            await db.Accounts.Where(a => a.Id == me || a.Id == ada).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>PR 914 review: an invitation never accepted asks nothing, even once a disconnect called it off after its start; and
