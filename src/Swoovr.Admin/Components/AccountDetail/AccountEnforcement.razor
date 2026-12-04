@@ -16,7 +16,7 @@
         </nav>
         <form method="post" @formname="sanction" @onsubmit="ApplyAsync" class="acct-form" data-confirm="@ConfirmText()" data-confirm-typed="@(Action == "terminate" ? "TERMINATE" : null)">
             <AntiforgeryToken />
-            <input type="hidden" name="action" value="@Action" />
+            <input type="hidden" name="sanctionAction" value="@Action" />
             <fieldset class="ad-fieldset ad-fieldset-grid" disabled="@(!allowed)">
                 <ReasonField Reasons="AccountReasons.ForAction(Action)" />
                 @if (Action is "restrict" or "suspend")
@@ -115,7 +115,7 @@ else
 
     private async Task ApplyAsync()
     {
-        var action = Field("action");
+        var action = Field("sanctionAction");
         if (action == "terminate")
         {
             // #88: termination needs live "termination" access; take it here with the recorded purpose if not held.

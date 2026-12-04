@@ -104,10 +104,10 @@ else
                 <AntiforgeryToken />
                 <fieldset class="ui-field"><legend>Decision</legend>
                     <div class="media-decide" role="radiogroup">
-                        @if (l.Status is "pending" or "approved") { <label><input type="radio" name="action" value="approve" required data-social-action="approve" /><span>@(l.Status == "approved" ? "Approve again (re-review)" : "Approve")</span></label> }
-                        @if (l.Status == "pending") { <label><input type="radio" name="action" value="reject" required data-social-action="reject" /><span>Reject</span></label> }
-                        @if (l.Status == "approved") { <label><input type="radio" name="action" value="remove" required data-social-action="remove" /><span>Remove (unpublish)</span></label> }
-                        @if (!l.Escalated) { <label><input type="radio" name="action" value="escalate" required data-social-action="escalate" /><span>Escalate to an admin</span></label> }
+                        @if (l.Status is "pending" or "approved") { <label><input type="radio" name="decision" value="approve" required data-social-action="approve" /><span>@(l.Status == "approved" ? "Approve again (re-review)" : "Approve")</span></label> }
+                        @if (l.Status == "pending") { <label><input type="radio" name="decision" value="reject" required data-social-action="reject" /><span>Reject</span></label> }
+                        @if (l.Status == "approved") { <label><input type="radio" name="decision" value="remove" required data-social-action="remove" /><span>Remove (unpublish)</span></label> }
+                        @if (!l.Escalated) { <label><input type="radio" name="decision" value="escalate" required data-social-action="escalate" /><span>Escalate to an admin</span></label> }
                     </div>
                 </fieldset>
                 @Reasons("reasonCode")
@@ -228,7 +228,7 @@ else
     private async Task DecideAsync(StaffSocialLinkView link)
     {
         if (ShownRevision() is not { } revision) { (resultCode, message) = ("invalid-request", "Open the link again and decide from the page."); await LoadAsync(); return; }
-        var action = Field("action");
+        var action = Field("decision");
         await Done(await Admin.DecideSocialLinkAsync(link.Id, new(action, revision, string.IsNullOrEmpty(Field("reasonCode")) ? null : Field("reasonCode"), Field("note"))), "Decision recorded.");
     }
 
