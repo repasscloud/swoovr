@@ -153,9 +153,9 @@ const NOTE = 'FICTIONAL MEETUP FEEDBACK NOTE: they kept pushing to change the pl
     const feedbackId = await sql(`SELECT id FROM meetup_feedback WHERE meetup_id='${plan.id}' AND account_id='${ids.me}'`);
     await staffPage.locator(`tr[data-meetup-feedback-row="${feedbackId}"]`).waitFor(); pass();
     assert.ok(!(await staffPage.locator('main').innerText()).includes(NOTE), 'the list carries no note'); pass();
-    assert.equal(await staffPage.locator('tr[data-meetup-feedback-row]').evaluateAll((rows, id) => rows.filter(r => r.getAttribute('data-meetup-feedback-row') !== id).length, feedbackId) >= 0, true);
     assert.equal(await sql(`SELECT count(*) FROM meetup_feedback WHERE choice='Report' AND account_id='${ids.ada}'`), '1');
-    assert.equal(await staffPage.locator(`tr[data-meetup-feedback-row] a[href="/accounts/${ids.ada}"]`).count() >= 1, true, 'Ada appears only as the member the answer is about'); pass();
+    const adaRow = await sql(`SELECT id FROM meetup_feedback WHERE account_id='${ids.ada}'`);
+    assert.equal(await staffPage.locator(`tr[data-meetup-feedback-row="${adaRow}"]`).count(), 0, 'only something-felt-off answers are listed'); pass();
     if (output) await staffPage.screenshot({ path: `${output}/admin-meetup-feedback-1440.png` });
     await staffPage.click(`[data-meetup-feedback-open="${feedbackId}"]`);
     await staffPage.locator('[data-meetup-feedback-note]').waitFor();
