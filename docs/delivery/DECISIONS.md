@@ -869,6 +869,8 @@ Reversible: host, port and sender are configuration. No mail was sent and nothin
 
 ### D358 — One UAT email configuration and sender (10 November 2026)
 
+**Sender superseded by D368** (owner, 18 November 2026; template and setup script updated 4 December 2026, [#313](https://github.com/repasscloud/swoovr/issues/313)): the only sending address is `support@swoovr.com`, sent through Postmark. The `hello@repasscloud.com` sender below is history.
+
 **Extended by D360:** `env/mail.env` now also selects each sender's service. The MailerSend-only names below were replaced.
 
 **CONFIRMED** by the owner in chat, 10 November 2026: `repasscloud.com` is the only domain verified in MailerSend, so **all** UAT email is sent as `hello@repasscloud.com` for now, from the API, Keycloak and Zammad. The owner will change it once MailerSend has more domains ([#313](https://github.com/repasscloud/wanderconnect/issues/313)). The owner also asked that the sender be changeable by editing one `.env` file and restarting, with host, port, username, password and From wherever email credentials are used ([Q177 #311](https://github.com/repasscloud/wanderconnect/issues/311)).
@@ -1456,7 +1458,7 @@ Note: there is one stored image per photo (the `member` link), so the viewer and
 - `alpine_requested=3.24.4`, `alpine_resolved=alpine@sha256:93b41ef40b1677fce8fcc64ff4af09daddfacf5040afde618bc46c1e2d1cc7d4`
 - `clamav_version=1.5.4`, `clamav_tag=clamav-1.5.4`
 
-The owner's scan of that build reported 0 vulnerabilities ([report](https://github.com/repasscloud/clamav-alpine-security-review/blob/main/reports/20261106-alpine3.24.4-clamav1.5.4/vulnerability-summary.txt), linked on #230). Building and publishing the image, its supply-chain record and the switch in `compose.local.yaml` and `deploy/vultr-uat/thirdparty.env` are tracked in [#230](https://github.com/repasscloud/swoovr/issues/230) and **not done yet**: until then the D336 digest stays in use. D336's limits, fail-closed behaviour and states are unchanged. **OPEN** under #230: whether the build keeps UnRAR, and how publisher signatures are verified for our own image.
+The owner's scan of that build reported 0 vulnerabilities ([report](https://github.com/repasscloud/clamav-alpine-security-review/blob/main/reports/20261106-alpine3.24.4-clamav1.5.4/vulnerability-summary.txt), linked on #230). Building and publishing the image, its supply-chain record and the switch in `compose.local.yaml` and `deploy/vultr-uat/thirdparty.env` are tracked in [#230](https://github.com/repasscloud/swoovr/issues/230). **Update (D550, 4 December 2026):** built in `containers/clamav/` and used on localhost; UAT keeps the D336 digest until the owner publishes the image. D336's limits, fail-closed behaviour and states are unchanged. **OPEN** under #230: whether the build keeps UnRAR, and how publisher signatures are verified for our own image.
 
 ### D396 — A not-approved photo keeps its library spot while it can be appealed (Q139, 24 November 2026)
 
@@ -3107,3 +3109,30 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 - **Evidence:** `BotHandoffPersistenceChecks` (D541 checks: one line and no second card for question-only follow-ups, photos and conversation requests, the card kept open, re-posted only when its wording changes, still one card after a claim and a reply; re-posted after a topic card closed it, then one line again); `admin-bot-handoff` (rows only, the page, the redirect, scroll to the newest message, locked when resolved or cancelled, 390 px, accessibility floor) and `bot-chat-web` browser suites.
 
 **Not in this change:** member photos to the team and staff quick links (#893 items 5–6) wait for **Q224** (#896); they become a follow-up PR (A6) once it is answered.
+
+### D548 — An outdated signature database is reported apart from updater errors (#376, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026 ticket review; the owner can change it):** #376 asks to "detect genuinely outdated database versions and updater errors separately". D467 recorded only when a check ran and when the updater failed. A check that succeeds while the mirror keeps serving an old database looked fresh.
+- **Marker:** the ClamAV wrapper also writes `daily_built=`, the `daily` database's build time from its header (`29 Nov 2026 06-24 +0000`). Plain characters only, and empty when unreadable, like `daily=`.
+- **Rule:** ClamAV publishes a new `daily` several times a day, so a database built **72 hours** or more before now is `outdated`. Under 72 hours it's `current`. No readable build time, or one in the future, is `unknown`. This is separate from D379's freshness (when the updater last succeeded) and from `.swoovr-last-error` (when it failed).
+- **Reporting:**
+  - `SignatureFreshness` gains `DailyBuiltAt` and `Database`, so `/health/attachments` and Admin › Overview carry them.
+  - The API logs one warning when the database becomes outdated, and information when it's current again. Unknown isn't reported, because the freshness state already covers an unreadable marker.
+  - Admin's "Malware signatures" row says "database built … ago, outdated" and shows the help text, even while checks are fresh.
+- **Not changed:** an outdated database never holds uploads. The D497 gate still uses check freshness only, and it stays off by default. Older markers without `daily_built` read as `unknown`.
+
+**Evidence:** `ScannerFreshnessChecks` covers parsing, offsets, unreadable values, the 72-hour boundary, the future check, the monitor's single warning, and the Admin text. `tests/deploy/test_clamav_freshness.py` checks that the script writes `daily_built`, and writes it empty without a database.
+
+### D550 — Swoovr's own ClamAV image: ClamAV 1.5.4 on Alpine 3.24.4 (#230, 4 December 2026)
+
+**CONFIRMED** (owner, D395, Q138 on #227 and #230): replace the Debian-based `clamav/clamav@sha256:c21aa18c…` (D336) with a custom Alpine build, `alpine@sha256:93b41ef4…` (3.24.4) and ClamAV 1.5.4 (`clamav-1.5.4`). Built in `containers/clamav/`.
+
+**DEFAULT (builder; the owner can change any of these):**
+- **Built from source.** Alpine 3.24 packages ClamAV 1.4.7, not 1.5.4, so the image builds the Talos release tarball `clamav-1.5.4.tar.gz`, pinned by SHA-256 (`1af1117a…21dfd3`) in the Dockerfile. Its detached signature was checked on 4 December 2026 against the Talos key `5BAD CA26 65EF 59DC F8A2 3D8B 707F 0DB4 8083 6771` (key fetched from a keyserver; not independently cross-certified). The same CMake options as Cisco's own Alpine Dockerfile, which the owner scanned for D395, except no milter, no tests and no man pages. The Alpine base is pinned by its multi-arch index digest. Alpine packages (build tools, runtime libraries) come from the 3.24 branch at build time and are listed in the SBOM.
+- **UnRAR kept** (D395 left it OPEN): the image scans RAR archives as the Debian image did. `--build-arg CLAMAV_UNRAR=OFF` builds without it. The UnRAR licence allows use and redistribution unmodified, but not re-creating the RAR compressor (supply-chain record).
+- **Same contract as before**, so nothing else in the stack changes: clamd on TCP 3310 and `/tmp/clamd.sock`; `CLAMD_CONF_*` / `FRESHCLAM_CONF_*` settings; freshclam with `NotifyClamd`; an `/init` (`containers/clamav/init.sh`) that honours `CLAMAV_NO_FRESHCLAMD`, `CLAMAV_NO_CLAMD`, `FRESHCLAM_CHECKS` and `CLAMD_STARTUP_TIMEOUT`, so the D467 wrapper (`swoovr-clamav.sh`, unchanged, also copied into the image) still execs it. Differences: the configuration is rebuilt from base files on every start (a restart never repeats an option), and the container ends when clamd ends, so the restart policy restarts a crashed scanner.
+- **Non-root:** everything runs as `clamav`, UID/GID 1000 (the Debian image's numbers, so existing signature volumes keep working). Writable: `/etc/clamav` (generated config), `/run/clamav`, `/tmp`, the signature volume and the freshness volume. Locally the service also drops every capability (`cap_drop: [ALL]`) and keeps `no-new-privileges`. `scripts/local-platform.sh up` hands both volumes to UID 1000 once per start. Health check: `clamdscan --ping` through the local socket.
+- **Localhost uses it now** (`compose.local.yaml`: `swoovr-clamav:local`, built by `local-platform.sh up`). **UAT doesn't yet:** its images are pulled from registries, and `ghcr.io/repasscloud/swoovr-clamav` doesn't exist until the owner publishes it, so pointing UAT at it would break every deployment. `deploy/vultr-uat/thirdparty.env` keeps the D336 digest. The exact switch (enable the workflow, publish, make the package public, chown the freshness folder, pin the digest, deploy, check) is in [UAT-OPERATIONS-SOP.md](UAT-OPERATIONS-SOP.md), "Switching UAT to the Swoovr ClamAV image" (owner action, as for #396).
+- **Publishing workflow, fully commented out** (`.github/workflows/clamav-image.yml`, not in `ENABLED_WORKFLOWS`): manual dispatch; builds amd64 + arm64; scans amd64 with Grype and fails before pushing on any fixable Critical or High; pushes `1.5.4-<commit>` (never overwritten) with BuildKit SBOM and max-mode provenance; adds a GitHub build-provenance attestation (`gh attestation verify`), which answers D395's OPEN "how are signatures verified for our own image". Every action pinned to a full commit SHA.
+- **Evidence:** [supply-chain/swoovr-clamav-1.5.4/](supply-chain/swoovr-clamav-1.5.4/README.md) (local arm64 build: SBOMs, licences, Grype and Trivy reports, runtime checks).
+- **Not done (stays on #230):** publishing to GHCR and the UAT switch (owner); an amd64 build and scan (the workflow does it); a read-only root filesystem; production sign-off.

@@ -1,0 +1,131 @@
+# D550 (#230, D395): build, scan, attest and publish Swoovr's ClamAV image (containers/clamav) to GHCR.
+#
+# DISABLED. Every line is a comment (AGENTS.md: workflows stay commented until the owner enables them by name in
+# ENABLED_WORKFLOWS in scripts/check_design.py). To enable it, the owner removes the leading "# " from the lines below and
+# adds '.github/workflows/clamav-image.yml' to ENABLED_WORKFLOWS (check_design.py then also checks every action is pinned
+# to a full commit SHA, as here).
+#
+# What it does, on a manual run only (Actions -> "ClamAV image" -> Run workflow):
+#   1. builds linux/amd64 (UAT) and linux/arm64 (local Macs) from containers/clamav/Dockerfile, with BuildKit's SBOM and
+#      max-mode provenance attached to the image;
+#   2. scans the amd64 image with Grype and FAILS (pushes nothing) on any fixable Critical or High finding;
+#   3. pushes ghcr.io/repasscloud/swoovr-clamav:1.5.4-<short commit> (never `latest`, never overwritten);
+#   4. writes a GitHub build-provenance attestation for the pushed digest (verify with
+#      `gh attestation verify oci://ghcr.io/repasscloud/swoovr-clamav@sha256:... --owner repasscloud`);
+#   5. keeps the SPDX SBOM and the scan report as run artifacts, and prints the digest to pin in
+#      deploy/vultr-uat/thirdparty.env (SWOOVR_CLAMAV_IMAGE). Pinning it is a reviewed pull request of its own.
+# The first push creates the GHCR package `swoovr-clamav` as private: the owner makes it public (as for swoovr-screening,
+# #396), or the UAT server needs registry credentials. See docs/delivery/UAT-OPERATIONS-SOP.md, "Switching UAT to the
+# Swoovr ClamAV image".
+#
+# name: ClamAV image
+#
+# on:
+#   workflow_dispatch:
+#
+# permissions:
+#   contents: read
+#
+# concurrency:
+#   group: clamav-image
+#   cancel-in-progress: false
+#
+# env:
+#   IMAGE: ghcr.io/repasscloud/swoovr-clamav
+#
+# jobs:
+#   build:
+#     name: Build, scan, attest and push
+#     runs-on: ubuntu-latest
+#     timeout-minutes: 90
+#     permissions:
+#       contents: read
+#       packages: write
+#       id-token: write
+#       attestations: write
+#     steps:
+#       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+#         with:
+#           persist-credentials: false
+#       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+#       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+#       - name: Tag
+#         id: tag
+#         run: echo "tag=1.5.4-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+#       # Scan before anything is pushed: build amd64 into the runner's Docker, then scan that.
+#       - name: Build amd64 for scanning
+#         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+#         with:
+#           context: containers/clamav
+#           platforms: linux/amd64
+#           load: true
+#           tags: swoovr-clamav:scan
+#           cache-from: type=gha,scope=clamav
+#           cache-to: type=gha,mode=max,scope=clamav
+#       - name: Scan (Grype; fixable Critical or High fails the run)
+#         id: scan
+#         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+#         with:
+#           image: swoovr-clamav:scan
+#           severity-cutoff: high
+#           only-fixed: true
+#           fail-build: true
+#           output-format: json
+#       - name: SBOM (SPDX, for the run's artifacts)
+#         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+#         with:
+#           image: swoovr-clamav:scan
+#           format: spdx-json
+#           output-file: sbom-amd64.spdx.json
+#           upload-artifact: false
+#       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+#         with:
+#           registry: ghcr.io
+#           username: ${{ github.actor }}
+#           password: ${{ github.token }}
+#       - name: Refuse to overwrite an existing tag
+#         env:
+#           TAG: ${{ steps.tag.outputs.tag }}
+#         run: |
+#           set -euo pipefail
+#           if docker buildx imagetools inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
+#             echo "::error::$IMAGE:$TAG already exists; images are never overwritten."; exit 1
+#           fi
+#       - name: Build and push (amd64 + arm64, SBOM and provenance attached)
+#         id: push
+#         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+#         with:
+#           context: containers/clamav
+#           platforms: linux/amd64,linux/arm64
+#           tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+#           labels: |
+#             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+#             org.opencontainers.image.revision=${{ github.sha }}
+#           sbom: true
+#           provenance: mode=max
+#           push: true
+#           cache-from: type=gha,scope=clamav
+#       - name: Attest build provenance
+#         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+#         with:
+#           subject-name: ${{ env.IMAGE }}
+#           subject-digest: ${{ steps.push.outputs.digest }}
+#           push-to-registry: true
+#       - name: Keep the SBOM and scan report
+#         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#         with:
+#           name: swoovr-clamav-${{ steps.tag.outputs.tag }}
+#           path: |
+#             sbom-amd64.spdx.json
+#             ${{ steps.scan.outputs.json }}
+#           retention-days: 90
+#       - name: Summary
+#         env:
+#           TAG: ${{ steps.tag.outputs.tag }}
+#           DIGEST: ${{ steps.push.outputs.digest }}
+#         run: |
+#           {
+#             echo "### ClamAV image published"
+#             echo "- Tag: \`$IMAGE:$TAG\`"
+#             echo "- Pin for UAT (deploy/vultr-uat/thirdparty.env): \`SWOOVR_CLAMAV_IMAGE=$IMAGE@$DIGEST\`"
+#           } >> "$GITHUB_STEP_SUMMARY"

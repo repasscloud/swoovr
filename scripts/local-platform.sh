@@ -244,7 +244,7 @@ case "$command" in
         fi
       fi
     fi
-    dc build keycloak api web admin
+    dc build keycloak api web admin clamav
     dc up -d --wait --wait-timeout 360 mailpit postgres keycloak
     # Recreating the network anchor drops manually attached helpdesk networks.
     # Restore the existing integration before starting API consumers; do not create a helpdesk here.
@@ -268,6 +268,10 @@ case "$command" in
     fi
     if $screening; then dc --profile screening up -d --wait --wait-timeout 360 screening
     else dc --profile screening stop screening; fi
+    # D550: the ClamAV image runs as UID 1000. Volumes made by the earlier root-run image (or new and empty) are handed to
+    # it once; nothing else in them changes.
+    dc run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER --entrypoint /bin/sh clamav \
+      -c 'chown -R 1000:1000 /var/lib/clamav /var/lib/swoovr-freshness'
     # D336: ClamAV first (its first start downloads the signature database, which can take a few minutes).
     dc up -d --wait --wait-timeout 600 clamav
     dc up -d --wait api web admin
