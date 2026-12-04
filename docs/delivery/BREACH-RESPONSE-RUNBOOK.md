@@ -59,7 +59,7 @@ Not built or not yet tested in the hosted environment (#89, #57):
 
 - Central log monitoring and alert routing beyond email, and database access auditing at the server.
 - Tested encrypted backups and restore with deletion and hold reconciliation (D261).
-- Independent penetration testing and a published vulnerability disclosure route.
+- Independent penetration testing and a published vulnerability disclosure policy. A disclosure contact is already published: `/.well-known/security.txt` on the member site names support@swoovr.com (D549).
 - Supplier risk assessments and breach-notice clauses for Didit, Microsoft, Cloudflare, Twilio, MailerSend and the moderation providers.
 - Key Vault in production.
 - A tabletop rehearsal of this runbook at least once before the external beta and annually afterwards, with the result recorded in the compliance register.

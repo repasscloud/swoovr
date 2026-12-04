@@ -3104,6 +3104,18 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 
 **Evidence:** `ScannerFreshnessChecks` covers parsing, offsets, unreadable values, the 72-hour boundary, the future check, the monitor's single warning, and the Admin text. `tests/deploy/test_clamav_freshness.py` checks that the script writes `daily_built`, and writes it empty without a database.
 
+### D549 — security.txt names the support address for security reports (#89, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026 ticket review; the owner can change it):** the member web serves an RFC 9116 `/.well-known/security.txt`, which D198 had left until hosting. `/security.txt` redirects there permanently. The file has:
+- **Contact:** `mailto:support@swoovr.com`, the confirmed support address (D214). It doesn't name a person and doesn't promise a response time or a bug bounty (D225: no SLA).
+- **Expires:** 180 days after the current UTC day, worked out on each request, so it never lapses while the site runs. RFC 9116 asks for less than a year.
+- **Preferred-Languages:** `en`.
+- **Canonical:** the host's `Hosting:PublicOrigin` + `/.well-known/security.txt`, only when that origin is an https root URL.
+
+It's anonymous and cached for an hour. Not added: a published disclosure policy page, `Encryption` and `Acknowledgments`. They wait for the security operations work in #89 (penetration testing, disclosure procedure). Admin, Venue and the API don't serve the file; the member site is the public front door.
+
+**Evidence:** `tests/hosting/security-txt.test.cjs` (run by `check.sh`) starts the Release web host and checks the fields, a future expiry under a year, the canonical URL, no environment wording, and the redirect.
+
 ### D550 — Swoovr's own ClamAV image: ClamAV 1.5.4 on Alpine 3.24.4 (#230, 4 December 2026)
 
 **CONFIRMED** (owner, D395, Q138 on #227 and #230): replace the Debian-based `clamav/clamav@sha256:c21aa18c…` (D336) with a custom Alpine build, `alpine@sha256:93b41ef4…` (3.24.4) and ClamAV 1.5.4 (`clamav-1.5.4`). Built in `containers/clamav/`.
