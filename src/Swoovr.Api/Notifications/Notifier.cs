@@ -397,28 +397,42 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         var db = Db;
         var earliest = now - MeetupFeedbackPolicy.Window - MeetupFeedbackPolicy.Delay - TimeSpan.FromMinutes(MeetupPolicy.Durations.Max());
         var latest = now - MeetupFeedbackPolicy.Delay;
-        // Skipped here when both members are settled (asked, answered or switched off), so the batch always reaches the rest.
-        var due = await db.Meetups.AsNoTracking()
-            .Where(m => m.Status == MeetupStatus.Accepted && m.StartsAt >= earliest && m.StartsAt <= latest
+        // Skipped here when both members are settled (asked, answered, switched off or a bot). PR 914 review: the window is
+        // walked in keyset pages, so rows skipped below for other reasons (a hidden chat, a barred member, a session holding
+        // the question back) can't hold newer meet-ups out of the batch.
+        var candidates = db.Meetups.AsNoTracking()
+            .Where(m => m.AcceptedAt != null && (m.Status == MeetupStatus.Accepted || m.Status == MeetupStatus.Cancelled && m.AnsweredAt >= m.StartsAt)
+                && m.StartsAt >= earliest && m.StartsAt <= latest
                 && (!db.Notifications.Any(n => n.AccountId == m.ProposerAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
                         && !db.MeetupFeedback.Any(f => f.AccountId == m.ProposerAccountId && f.MeetupId == m.Id)
                         && !db.NotificationSettings.Any(s => s.AccountId == m.ProposerAccountId && !s.MeetupFeedback)
+                        && !db.MemberProfiles.Any(p => p.AccountId == m.ProposerAccountId && p.Bot)
                     || !db.Notifications.Any(n => n.AccountId == m.RecipientAccountId && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == m.Id)
                         && !db.MeetupFeedback.Any(f => f.AccountId == m.RecipientAccountId && f.MeetupId == m.Id)
-                        && !db.NotificationSettings.Any(s => s.AccountId == m.RecipientAccountId && !s.MeetupFeedback)))
-            .OrderBy(m => m.StartsAt).Take(500).ToListAsync(cancellationToken);
+                        && !db.NotificationSettings.Any(s => s.AccountId == m.RecipientAccountId && !s.MeetupFeedback)
+                        && !db.MemberProfiles.Any(p => p.AccountId == m.RecipientAccountId && p.Bot)));
         var sent = 0;
-        foreach (var meetup in due.Where(m => MeetupFeedbackPolicy.Open(m, now)))
-            foreach (var member in new[] { meetup.ProposerAccountId, meetup.RecipientAccountId })
-            {
-                var key = MeetupFeedbackPolicy.Dedupe(meetup.Id);
-                if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) continue;
-                if (await db.NotificationSettings.AnyAsync(s => s.AccountId == member && !s.MeetupFeedback, cancellationToken)) continue;
-                if (await db.MemberProfiles.AnyAsync(p => p.AccountId == member && p.Bot, cancellationToken)) continue;
-                if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, cancellationToken)).Contains(meetup.Id)) continue;
-                await NotifyAsync(member, NotificationKind.MeetupFeedback, null, null, meetup.Id, now, cancellationToken, dedupe: key);
-                if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) sent++;
-            }
+        (DateTimeOffset At, Guid Id)? cursor = null;
+        while (true)
+        {
+            var page = candidates;
+            if (cursor is { } c) page = page.Where(m => m.StartsAt > c.At || m.StartsAt == c.At && m.Id.CompareTo(c.Id) > 0);
+            var due = await page.OrderBy(m => m.StartsAt).ThenBy(m => m.Id).Take(500).ToListAsync(cancellationToken);
+            if (due.Count == 0) break;
+            cursor = (due[^1].StartsAt, due[^1].Id);
+            foreach (var meetup in due.Where(m => MeetupFeedbackPolicy.Open(m, now)))
+                foreach (var member in new[] { meetup.ProposerAccountId, meetup.RecipientAccountId })
+                {
+                    var key = MeetupFeedbackPolicy.Dedupe(meetup.Id);
+                    if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) continue;
+                    if (await db.NotificationSettings.AnyAsync(s => s.AccountId == member && !s.MeetupFeedback, cancellationToken)) continue;
+                    if (await db.MemberProfiles.AnyAsync(p => p.AccountId == member && p.Bot, cancellationToken)) continue;
+                    if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, cancellationToken)).Contains(meetup.Id)) continue;
+                    await NotifyAsync(member, NotificationKind.MeetupFeedback, null, null, meetup.Id, now, cancellationToken, dedupe: key);
+                    if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) sent++;
+                }
+            if (due.Count < 500) break;
+        }
         return sent;
     }
 }

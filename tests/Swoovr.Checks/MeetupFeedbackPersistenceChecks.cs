@@ -41,7 +41,7 @@ static class MeetupFeedbackPersistenceChecks
             db.Messages.Add(message);
             db.Meetups.Add(new Meetup { Id = meetup, ConversationId = conversation, MessageId = message.Id, ModeId = ConnectionModeIds.Dating, ProposerAccountId = ada, RecipientAccountId = me,
                 Category = "coffee", Venue = "Fictional Cafe", StartsAt = now.AddHours(-5), DurationMinutes = 60, Status = MeetupStatus.Accepted, CreatedAt = now.AddDays(-3),
-                AnsweredAt = now.AddDays(-2), AnsweredBy = me });
+                AnsweredAt = now.AddDays(-2), AnsweredBy = me, AcceptedAt = now.AddDays(-2) });
             await db.SaveChangesAsync();
         }
         IConfiguration Config(bool on) => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Meetups:Feedback:Enabled"] = on ? "true" : "false" }).Build();
@@ -126,6 +126,64 @@ static class MeetupFeedbackPersistenceChecks
             await db.Notifications.Where(n => n.AccountId == ada).ExecuteDeleteAsync();
             db.Accounts.Remove(await db.Accounts.SingleAsync(a => a.Id == ada));
             await db.SaveChangesAsync();
+        }
+        await NeverAcceptedAndPagingAsync(options, check, now, Config(true));
+    }
+
+    /// <summary>PR 914 review: an invitation never accepted asks nothing, even once a disconnect called it off after its start; and
+    /// a full page of meet-ups that stay skipped (both members hid the chat) can't keep a newer one from being asked.</summary>
+    private static async Task NeverAcceptedAndPagingAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check, DateTimeOffset now, IConfiguration config)
+    {
+        var people = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+        Guid Pair(SwoovrDbContext db, Guid a, Guid b, DateTimeOffset? closed = null)
+        {
+            var (low, high) = a.CompareTo(b) < 0 ? (a, b) : (b, a);
+            var id = Guid.NewGuid();
+            db.Conversations.Add(new Conversation { Id = id, PairLow = low, PairHigh = high, OriginModeId = ConnectionModeIds.Friends, CreatedAt = now.AddDays(-4), LastMessageAt = now.AddDays(-4),
+                ClosedAt = closed, ClosedReason = closed is null ? null : ClosedReasons.Disconnected });
+            return id;
+        }
+        void Plan(SwoovrDbContext db, Guid conversation, Guid from, Guid to, DateTimeOffset starts, MeetupStatus status, DateTimeOffset? answered, DateTimeOffset? accepted, Guid? id = null)
+        {
+            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = from, Kind = MessageKind.Meetup, Body = "", SentAt = now.AddDays(-4) };
+            db.Messages.Add(message);
+            db.Meetups.Add(new Meetup { Id = id ?? Guid.NewGuid(), ConversationId = conversation, MessageId = message.Id, ModeId = ConnectionModeIds.Friends, ProposerAccountId = from, RecipientAccountId = to,
+                Category = "coffee", Venue = "Fictional Cafe", StartsAt = starts, DurationMinutes = 60, Status = status, CreatedAt = now.AddDays(-4), AnsweredAt = answered, AcceptedAt = accepted });
+        }
+        var (never, fresh) = (Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = new SwoovrDbContext(options))
+        {
+            foreach (var id in people)
+            {
+                db.Accounts.Add(new Account { Id = id, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                    Email = $"fictional-mfb-{id:N}@example.test", CreatedAt = now.AddDays(-30), LastSeenAt = now });
+                db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional MFB page", AgeStatus = AgeStatus.Attested, OnboardingCompletedAt = now.AddDays(-30) });
+            }
+            await db.SaveChangesAsync();
+            // An invitation never answered, called off by a disconnect an hour ago (after its start): the call-off wrote answered_at.
+            Plan(db, Pair(db, people[0], people[1], closed: now.AddHours(-1)), people[0], people[1], now.AddHours(-6), MeetupStatus.Cancelled, now.AddHours(-1), null, never);
+            // 500 older accepted meet-ups in a chat both members hid: each stays a candidate and is skipped every time.
+            var hidden = Pair(db, people[2], people[3]);
+            for (var i = 0; i < 500; i++) Plan(db, hidden, people[2], people[3], now.AddDays(-10).AddMinutes(i), MeetupStatus.Accepted, now.AddDays(-11), now.AddDays(-11));
+            db.ConversationHides.AddRange(new ConversationHide { ConversationId = hidden, AccountId = people[2], HiddenAt = now }, new ConversationHide { ConversationId = hidden, AccountId = people[3], HiddenAt = now });
+            // One newer accepted meet-up in a chat they still list.
+            Plan(db, Pair(db, people[2], people[1]), people[2], people[1], now.AddHours(-5), MeetupStatus.Accepted, now.AddDays(-1), now.AddDays(-1), fresh);
+            await db.SaveChangesAsync();
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            check("PR 914 an invitation never accepted asks nothing, even called off after its start",
+                !(await MeetupFeedbackEndpoints.OpenForAsync(db, people[1], [never], now, default)).Contains(never));
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config).BuildServiceProvider();
+            await new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance).MeetupFeedbackAsync(now, default);
+            var asked = await db.Notifications.AsNoTracking().Where(n => n.Kind == NotificationKind.MeetupFeedback && people.Contains(n.AccountId)).Select(n => new { n.AccountId, n.SubjectId }).ToListAsync();
+            check("PR 914 the sweep pages past 500 skipped meet-ups to a newer one", asked.Count == 2 && asked.All(a => a.SubjectId == fresh));
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await db.Notifications.Where(n => people.Contains(n.AccountId)).ExecuteDeleteAsync();
+            await db.Conversations.Where(c => people.Contains(c.PairLow)).ExecuteDeleteAsync();
+            await db.Accounts.Where(a => people.Contains(a.Id)).ExecuteDeleteAsync();
         }
     }
 

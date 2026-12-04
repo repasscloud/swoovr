@@ -42,7 +42,7 @@ public sealed class MeetingSafetySchedule(SwoovrDbContext db,MeetingSafetyStore 
                         if(now>=session.FinalCheckInAt.AddHours(24)){await store.CloseAsync(session,MeetingSafetyStatus.Expired,now,token);store.Event(session,"expired",now);}
                     }
                 }
-                if(MeetingSafetyPolicy.AfterPrompt(session,now))
+                if(MeetingSafetyPolicy.AfterPrompt(session,now,store.MeetupAsks))
                 {
                     var key="after:"+session.Id;if(!await db.MeetingSafetyOutbox.AnyAsync(o=>o.DedupeKey==key,token))store.Queue(session.MemberId,null,session.Id,null,"after",key,now);
                 }
