@@ -6382,6 +6382,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("profile_accent");
 
+                    b.Property<DateTimeOffset?>("PublicContentUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("public_content_updated_at");
+
                     b.Property<Guid>("PublicId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
@@ -7581,6 +7585,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("private_previews");
 
+                    b.Property<bool>("ProfileReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("profile_reminders");
+
                     b.Property<bool>("Push")
                         .HasColumnType("boolean")
                         .HasColumnName("push");
@@ -8385,6 +8395,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("origin");
 
                     b.Property<byte[]>("Sha256")
                         .IsRequired()

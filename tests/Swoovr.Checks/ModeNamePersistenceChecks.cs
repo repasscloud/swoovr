@@ -21,12 +21,12 @@ static class ModeNamePersistenceChecks
         var (low, high) = ConnectionRequest.Pair(owner.Id, viewer.Id);
         db.Conversations.Add(new Conversation { Id = Guid.NewGuid(), PairLow = low, PairHigh = high, CreatedAt = now, OriginModeId = "friends" });
         await db.SaveChangesAsync();
-        await ProfilePrivacy.CaptureAsync(db, owner.Id, now, default);
+        await ProfilePrivacy.CaptureAsync(db, owner.Id, now, ProfileChangeOrigin.Member, default);
         var before = await db.ProfileVersions.Where(v => v.AccountId == owner.Id && v.ModeId == "dating").SingleAsync();
         var original = before.ContentJson; var originalHash = Convert.ToHexString(before.Sha256);
         var dating = await db.MemberModes.SingleAsync(m => m.AccountId == owner.Id && m.ModeId == "dating");
         dating.DisplayName = null; await db.SaveChangesAsync();
-        await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(1), default);
+        await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(1), ProfileChangeOrigin.Member, default);
         check("Q118 changed name appends snapshot without rewriting report history", await db.ProfileVersions.CountAsync(v => v.AccountId == owner.Id && v.ModeId == "dating") == 2
             && before.ContentJson == original && Convert.ToHexString(before.Sha256) == originalHash && original.Contains("Alias dating"));
         check("Q118 only selected mode changes", await db.MemberModes.CountAsync(m => m.AccountId == owner.Id && m.DisplayName != null) == 3);
@@ -37,9 +37,9 @@ static class ModeNamePersistenceChecks
         // D463 (PR 649 review): a caption-only change is a new version, and the reported caption stays in the earlier one.
         var photo = new MediaItem { Id = Guid.NewGuid(), AccountId = owner.Id, Status = MediaStatus.Passed, CreatedAt = now, Caption = "Fictional first caption" };
         db.MediaItems.Add(photo); db.MediaPlacements.Add(new MediaPlacement { AccountId = owner.Id, Scope = "dating", Position = 0, MediaId = photo.Id, IsMain = true });
-        await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(2), default);
+        await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(2), ProfileChangeOrigin.Member, default);
         var withCaption = await db.ProfileVersions.CountAsync(v => v.AccountId == owner.Id && v.ModeId == "dating");
-        photo.Caption = "Fictional second caption"; await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(3), default);
+        photo.Caption = "Fictional second caption"; await db.SaveChangesAsync(); await ProfilePrivacy.CaptureAsync(db, owner.Id, now.AddSeconds(3), ProfileChangeOrigin.Member, default);
         var versions = await db.ProfileVersions.Where(v => v.AccountId == owner.Id && v.ModeId == "dating").OrderBy(v => v.CapturedAt).Select(v => v.ContentJson).ToListAsync();
         check("a caption-only change is a new profile version", versions.Count == withCaption + 1 && versions[^2].Contains("Fictional first caption") && versions[^1].Contains("Fictional second caption"));
         db.Accounts.Remove(owner); await db.SaveChangesAsync();

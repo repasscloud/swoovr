@@ -51,7 +51,7 @@ public static class OnboardingEndpoints
             Audit.Record(db, now, profile.AccountId, "account", "onboarding.step", "account", profile.AccountId.ToString(), step);
             await db.SaveChangesAsync(cancellationToken);
             // #91: the public presentation changed, so record it as the mode-update route does (profile-at-report reads these).
-            if (consentChanged) await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, cancellationToken);
+            if (consentChanged) await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, profile.AccountId, now, ProfileChangeOrigin.Member, cancellationToken);
             return Results.Ok(await ViewAsync(db, profile, cancellationToken));
         });
         // Sets the completion flag once every step is done; afterwards the steps never come back (a member can still clear a

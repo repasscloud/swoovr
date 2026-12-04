@@ -115,6 +115,13 @@ public sealed class MemberProfile
     /// </summary>
     public string? PictureText { get; set; }
     public Guid? PictureTextRevision { get; set; }
+    /// <summary>
+    /// Issue 835 (D542): when the member last made a meaningful change to what others can see (ProfileShownChange.Meaningful:
+    /// shown text, details, voice, photos or the text picture in a visible mode, or gender, pronouns, age or orientation as
+    /// shown). Saves that change nothing, hidden modes, staff moderation and the system's own changes never move it. Private:
+    /// it drives the member's own band and review reminders; viewers get only a coarse band (ProfileFreshness), never this time.
+    /// </summary>
+    public DateTimeOffset? PublicContentUpdatedAt { get; set; }
     /// <summary>Issue 389 (D382): when the first-sign-in profile steps were finished. Null keeps the member in onboarding (181.7 A).</summary>
     public DateTimeOffset? OnboardingCompletedAt { get; set; }
     /// <summary>Issue 566: when the member closed the Explore notice. Once set it never shows again, on any device.</summary>

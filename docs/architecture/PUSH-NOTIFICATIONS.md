@@ -92,6 +92,7 @@ Notice kinds, with a second fictional member (Sam) acting on the web and Alex on
 | Messages switch off (Push on) | Pass: after unblocking and reconnecting, Sam's message was recorded push `off` with nothing shown; the reconnection request still pushed (Requests on) | — |
 | Travel reminder (trip arriving tomorrow; `notifications sweep`) | Pass: push `accepted` | Travel |
 | Travel switch off (new trip) | Pass: push `off`, email `off`; notice in the centre | — |
+| Profile review reminder (D542, issue 835; `notifications sweep`, 180 days without a meaningful update) | Covered by `ProfileFreshnessPersistenceChecks` (email sent, push `no-device`, once per stale update, settled by an update, off with Profile review reminders); not yet run on a device | Your profile |
 | Meeting safety (check-in falls due, confirmed trusted contact) | Pass: push `accepted` 8 s after due | Meeting safety |
 | Photo approved | Nothing sent (by design) | — |
 | Photo declined | Notice-centre entry only, zero deliveries (by design, `NotificationKind.PhotoDecision` is not-for-channel). Owner wants it pushed with a review/appeal action: #215 | — |
