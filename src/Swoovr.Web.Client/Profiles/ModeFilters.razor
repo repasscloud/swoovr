@@ -140,8 +140,8 @@ else if (filter is not null)
                 <select id="activity-filter" @bind="activity" data-activity-select>
                     @foreach (var (value, label) in ActivityText.Filters) { <option value="@value" disabled="@(!ActivityUsable(value))" data-activity-option="@value">@label</option> }
                 </select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span>
-                <p class="field-help" data-activity-hint>@(ActivityLimited ? ActivityText.Off : ActivityText.Hint)</p>
             </div>
+            <p class="field-help" data-activity-hint>@(ActivityLimited ? ActivityText.Off : ActivityText.Hint)</p>
         }
         <fieldset class="rd-group">
             <legend>Must have <span class="rd-count">· @required.Count of 5</span></legend>
