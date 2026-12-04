@@ -65,9 +65,17 @@ public static class AccountText
     /// <summary>What a badge means, for the explanation on a card or profile.</summary>
     public static string BadgeMeaning(string badge) => badge switch
     {
-        "idVerified" => "Their ID document was checked.", "photoVerified" => "Their profile photos were checked against them.",
+        // D546 (issue 836): when it was checked, never when the photos were taken, and never a safety promise.
+        "idVerified" => "Their ID document was checked.", "photoVerified" => "A person at Swoovr compared their profile photos with a photo of them. It shows when that check was done, not when the photos were taken, and it isn't a safety guarantee.",
         "founder" => "One of Swoovr's founding members.", "staff" => "Works at Swoovr.", "bot" => "An official Swoovr bot, not a person.",
         _ => throw new ArgumentOutOfRangeException(nameof(badge), badge, "Unknown badge"),
+    };
+
+    /// <summary>D546 (issue 836): the band other members see for how long ago Photo Verified was awarded. Never a date.</summary>
+    public static string? PhotoVerifiedAge(string? band) => band switch
+    {
+        "under-1-month" => "Verified less than a month ago", "1-3-months" => "Verified 1 to 3 months ago",
+        "3-6-months" => "Verified 3 to 6 months ago", "6-12-months" => "Verified 6 to 12 months ago", _ => null,
     };
 
     /// <summary>#658 (D475): one name per badge everywhere ("Founding member"), from <see cref="BadgeArtwork.Label"/>.</summary>

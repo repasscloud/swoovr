@@ -15,7 +15,7 @@ public static class MediaReviewReasons
         new("APPROVED_CHAT_EXPLICIT","approve"),
         // Issue 419 (owner, 22 November 2026): explicit content from a member who isn't ID Verified.
         new("REJECT_EXPLICIT_NO_ID","reject"),
-        new("REJECT_EXPLICIT_BETA","reject"),new("REJECT_IMPERSONATION","reject"),new("REJECT_PRIVACY","reject"),new("REJECT_VIOLENCE","reject"),
+        new("REJECT_EXPLICIT_BETA","reject"),new("REJECT_IMPERSONATION","reject"),new("REJECT_MISLEADING","reject"),new("REJECT_PRIVACY","reject"),new("REJECT_VIOLENCE","reject"),
         new("REJECT_HATE","reject"),new("REJECT_SPAM","reject"),new("REJECT_IMAGE_QUALITY","reject"),new("REJECT_OTHER","reject",true),
         new("ESCALATE_CHILD_SAFETY","escalate"),new("ESCALATE_NON_CONSENSUAL","escalate"),new("ESCALATE_OTHER","escalate"),
         new("LEGACY_APPROVE","approve",Selectable:false),new("LEGACY_REJECT","reject",Selectable:false),new("LEGACY_ESCALATE","escalate",Selectable:false),

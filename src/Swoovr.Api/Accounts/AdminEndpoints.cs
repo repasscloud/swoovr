@@ -37,9 +37,11 @@ public static class AdminEndpoints
             var nameReviews = administration ? await accounts.Db!.NameChangeReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             // Issue 813: bot handoffs waiting to be claimed, for Support and Admin (the Bot conversations queue, D510).
             var botHandoffs = administration || support ? await BotHandoffEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, clock.GetUtcNow(), token) : (int?)null;
+            // Issue 839 (D543): "something felt off" answers waiting for Trust & Safety (Meet-up feedback), a count only.
+            var meetupFeedback = administration || support ? await Connections.MeetupFeedbackEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, token) : (int?)null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified, nameReviews, botHandoffs)) : Results.Forbid();
+                    photoVerified, nameReviews, botHandoffs, meetupFeedback)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>

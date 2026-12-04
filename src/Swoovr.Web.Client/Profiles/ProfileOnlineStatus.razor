@@ -1,11 +1,26 @@
-@* Issue 499 (D410): opt-in, mutual online status. Off by default; the card is missing where the host doesn't offer it. *@
+@* Issue 499 (D410): opt-in, mutual online status. Off by default; the card is missing where the host doesn't offer it.
+   Issue 830 (D544): Show my recent activity and Include me in activity filters, each separate and off by default. *@
 @inject MemberClient Members
-@if (view is { } v && (v.Available || v.ShowOnline))
+@if (view is { } v && (v.Available || v.ShowOnline || v.ActivityAvailable || v.ShowRecentActivity || v.ActivityFilters))
 {
     <section class="rd-card" aria-labelledby="online-heading" data-online-status="@(v.ShowOnline ? "on" : "off")">
-        <h2 id="online-heading">Online status</h2>
-        <label class="rd-set"><span>Show when I'm online<span class="field-help">A green dot on your card in Explore while you're using Swoovr. Only people who turn this on too see it, and you see theirs. Nobody sees when you were last here.</span></span>
-            <input type="checkbox" class="ph-switch" checked="@v.ShowOnline" disabled="@busy" @onchange="SaveAsync" data-show-online /></label>
+        <h2 id="online-heading">@(v.ActivityAvailable ? "Online status and activity" : "Online status")</h2>
+        @if (v.Available || v.ShowOnline)
+        {
+            <label class="rd-set"><span>Show when I'm online<span class="field-help">A green dot on your card in Explore while you're using Swoovr. Only people who turn this on too see it, and you see theirs. Nobody sees when you were last here.</span></span>
+                <input type="checkbox" class="ph-switch" checked="@v.ShowOnline" disabled="@busy" @onchange="e => SaveAsync(online: e.Value is true)" data-show-online /></label>
+        }
+        @if (v.ActivityAvailable || v.ShowRecentActivity)
+        {
+            <label class="rd-set"><span>Show my recent activity<span class="field-help">@ActivityText.RecentHelp</span>
+                @if (ActivityText.Own(v.Band) is { } own) { <span class="field-help" data-own-activity-band="@v.Band">@own</span> }</span>
+                <input type="checkbox" class="ph-switch" checked="@v.ShowRecentActivity" disabled="@busy" @onchange="e => SaveAsync(recent: e.Value is true)" data-show-recent-activity /></label>
+        }
+        @if (v.ActivityAvailable || v.ActivityFilters)
+        {
+            <label class="rd-set"><span>Include me in activity filters<span class="field-help">@ActivityText.FiltersHelp</span></span>
+                <input type="checkbox" class="ph-switch" checked="@v.ActivityFilters" disabled="@busy" @onchange="e => SaveAsync(include: e.Value is true)" data-activity-filters /></label>
+        }
         <p role="status" aria-live="polite" class="field-help rd-status" data-online-result>@message</p>
     </section>
 }
@@ -20,12 +35,13 @@
         catch (HttpRequestException) { }
     }
 
-    private async Task SaveAsync(ChangeEventArgs e)
+    private async Task SaveAsync(bool? online = null, bool? recent = null, bool? include = null)
     {
+        if (view is null) return;
         busy = true;
         try
         {
-            var result = await Members.SaveOnlineStatusAsync(new OnlineStatusUpdate(e.Value is true));
+            var result = await Members.SaveOnlineStatusAsync(new OnlineStatusUpdate(online ?? view.ShowOnline, recent, include));
             (view, message) = result.Value is { } saved ? (saved, "Saved.") : (view, "That change wasn't saved. Try again.");
         }
         catch (HttpRequestException) { message = "That change wasn't saved. Try again."; }

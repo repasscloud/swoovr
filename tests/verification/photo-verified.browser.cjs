@@ -5,6 +5,8 @@
 // Verified for 12 months and dates the matched photos; changing a matched photo ends it; rejection gives a member reason;
 // three sends in 30 days; evidence deleted 30 days after the decision. Synthetic images and fictional adults only;
 // labelled simulated screening and the Development-only disabled malware scanner on the extra API.
+// D546 (issue 836): staff-requested reverification (request, withdraw, notice, appeal, upheld, lapse), the age band
+// instead of dates for other members, and staff flags of outdated or misleading photos in the Media review queue.
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto'), fs = require('node:fs/promises'), path = require('node:path'), os = require('node:os'), net = require('node:net'), { once } = require('node:events');
 const { spawn } = require('node:child_process');
@@ -175,8 +177,11 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await sql(`SELECT photo_status || '|' || photo_manual || '|' || id_status FROM member_profiles WHERE account_id = '${id.pia}'`), 'Verified|false|NotStarted', 'never ID Verified'); pass();
     const shown = (await call(tk.ned, `/api/profiles/${pid.pia}?mode=friends`)).body;
     assert.ok(shown.badges.some(b => b.badge === 'photoVerified'), 'the badge shows'); pass();
+    // D546 (issue 836): others get how long ago as a band, never the date; Pia's own view keeps the date.
+    assert.deepEqual(shown.badges.filter(b => b.badge === 'photoVerified').map(b => [b.age, b.checkedAt]), [['under-1-month', null]]); pass();
+    assert.ok((await call(tk.pia, '/api/me')).body.badges.some(b => b.badge === 'photoVerified' && b.checkedAt && b.age === 'under-1-month'), 'her own view keeps the date'); pass();
     const friends = shown.modes.find(m => m.id === 'friends'), photos = [...(friends.photos ?? []), friends.mainPhoto, shown.photo].filter(Boolean);
-    assert.ok(photos.some(p => p.id === first && p.photoVerifiedAt), 'the matched photo carries the date'); pass();
+    assert.ok(photos.some(p => p.id === first && p.photoVerifiedAge === 'under-1-month') && photos.every(p => !p.photoVerifiedAt), 'the matched photo carries a band, never the date (D546)'); pass();
 
     // ---- Changing a matched public photo ends it.
     const third = await libraryPhoto(id.pia);
@@ -214,11 +219,11 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal((await call(sup, `/api/admin/photo-verification/${rexItem.id}/decision`, { method: 'POST', body: { decision: 'approve' } })).status, 200);
     const rexShown = async () => { const p = (await call(tk.pia, `/api/profiles/${pid.rex}?mode=friends`)).body, m = p.modes.find(x => x.id === 'friends');
       return [...(m.photos ?? []), m.mainPhoto, p.photo].filter(Boolean).filter(x => x.id === rexPhoto); };
-    assert.ok((await rexShown()).some(p => p.photoVerifiedAt), 'dated while it stands'); pass();
+    assert.ok((await rexShown()).some(p => p.photoVerifiedAge), 'banded while it stands'); pass();
     const elevated = await elevatedRootToken(browser);
     r = await call(elevated, `/api/admin/accounts/${id.rex}/verification-override`, { method: 'POST', body: { badge: 'photoVerified', apply: false, reasonCode: 'applied-in-error' } });
     assert.equal(r.status, 204, JSON.stringify(r.body));
-    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt), 'no date after a revoke'); pass();
+    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt && !p.photoVerifiedAge), 'no band after a revoke'); pass();
     assert.equal(await sql(`SELECT count(*) FROM photo_verification_matches WHERE account_id = '${id.rex}'`), '0'); pass();
 
     // ---- PR 608/610 review: evidence that screening blocks closes its request with neutral wording (a sealed object
@@ -248,7 +253,7 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     // D469 (issue 656): past its end and before the retention run records it, nothing shows it: no badge, no photo date,
     // not "verified" on his own page, and "expired" for staff.
     assert.ok(!(await call(tk.pia, `/api/profiles/${pid.rex}?mode=friends`)).body.badges.some(b => b.badge === 'photoVerified'), 'no badge after its end'); pass();
-    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt), 'no photo date after its end'); pass();
+    assert.ok((await rexShown()).length > 0 && (await rexShown()).every(p => !p.photoVerifiedAt && !p.photoVerifiedAge), 'no photo band after its end'); pass();
     // (Rex still has the live code he asked for above, so his page shows it; never "verified".)
     assert.equal((await call(tk.rex, '/api/me/verification/photo')).body.state, 'issued'); pass();
     assert.equal((await call(elevated, `/api/admin/accounts/${id.rex}/verification-state`)).body.photoStatus, 'expired'); pass();
@@ -358,6 +363,124 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await adminPage.locator('[data-photo-identified-item]').filter({ hasText: 'Fictional Pv ned' }).count(), 0); pass();
     await memberPage.reload(); await memberPage.locator('[data-photo-check=verified]').waitFor({ timeout: 20000 }); pass();
     if (output) await memberPage.screenshot({ path: `${output}/photo-verified-done-390.png`, fullPage: true });
+
+    // ==== D546 (issue 836): staff-requested reverification, the member's notice, grace and appeal, the badge ending, and
+    // outdated or misleading photos through the existing Media review queue. Ned is Photo Verified now.
+    const shots = async (page, name, widths = [1440, 390]) => {
+      if (!output) return;
+      for (const scheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme: scheme }); await page.evaluate(m => { document.documentElement.dataset.theme = m; }, scheme);
+        for (const width of widths) { await page.setViewportSize({ width, height: 900 }); await page.screenshot({ path: `${output}/${name}-${scheme}-${width}.png`, fullPage: true }); }
+      }
+      await page.emulateMedia({ colorScheme: 'light' }); await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; }); await page.setViewportSize({ width: 1440, height: 900 });
+    };
+    const reverify = (token, body, who = id.ned) => call(token, `/api/admin/accounts/${who}/photo-reverification`, { method: 'POST', body });
+    const withdraw = (token, who = id.ned) => call(token, `/api/admin/accounts/${who}/photo-reverification/withdraw`, { method: 'POST' });
+    assert.equal((await reverify(sup, { reasonCode: 'made-up' })).status, 400, 'a set reason only'); pass();
+    assert.equal((await reverify(tk.pia, { reasonCode: 'other' })).status, 403, 'members can never ask'); pass();
+    assert.equal((await reverify(sup, { reasonCode: 'other' }, id.pia)).status, 409, 'only while the member is Photo Verified (Pia changed her photo)'); pass();
+    // From a case: only a photo or impersonation report about this member.
+    const reportNed = async category => {
+      const made = await call(tk.pia, '/api/reports', { method: 'POST', body: { subjectType: 'profile', subjectId: pid.ned, category, text: 'Fictional reverification check', block: false } });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      return sql(`SELECT case_id FROM reports WHERE id = '${made.body.id}'`);
+    };
+    const harassment = await reportNed('harassment');
+    assert.equal((await reverify(sup, { reasonCode: 'photo-report', caseId: harassment })).status, 400, 'not from an unrelated case'); pass();
+    const fake = await reportNed('fake');
+    r = await reverify(sup, { reasonCode: 'impersonation-report', caseId: fake });
+    assert.deepEqual([r.status, r.body?.state, r.body?.caseId], [200, 'open', fake], JSON.stringify(r.body)); pass();
+    assert.equal((await reverify(sup, { reasonCode: 'other' })).status, 409, 'one open request'); pass();
+    assert.equal((await withdraw(sup)).body?.state, 'withdrawn'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id = '${id.ned}' AND action IN ('verification.photoVerified.reverification-requested','verification.photoVerified.reverification-withdrawn')`), '2', 'audited'); pass();
+
+    // Admin: Request reverification from the member's Verification tab (fresh2, Support), then Withdraw.
+    await adminPage.goto(`${admin}/accounts/${id.ned}/verification`);
+    await adminPage.locator('[data-photo-reverification]').waitFor({ timeout: 20000 }); pass();
+    await adminPage.click('[data-op=reverify-request]');
+    await adminPage.selectOption('#reverify-request select[name=reasonCode]', 'photos-may-be-outdated');
+    await Promise.all([adminPage.waitForLoadState('load'), adminPage.click('[data-confirm=reverify-request]')]);
+    await adminPage.locator('[data-photo-reverification=open]').waitFor({ timeout: 20000 }); pass();
+    await shots(adminPage, 'photo-reverification-admin-open');
+    await adminPage.click('[data-op=reverify-withdraw]');
+    await Promise.all([adminPage.waitForLoadState('load'), adminPage.click('[data-confirm=reverify-withdraw]')]);
+    await adminPage.locator('[data-photo-reverification=withdrawn]').waitFor({ timeout: 20000 }); pass();
+
+    // Support asks; the member gets a private notice and 14 days; others still see the badge, and nothing about the request.
+    r = await reverify(sup, { reasonCode: 'photos-may-be-outdated' });
+    assert.equal(r.status, 200); const requestId = r.body.id;
+    const days = (new Date(r.body.dueAt) - new Date(r.body.requestedAt)) / 86400000;
+    assert.equal(Math.round(days), 14, '14 days'); pass();
+    r = await call(tk.ned, '/api/me/verification/photo');
+    assert.deepEqual([r.body.state, r.body.reverification?.canAppeal, r.body.reverification?.appeal ?? null], ['verified', true, null]); pass();
+    assert.ok(!/report/i.test(r.body.reverification.reason), 'member words never mention a report'); pass();
+    const nedNotes = (await call(tk.ned, '/api/me/notifications')).body.items.filter(n => n.kind === 'photoVerified');
+    assert.ok(nedNotes.some(n => n.title === 'Swoovr has asked you to verify your photos again. Open Verification to see what to do.' && n.link === '/me/verification'), 'a private centre notice'); pass();
+    const nedShown = (await call(tk.pia, `/api/profiles/${pid.ned}?mode=friends`)).body;
+    assert.ok(nedShown.badges.some(b => b.badge === 'photoVerified') && !JSON.stringify(nedShown).includes('reverif'), 'others see the badge and nothing else'); pass();
+
+    // The member's page: the request, then an appeal (once).
+    await memberPage.setViewportSize({ width: 1440, height: 900 });
+    await memberPage.reload(); await memberPage.locator('[data-photo-reverify=open]').waitFor({ timeout: 20000 }); pass();
+    assert.equal(await memberPage.locator('[data-photo-check=verified] [data-photo-check-start]').count(), 1, 'verify again with the same steps'); pass();
+    await shots(memberPage, 'photo-reverification-member-open');
+    await memberPage.click('[data-photo-reverify-open]');
+    await memberPage.fill('[data-photo-reverify-text]', 'Fictional: my photos are from last month.');
+    await memberPage.click('[data-photo-reverify-send]');
+    await memberPage.locator('[data-photo-reverify-appeal=pending]').waitFor({ timeout: 20000 }); pass();
+    await shots(memberPage, 'photo-reverification-member-appealed');
+    assert.equal((await call(tk.ned, '/api/me/verification/photo/appeal', { method: 'POST', body: { text: 'again' } })).status, 409, 'one appeal'); pass();
+
+    // Appeals → Photo Verified: never by whoever asked; fresh2 decides it in Admin.
+    assert.equal((await call(sup, `/api/admin/photo-reverification/${requestId}/appeal-decision`, { method: 'POST', body: { outcome: 'overturn' } })).status, 403, 'not by whoever asked'); pass();
+    assert.ok(!(await call(sup, '/api/admin/photo-reverification/appeals')).body.some(a => a.id === requestId), 'not in the asker\'s list'); pass();
+    await adminPage.goto(admin + '/appeals?view=photo-verified');
+    const row = adminPage.locator(`[data-photo-reverification-appeal="${requestId}"]`);
+    await row.waitFor({ timeout: 20000 }); pass();
+    assert.match(await row.innerText(), /my photos are from last month/); pass();
+    await shots(adminPage, 'photo-reverification-appeals');
+    await Promise.all([adminPage.waitForLoadState('load'), row.locator('[data-decide=uphold]').click()]);
+    await adminPage.locator('[data-result=ok]').waitFor({ timeout: 20000 }); pass();
+    r = await call(tk.ned, '/api/me/verification/photo');
+    assert.deepEqual([r.body.reverification?.appeal, r.body.reverification?.canAppeal], ['upheld', false]); pass();
+    assert.ok(new Date(r.body.reverification.dueAt) - Date.now() >= 6.9 * 86400000, 'at least 7 more days after an upheld appeal'); pass();
+
+    // The grace period ends: the daily run ends the badge; others simply stop seeing it.
+    await cli('retention', 'purge');
+    assert.equal(await sql(`SELECT photo_status FROM member_profiles WHERE account_id = '${id.ned}'`), 'Verified', 'not before the due date'); pass();
+    await sql(`UPDATE photo_reverification_requests SET due_at = now() - interval '1 minute' WHERE id = '${requestId}'`);
+    await cli('retention', 'purge');
+    assert.equal(await sql(`SELECT p.photo_status || '|' || r.state FROM member_profiles p JOIN photo_reverification_requests r ON r.account_id = p.account_id WHERE r.id = '${requestId}'`), 'Expired|Lapsed'); pass();
+    assert.ok(!(await call(tk.pia, `/api/profiles/${pid.ned}?mode=friends`)).body.badges.some(b => b.badge === 'photoVerified'), 'the badge is simply absent'); pass();
+    assert.ok((await call(tk.ned, '/api/me/notifications')).body.items.some(n => n.title === 'Your Photo Verified badge has ended. Open Verification to see why and verify again.'), 'told privately'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM notifications WHERE kind = 'PhotoVerified' AND subject_id = '${requestId}' AND account_id <> '${id.ned}'`), '0', 'nobody else is told'); pass();
+    await adminPage.goto(`${admin}/accounts/${id.ned}/verification`);
+    await adminPage.locator('[data-photo-reverification=lapsed]').waitFor({ timeout: 20000 }); pass();
+
+    // Outdated or misleading photos: Pia's published photo goes to the existing Media review queue, stays published while
+    // it waits, and is kept or taken down with the ordinary decisions.
+    const flag = body => call(sup, `/api/admin/media/${third}/flag`, { method: 'POST', body });
+    assert.equal((await flag({ reason: 'ugly' })).status, 400); pass();
+    assert.equal((await call(tk.ned, `/api/admin/media/${third}/flag`, { method: 'POST', body: { reason: 'outdated' } })).status, 403); pass();
+    assert.equal((await flag({ reason: 'outdated' })).status, 204); pass();
+    assert.equal((await flag({ reason: 'misleading' })).status, 409, 'one open flag per photo'); pass();
+    let review = (await call(sup, '/api/admin/media/review?kind=flagged')).body;
+    assert.deepEqual(review.items.filter(i => i.id === third).map(i => i.flag), ['outdated'], 'in the queue with its flag'); pass();
+    assert.equal(await sql(`SELECT status FROM media_items WHERE id = '${third}'`), 'Passed', 'still published while it waits'); pass();
+    await adminPage.goto(admin + '/media?kind=flagged');
+    await adminPage.locator(`[data-media-item="${third}"] [data-media-flag=outdated]`).waitFor({ timeout: 20000 }); pass();
+    await shots(adminPage, 'photo-reverification-media-flagged');
+    assert.equal((await call(sup, `/api/admin/media/${third}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_STANDARD' } })).status, 200, 'kept'); pass();
+    assert.equal(await sql(`SELECT outcome || '|' || (resolved_by IS NOT NULL) FROM media_review_flags WHERE media_id = '${third}'`), 'kept|true'); pass();
+    assert.equal((await call(sup, `/api/admin/media/${third}/decision`, { method: 'POST', body: { decision: 'approve', reasonCode: 'APPROVED_STANDARD' } })).status, 404, 'nothing to approve once kept'); pass();
+    assert.equal((await flag({ reason: 'misleading' })).status, 204); pass();
+    assert.equal((await call(sup, `/api/admin/media/${third}/decision`, { method: 'POST', body: { decision: 'reject', reasonCode: 'REJECT_MISLEADING' } })).status, 200, 'taken down'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM media_review_flags WHERE media_id = '${third}' AND outcome = 'removed'`), '1'); pass();
+    assert.equal(await sql(`SELECT count(*) FROM audit_entries WHERE target_id = '${third}' AND action IN ('media.flagged','media.flag-kept')`), '3', 'staff flags audited'); pass();
+
+    // Export: Ned's request in member words with his appeal, never who asked.
+    const exported = JSON.stringify((await call(tk.ned, '/api/me/export')).body ?? {});
+    if (exported.includes('photoReverification')) { assert.ok(exported.includes('my photos are from last month') && !exported.includes(supId), 'export without who asked'); pass(); }
     console.log(`PASS: Photo Verified (issue 530), ${passed} checks.`);
   } finally {
     await stopExtra();

@@ -44,11 +44,20 @@
                                     <button type="submit" name="photo" value="@($"{photo.Id}|preview")" class="ui-button-ghost" data-photo-preview>Blurred preview</button>
                                     <button type="submit" name="photo" value="@($"{photo.Id}|reveal")" class="ui-button-ghost" data-photo-reveal>Reveal</button>
                                 }
+                                @* D546 (issue 836): a published photo can be sent to the photo review queue as outdated or misleading. *@
+                                @if (photo.State == "passed" && photo.Scopes.Count > 0) {<button type="button" class="ui-button-ghost" data-dialog-open="@($"flag-{photo.Id}")" data-photo-flag="@photo.Id">Send to review</button>}
                             </div>
                         </div>
                     }
                 </div>
             </form>
+            @foreach (var photo in photos.Where(p => p.State == "passed" && p.Scopes.Count > 0))
+            {
+                <ConfirmDialog Id="@($"flag-{photo.Id}")" FormName="@($"flag-{photo.Id}")" Title="Send to photo review" Confirm="Send to review" OnSubmit="() => FlagAsync(photo.Id)">
+                    <label class="ui-field"><span>Reason</span><select name="flagReason" required>@foreach (var (flagCode, flagLabel) in PhotoReverificationLabels.Flags){<option value="@flagCode">@flagLabel</option>}</select></label>
+                    <p class="ui-help">The photo stays on the profile until a reviewer decides it in Media review.</p>
+                </ConfirmDialog>
+            }
             @if (viewed is not null && link is not null)
             {
                 @* The photo shows in its own card; a click opens it larger here, without leaving the grid. *@
@@ -91,6 +100,12 @@
         var result = await Admin.InspectProfilePhotoAsync(AccountId, id, purpose);
         if (result.Ok) (viewed, link, revealed) = (id, result.Value!.Link, parts[1] == "reveal");
         Report?.Invoke((result.Status, result.Code, revealed ? "Photo revealed. The view is recorded." : "Blurred preview opened. The view is recorded."));
+    }
+
+    private async Task FlagAsync(Guid id)
+    {
+        var result = await Admin.FlagMediaAsync(id, Field("flagReason"));
+        Report?.Invoke((result.Status, result.Code, "Sent to Media review."));
     }
 
     private static string Proxy(string link) => "/media/" + link.Split('/').Last();

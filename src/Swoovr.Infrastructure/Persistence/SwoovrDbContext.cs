@@ -93,11 +93,15 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BotHandoffMessage> BotHandoffMessages => Set<BotHandoffMessage>();
     public DbSet<BotInsightDay> BotInsightDays => Set<BotInsightDay>();
     public DbSet<Meetup> Meetups => Set<Meetup>();
+    /// <summary>Issue 839 (D543): private post-meet-up safety feedback.</summary>
+    public DbSet<MeetupFeedback> MeetupFeedback => Set<MeetupFeedback>();
     public DbSet<ConversationRead> ConversationReads => Set<ConversationRead>();
     public DbSet<Itinerary> Itineraries => Set<Itinerary>();
     public DbSet<IdVerificationAttempt> IdVerificationAttempts => Set<IdVerificationAttempt>();
     public DbSet<PhotoVerificationAttempt> PhotoVerificationAttempts => Set<PhotoVerificationAttempt>();
     public DbSet<PhotoVerificationMatch> PhotoVerificationMatches => Set<PhotoVerificationMatch>();
+    public DbSet<PhotoReverificationRequest> PhotoReverificationRequests => Set<PhotoReverificationRequest>();
+    public DbSet<MediaReviewFlag> MediaReviewFlags => Set<MediaReviewFlag>();
     public DbSet<DiditWebhookEvent> DiditWebhookEvents => Set<DiditWebhookEvent>();
     public DbSet<ReportCategory> ReportCategories => Set<ReportCategory>();
     public DbSet<SafetyHandoff> SafetyHandoffs => Set<SafetyHandoff>();
@@ -447,6 +451,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             version.Property(v => v.ModeId).HasMaxLength(32);
             version.Property(v => v.ContentJson).HasMaxLength(8000);
             version.HasIndex(v => new { v.AccountId, v.ModeId, v.CapturedAt });
+            // Issue 835 (D542): `origin` (who made the change, stored as its name like every enum) is null for versions captured before D542.
         });
         // D201, D203 (policy §5, §6): photos in quarantine, where they show, and staff views of uncertain ones. No foreign
         // keys to accounts, so a held or blocked item outlives the account it came from.
@@ -574,6 +579,12 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             settings.Property(s => s.TimeZone).HasMaxLength(64);
             // #300 (D380): Off (null, the default for new and existing rows) or 3, 5 or 10 consecutive unanswered messages.
             settings.ToTable(t => t.HasCheckConstraint("ck_notification_settings_unanswered_limit", "unanswered_limit IS NULL OR unanswered_limit IN (3, 5, 10)"));
+            // Issue 835 (D542): profile review reminders are on for new and existing rows; false is saved as false.
+            settings.Property(s => s.ProfileReminders).HasDefaultValue(true).HasSentinel(true);
+            // Issue 839 (D543): "After a meet-up", on by default for every account.
+            settings.Property(s => s.MeetupFeedback).HasDefaultValue(true).HasSentinel(true);
+            // Issue 831 (D545): "Reminders while I'm away", on by default.
+            settings.Property(s => s.InactivityReminders).HasDefaultValue(true).HasSentinel(true);
             settings.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationModeMute>(mute =>
@@ -1081,6 +1092,22 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             meetup.HasIndex(m => m.RecipientAccountId);
             meetup.HasIndex(m => m.MessageId).IsUnique();
         });
+        // Issue 839 (D543): one private answer per member per meet-up. The meet-up may go with its message (SET NULL); the
+        // answer then keeps its conversation, mode and the other member as ids. The author's account deletion takes it (cascade).
+        model.Entity<MeetupFeedback>(feedback =>
+        {
+            feedback.ToTable("meetup_feedback");
+            feedback.HasOne<Meetup>().WithMany().HasForeignKey(f => f.MeetupId).OnDelete(DeleteBehavior.SetNull);
+            feedback.HasOne<Account>().WithMany().HasForeignKey(f => f.AccountId).OnDelete(DeleteBehavior.Cascade);
+            feedback.Property(f => f.ModeId).HasMaxLength(32);
+            feedback.Property(f => f.Choice).HasConversion<string>().HasMaxLength(16);
+            feedback.Property(f => f.Note).HasMaxLength(MeetupFeedbackPolicy.NoteMax);
+            feedback.Property(f => f.ReviewOutcome).HasMaxLength(16);
+            feedback.HasIndex(f => new { f.MeetupId, f.AccountId }).IsUnique();
+            feedback.HasIndex(f => f.AccountId);
+            feedback.HasIndex(f => f.AboutAccountId);
+            feedback.HasIndex(f => new { f.Choice, f.ReviewedAt, f.CreatedAt });
+        });
         model.Entity<MessageHide>(hide =>
         {
             hide.HasKey(h => new { h.MessageId, h.AccountId });
@@ -1279,6 +1306,31 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             match.HasKey(m => new { m.AccountId, m.MediaId });
             match.HasOne<Account>().WithMany().HasForeignKey(m => m.AccountId).OnDelete(DeleteBehavior.Cascade);
             match.HasIndex(m => m.MediaId);
+        });
+        // D546 (issue 836): staff requests to verify photos again (one open per member) and staff flags that send a published
+        // photo to the review queue (one open per photo). Both go with the account; a flag goes with its photo.
+        model.Entity<PhotoReverificationRequest>(request =>
+        {
+            request.ToTable("photo_reverification_requests");
+            request.HasOne<Account>().WithMany().HasForeignKey(r => r.AccountId).OnDelete(DeleteBehavior.Cascade);
+            request.Property(r => r.ReasonCode).HasMaxLength(32);
+            request.Property(r => r.State).HasConversion<string>().HasMaxLength(16);
+            request.Property(r => r.AppealStatus).HasConversion<string>().HasMaxLength(16);
+            request.Property(r => r.AppealText).HasMaxLength(PhotoReverificationPolicy.AppealMax);
+            request.HasIndex(r => r.AccountId, "ix_photo_reverification_requests_one_open").IsUnique().HasFilter("state = 'Open'");
+            request.HasIndex(r => new { r.State, r.DueAt });
+            request.HasIndex(r => r.ClosedAt);
+        });
+        model.Entity<MediaReviewFlag>(flag =>
+        {
+            flag.ToTable("media_review_flags");
+            flag.HasOne<MediaItem>().WithMany().HasForeignKey(f => f.MediaId).OnDelete(DeleteBehavior.Cascade);
+            flag.HasOne<Account>().WithMany().HasForeignKey(f => f.AccountId).OnDelete(DeleteBehavior.Cascade);
+            flag.Property(f => f.Reason).HasMaxLength(16);
+            flag.Property(f => f.Outcome).HasMaxLength(16);
+            flag.HasIndex(f => f.MediaId, "ix_media_review_flags_one_open").IsUnique().HasFilter("resolved_at IS NULL");
+            flag.HasIndex(f => f.AccountId);
+            flag.HasIndex(f => f.ResolvedAt);
         });
         // D152: durable webhook dedupe on Didit's event id.
         model.Entity<DiditWebhookEvent>(webhook =>
@@ -1577,6 +1629,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             s.Property(x=>x.VenueOrArea).HasMaxLength(160);s.Property(x=>x.MemberNote).HasMaxLength(500);s.Property(x=>x.PrivateFeedback).HasMaxLength(1000);
             s.ToTable(t=>t.HasCheckConstraint("ck_meeting_safety_clocks","final_check_in_at>starts_at AND ((closed_at IS NULL AND purge_after IS NULL) OR (closed_at IS NOT NULL AND purge_after=closed_at+interval '720 hours'))"));
             s.HasIndex(x=>new{x.MemberId,x.CreatedAt});s.HasIndex(x=>new{x.ClosedAt,x.FinalCheckInAt});s.HasIndex(x=>x.PurgeAfter);
+            // Issue 839 (D543): the accepted meet-up a session was started from, if any.
+            s.HasOne<Meetup>().WithMany().HasForeignKey(x=>x.MeetupId).OnDelete(DeleteBehavior.SetNull);s.HasIndex(x=>x.MeetupId);
         });
         model.Entity<MeetingSafetyRecipient>(r=>
         {

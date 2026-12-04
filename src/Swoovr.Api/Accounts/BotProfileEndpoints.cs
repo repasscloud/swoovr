@@ -95,7 +95,7 @@ public static class BotProfileEndpoints
         await db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
         // PR 781 review: a profile version of what members now see, so a reported headline, bio or description stays recoverable.
-        await Profiles.ProfilePrivacy.CaptureAsync(db, id, now, token);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, id, now, ProfileChangeOrigin.Staff, token);
         db.ChangeTracker.Clear();
         return Results.Ok(await ViewAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), bot.Account, bot.Profile, now, token));
     }
@@ -153,7 +153,7 @@ public static class BotProfileEndpoints
         {
             Audit.Record(db, now, actor, "account", "bot.photo-removed", "account", id.ToString(), string.Join(",", items.Select(i => i.Id)));
             await db.SaveChangesAsync(token);
-            await Profiles.ProfilePrivacy.CaptureAsync(db, id, now, token);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, id, now, ProfileChangeOrigin.Staff, token);
         }
         db.ChangeTracker.Clear();
         return Results.Ok(await ViewAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), bot.Account, bot.Profile, now, token));
@@ -199,15 +199,15 @@ public static class BotProfileEndpoints
     /// </summary>
     public static PersonProfile AsBot(PersonProfile person, PersonBotView bot)
     {
-        static PhotoView? Plain(PhotoView? photo) => photo is null ? null : photo with { PhotoVerifiedAt = null };
+        static PhotoView? Plain(PhotoView? photo) => photo is null ? null : photo with { PhotoVerifiedAt = null, PhotoVerifiedAge = null };
         return person with
         {
-            Bot = bot, About = null, Age = null, Gender = null, Pronouns = null, Distance = null, PictureText = null, Online = false, Travel = null, Available = null,
+            Bot = bot, About = null, Age = null, Gender = null, Pronouns = null, Distance = null, PictureText = null, Online = false, Travel = null, Available = null, Updated = null, Active = null, // D542, D544: no freshness or activity band on a bot
             Photo = Plain(person.Photo), Badges = person.Badges.Where(b => b.Badge == "bot").ToList(),
             Modes = person.Modes.Select(m => m with
             {
                 About = null, Intentions = [], Orientation = null, Details = null, SharedInterests = null, MainPhoto = Plain(m.MainPhoto), Voice = null,
-                Photos = m.Photos?.Select(p => p with { PhotoVerifiedAt = null }).ToList(),
+                Photos = m.Photos?.Select(p => p with { PhotoVerifiedAt = null, PhotoVerifiedAge = null }).ToList(),
             }).ToList(),
         };
     }

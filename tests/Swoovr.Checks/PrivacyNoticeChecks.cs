@@ -120,6 +120,30 @@ static class PrivacyNoticeChecks
             "the revision that opens social links (D539) must describe social links and websites");
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.SocialLinksFrom || Text("modes").Contains(PrivacyNotice026Checks.SocialLinks),
             "the approved social links sentence (Q222.1 A, D540) is in \"Your modes and who sees what\" word for word");
+        // Q226 (D543, issue 839): from the revision that opens post-meet-up feedback, the notice must say Trust & Safety can read it;
+        // otherwise move MeetupFeedbackFrom on to the revision that will.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.MeetupFeedbackFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("meet-up", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("feedback", StringComparison.OrdinalIgnoreCase) && p.Contains("Trust & Safety", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens meet-up feedback (D543, Q226) must say Trust & Safety can read it");
+        // Q227 (D544, issue 830): from the revision that opens recent activity and activity filters, the notice must describe
+        // both; otherwise move ActivityFrom on to the revision that will.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.ActivityFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("recent activity", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("activity filters", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens recent activity and activity filters (D544, Q227) must describe them");
+        // Q228 (D545, issue 831): from the revision that opens inactivity reminders, the notice must describe them and say the
+        // member can pause; otherwise move InactivityRemindersFrom on to the revision that will.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.InactivityRemindersFrom
+            || Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("haven't used Swoovr", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("reminder", StringComparison.OrdinalIgnoreCase) && p.Contains("pause", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens inactivity reminders (D545, Q228) must describe them");
+        // Q229 (D546, issue 836): from the revision that opens Photo Verified reverification, the notice must say Swoovr may ask a
+        // member to verify again and that the badge ends if they don't; otherwise move PhotoReverificationFrom on.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.PhotoReverificationFrom
+            || Text("photos").Contains("Photo Verified") && Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("verify again", StringComparison.OrdinalIgnoreCase)
+                && p.Contains("Photo Verified", StringComparison.Ordinal) && p.Contains("appeal", StringComparison.OrdinalIgnoreCase)),
+            "the revision that opens Photo Verified reverification (D546, Q229) must describe it");
         Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
     }
 }

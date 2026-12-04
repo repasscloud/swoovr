@@ -74,6 +74,15 @@
                         <label class="rd-set"><span>Connection requests</span><input type="checkbox" class="ph-switch" @bind="form.Requests" data-setting="requests" /></label>
                         <label class="rd-set"><span>New connections</span><input type="checkbox" class="ph-switch" @bind="form.Connections" data-setting="connections" /></label>
                         <label class="rd-set"><span>Travel reminders</span><input type="checkbox" class="ph-switch" @bind="form.Travel" data-setting="travel" /></label>
+                        @* Issue 835 (D542): a private nudge when the profile hasn't changed for a while; off, none is sent. *@
+                        <label class="rd-set"><span>Profile review reminders</span><input type="checkbox" class="ph-switch" @bind="form.ProfileReminders" data-setting="profile-reminders" /></label>
+                        @* Issue 839 (D543): the private "How did it go?" question after an accepted meet-up; off, it isn't sent (it still waits on My meet-ups). *@
+                        <label class="rd-set"><span>After a meet-up</span><input type="checkbox" class="ph-switch" @bind="form.MeetupFeedback" data-setting="meetup-feedback" /></label>
+                        @* Issue 831 (D545): a private reminder while the member is away that they can pause; only where the host sends them. *@
+                        @if (settings.InactivityRemindersOffered)
+                        {
+                            <label class="rd-set"><span>Reminders while I'm away<span class="field-help">@NotificationText.AwayHelp</span></span><input type="checkbox" class="ph-switch" @bind="form.InactivityReminders" data-setting="inactivity-reminders" /></label>
+                        }
                     </div>
                 </section>
                 <section class="rd-card rd-compact" aria-labelledby="how-heading">
@@ -135,6 +144,9 @@
         public bool Requests { get; set; } = true;
         public bool Connections { get; set; } = true;
         public bool Travel { get; set; } = true;
+        public bool ProfileReminders { get; set; } = true;
+        public bool MeetupFeedback { get; set; } = true;
+        public bool InactivityReminders { get; set; } = true;
         public bool Push { get; set; } = true;
         public bool Email { get; set; } = true;
         public bool PrivatePreviews { get; set; } = true;
@@ -162,6 +174,9 @@
         settings = s;
         (form.Messages, form.Requests, form.Connections, form.Travel, form.Push, form.Email, form.PrivatePreviews) =
             (s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email, s.PrivatePreviews);
+        form.ProfileReminders = s.ProfileReminders;
+        form.MeetupFeedback = s.MeetupFeedback;
+        form.InactivityReminders = s.InactivityReminders;
         (form.QuietFrom, form.QuietUntil, form.TimeZone, form.Muted) = (Parse(s.QuietFrom), Parse(s.QuietUntil), s.TimeZone, [.. s.MutedModes]);
     }
 
@@ -171,6 +186,9 @@
         "request" => "user",
         "connection" => "users",
         "travel" => "calendar",
+        "profileReminder" => "user",
+        "meetupFeedback" => "calendar",
+        "inactivityReminder" => "user",
         "policyChange" => "book",
         "reportReceived" => "shield",
         "announcement" => "bell",
@@ -190,7 +208,9 @@
     {
         busy = true;
         var result = await Members.SaveNotificationSettingsAsync(new(form.Messages, form.Requests, form.Connections, form.Travel, form.Push, form.Email,
-            form.PrivatePreviews, Text(form.QuietFrom), Text(form.QuietUntil), form.TimeZone, [.. form.Muted], ChatPhotos: null, UnansweredLimit: null));
+            form.PrivatePreviews, Text(form.QuietFrom), Text(form.QuietUntil), form.TimeZone, [.. form.Muted], ChatPhotos: null, UnansweredLimit: null,
+            ProfileReminders: form.ProfileReminders, MeetupFeedback: form.MeetupFeedback,
+            InactivityReminders: settings?.InactivityRemindersOffered == true ? form.InactivityReminders : null));
         busy = false;
         if (result.Value is { } s) { Show(s); (status, message) = ("saved", "Saved."); }
         else (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.InvalidSettings

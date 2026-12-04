@@ -31,6 +31,10 @@ public sealed class MeetingSafetyRetention(SwoovrDbContext db,EvidencePreservati
         await db.Set<MeetingSafetyContactChallenge>().Where(c=>c.CreatedAt<=now.AddDays(-1)&&c.ExpiresAt<=now&&disposableRecipients.Contains(c.RecipientId)).ExecuteDeleteAsync(token);
         await db.Set<MeetingSafetyContactReadGrant>().Where(g=>g.ExpiresAt<=now.AddDays(-1)&&disposableRecipients.Contains(g.RecipientId)).ExecuteDeleteAsync(token);
         await db.MeetingSafetyOutbox.Where(o=>o.SessionId==null&&o.CompletedAt<=now.AddDays(-30)&&!protectedMembers.Contains(o.MemberId)).ExecuteDeleteAsync(token);
+        // Issue 839 (D543): private meet-up answers go 12 months after they were given, unless a hold covers either member.
+        var feedbackCutoff=now-MeetupFeedbackPolicy.Retention;
+        var feedback=await db.MeetupFeedback.Where(f=>f.CreatedAt<=feedbackCutoff&&!protectedMembers.Contains(f.AccountId)&&!protectedMembers.Contains(f.AboutAccountId)).ExecuteDeleteAsync(token);
+        if(feedback>0)Swoovr.Api.Accounts.Audit.Record(db,now,null,"system","meetup-feedback.expired","retention",null,feedback.ToString(System.Globalization.CultureInfo.InvariantCulture));
         if(sessions.Count+contacts.Count>0)Swoovr.Api.Accounts.Audit.Record(db,now,null,"system","meeting-safety.records-expired","retention",null,(sessions.Count+contacts.Count).ToString(System.Globalization.CultureInfo.InvariantCulture));
         await db.SaveChangesAsync(token);await transaction.CommitAsync(token);return true;
     }

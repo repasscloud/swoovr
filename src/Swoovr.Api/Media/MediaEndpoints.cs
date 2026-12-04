@@ -123,7 +123,7 @@ public static class MediaEndpoints
                 // The audit says the caption changed, never what it says.
                 Audit.Record(db, now, me, "account", "photo.caption.updated", "media", item.Id.ToString(), caption is null ? "removed" : "set");
                 await db.SaveChangesAsync(cancellationToken);
-                await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+                await Swoovr.Api.Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             }
             return Results.Ok(await OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, cancellationToken));
         });
@@ -149,7 +149,7 @@ public static class MediaEndpoints
             db.MediaPlacements.AddRange(ids.Select((id, i) => new MediaPlacement { AccountId = me, Scope = update.Scope, Position = i, MediaId = id, IsMain = update.MainMediaId == id }));
             Audit.Record(db, now, me, "account", "media.placed", "connection-mode", update.Scope, $"photos:{ids.Count}");
             await db.SaveChangesAsync(cancellationToken);
-            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(await OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, cancellationToken));
         });
@@ -178,12 +178,16 @@ public static class MediaEndpoints
             context.Response.Headers.CacheControl = "no-store";
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, cancellationToken);
             if (denied is not null) return denied;
-            if (page is < 1 or > 100000 || reason?.Length > 64 || kind is not (null or "profile" or "attachment" or "voice")) return Problem(400, "invalid-review-filter", "Choose a valid review filter and page.");
+            if (page is < 1 or > 100000 || reason?.Length > 64 || kind is not (null or "profile" or "attachment" or "voice" or "flagged")) return Problem(400, "invalid-review-filter", "Choose a valid review filter and page.");
             var (db, now, actor) = (accounts.Db!, clock.GetUtcNow(), current!.Account!.Id);
             var eligible = PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin));
-            var query = eligible.Where(i => i.Status == MediaStatus.Uncertain && i.RemovedAt == null);
+            // D546 (issue 836): a published profile photo staff flagged as outdated or misleading waits here too (kind "flagged"),
+            // still published until someone decides it.
+            var flagged = db.MediaReviewFlags.Where(f => f.ResolvedAt == null).Select(f => f.MediaId);
+            var query = eligible.Where(i => (i.Status == MediaStatus.Uncertain || i.Status == MediaStatus.Passed && flagged.Contains(i.Id)) && i.RemovedAt == null);
             // D525 (Q208): voice introductions wait here too, as kind "voice".
-            if (kind is not null) query = kind == "attachment" ? query.Where(i => i.Purpose == "attachment") : kind == "voice" ? query.Where(i => i.Purpose == VoiceIntroPolicy.Purpose) : query.Where(i => i.Purpose == null);
+            if (kind is not null) query = kind == "attachment" ? query.Where(i => i.Purpose == "attachment") : kind == "voice" ? query.Where(i => i.Purpose == VoiceIntroPolicy.Purpose)
+                : kind == "flagged" ? query.Where(i => i.Status == MediaStatus.Passed) : query.Where(i => i.Purpose == null);
             if (reason is not null) query = query.Where(i => i.Signals != null && i.Signals.Contains("\"reason\":\"" + reason + "\""));
             var p = page ?? 1; var total = await query.CountAsync(cancellationToken);
             var items = await query.OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Skip((p - 1) * 25).Take(25).ToListAsync(cancellationToken);
@@ -194,12 +198,13 @@ public static class MediaEndpoints
             var owners = items.Select(i => i.AccountId).Distinct().ToList();
             var verified = (await db.MemberProfiles.Where(m => owners.Contains(m.AccountId) && m.IdStatus == VerificationStatus.Verified && m.DobCheck == DobCheck.None && m.NameCheck == NameCheck.None).Select(m => m.AccountId).ToListAsync(cancellationToken)).ToHashSet();
             var itemIds = items.Select(i => i.Id).ToList();
+            var flags = await db.MediaReviewFlags.Where(f => f.ResolvedAt == null && itemIds.Contains(f.MediaId)).ToDictionaryAsync(f => f.MediaId, f => f.Reason, cancellationToken);
             var inAlbums = (await db.PhotoAlbumItems.Where(e => itemIds.Contains(e.MediaId)).Select(e => new { e.AlbumId, e.MediaId }).ToListAsync(cancellationToken))
                 .Select(e => (e.AlbumId, e.MediaId)).ToHashSet();
             // D423 (#546): a photo sent straight to chat has its own destination.
             string Destination(MediaItem i) => i.Purpose == AttachmentPolicy.Purpose ? "chat" : i.Purpose == VoiceIntroPolicy.Purpose ? "voice" : i.Purpose == PlacePhotoPolicy.Purpose ? "place" : i.AlbumId is { } home && inAlbums.Contains((home, i.Id)) ? "album" : "library";
             return Results.Ok(new MediaReviewQueue(items.Select(i => new MediaReviewItem(i.Id, i.AccountId, i.CreatedAt, SignalReason(i.Signals), Signals(i.Signals), i.Screener ?? "unknown", i.KnownContentChecked, i.Purpose,
-                Destination(i), verified.Contains(i.AccountId))).ToList(),
+                Destination(i), verified.Contains(i.AccountId), i.Status == MediaStatus.Passed ? flags.GetValueOrDefault(i.Id) : null)).ToList(),
                 await pending.CountAsync(cancellationToken), await pending.CountAsync(i => i.CreatedAt < now.AddHours(-1), cancellationToken), MediaReviewReasons.All.Select(ReasonView).ToList(), counts, since, p, total, 25,
                 await PhotoReviewWorkflows.AckUntilAsync(db, actor, now, cancellationToken), PhotoReviewPolicy.NoticeVersion, PhotoReviewPolicy.Notice));
         });
@@ -212,7 +217,9 @@ public static class MediaEndpoints
             if (request.Purpose?.Trim() is not { Length: > 0 and <= MediaPolicy.PurposeMax } purpose)
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.PurposeRequired, "Say why you need to look at this photo.");
             // Only uncertain photos can be looked at; a blocked one reads as not found (procedure §4).
-            var item = await PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin)).SingleOrDefaultAsync(i => i.Id == id && i.Status == MediaStatus.Uncertain && i.RemovedAt == null, cancellationToken);
+            // D546 (issue 836): or a published photo staff flagged for review.
+            var item = await PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin)).SingleOrDefaultAsync(i => i.Id == id && i.RemovedAt == null
+                && (i.Status == MediaStatus.Uncertain || i.Status == MediaStatus.Passed && db.MediaReviewFlags.Any(f => f.MediaId == i.Id && f.ResolvedAt == null)), cancellationToken);
             if (item is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo isn't waiting for review.");
             await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, item.AccountId, cancellationToken);
             if (!await PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin)).AnyAsync(i => i.Id == id, cancellationToken))
@@ -269,7 +276,7 @@ public static class MediaEndpoints
             if(review is null)return Problem(StatusCodes.Status400BadRequest,ProblemCodes.InvalidDecision,"Choose a matching reason. Other rejection needs notes; approval notes are not supported.");
             // Uncertain photos are decided here; an approved photo can still be taken down (reject) or escalated.
             var item = await PhotoReviewWorkflows.Eligible(db, actor, current.Allows(AccountRole.Admin)).SingleOrDefaultAsync(i => i.Id == id && i.RemovedAt == null
-                && (i.Status == MediaStatus.Uncertain || i.Status == MediaStatus.Passed && request.Decision != "approve"), cancellationToken);
+                && (i.Status == MediaStatus.Uncertain || i.Status == MediaStatus.Passed && (request.Decision != "approve" || db.MediaReviewFlags.Any(f => f.MediaId == i.Id && f.ResolvedAt == null))), cancellationToken);
             if (item is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo isn't waiting for a decision.");
             if (await StaffAccessEndpoints.ExcludedAsync(db, actor, [item.AccountId], cancellationToken)) return StaffAccessEndpoints.Conflict();
             await using var lifecycle = await AccountLifecycleLease.AcquireAsync(db, item.AccountId, cancellationToken);
@@ -279,6 +286,16 @@ public static class MediaEndpoints
             if (await PhotoReviewWorkflows.AckUntilAsync(db, actor, now, cancellationToken) is null) return PhotoReviewWorkflows.AckRequired();
             var pipeline = accounts.Services.GetRequiredService<MediaPipeline>();
             if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
+            // D546 (issue 836): keeping a flagged, published photo closes the flag and changes nothing else; the member isn't told.
+            if (request.Decision == "approve" && item.Status == MediaStatus.Passed)
+            {
+                if (!await db.MediaReviewFlags.AnyAsync(f => f.MediaId == item.Id && f.ResolvedAt == null, cancellationToken) || review.Code is "APPROVED_ALBUM_EXPLICIT" or "APPROVED_CHAT_EXPLICIT")
+                    return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo isn't waiting for a decision.");
+                await Swoovr.Api.Verification.PhotoReverificationEndpoints.ResolveFlagsAsync(db, item.Id, "kept", actor, now, cancellationToken);
+                Audit.Record(db, now, actor, "account", "media.flag-kept", "media", item.Id.ToString(), review.Code);
+                await db.SaveChangesAsync(cancellationToken);
+                return Results.Ok(new { item.Id, state = "approved" });
+            }
             // #231 (owner, 6 November 2026; supersedes D178): an adult photo may be approved for private albums only, when it was
             // uploaded into an album it is still in and its owner is ID Verified. It is marked before it passes, so it is never
             // visible as an ordinary library photo.
@@ -314,6 +331,12 @@ public static class MediaEndpoints
             if (!applied && albumApproval)
                 await db.MediaItems.Where(i => i.Id == item.Id && i.Status != MediaStatus.Passed).ExecuteUpdateAsync(u => u.SetProperty(i => i.AlbumOnly, false).SetProperty(i => i.ContentRating, ContentRating.Standard), cancellationToken);
             if (!applied) return Problem(StatusCodes.Status409Conflict, ProblemCodes.UnknownPhoto, "That photo isn't waiting for a decision.");
+            // D546 (issue 836): a decision on a flagged photo closes its flag.
+            if (request.Decision != "approve")
+            {
+                await Swoovr.Api.Verification.PhotoReverificationEndpoints.ResolveFlagsAsync(db, item.Id, request.Decision == "reject" ? "removed" : "escalated", actor, now, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
             return Results.Ok(new { item.Id, state = request.Decision switch { "approve" => "approved", "reject" => "rejected", _ => "escalated" } });
         });
     }
@@ -330,7 +353,7 @@ public static class MediaEndpoints
     {
         "APPROVED_STANDARD"=>"Meets current photo rules","APPROVED_NON_EXPLICIT"=>"Non-explicit image permitted by current rules",
         "APPROVED_AFTER_REVIEW"=>"Acceptable after manual review","APPROVED_ALBUM_EXPLICIT"=>"Adult content — private albums only (ID Verified owner, album upload)","APPROVED_CHAT_EXPLICIT"=>"Adult content — chat, delivered only to a recipient who accepts it (ID Verified sender)","APPROVED_FALSE_POSITIVE"=>"Automated flag cleared after review",
-        "REJECT_EXPLICIT_NO_ID"=>"Explicit content not allowed without ID verification","REJECT_EXPLICIT_BETA"=>"Explicit content not allowed here","REJECT_IMPERSONATION"=>"Impersonation or unauthorised image use",
+        "REJECT_EXPLICIT_NO_ID"=>"Explicit content not allowed without ID verification","REJECT_EXPLICIT_BETA"=>"Explicit content not allowed here","REJECT_MISLEADING"=>"Misleading: may not show the member as they are","REJECT_IMPERSONATION"=>"Impersonation or unauthorised image use",
         "REJECT_PRIVACY"=>"Prohibited personal or location information","REJECT_VIOLENCE"=>"Graphic violence or disturbing content",
         "REJECT_HATE"=>"Hate or prohibited extremist imagery","REJECT_SPAM"=>"Spam or prohibited promotion","REJECT_IMAGE_QUALITY"=>"Technical or image-quality requirements",
         "REJECT_OTHER"=>"Other violation — notes required","ESCALATE_CHILD_SAFETY"=>"Child-safety concern — specialist review",
@@ -434,8 +457,9 @@ public static class MediaEndpoints
                               where ids.Contains(m.MediaId) && p.PhotoStatus == VerificationStatus.Verified && !p.PhotoManual
                                     && (p.PhotoVerifiedUntil == null || p.PhotoVerifiedUntil > now)
                               select new { m.MediaId, m.VerifiedAt }).ToDictionaryAsync(m => m.MediaId, m => m.VerifiedAt, cancellationToken);
+        // D546 (issue 836): other members get how long ago as a band, never the date.
         PhotoView? View(Guid id, DateTimeOffset uploaded, string? caption) => links.For(id, "member", now) is { } link
-            ? new PhotoView(id, link, uploaded, verified.TryGetValue(id, out var at) ? at : null, caption) : null;
+            ? new PhotoView(id, link, uploaded, null, caption, verified.TryGetValue(id, out var at) ? PhotoReverificationPolicy.Band(at, now) : null) : null;
         var main = visible.Where(r => r.IsMain).GroupBy(r => (r.AccountId, r.Scope))
             .Select(g => (g.Key, Photo: View(g.First().MediaId, g.First().CreatedAt, g.First().Caption))).Where(r => r.Photo is not null).ToDictionary(r => r.Key, r => r.Photo!);
         var perMode = visible.GroupBy(r => (r.AccountId, r.Scope)).ToDictionary(g => g.Key, g => g.Select(r => View(r.MediaId, r.CreatedAt, r.Caption)).OfType<PhotoView>().ToList());

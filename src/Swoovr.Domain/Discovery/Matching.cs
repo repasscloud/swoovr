@@ -88,6 +88,9 @@ public sealed class ModeFilter
     /// <summary>D536 (DEFAULT, #834): leave out people whose request to this member, in this mode, this member declined
     /// (<see cref="DeclinedFilterPolicy"/>). Off by default; viewer-only and never part of the reciprocal facts.</summary>
     public bool HideDeclined { get; set; }
+    /// <summary>Issue 830 (D544): the activity filter's wire value (<see cref="ActivityPolicy"/>); null is All. Viewer-only, every
+    /// plan, and never part of the reciprocal facts or the order.</summary>
+    public string? Activity { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

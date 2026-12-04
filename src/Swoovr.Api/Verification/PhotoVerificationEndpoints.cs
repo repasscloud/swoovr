@@ -208,6 +208,8 @@ public static class PhotoVerificationEndpoints
                 (profile.PhotoStatus, profile.PhotoCheckedAt, profile.PhotoVerifiedUntil, profile.PhotoManual) = (VerificationStatus.Verified, now, PhotoVerificationPolicy.Until(now), false);
                 await db.PhotoVerificationMatches.Where(m => m.AccountId == attempt.AccountId).ExecuteDeleteAsync(token);
                 db.PhotoVerificationMatches.AddRange(matched.Select(media => new PhotoVerificationMatch { AccountId = attempt.AccountId, MediaId = media, VerifiedAt = now }));
+                // D546 (issue 836): verifying again closes an open reverification request.
+                await PhotoReverificationEndpoints.ReverifiedAsync(db, attempt.AccountId, actor, now, token);
             }
             Audit.Record(db, now, actor, "account", approve ? "verification.photoVerified.approved" : "verification.photoVerified.rejected", "account", attempt.AccountId.ToString(),
                 approve ? $"photos:{matched.Count}" : request.Reason);
@@ -248,15 +250,22 @@ public static class PhotoVerificationEndpoints
         var available = configuration.GetValue(Switch, false);
         var left = Left(attempts, now);
         // D469 (#656): past its end it reads as expired at once; the retention run records the expiry later.
-        if (PhotoVerificationPolicy.Current(profile, now))
-            return new(available, "verified", left, VerifiedAt: profile.PhotoCheckedAt, VerifiedUntil: profile.PhotoVerifiedUntil, HasProfilePhoto: hasPhoto);
+        // D546 (issue 836): with a reverification request open, the member verifies again with the same steps, so a live
+        // code, a photo waiting or a refusal since the request shows as usual (with the request); otherwise "verified".
+        var again = PhotoReverificationEndpoints.Enabled(configuration) ? await PhotoReverificationEndpoints.MemberViewAsync(db, profile, now, token) : null;
         var latest = attempts.FirstOrDefault(a => a.State != PhotoCheckState.Expired || a.SubmittedAt is not null);
+        if (PhotoVerificationPolicy.Current(profile, now))
+        {
+            var since = again is not null && latest is not null && latest.IssuedAt > (profile.PhotoCheckedAt ?? DateTimeOffset.MinValue);
+            if (!since || latest is { State: PhotoCheckState.Issued } issued && !PhotoVerificationPolicy.CodeLive(issued, now) || latest!.State == PhotoCheckState.Approved)
+                return new(available, "verified", left, VerifiedAt: profile.PhotoCheckedAt, VerifiedUntil: profile.PhotoVerifiedUntil, HasProfilePhoto: hasPhoto, Reverification: again);
+        }
         return latest switch
         {
-            { State: PhotoCheckState.Submitted } => new(available, "submitted", left, HasProfilePhoto: hasPhoto),
+            { State: PhotoCheckState.Submitted } => new(available, "submitted", left, HasProfilePhoto: hasPhoto, Reverification: again),
             { State: PhotoCheckState.Issued } a when PhotoVerificationPolicy.CodeLive(a, now) =>
-                new(available, "issued", left, a.Code, a.WrittenDate, a.IssuedAt + PhotoVerificationPolicy.CodeLifetime, HasProfilePhoto: hasPhoto),
-            { State: PhotoCheckState.Rejected } a => new(available, "rejected", left, Reason: PhotoVerificationPolicy.Reasons.GetValueOrDefault(a.Reason ?? "other"), HasProfilePhoto: hasPhoto),
+                new(available, "issued", left, a.Code, a.WrittenDate, a.IssuedAt + PhotoVerificationPolicy.CodeLifetime, HasProfilePhoto: hasPhoto, Reverification: again),
+            { State: PhotoCheckState.Rejected } a => new(available, "rejected", left, Reason: PhotoVerificationPolicy.Reasons.GetValueOrDefault(a.Reason ?? "other"), HasProfilePhoto: hasPhoto, Reverification: again),
             _ when profile.PhotoStatus is VerificationStatus.Expired or VerificationStatus.Verified => new(available, "expired", left, HasProfilePhoto: hasPhoto),
             _ => new(available, "none", left, HasProfilePhoto: hasPhoto),
         };

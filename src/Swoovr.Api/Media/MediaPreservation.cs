@@ -165,7 +165,7 @@ public sealed partial class MediaPipeline
                 await db.SaveChangesAsync(cancellationToken);
             }
             await AttachmentChangedAsync(item, now, cancellationToken);
-            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, cancellationToken);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, item.AccountId, now, ProfileChangeOrigin.System, cancellationToken);
         }
     }
 

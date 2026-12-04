@@ -5199,6 +5199,69 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("media_placements");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MediaReviewFlag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset>("FlaggedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("flagged_at");
+
+                    b.Property<Guid>("FlaggedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flagged_by");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_media_review_flags");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_media_review_flags_account_id");
+
+                    b.HasIndex("ResolvedAt")
+                        .HasDatabaseName("ix_media_review_flags_resolved_at");
+
+                    b.HasIndex(new[] { "MediaId" }, "ix_media_review_flags_one_open")
+                        .IsUnique()
+                        .HasDatabaseName("ix_media_review_flags_one_open")
+                        .HasFilter("resolved_at IS NULL");
+
+                    b.ToTable("media_review_flags", (string)null);
+                });
+
             modelBuilder.Entity("Swoovr.Domain.MediaReviewView", b =>
                 {
                     b.Property<long>("Id")
@@ -5634,6 +5697,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("final_check_in_at");
 
+                    b.Property<Guid?>("MeetupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meetup_id");
+
                     b.Property<Guid>("MemberId")
                         .HasColumnType("uuid")
                         .HasColumnName("member_id");
@@ -5690,6 +5757,9 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_meeting_safety_sessions");
 
+                    b.HasIndex("MeetupId")
+                        .HasDatabaseName("ix_meeting_safety_sessions_meetup_id");
+
                     b.HasIndex("PurgeAfter")
                         .HasDatabaseName("ix_meeting_safety_sessions_purge_after");
 
@@ -5711,6 +5781,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("AcceptedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("accepted_at");
 
                     b.Property<DateTimeOffset?>("AnsweredAt")
                         .HasColumnType("timestamp with time zone")
@@ -5805,6 +5879,82 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_meetups_conversation_id_status");
 
                     b.ToTable("meetups");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.MeetupFeedback", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AboutAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("about_account_id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Choice")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("choice");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("MeetupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("meetup_id");
+
+                    b.Property<string>("ModeId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("mode_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<string>("ReviewOutcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("review_outcome");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_meetup_feedback");
+
+                    b.HasIndex("AboutAccountId")
+                        .HasDatabaseName("ix_meetup_feedback_about_account_id");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_meetup_feedback_account_id");
+
+                    b.HasIndex("MeetupId", "AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_meetup_feedback_meetup_id_account_id");
+
+                    b.HasIndex("Choice", "ReviewedAt", "CreatedAt")
+                        .HasDatabaseName("ix_meetup_feedback_choice_reviewed_at_created_at");
+
+                    b.ToTable("meetup_feedback", (string)null);
                 });
 
             modelBuilder.Entity("Swoovr.Domain.MemberAppearance", b =>
@@ -6189,6 +6339,14 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("active_at");
 
+                    b.Property<DateOnly?>("ActiveOn")
+                        .HasColumnType("date")
+                        .HasColumnName("active_on");
+
+                    b.Property<bool>("ActivityFilters")
+                        .HasColumnType("boolean")
+                        .HasColumnName("activity_filters");
+
                     b.Property<bool>("AdminVerified")
                         .HasColumnType("boolean")
                         .HasColumnName("admin_verified");
@@ -6382,6 +6540,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("profile_accent");
 
+                    b.Property<DateTimeOffset?>("PublicContentUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("public_content_updated_at");
+
                     b.Property<Guid>("PublicId")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid")
@@ -6403,6 +6565,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("ShowOnline")
                         .HasColumnType("boolean")
                         .HasColumnName("show_online");
+
+                    b.Property<bool>("ShowRecentActivity")
+                        .HasColumnType("boolean")
+                        .HasColumnName("show_recent_activity");
 
                     b.Property<Guid?>("TextRevision")
                         .HasColumnType("uuid")
@@ -6610,6 +6776,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
+
+                    b.Property<string>("Activity")
+                        .HasColumnType("text")
+                        .HasColumnName("activity");
 
                     b.Property<bool>("AvailableNow")
                         .HasColumnType("boolean")
@@ -7573,6 +7743,18 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("email");
 
+                    b.Property<bool>("InactivityReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("inactivity_reminders");
+
+                    b.Property<bool>("MeetupFeedback")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("meetup_feedback");
+
                     b.Property<bool>("Messages")
                         .HasColumnType("boolean")
                         .HasColumnName("messages");
@@ -7580,6 +7762,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("PrivatePreviews")
                         .HasColumnType("boolean")
                         .HasColumnName("private_previews");
+
+                    b.Property<bool>("ProfileReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("profile_reminders");
 
                     b.Property<bool>("Push")
                         .HasColumnType("boolean")
@@ -7758,6 +7946,92 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasName("pk_photo_album_modes");
 
                     b.ToTable("photo_album_modes");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.PhotoReverificationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset?>("AppealDecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appeal_decided_at");
+
+                    b.Property<Guid?>("AppealDecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appeal_decided_by");
+
+                    b.Property<string>("AppealStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("appeal_status");
+
+                    b.Property<string>("AppealText")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("appeal_text");
+
+                    b.Property<DateTimeOffset?>("AppealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appealed_at");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_photo_reverification_requests");
+
+                    b.HasIndex("ClosedAt")
+                        .HasDatabaseName("ix_photo_reverification_requests_closed_at");
+
+                    b.HasIndex("State", "DueAt")
+                        .HasDatabaseName("ix_photo_reverification_requests_state_due_at");
+
+                    b.HasIndex(new[] { "AccountId" }, "ix_photo_reverification_requests_one_open")
+                        .IsUnique()
+                        .HasDatabaseName("ix_photo_reverification_requests_one_open")
+                        .HasFilter("state = 'Open'");
+
+                    b.ToTable("photo_reverification_requests", (string)null);
                 });
 
             modelBuilder.Entity("Swoovr.Domain.PhotoVerificationAttempt", b =>
@@ -8385,6 +8659,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
+
+                    b.Property<string>("Origin")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("origin");
 
                     b.Property<byte[]>("Sha256")
                         .IsRequired()
@@ -12511,6 +12790,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_media_placements_media_items_media_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MediaReviewFlag", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_media_review_flags_accounts_account_id");
+
+                    b.HasOne("Swoovr.Domain.MediaItem", null)
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_media_review_flags_media_items_media_id");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.MediaSafetyAcknowledgement", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)
@@ -12588,6 +12884,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_meeting_safety_recipients_trusted_contacts_trusted_contact_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MeetingSafetySession", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Meetup", null)
+                        .WithMany()
+                        .HasForeignKey("MeetupId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_meeting_safety_sessions_meetups_meetup_id");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.Meetup", b =>
                 {
                     b.HasOne("Swoovr.Domain.Conversation", null)
@@ -12623,6 +12928,22 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_meetups_accounts_recipient_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.MeetupFeedback", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_meetup_feedback_accounts_account_id");
+
+                    b.HasOne("Swoovr.Domain.Meetup", null)
+                        .WithMany()
+                        .HasForeignKey("MeetupId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_meetup_feedback_meetups_meetup_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.MemberAppearance", b =>
@@ -12937,6 +13258,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_photo_album_modes_photo_albums_album_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.PhotoReverificationRequest", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_photo_reverification_requests_accounts_account_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.PhotoVerificationAttempt", b =>

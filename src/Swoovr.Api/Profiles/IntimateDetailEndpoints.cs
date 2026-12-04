@@ -47,7 +47,7 @@ public static class IntimateDetailEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var profile = current!.Profile!;
-            await RestrictedDetailEndpoints.WithdrawAsync(accounts.Db!, profile.AccountId, clock.GetUtcNow(), cancellationToken, RestrictedDetailConsents.Intimate);
+            await RestrictedDetailEndpoints.WithdrawAsync(accounts.Db!, profile.AccountId, clock.GetUtcNow(), cancellationToken, RestrictedDetailConsents.Intimate, RestrictedDetails.From(accounts.Services));
             return Results.Ok(await StateAsync(accounts.Db!, RestrictedDetails.From(accounts.Services), profile, cancellationToken));
         });
         // "Show me intimate details" (Dating): on needs the flag and ID Verified now; off always works.

@@ -41,14 +41,16 @@ public static class FilterPresetEndpoints
             var tier = await Moderation.Entitlements.TierAsync(accounts.Db!, current!.Profile!, clock.GetUtcNow(), token);
             return Results.Ok(await ListAsync(accounts.Db!, current.Profile!.AccountId, modeId, tier, token));
         });
-        api.MapPost("", async (string modeId, NewFilterPreset request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        api.MapPost("", async (string modeId, NewFilterPreset request, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock,
+            CancellationToken token) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, token);
             if (denied is not null) return denied;
             var (db, now) = (accounts.Db!, clock.GetUtcNow());
             if (!await db.ConnectionModes.AnyAsync(m => m.Id == modeId && m.Available, token)) return UnknownMode();
             var tier = await Moderation.Entitlements.TierAsync(db, current!.Profile!, now, token);
-            var outcome = await CreateAsync(db, current.Profile!.AccountId, modeId, request.Name, request.Filter, await ChipsAsync(db, modeId, token), tier, now, token);
+            var outcome = await CreateAsync(db, current.Profile!.AccountId, modeId, request.Name, request.Filter, await ChipsAsync(db, modeId, token), tier, now, token,
+                ProfileEndpoints.ActivityOptions(configuration, current.Profile!));
             return outcome.Result;
         });
         api.MapPut("/{id:guid}", async (string modeId, Guid id, FilterPresetRename request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
@@ -66,7 +68,8 @@ public static class FilterPresetEndpoints
             await accounts.Db!.FilterPresets.Where(p => p.Id == id && p.AccountId == me && p.ModeId == modeId).ExecuteDeleteAsync(token);
             return Results.Ok(await ListAsync(accounts.Db!, me, modeId, await Moderation.Entitlements.TierAsync(accounts.Db!, current.Profile!, clock.GetUtcNow(), token), token));
         });
-        api.MapPost("/{id:guid}/apply", async (string modeId, Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        api.MapPost("/{id:guid}/apply", async (string modeId, Guid id, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock,
+            CancellationToken token) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, token);
             if (denied is not null) return denied;
@@ -75,9 +78,9 @@ public static class FilterPresetEndpoints
             var preset = await db.FilterPresets.AsNoTracking().SingleOrDefaultAsync(p => p.Id == id && p.AccountId == me && p.ModeId == modeId, token);
             if (preset is null) return Problem(StatusCodes.Status404NotFound, ProblemCodes.NotAvailable, "That preset isn't available.");
             var tier = await Moderation.Entitlements.TierAsync(db, current.Profile!, now, token);
-            var (view, notices) = Restore(preset.Snapshot, modeId, await ChipsAsync(db, modeId, token), tier);
+            var (view, notices) = Restore(preset.Snapshot, modeId, await ChipsAsync(db, modeId, token), tier, ProfileEndpoints.ActivityOptions(configuration, current.Profile!));
             if (view is null) return Problem(StatusCodes.Status422UnprocessableEntity, ProblemCodes.InvalidFilter, "This preset can't be read. Delete it and save a new one.");
-            return Results.Ok(new FilterPresetApplied(View(preset), view, notices));
+            return Results.Ok(new FilterPresetApplied(View(preset), view with { ActivityOptions = ProfileEndpoints.OfferedActivityOptions(configuration, current.Profile!) }, notices));
         });
     }
 
@@ -98,14 +101,14 @@ public static class FilterPresetEndpoints
     /// the limit (a unique slot per mode) and the unique name, so two saves at once can't pass either.
     /// </summary>
     public static async Task<Outcome> CreateAsync(SwoovrDbContext db, Guid account, string modeId, string? rawName, FilterUpdate? filter,
-        IReadOnlySet<Guid> chips, PlanTier tier, DateTimeOffset now, CancellationToken token)
+        IReadOnlySet<Guid> chips, PlanTier tier, DateTimeOffset now, CancellationToken token, IReadOnlyList<string>? activityOptions = null)
     {
         if (BadName(rawName, out var name) is { } refused) return new(refused);
         // D137, Q223 223.1 A (CONFIRMED): saving presets is part of both paid plans, Plus and Premium.
         if (!FilterPresetPolicy.CanSave(tier)) return new(Problem(StatusCodes.Status403Forbidden, ProblemCodes.PlusRequired, "Saving filter presets is part of Plus and Premium."));
         if (filter is null) return new(Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidFilter, "Send the filters to save."));
         var snapshot = Pick((JsonObject)JsonSerializer.SerializeToNode(filter, Web)!);
-        var (view, notices) = Restore(snapshot.ToJsonString(), modeId, chips, tier);
+        var (view, notices) = Restore(snapshot.ToJsonString(), modeId, chips, tier, activityOptions);
         // A setting this version doesn't store is simply not kept; anything else that wouldn't apply as sent is refused.
         var notice = notices.FirstOrDefault(n => n.Code != "unknown");
         if (view is null || notice is not null)
@@ -165,7 +168,10 @@ public static class FilterPresetEndpoints
     /// the plan's maximum (never removed), and Most in common first without Plus becomes most recent. Every change is a
     /// notice; nothing is changed silently. Null when the snapshot isn't a JSON object.
     /// </summary>
-    public static (FilterView? View, List<FilterPresetNotice> Notices) Restore(string snapshot, string modeId, IReadOnlySet<Guid> chips, PlanTier tier)
+    /// <param name="activityOptions">Issue 830 (D544): the activity values the member can use now. A preset's activity filter they
+    /// can't use (they turned their own switches off) becomes All, with a notice. Null accepts any known value.</param>
+    public static (FilterView? View, List<FilterPresetNotice> Notices) Restore(string snapshot, string modeId, IReadOnlySet<Guid> chips, PlanTier tier,
+        IReadOnlyList<string>? activityOptions = null)
     {
         var notices = new List<FilterPresetNotice>();
         JsonObject? stored;
@@ -225,12 +231,21 @@ public static class FilterPresetEndpoints
         var usable = DetailFilterPolicy.Usable(saved, modeId);
         if (Key(usable) != Key(saved)) notices.Add(new("details-gone", "Some profile detail filters in this preset can't be used in this mode any more, so they were left out."));
 
+        var activity = view.Activity ?? ActivityPolicy.All;
+        if (!ActivityPolicy.Known(activity)) { activity = ActivityPolicy.All; invalid = true; }
+        else if (activity != ActivityPolicy.All && activityOptions is not null && !activityOptions.Contains(activity))
+        {
+            activity = ActivityPolicy.All;
+            notices.Add(new("activity-off", "This preset filters by activity, which needs your own activity settings on your profile, so it shows everyone."));
+        }
+
         if (invalid) notices.Add(new("invalid", "Some values in this preset no longer fit the filter rules, so they were left out. Check the filters before you save."));
         if (unknown) notices.Add(new("unknown", "Some settings in this preset no longer exist, so they were ignored."));
         return (view with
         {
             MinAge = minAge, MaxAge = maxAge, RequiredChips = required, RequiredMatch = requiredMatch, ExcludedChips = excluded, Visitors = visitors,
             MaxDistanceKm = distance, Sort = sort, Details = usable.Select(c => new DetailFilter(c.Detail, c.Mode, c.Options)).ToList(),
+            Activity = activity, ActivityOptions = activityOptions,
         }, notices);
     }
 

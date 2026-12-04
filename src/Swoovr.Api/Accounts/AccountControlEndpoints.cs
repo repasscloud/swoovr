@@ -135,7 +135,7 @@ public static class AccountControlEndpoints
             return Results.Ok(new AccountContactView(MaskEmail(account.Email), MaskPhone(phone?.Number), phone?.VerifiedAt, account.CreatedAt, account.LastSeenAt));
         });
 
-        admin.MapGet("/accounts/{id:guid}/verification-state", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
+        admin.MapGet("/accounts/{id:guid}/verification-state", async (Guid id, ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken token) =>
         {
             var (current, denied) = await AdminEndpoints.StaffAsync(user, accounts, AccountRole.Support, token);
             if (denied is not null) return denied;
@@ -151,7 +151,9 @@ public static class AccountControlEndpoints
             return Results.Ok(new VerificationStateView(Wire(photo), profile.PhotoManual, profile.PhotoCheckedAt, Wire(profile.IdStatus),
                 profile.IdManual, profile.IdCheckedAt, history.Select(o => new VerificationOverrideView(o.Id, Wire(o.Badge), o.Applied, o.ReasonCode, o.At, Wire(o.ByRole),
                     admin && o.Badge == VerificationBadge.Founding ? o.Note : null)).ToList(),
-                profile.FoundingMember, profile.FounderPlace, profile.FoundingSince, profile.FoundingMember && founding is { Applied: true }));
+                profile.FoundingMember, profile.FounderPlace, profile.FoundingSince, profile.FoundingMember && founding is { Applied: true },
+                // D546 (issue 836): the latest reverification request, and whether staff can ask for one here.
+                await Swoovr.Api.Verification.PhotoReverificationEndpoints.LatestAsync(db, id, token), Swoovr.Api.Verification.PhotoReverificationEndpoints.Enabled(configuration)));
         });
 
         // #190 §3: manual Photo Verified / ID Verified. Admin only, fresh sign-in, a set reason; never a provider result, and a

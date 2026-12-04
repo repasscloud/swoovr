@@ -59,6 +59,38 @@ public static class PrivacyNoticeVersion
     /// <summary>Issue 818 (D539): members' social links and websites only once the notice that describes them is in force.</summary>
     public static bool CoversSocialLinks(string version, DateOnly today) => InForce(version, today, SocialLinksFrom);
 
+    /// <summary>Q226 (D543, issue 839): the notice revision that must say Trust &amp; Safety can read private post-meet-up feedback.
+    /// Notice 0.26 says after-meeting feedback "appears only in your own member features", so it is 0.27, where Q217 already
+    /// points. PrivacyNoticeChecks fails if the notice reaches this version without the sentence.</summary>
+    public static readonly Version MeetupFeedbackFrom = new(0, 27);
+
+    /// <summary>Q226 (D543): post-meet-up safety feedback only once the notice that describes it is in force.</summary>
+    public static bool CoversMeetupFeedback(string version, DateOnly today) => InForce(version, today, MeetupFeedbackFrom);
+
+    /// <summary>Q227 (D544, issue 830): the notice revision that must describe recent-activity bands and activity filters. Notice
+    /// 0.26 describes online status only ("We do not disclose your last activity time to other members"), so it is 0.27, where
+    /// Q217 already points. PrivacyNoticeChecks fails if the notice reaches this version without the sentence.</summary>
+    public static readonly Version ActivityFrom = new(0, 27);
+
+    /// <summary>Q227 (D544): recent activity and activity filters only once the notice that describes them is in force.</summary>
+    public static bool CoversActivity(string version, DateOnly today) => InForce(version, today, ActivityFrom);
+
+    /// <summary>Q228 (D545, issue 831): the notice revision that must describe reminders sent while a member is away (inactivity
+    /// reminders). Notice 0.26 says activity is processed for online status only when that is on, and that Swoovr sends no direct
+    /// marketing, so it is 0.27, with Q217, Q226 and Q227. PrivacyNoticeChecks fails if the notice reaches it without the sentence.</summary>
+    public static readonly Version InactivityRemindersFrom = new(0, 27);
+
+    /// <summary>Q228 (D545): inactivity reminders only once the notice that describes them is in force.</summary>
+    public static bool CoversInactivityReminders(string version, DateOnly today) => InForce(version, today, InactivityRemindersFrom);
+
+    /// <summary>Q229 (D546, issue 836): the notice revision that must say Swoovr may ask a member to verify their photos again and
+    /// that the badge ends if they don't. Notice 0.26 says Photo Verified "lasts 12 months, and ends sooner if you change a
+    /// verified profile photo", so it is 0.27, with Q217 and Q226–Q228. PrivacyNoticeChecks fails if the notice reaches it without the sentence.</summary>
+    public static readonly Version PhotoReverificationFrom = new(0, 27);
+
+    /// <summary>Q229 (D546): staff-requested Photo Verified reverification only once the notice that describes it is in force.</summary>
+    public static bool CoversPhotoReverification(string version, DateOnly today) => InForce(version, today, PhotoReverificationFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

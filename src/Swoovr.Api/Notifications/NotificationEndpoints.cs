@@ -27,6 +27,12 @@ public static class NotificationLinks
         NotificationKind.PhotoVerified => "/me/verification",
         // Issue 818 (D539): the member's own links, with each one's status and member-safe reason.
         NotificationKind.SocialLinkDecision => "/me/profile#social-links",
+        // Issue 835 (D542): the member's own profile editor.
+        NotificationKind.ProfileReminder => "/me/profile",
+        // Issue 831 (D545): the member's own profile, where each mode's card offers Pause (D535).
+        NotificationKind.InactivityReminder => "/me/profile",
+        // Issue 839 (D543): My meet-ups opens the question for that meet-up.
+        NotificationKind.MeetupFeedback => n.SubjectId is { } meetup ? $"/me/meetups?feedback={meetup}" : "/me/meetups",
         NotificationKind.Support => SupportNotice.Ticket(n.SubjectId) is { } ticket ? $"/me/support/{ticket}" : "/me/support",
         NotificationKind.Request => "/connections",
         NotificationKind.Connection when n.ActorAccountId is { } actor
@@ -89,13 +95,13 @@ public static class NotificationEndpoints
             return Results.NoContent();
         });
 
-        me.MapGet("/notification-settings", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        me.MapGet("/notification-settings", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
-            return denied ?? Results.Ok(await SettingsViewAsync(accounts.Db!, current!.Account!.Id, cancellationToken));
+            return denied ?? Results.Ok(await SettingsViewAsync(accounts.Db!, current!.Account!.Id, cancellationToken, configuration));
         });
         me.MapPut("/notification-settings", async (NotificationSettingsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
-            IHubContext<MessagesHub> hub, CancellationToken cancellationToken) =>
+            IHubContext<MessagesHub> hub, IConfiguration configuration, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
@@ -117,6 +123,9 @@ public static class NotificationEndpoints
             settings.Requests = update.Requests ?? true;
             settings.Connections = update.Connections ?? true;
             settings.Travel = update.Travel ?? true;
+            settings.ProfileReminders = update.ProfileReminders ?? settings.ProfileReminders; // D542: omitted keeps the current choice
+            settings.MeetupFeedback = update.MeetupFeedback ?? settings.MeetupFeedback; // D543: omitted keeps the current choice
+            settings.InactivityReminders = update.InactivityReminders ?? settings.InactivityReminders; // D545: omitted keeps the current choice
             settings.Push = update.Push ?? true;
             settings.Email = update.Email ?? true;
             settings.PrivatePreviews = update.PrivatePreviews ?? true;
@@ -131,7 +140,7 @@ public static class NotificationEndpoints
             await db.SaveChangesAsync(cancellationToken);
             // #300 (D380): a looser limit takes effect at once in chats already open on the other members' screens.
             await MessagingEndpoints.PushReleasedAsync(hub, await MessagingEndpoints.ReleasedByAsync(db, account, limitBefore, limit, cancellationToken), cancellationToken);
-            return Results.Ok(await SettingsViewAsync(db, account, cancellationToken));
+            return Results.Ok(await SettingsViewAsync(db, account, cancellationToken, configuration));
         });
 
         // #415 (D390): the chat settings on their own, so saving them never touches (or restores) any other notification setting.
@@ -227,13 +236,15 @@ public static class NotificationEndpoints
         string.IsNullOrEmpty(text) ? (null, false)
         : TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? (time, false) : (null, true);
 
-    public static async Task<NotificationSettingsView> SettingsViewAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken)
+    /// <remarks>Issue 831 (D545): InactivityRemindersOffered says whether this host sends inactivity reminders at all (the Privacy Notice gate).</remarks>
+    public static async Task<NotificationSettingsView> SettingsViewAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken, IConfiguration? configuration = null)
     {
         var s = await Notifier.SettingsAsync(db, account, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == account).OrderBy(m => m.ModeId).Select(m => m.ModeId).ToListAsync(cancellationToken);
         var devices = await db.PushDevices.CountAsync(d => d.AccountId == account && d.InvalidatedAt == null, cancellationToken);
         return new(s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email, s.PrivatePreviews, s.QuietFrom?.ToString("HH:mm", CultureInfo.InvariantCulture),
-            s.QuietUntil?.ToString("HH:mm", CultureInfo.InvariantCulture), s.TimeZone, muted, s.ChatPhotos, devices, s.UnansweredLimit ?? 0);
+            s.QuietUntil?.ToString("HH:mm", CultureInfo.InvariantCulture), s.TimeZone, muted, s.ChatPhotos, devices, s.UnansweredLimit ?? 0,
+            s.ProfileReminders, s.MeetupFeedback, s.InactivityReminders, configuration?.GetValue<bool>(InactivityPolicy.Switch) == true);
     }
 
     /// <summary>The centre as the member may see it now: worded here, from ids, with the rules applied again.</summary>
@@ -265,6 +276,12 @@ public static class NotificationEndpoints
         var publicationIds=rows.Where(n=>n.Kind==NotificationKind.PolicyChange&&n.SubjectId!=null).Select(n=>n.SubjectId!.Value).ToList();
         var publications=await db.Set<PolicyNoticePublication>().AsNoTracking().Where(p=>publicationIds.Contains(p.Id)).ToDictionaryAsync(p=>p.Id,cancellationToken);
         var ownPublicationIds=await db.Set<PolicyNoticeRecipient>().Where(r=>r.AccountId==me&&r.Status=="centre-recorded"&&publicationIds.Contains(r.PublicationId)).Select(r=>r.PublicationId).ToListAsync(cancellationToken);
+        // Issue 835 (D542): a review reminder the member has since acted on (a meaningful update after it) no longer shows.
+        var updatedAt = rows.Any(n => n.Kind == NotificationKind.ProfileReminder)
+            ? await db.MemberProfiles.Where(p => p.AccountId == me).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken) : null;
+        // Issue 839 (D543): the "How did it go?" item shows only while that question is still open for the member.
+        var feedbackMeetups = rows.Where(n => n.Kind == NotificationKind.MeetupFeedback && n.SubjectId != null).Select(n => n.SubjectId!.Value).ToList();
+        var openFeedback = feedbackMeetups.Count == 0 ? [] : await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, me, feedbackMeetups, now, cancellationToken);
         var broadcastIds = rows.Where(n => n.Kind == NotificationKind.Announcement && n.SubjectId != null).Select(n => n.SubjectId!.Value).ToList();
         var broadcasts = await db.Broadcasts.AsNoTracking().Where(b => broadcastIds.Contains(b.Id) && b.WithdrawnAt == null).ToDictionaryAsync(b => b.Id, b => b.Title, cancellationToken);
         var items = new List<NotificationView>();
@@ -277,6 +294,8 @@ public static class NotificationEndpoints
                 ||!ownPublicationIds.Contains(publicationId)||!publications.TryGetValue(publicationId,out var publication)
                 ||!PolicyNoticePolicy.CanDisplay(publication,now)||n.DedupeKey!=PolicyNoticePolicy.Dedupe(publicationId)))continue;
             if (n.ActorAccountId is { } actor && !allowed[actor]) continue;
+            if (n.Kind == NotificationKind.ProfileReminder && ProfileFreshness.Handled(n.CreatedAt, updatedAt, n.DedupeKey)) continue;
+            if (n.Kind == NotificationKind.MeetupFeedback && (n.SubjectId is not { } asked || !openFeedback.Contains(asked) || n.ActorAccountId != null)) continue;
             // PR 785/787 review: a Swoovr team reply (no actor) shows only while the chat's other participant may still reach the member.
             if (n.Kind == NotificationKind.Message && n.ActorAccountId is null && (n.SubjectId is not { } teamChat || !teamAllowed.GetValueOrDefault(teamChat))) continue;
             var name = n.ActorAccountId is { } who && names.TryGetValue(who, out var known) ? known
@@ -290,8 +309,13 @@ public static class NotificationEndpoints
                 NotificationKind.PolicyChange => "Safety policy update: "+publications[n.SubjectId!.Value].Title,
                 NotificationKind.Announcement => "From Swoovr: " + broadcasts[n.SubjectId!.Value],
                 NotificationKind.PhotoDecision => "There is an update to one of your photos. Open Your photos to review it.",
-                NotificationKind.PhotoVerified => "There is an update to your Photo Verified request. Open Verification to see it.",
+                // D546 (issue 836): a reverification notice has its own line, chosen by its key (ids only).
+                NotificationKind.PhotoVerified => Swoovr.Api.Verification.PhotoReverificationEndpoints.NotificationTitle(n.DedupeKey)
+                    ?? "There is an update to your Photo Verified request. Open Verification to see it.",
                 NotificationKind.SocialLinkDecision => "There is an update to one of your social links. Open your profile to see it.",
+                NotificationKind.ProfileReminder => ProfileFreshness.ReminderLine,
+                NotificationKind.MeetupFeedback => MeetupFeedbackPolicy.PromptLine,
+                NotificationKind.InactivityReminder => InactivityPolicy.ReminderLine,
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
                 NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),

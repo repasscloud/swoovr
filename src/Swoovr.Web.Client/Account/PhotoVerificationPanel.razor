@@ -6,12 +6,40 @@
 {
     <section class="card account-section photo-check" aria-labelledby="photo-check-heading" data-photo-check="@view.State">
         <h2 id="photo-check-heading">Photo Verified</h2>
-        <p class="field-help">Optional and free. It shows your profile photos are of you. A person at Swoovr compares one photo of you holding a code with your profile photos. It isn't an ID check and doesn't verify your age or name.</p>
+        <p class="field-help">Optional and free. It shows your profile photos are of you. A person at Swoovr compares one photo of you holding a code with your profile photos. It isn't an ID check, doesn't verify your age or name, and isn't a safety guarantee.</p>
+        @* D546 (issue 836): Swoovr asked the member to verify again. Private: other members still see the badge until it ends. *@
+        @if (view.Reverification is { } again)
+        {
+            <div class="photo-check-again" data-photo-reverify="@(again.Appeal ?? "open")">
+                <p><strong>Please verify your photos again by @again.DueAt.ToLocalTime().ToString("d MMMM yyyy").</strong> @again.Reason</p>
+                <p class="field-help">Your badge stays until then. If you haven't verified again or appealed by then, the badge ends. Nothing else about your account changes, and other members aren't told why.</p>
+                @if (again.Appeal == "pending") { <p class="field-help" data-photo-reverify-appeal="pending">A person at Swoovr is looking at your appeal. Your badge stays while they decide.</p> }
+                else if (again.Appeal == "upheld") { <p class="field-help" data-photo-reverify-appeal="upheld">We looked at your appeal and still need you to verify again by @again.DueAt.ToLocalTime().ToString("d MMMM yyyy").</p> }
+                @if (again.CanAppeal)
+                {
+                    @if (appealing)
+                    {
+                        <div class="field"><label for="photo-reverify-appeal">Why shouldn't you need to verify again? (optional)</label>
+                        <textarea id="photo-reverify-appeal" rows="3" maxlength="2000" @bind="appealText" data-photo-reverify-text></textarea></div>
+                        <div class="verification-actions">
+                            <button type="button" class="button" disabled="@busy" @onclick="AppealAsync" data-photo-reverify-send>Send appeal</button>
+                            <button type="button" class="button button-secondary" disabled="@busy" @onclick="() => appealing = false">Cancel</button>
+                        </div>
+                    }
+                    else { <div class="verification-actions"><button type="button" class="button button-secondary" @onclick="() => appealing = true" data-photo-reverify-open>Appeal</button></div> }
+                }
+            </div>
+        }
         @switch (view.State)
         {
             case "verified":
                 <p data-photo-check-verified>Your profile photos are Photo Verified@(view.VerifiedUntil is { } until ? $" until {until.ToLocalTime():d MMMM yyyy}" : "").</p>
                 <p class="field-help">Changing a verified profile photo removes it. You can verify again after that.</p>
+                @if (view.Reverification is not null)
+                {
+                    <div class="verification-actions"><button type="button" class="button" disabled="@busy" @onclick="CodeAsync" data-photo-check-start>Get my code</button></div>
+                    <p class="field-help verification-help">@Left</p>
+                }
                 break;
             case "submitted":
                 <p data-photo-check-submitted>We're checking your photo. A person compares it with your profile photos, and this page will show the result.</p>
@@ -57,7 +85,8 @@
 }
 @code {
     private PhotoVerificationView? view;
-    private bool busy;
+    private bool busy, appealing;
+    private string? appealText;
     private string? message, messageCode;
 
     private string Left => view?.AttemptsLeft switch { 1 => "You can send 1 more photo in the next 30 days.", { } n => $"You can send {n} more photos in the next 30 days.", _ => "" };
@@ -71,6 +100,18 @@
         {
             // The member's own date goes on the paper (the API accepts a day either side of its own).
             var result = await Members.PhotoVerificationCodeAsync(DateOnly.FromDateTime(DateTime.Now));
+            Apply(result.Value, result.Code, result.Restriction);
+        }
+        finally { busy = false; }
+    }
+
+    private async Task AppealAsync()
+    {
+        busy = true;
+        try
+        {
+            var result = await Members.AppealPhotoReverificationAsync(string.IsNullOrWhiteSpace(appealText) ? null : appealText.Trim());
+            if (result.Value is not null) appealing = false;
             Apply(result.Value, result.Code, result.Restriction);
         }
         finally { busy = false; }
@@ -102,6 +143,7 @@
             ProblemCodes.PhotoVerificationLimit => "You can send up to 3 photos in 30 days. Try again later.",
             ProblemCodes.PhotoVerificationPending => "Your photo is being checked.",
             ProblemCodes.PhotoVerificationCode => "That code isn't current. Get a new code and write that one down.",
+            ProblemCodes.AppealNotAllowed => "This can't be appealed now.",
             ProblemCodes.Restricted => MemberText.RestrictedFeature(restriction?.Limit ?? "photos", restriction?.Until), // D495
             _ => PhotoText.Refusal(code),
         };

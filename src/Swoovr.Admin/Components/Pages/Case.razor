@@ -116,6 +116,20 @@ else
                 }</li>
         }
     </ul>
+    @* D546 (issue 836): a photo or impersonation report can ask the member to verify Photo Verified again (the API refuses if
+       they aren't Photo Verified), and a reported photo can go to Media review as possibly misleading. *@
+    @if (c.Impersonation || detail.Reports.Any(r => r.SubjectType == "photo"))
+    {
+        <div class="acct-buttons" data-case-photo-actions>
+            <form method="post" @formname="case-reverify" @onsubmit="ReverifyAsync" data-enhance="true"><AntiforgeryToken />
+                <button type="submit" class="ui-button-ghost" data-op="case-reverify">Request Photo Verified again</button></form>
+            @foreach (var photo in detail.Reports.Where(r => r.SubjectType == "photo" && Guid.TryParse(r.SubjectRef, out _)).Select(r => Guid.Parse(r.SubjectRef)).Distinct())
+            {
+                <form method="post" @formname="@($"case-flag-{photo}")" @onsubmit="() => FlagAsync(photo)" data-enhance="true"><AntiforgeryToken />
+                    <button type="submit" class="ui-button-ghost" data-op="case-flag" data-case-flag="@photo">Send reported photo to Media review</button></form>
+            }
+        </div>
+    }
     <div class="phone-desktop-tools">
     <p><a href="/cases/@Id/text-review">Review automated text candidates</a></p>
     <p><a href="/cases/@Id/content">Review individual text removals and retained evidence</a></p>
@@ -228,6 +242,21 @@ else
     };
 
     private static string ActionLabel(string a) => a switch { "dismiss" => "Dismiss", "warn" => "Warn", "restrict" => "Restrict", "suspend" => "Suspend", "terminate" => "Terminate", _ => a };
+
+    private async Task ReverifyAsync()
+    {
+        var subject = detail!.Case;
+        var result = await Admin.RequestPhotoReverificationAsync(subject.SubjectAccountId, subject.Impersonation ? "impersonation-report" : "photo-report", Id);
+        Show(result.Status, result.Code, "Reverification requested. The member has a private notice.");
+        await LoadAsync();
+    }
+
+    private async Task FlagAsync(Guid photo)
+    {
+        var result = await Admin.FlagMediaAsync(photo, "misleading", Id);
+        Show(result.Status, result.Code, "Sent to Media review.");
+        await LoadAsync();
+    }
 
     private async Task AssignAsync()
     {

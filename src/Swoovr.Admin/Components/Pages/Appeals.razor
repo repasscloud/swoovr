@@ -1,17 +1,47 @@
 @page "/appeals"
 @inject AdminClient Admin
 <PageTitle>Appeals — Swoovr admin</PageTitle>
-@* Issue 587: the same page head, stats and table as the other Moderation pages (/media, /dob-reviews). *@
+@* Issue 587: the same page head, stats and table as the other Moderation pages (/media, /dob-reviews).
+   D546 (issue 836): appeals of Photo Verified reverification requests have their own tab. *@
 <header class="ui-page-head">
     <h1>Appeals</h1>
     <p>Decided by someone other than the original decider. Only admins decide appeals about staff-affiliated accounts or admins' actions.</p>
 </header>
+<nav class="ui-tabs" aria-label="Appeal sections">
+    <a href="/appeals" aria-current="@(Photo ? null : "page")">Account actions <span class="ui-tab-count">@appeals.Count</span></a>
+    <a href="/appeals?view=photo-verified" aria-current="@(Photo ? "page" : null)" data-appeals-tab="photo-verified">Photo Verified <span class="ui-tab-count">@photo.Count</span></a>
+</nav>
 @if (message is not null) { <p class="notice" role="status" data-result="@resultCode">@message</p> }
 <div class="ui-stats">
-    <div class="ui-stat"><strong>@appeals.Count</strong><span>Waiting</span></div>
-    <div class="ui-stat"><strong>@(appeals.Count == 0 ? "—" : Ago(appeals.Min(a => a.CreatedAt)))</strong><span>Oldest waiting</span></div>
+    <div class="ui-stat"><strong>@(Photo ? photo.Count : appeals.Count)</strong><span>Waiting</span></div>
+    <div class="ui-stat"><strong>@(Oldest is { } oldest ? Ago(oldest) : "—")</strong><span>Oldest waiting</span></div>
 </div>
-@if (appeals.Count == 0) { <div class="ui-empty" data-appeals="none"><strong>Nothing waiting</strong>No appeals waiting.</div> }
+@if (Photo)
+{
+    @if (photo.Count == 0) { <div class="ui-empty" data-photo-reverification-appeals="none"><strong>Nothing waiting</strong>No Photo Verified appeals waiting.</div> }
+    else
+    {
+        <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Photo Verified appeals waiting">
+        <table data-photo-reverification-appeals="@photo.Count"><thead><tr><th scope="col">Request</th><th scope="col">Member's appeal</th><th scope="col">Waiting since</th><th scope="col"><span class="sr-only">Decision</span></th></tr></thead><tbody>
+        @foreach (var a in photo)
+        {
+            <tr data-photo-reverification-appeal="@a.Id">
+                <td><strong>@PhotoReverificationLabels.Reason(a.ReasonCode)</strong><span class="ui-sub"><a href="/accounts/@a.AccountId">Account</a> · <code>@a.AccountId.ToString()[..8]</code></span></td>
+                <td>@if (a.Text is not null) { <span class="appeal-text">@a.Text</span> } else { <span class="ui-sub">No statement</span> }</td>
+                <td>@a.AppealedAt.ToUniversalTime().ToString("d MMM HH:mm") UTC<span class="ui-sub">@Ago(a.AppealedAt) ago</span></td>
+                <td class="ui-right">
+                    <form method="post" @formname="@($"reverify-{a.Id}")" @onsubmit="() => DecidePhotoAsync(a.Id)" class="appeal-decide" data-enhance="true">
+                        <AntiforgeryToken />
+                        <button name="outcome" value="uphold" type="submit" class="ui-button-ghost" data-decide="uphold">Uphold</button>
+                        <button name="outcome" value="overturn" type="submit" class="ui-button-sm" data-decide="overturn">Overturn (withdraw)</button>
+                    </form>
+                </td>
+            </tr>
+        }
+        </tbody></table></div>
+    }
+}
+else if (appeals.Count == 0) { <div class="ui-empty" data-appeals="none"><strong>Nothing waiting</strong>No appeals waiting.</div> }
 else
 {
     <div class="table-scroll ui-table" tabindex="0" role="region" aria-label="Appeals waiting">
@@ -35,17 +65,35 @@ else
 }
 @code {
     [CascadingParameter] private HttpContext? Context { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    private bool Photo => View == "photo-verified";
     private List<AppealAdminView> appeals = [];
+    private List<PhotoReverificationAppealItem> photo = [];
     private string? message, resultCode;
+    private DateTimeOffset? Oldest => Photo ? (photo.Count == 0 ? null : photo.Min(a => a.AppealedAt)) : (appeals.Count == 0 ? null : appeals.Min(a => a.CreatedAt));
     private static string Ago(DateTimeOffset at) { var h = Math.Max(0, (DateTimeOffset.UtcNow - at).TotalHours); return h < 1 ? $"{(int)(h * 60)} min" : h < 48 ? $"{(int)h} h" : $"{(int)(h / 24)} days"; }
+    private string Outcome => Context?.Request.HasFormContentType == true ? Context.Request.Form["outcome"].ToString() : "";
 
-    protected override async Task OnInitializedAsync() => appeals = (await Admin.AppealsAsync()).Value ?? [];
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+    private async Task LoadAsync()
+    {
+        appeals = (await Admin.AppealsAsync()).Value ?? [];
+        photo = (await Admin.PhotoReverificationAppealsAsync()).Value ?? [];
+    }
 
     private async Task DecideAsync(Guid id)
     {
-        var result = await Admin.DecideAppealAsync(id, Context?.Request.HasFormContentType == true ? Context.Request.Form["outcome"].ToString() : "");
+        var result = await Admin.DecideAppealAsync(id, Outcome);
         resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
         message = result.Ok ? "Decided. The member has a notice." : AdminText.Refusal(result.Status, result.Code);
-        appeals = (await Admin.AppealsAsync()).Value ?? [];
+        await LoadAsync();
+    }
+
+    private async Task DecidePhotoAsync(Guid id)
+    {
+        var result = await Admin.DecidePhotoReverificationAppealAsync(id, Outcome);
+        resultCode = result.Ok ? "ok" : result.Code ?? result.Status.ToString();
+        message = result.Ok ? "Decided. The member has a notice." : AdminText.Refusal(result.Status, result.Code);
+        await LoadAsync();
     }
 }

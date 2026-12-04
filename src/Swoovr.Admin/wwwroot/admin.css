@@ -941,6 +941,9 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .destination-pill[data-destination-tone="chat"] { background: var(--destination-chat); color: var(--destination-chat-text); }
 /* Issue 587: Appeals uses the shared Moderation table; the two decisions sit side by side at the row end. */
 .appeal-decide { display: inline-flex; gap: 8px; justify-content: flex-end; margin: 0; }
+/* D546 (issue 836): the decision buttons never wrap letter by letter; the table scrolls on a phone instead. */
+.appeal-decide button { white-space: nowrap; }
+[data-photo-reverification-appeals] { min-width: 720px; }
 .appeal-text { display: block; max-width: 60ch; white-space: pre-wrap; }
 /* Issue 588 (D445): the banner form on Announcements. */
 .banner-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; align-items: end; margin-top: 12px; }

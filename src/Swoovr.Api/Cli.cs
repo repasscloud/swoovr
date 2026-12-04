@@ -269,6 +269,15 @@ public static class Cli
             {
                 var written = await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Notifications.Notifier>().TravelRemindersAsync(now, CancellationToken.None);
                 Console.WriteLine($"Notifications: {written} travel reminders written.");
+                // Issue 831 (D545): inactivity reminders, as the worker does (before profile review reminders).
+                var away = await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Notifications.Notifier>().InactivityRemindersAsync(now, CancellationToken.None);
+                Console.WriteLine($"Notifications: {away} inactivity reminders written.");
+                // Issue 835 (D542): profile review reminders, as the worker does.
+                var reviews = await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Notifications.Notifier>().ProfileRemindersAsync(now, CancellationToken.None);
+                Console.WriteLine($"Notifications: {reviews} profile review reminders written.");
+                // Issue 839 (D543): the private post-meet-up question, as the worker does.
+                var asked = await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Notifications.Notifier>().MeetupFeedbackAsync(now, CancellationToken.None);
+                Console.WriteLine($"Notifications: {asked} meet-up questions written.");
                 return 0;
             }
             // D167: erases the text of messages deleted for both more than 30 days ago (kept for investigations until then), for cron.
