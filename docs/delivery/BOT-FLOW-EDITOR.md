@@ -4,11 +4,12 @@ D509 is a DEFAULT (builder) decision under epic #762. The engine, versions and s
 
 ## Where it is
 
-Admin → Bots → **Conversation flows** (`/bots/flows`). It is linked from the Bots page and from the navigation next to Bots, and only Admins see it.
+Admin → Bots → **Conversation flows** (`/bots/flows`). The Bots page has a **Conversation flows** button, the navigation lists it next to Bots, and only Admins see it. Issue 895 laid the page out for many flows and bots: two tabs, a mode filter, and dialogs for create, assign and details. The page has no back link and no instructions.
 
-- **List.** Shows every flow with its mode, its published version, whether it has a draft, and **Used by**. Used by is the dependency view: the bots that have the flow assigned, and, for a mode's starter flow, every bot authorised in that mode that has nothing assigned.
-- **New flow.** Pick a name and a mode. The flow starts from the small starter (a menu, one answer and a fallback) or as a copy of another flow's published version. It starts as draft version 1.
-- **Which flow each bot uses.** For every mode a bot is authorised in, choose a published flow for that mode. The default is the mode's starter.
+- **Flows tab.** One compact row per flow: name and key, mode, published version, whether it has a draft, and **Used by**. The row has **Edit draft** (when there is a draft) and **Open** buttons. Used by is a count ("2 bots"). The count opens the dependency view in a dialog (`?used={flow}`). That view lists the bots that have the flow assigned and, for a mode's starter flow, every bot authorised in that mode that has nothing assigned. Each bot in the list has a **Change** button.
+- **New flow** (header button, dialog `?new=1`). Pick a name and a mode (the current mode filter is preselected). The flow starts from the small starter (a menu, one answer and a fallback) or as a copy of another flow's published version. It starts as draft version 1.
+- **Bots tab: which flow each bot uses.** One row for every mode a bot is authorised in, showing the flow it uses. **Change** opens a dialog (`?assign={bot}:{mode}`) to choose a published flow for that mode. The default is the mode's starter.
+- **Mode filter.** All, Dating, Friends, Activities or Business. It applies to both tabs.
 - **Flow page** (`/bots/flows/{id}`). Lists the versions, newest first. Opening a version shows its's JSON (with a download) and a preview. "Start a draft from this version" copies that version into a new draft.
 - **Draft editor** (`/bots/flows/{id}/draft`). This is a form and list editor (no canvas).
   - Each step has its id, kind, text, topic, next, back and else, keywords (comma separated), branches for a condition (one per line, `mode:dating = step`), and options. Each option has an id, label, action, target (a step, or a screen key for a link) and aliases.
@@ -35,7 +36,7 @@ All copy is shown as plain text. Nothing is rendered as HTML or markdown.
 4. Publish. The browser asks you to confirm first.
    - The draft must validate, or the API returns `400 invalid-flow` with the errors.
    - The draft must still be at the revision you saw, or the API returns `409 revision-conflict`.
-5. Use it. Choose the flow for a bot under "Which flow each bot uses". A mode's starter flow needs no assignment.
+5. Use it. On the Bots tab, use **Change** to choose the flow for a bot. A mode's starter flow needs no assignment.
 
 ## Version policy
 
