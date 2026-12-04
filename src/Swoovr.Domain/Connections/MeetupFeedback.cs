@@ -64,9 +64,14 @@ public static class MeetupFeedbackPolicy
     /// check-in) holds the prompt back: the member is asked only once the session has closed normally. While this feature is
     /// on, a linked session asks no question of its own (<see cref="MeetingSafetyPolicy.AfterPrompt"/>); if the member already
     /// answered or dismissed the session's question (the feature was off then), they aren't asked again here.</summary>
-    public static bool SessionAllows(MeetingSafetySession? session) => session is null
-        || session.ClosedAt is not null && session.Status is not (MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn)
+    /// <param name="incident">PR 914 review: the session ever had a help request or a missed check-in (its
+    /// <see cref="IncidentEvents"/>). Expiry overwrites the status, so the history decides, not the status alone.</param>
+    public static bool SessionAllows(MeetingSafetySession? session, bool incident = false) => session is null
+        || !incident && session.ClosedAt is not null && session.Status is not (MeetingSafetyStatus.HelpRequested or MeetingSafetyStatus.MissedCheckIn)
             && session.AfterPromptDismissedAt is null && session.PrivateFeedback is null;
+
+    /// <summary>The session events that mark an incident for good: the member asked for help, or a check-in was missed.</summary>
+    public static readonly string[] IncidentEvents = ["help", "missed-check-in"];
 
     public static MeetupFeedbackChoice? Parse(string? choice) => choice switch
     {
