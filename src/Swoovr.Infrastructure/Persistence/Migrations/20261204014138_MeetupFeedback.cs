@@ -18,6 +18,18 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                 nullable: false,
                 defaultValue: true);
 
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "accepted_at",
+                table: "meetups",
+                type: "timestamp with time zone",
+                nullable: true);
+
+            // D543 (PR 914 review): acceptance evidence for existing plans. Accepted ones: their answer time. Plans called off after
+            // they started keep the accepting recipient as answered_by (a call-off overwrites only answered_at), so they were
+            // accepted; their exact time is gone, so the start stands in. Invitations never accepted stay null.
+            migrationBuilder.Sql("UPDATE meetups SET accepted_at = answered_at WHERE status = 'Accepted' AND answered_at IS NOT NULL;");
+            migrationBuilder.Sql("UPDATE meetups SET accepted_at = starts_at WHERE status = 'Cancelled' AND answered_by = recipient_account_id AND answered_at >= starts_at;");
+
             migrationBuilder.AddColumn<Guid>(
                 name: "meetup_id",
                 table: "meeting_safety_sessions",
@@ -110,6 +122,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
             migrationBuilder.DropColumn(
                 name: "meetup_feedback",
                 table: "notification_settings");
+
+            migrationBuilder.DropColumn(
+                name: "accepted_at",
+                table: "meetups");
 
             migrationBuilder.DropColumn(
                 name: "meetup_id",

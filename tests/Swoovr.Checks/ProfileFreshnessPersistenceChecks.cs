@@ -80,6 +80,28 @@ static class ProfileFreshnessPersistenceChecks
         }
         check("D542 a text-picture edit counts while no photos show", await Stamp() == t3);
 
+        // PR 912 review round 3: identity changes stamp only where they show (Friends visible, Dating hidden here).
+        async Task Identity(DateTimeOffset at, bool presentation, bool orientation)
+        {
+            await using var db = new SwoovrDbContext(options);
+            await MatchingEndpoints.IdentityShownChangedAsync(db, owner, presentation, orientation, at, default);
+            await db.SaveChangesAsync();
+        }
+        await Identity(t3.AddMinutes(1), presentation: false, orientation: true);
+        check("D542 an orientation change stamps nothing while Dating is hidden (orientation shows only in Dating)", await Stamp() == t3);
+        await Identity(t3.AddMinutes(2), presentation: true, orientation: false);
+        check("D542 a gender, pronoun or age change shown in a visible mode stamps it", await Stamp() == t3.AddMinutes(2));
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == ConnectionModeIds.Dating).ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, true));
+        await Identity(t3.AddMinutes(3), presentation: false, orientation: true);
+        check("D542 an orientation change stamps once Dating is visible", await Stamp() == t3.AddMinutes(3));
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => m.AccountId == owner).ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, false));
+        await Identity(t3.AddMinutes(4), presentation: true, orientation: true);
+        check("D542 with no visible mode an identity change stamps nothing", await Stamp() == t3.AddMinutes(3));
+        await using (var db = new SwoovrDbContext(options))
+            await db.MemberModes.Where(m => m.AccountId == owner && m.ModeId == ConnectionModeIds.Friends).ExecuteUpdateAsync(u => u.SetProperty(m => m.Visible, true));
+
         // PR 912 review: a suspended member is left out before the batch limit (they could never receive one).
         var barred = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
@@ -129,7 +151,30 @@ static class ProfileFreshnessPersistenceChecks
             check("D542 the centre shows the reminder, linking to the member's own profile",
                 centre.Items.Any(i => i.Kind == "profileReminder" && i.Title == ProfileFreshness.ReminderLine && i.Link == "/me/profile"));
         }
+        // PR 912 review round 4: a reminder push waiting on a provider retry is suppressed by the update, never sent stale.
+        async Task<NotificationDelivery> Retry(DateTimeOffset at)
+        {
+            await using var db = new SwoovrDbContext(options);
+            var row = new NotificationDelivery { NotificationId = written[0].Id, Channel = "push", DeviceId = Guid.NewGuid(), Status = "retry", Attempts = 1, At = at, NextAttemptAt = at };
+            db.NotificationDeliveries.Add(row);
+            await db.SaveChangesAsync();
+            return row;
+        }
+        async Task<string> StatusOf(NotificationDelivery row)
+        {
+            await using var db = new SwoovrDbContext(options);
+            return await db.NotificationDeliveries.Where(d => d.Id == row.Id).Select(d => d.Status).SingleAsync();
+        }
+        var waiting = await Retry(now);
         await Capture(now.AddMinutes(1), ProfileChangeOrigin.Member, (_, friends, _) => friends.About = "Fictional refreshed words.");
+        check("D542 the update suppresses a reminder push awaiting retry", await StatusOf(waiting) == "suppressed");
+        var raced = await Retry(now.AddMinutes(2));
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(configuration).BuildServiceProvider();
+            await new Notifier(services, new NoPush(), mail, NullLogger<Notifier>.Instance).DispatchClosureAsync(written[0].Id, now.AddMinutes(3), default, retry: true);
+        }
+        check("D542 a due retry of a handled reminder is suppressed at dispatch, with no new email", await StatusOf(raced) == "suppressed" && mail.Sent == 1);
         await using (var db = new SwoovrDbContext(options))
         {
             check("D542 updating settles the unread reminder", (await Reminders()).All(n => n.ReadAt is not null));

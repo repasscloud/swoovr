@@ -11,7 +11,7 @@ using Swoovr.Infrastructure.Persistence;
 namespace Swoovr.Api.Safety;
 public sealed class MeetingSafetyRefusal(int status,string code):Exception(code)
 {public int Status{get;}=status;public string Code{get;}=code;}
-public sealed class MeetingSafetyStore(SwoovrDbContext db,ContactHistoryKeys keys,TimeProvider clock,IVerificationMessageSender sms,IHostEnvironment environment)
+public sealed class MeetingSafetyStore(SwoovrDbContext db,ContactHistoryKeys keys,TimeProvider clock,IVerificationMessageSender sms,IHostEnvironment environment,IConfiguration configuration)
 {
     public static void Refuse(string code,int status=400)=>throw new MeetingSafetyRefusal(status,code);
     public static bool Text(string? value,int max,bool required=false)=>value is null?!required:value.Length<=max&&(!required||!string.IsNullOrWhiteSpace(value))&&!value.Any(c=>char.IsControl(c)&&c!='\n');
@@ -216,11 +216,13 @@ public sealed class MeetingSafetyStore(SwoovrDbContext db,ContactHistoryKeys key
         var destination=Destination(contact);var hint=contact.Channel=="email"?destination[..1]+"•••"+destination[destination.IndexOf('@')..]:"•••"+destination[^3..];
         return new(contact.Id,contact.DisplayName,contact.Channel,hint,contact.Consent.ToString().ToLowerInvariant(),contact.InvitationStatus,contact.CreatedAt);
     }
+    /// <summary>D543: whether post-meet-up feedback replaces a linked session's own after-meeting question.</summary>
+    public bool MeetupAsks=>Connections.MeetupFeedbackEndpoints.Enabled(configuration);
     public async Task<MeetingSafetySessionView> SessionViewAsync(MeetingSafetySession session,CancellationToken token)
     {
         var contacts=await(from r in db.MeetingSafetyRecipients join c in db.TrustedContacts on r.TrustedContactId equals c.Id where r.SessionId==session.Id select new{r,c}).ToListAsync(token);
         var checks=await db.MeetingSafetyCheckIns.Where(c=>c.SessionId==session.Id).OrderBy(c=>c.DueAt).ToListAsync(token);
-        var prompt=MeetingSafetyPolicy.AfterPrompt(session,clock.GetUtcNow());
+        var prompt=MeetingSafetyPolicy.AfterPrompt(session,clock.GetUtcNow(),MeetupAsks);
         return new(session.Id,session.PreferredFirstName,session.StartsAt,session.FinalCheckInAt,session.TimeZoneId,session.VenueOrArea,session.SharePlace,session.MemberNote,MeetingSafetyPolicy.State(session.Status),session.ClosedAt,session.PurgeAfter,session.UpdatedAt,prompt,session.PrivateFeedback,
             checks.Select(c=>new MeetingSafetyCheckInView(c.Id,c.DueAt,c.GraceEndsAt,c.RespondedAt,c.Response,c.EscalatedAt)).ToList(),contacts.Select(x=>new MeetingSafetyRecipientView(x.c.Id,x.c.DisplayName,x.c.Consent.ToString().ToLowerInvariant(),x.r.NotificationStatus,x.r.RevokedAt!=null)).ToList());
     }
