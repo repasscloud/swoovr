@@ -125,7 +125,7 @@ public static class ProfileAttributeEndpoints
         Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
         // PR 912 review (D542): a restricted value never enters profile versions, so its published change stamps here.
         await RestrictedChangedAsync(db, me, restricted, definition, modesBefore, modes,
-            previous != canonical || existing.ConnectionsOnly != connectionsOnlyBefore || !modesBefore.Order().SequenceEqual(modes.Order()), now, token);
+            previous != canonical || existing.ConnectionsOnly != connectionsOnlyBefore, now, token);
         await db.SaveChangesAsync(token);
         await ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, token);
         return Results.Ok(await MineAsync(db, me, token, restricted));
@@ -133,20 +133,29 @@ public static class ProfileAttributeEndpoints
 
     /// <summary>
     /// PR 912 review (D542): restricted details (identity and background, income, intimate) are sealed and never in profile
-    /// versions, so CaptureAsync can't see their changes. A member's change to one that is or was published where others
-    /// could see it stamps their private <see cref="MemberProfile.PublicContentUpdatedAt"/> here (and settles reminders):
-    /// the release flag on (the intimate flag and ID Verified now for an intimate detail) and one of its modes enabled and
-    /// visible. Viewers' bands come from profile versions and so never reflect it, which never reveals when a restricted
-    /// detail changed. Returns whether it stamped. Unsaved.
+    /// versions, so CaptureAsync can't see their changes. A member's change stamps their private
+    /// <see cref="MemberProfile.PublicContentUpdatedAt"/> here (and settles reminders) only when what viewers see changes:
+    /// the release flag on (the intimate flag and ID Verified now for an intimate detail), and, over the member's enabled,
+    /// visible modes, either the shown modes differ before and after, or the value or its audience changed while it shows
+    /// in one (round 5: adding or removing only a hidden mode is no update). A removal has no modes after. Viewers' bands come
+    /// from profile versions and so never reflect it, which never reveals when a restricted detail changed. Returns whether it
+    /// stamped. Unsaved.
     /// </summary>
     internal static async Task<bool> RestrictedChangedAsync(SwoovrDbContext db, Guid me, RestrictedDetails? restricted, AttributeDefinition? definition,
-        IReadOnlyCollection<string> before, IReadOnlyCollection<string> after, bool changed, DateTimeOffset now, CancellationToken token)
+        IReadOnlyCollection<string> before, IReadOnlyCollection<string> after, bool contentChanged, DateTimeOffset now, CancellationToken token)
     {
-        if (definition is not { Restricted: true } || !changed || before.Count == 0 && after.Count == 0) return false;
+        if (definition is not { Restricted: true } || before.Count == 0 && after.Count == 0) return false;
         if (await db.MemberProfiles.FindAsync([me], token) is not { Bot: false } profile) return false;
         // PR 912 review round 3: flag off, saved values are hidden from everyone (null: the caller can't tell, so it counts).
         if (restricted is not null && (!restricted.Enabled || definition.Intimate && (!restricted.IntimateEnabled || !IntimateDetailPolicy.IdVerified(profile)))) return false;
-        return await ProfilePrivacy.StampIfShownAsync(db, me, before.Concat(after).Distinct().ToList(), now, token);
+        var visible = (await db.MemberModes.Where(m => m.AccountId == me && m.Enabled && m.Visible).Select(m => m.ModeId).ToListAsync(token)).ToHashSet();
+        var (shownBefore, shownAfter) = (before.Where(visible.Contains).ToHashSet(), after.Where(visible.Contains).ToHashSet());
+        if (!shownBefore.SetEquals(shownAfter) || contentChanged && shownBefore.Count > 0)
+        {
+            await ProfilePrivacy.StampAsync(db, profile, now, token);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>
