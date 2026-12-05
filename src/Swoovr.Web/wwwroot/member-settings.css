@@ -683,6 +683,15 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-requests { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 /* D535 (issue 832): pausing a whole mode, its preview and the paused state. */
 .rd-mode-name .rd-tag { justify-self: start; }
+/* D547 (Issue 573): private profile share links (your own per mode here; someone else's from the profile's menu). */
+.rd-share { display: grid; gap: 8px; justify-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.rd-share > p { margin: 0; }
+.profile-share { display: grid; gap: 6px; justify-items: start; width: 100%; }
+.profile-share .button { width: auto; display: inline-flex; align-items: center; gap: 6px; }
+.profile-share-manual { display: flex; gap: 8px; width: 100%; max-width: 36rem; }
+.profile-share-link { flex: 1; min-width: 0; }
+.profile-share-status { margin: 0; }
+.profile-share-status:empty { display: none; }
 .rd-pause { display: grid; gap: 8px; justify-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 .rd-pause p { margin: 0; }
 .rd-pause .button { width: auto; }

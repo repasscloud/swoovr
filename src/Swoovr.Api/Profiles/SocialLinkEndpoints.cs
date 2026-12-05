@@ -315,9 +315,7 @@ public static class SocialLinkEndpoints
         var query = db.SocialLinks.AsNoTracking().Include(l => l.Modes).Where(l => !excluded.Contains(l.AccountId));
         if (SocialLinkPolicy.Find(platform) is { } p) query = query.Where(l => l.Platform == p.Id);
         if (mode is not null && ConnectionModeIds.All.Contains(mode)) query = query.Where(l => l.Modes.Any(m => m.ModeId == mode));
-        var reportedIds = await db.Reports.AsNoTracking().Where(r => r.SubjectType == ReportSubject.SocialLink)
-            .Join(db.ModerationCases.AsNoTracking().Where(c => c.Status != CaseStatus.Closed), r => r.CaseId, c => c.Id, (r, _) => r.SubjectRef).ToListAsync(cancellationToken);
-        var reported = reportedIds.Select(r => Guid.TryParse(r, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).GroupBy(g => g).ToDictionary(g => g.Key, g => g.Count());
+        var reported = await OpenReportsAsync(db, cancellationToken);
         var reportedKeys = reported.Keys.ToList();
         var dueBefore = now.AddDays(-Math.Max(reviewDays, 0));
         query = view switch
@@ -354,6 +352,38 @@ public static class SocialLinkEndpoints
         var reviewers = await StaffNamesAsync(db, rows.Where(l => l.ReviewedBy is not null).Select(l => l.ReviewedBy!.Value), cancellationToken);
         return rows.Select(l => Staff(l, names.GetValueOrDefault(l.AccountId), reviewers, reported.GetValueOrDefault(l.Id),
             restricted.Any(r => r.AccountId == l.AccountId && r.Platform == l.Platform), reviewDays, now)).ToList();
+    }
+
+    /// <summary>Open reports (case not closed) per social link.</summary>
+    private static async Task<Dictionary<Guid, int>> OpenReportsAsync(SwoovrDbContext db, CancellationToken cancellationToken)
+    {
+        var reportedIds = await db.Reports.AsNoTracking().Where(r => r.SubjectType == ReportSubject.SocialLink)
+            .Join(db.ModerationCases.AsNoTracking().Where(c => c.Status != CaseStatus.Closed), r => r.CaseId, c => c.Id, (r, _) => r.SubjectRef).ToListAsync(cancellationToken);
+        return reportedIds.Select(r => Guid.TryParse(r, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).GroupBy(g => g).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>
+    /// Issue 889: how many links need a person in Waiting, Appeals, Reported, Re-review due and Escalated, for the Admin navigation
+    /// badge and the tab counts. The same filters as <see cref="QueueAsync"/> (the persistence checks compare them), the same
+    /// conflict-of-interest exclusion, and one query over the links that are in any of those views (plus the open-report lookup).
+    /// </summary>
+    public static async Task<StaffSocialLinkCounts> CountsAsync(SwoovrDbContext db, Guid staff, int reviewDays, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var excluded = StaffAccessEndpoints.ExcludedSubjects(db, staff);
+        var reportedKeys = (await OpenReportsAsync(db, cancellationToken)).Keys.ToList();
+        var dueOn = reviewDays > 0;
+        var dueBefore = now.AddDays(-Math.Max(reviewDays, 0));
+        var flags = await db.SocialLinks.AsNoTracking().Where(l => !excluded.Contains(l.AccountId))
+            .Select(l => new
+            {
+                Waiting = l.Status == SocialLinkStatus.Pending && !l.Escalated,
+                Appeal = l.AppealAgainst != null && l.AppealedRevision == l.Revision,
+                Reported = reportedKeys.Contains(l.Id),
+                Due = dueOn && l.Status == SocialLinkStatus.Approved && l.ApprovedRevision == l.Revision && l.ReviewedAt != null && l.ReviewedAt <= dueBefore,
+                l.Escalated,
+            })
+            .Where(f => f.Waiting || f.Appeal || f.Reported || f.Due || f.Escalated).ToListAsync(cancellationToken);
+        return new(flags.Count(f => f.Waiting), flags.Count(f => f.Appeal), flags.Count(f => f.Reported), flags.Count(f => f.Due), flags.Count(f => f.Escalated), flags.Count);
     }
 
     /// <summary>

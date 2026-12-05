@@ -76,6 +76,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'broadcast', path: 'tests/notifications/broadcast.browser.cjs', owned: true }),
   Object.freeze({ name: 'button-widths', path: 'tests/accessibility/button-widths.browser.cjs', owned: true }),
   Object.freeze({ name: 'favourites', path: 'tests/profiles/favourites.browser.cjs', owned: true }),
+  // Issue 573 (D547): private profile share links.
+  Object.freeze({ name: 'profile-sharing', path: 'tests/profiles/profile-sharing.browser.cjs', owned: true }),
   Object.freeze({ name: 'explicit-chat', path: 'tests/messaging/explicit-chat.browser.cjs', owned: true }),
   Object.freeze({ name: 'photo-verified', path: 'tests/verification/photo-verified.browser.cjs', owned: true }),
   Object.freeze({ name: 'home-city-check', path: 'tests/location/home-city-check.browser.cjs', owned: true }),
