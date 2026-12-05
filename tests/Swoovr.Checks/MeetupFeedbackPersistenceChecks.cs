@@ -59,7 +59,7 @@ static class MeetupFeedbackPersistenceChecks
         async Task<bool> Open(Guid who, DateTimeOffset at)
         {
             await using var db = new SwoovrDbContext(options);
-            return (await MeetupFeedbackEndpoints.OpenForAsync(db, who, [meetup], at, default)).Contains(meetup);
+            return (await MeetupFeedbackEndpoints.OpenForAsync(db, who, [meetup], at, enabled: true, default)).Contains(meetup);
         }
 
         check("D543 nothing is asked before the question opens", await Sweep(now.AddHours(-2)) == 0 && !await Open(me, now.AddHours(-2)));
@@ -88,7 +88,7 @@ static class MeetupFeedbackPersistenceChecks
             asked.Count == 1 && asked[0] is { ActorAccountId: null, ModeId: null } && asked[0].AccountId == me && asked[0].DedupeKey == MeetupFeedbackPolicy.Dedupe(meetup));
         await using (var db = new SwoovrDbContext(options))
         {
-            var centre = await NotificationEndpoints.CentreAsync(db, me, false, now, default);
+            var centre = await NotificationEndpoints.CentreAsync(db, me, false, now, default, meetupFeedback: true);
             check("D543 the centre shows the fixed line, linking to the question",
                 centre.Items.Any(i => i.Kind == "meetupFeedback" && i.Title == MeetupFeedbackPolicy.PromptLine && i.Link == $"/me/meetups?feedback={meetup}"));
             db.MeetupFeedback.Add(new MeetupFeedback { Id = Guid.NewGuid(), MeetupId = meetup, AccountId = me, AboutAccountId = ada, ConversationId = conversation, ModeId = ConnectionModeIds.Dating,
@@ -97,7 +97,7 @@ static class MeetupFeedbackPersistenceChecks
         }
         await using (var db = new SwoovrDbContext(options))
         {
-            var centre = await NotificationEndpoints.CentreAsync(db, me, false, now, default);
+            var centre = await NotificationEndpoints.CentreAsync(db, me, false, now, default, meetupFeedback: true);
             check("D543 answered: the question and its centre item go", !await Open(me, now) && !centre.Items.Any(i => i.Kind == "meetupFeedback"));
             db.MeetupFeedback.Add(new MeetupFeedback { Id = Guid.NewGuid(), MeetupId = meetup, AccountId = me, AboutAccountId = ada, ConversationId = conversation, Choice = MeetupFeedbackChoice.Safe, CreatedAt = now });
             var second = false;
@@ -129,6 +129,95 @@ static class MeetupFeedbackPersistenceChecks
         }
         await NeverAcceptedAndPagingAsync(options, check, now, Config(true));
         await IncidentAndRetriesAsync(options, check, now, Config(true));
+        await SeveralSessionsAndSwitchOffAsync(options, check, now, Config);
+    }
+
+    /// <summary>PR 914 review round 3: with two sessions started from one meet-up, an older one still running holds the question
+    /// back even after the newer one closed, and answering dismisses both sessions' own questions. With the switch turned off
+    /// after the item was written, the centre hides it, a pending push retry is suppressed, and the linked session asks its own
+    /// question again (as before the feature).</summary>
+    private static async Task SeveralSessionsAndSwitchOffAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check, DateTimeOffset now, Func<bool, IConfiguration> config)
+    {
+        var (me, ada) = (Guid.NewGuid(), Guid.NewGuid());
+        var (low, high) = me.CompareTo(ada) < 0 ? (me, ada) : (ada, me);
+        var (conversation, meetup, older, newer) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        await using (var db = new SwoovrDbContext(options))
+        {
+            foreach (var id in new[] { me, ada })
+            {
+                db.Accounts.Add(new Account { Id = id, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                    Email = $"fictional-mfb-{id:N}@example.test", CreatedAt = now.AddDays(-30), LastSeenAt = now });
+                db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional MFB sessions", AgeStatus = AgeStatus.Attested, OnboardingCompletedAt = now.AddDays(-30) });
+            }
+            await db.SaveChangesAsync();
+            db.Conversations.Add(new Conversation { Id = conversation, PairLow = low, PairHigh = high, OriginModeId = ConnectionModeIds.Friends, CreatedAt = now.AddDays(-4), LastMessageAt = now.AddDays(-4) });
+            await db.SaveChangesAsync();
+            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = ada, Kind = MessageKind.Meetup, Body = "", SentAt = now.AddDays(-4) };
+            db.Messages.Add(message);
+            db.Meetups.Add(new Meetup { Id = meetup, ConversationId = conversation, MessageId = message.Id, ModeId = ConnectionModeIds.Friends, ProposerAccountId = ada, RecipientAccountId = me,
+                Category = "coffee", Venue = "Fictional Cafe", StartsAt = now.AddHours(-6), DurationMinutes = 60, Status = MeetupStatus.Accepted, CreatedAt = now.AddDays(-4), AnsweredAt = now.AddDays(-3), AcceptedAt = now.AddDays(-3) });
+            // The older session is still running; the newer one (same meet-up) closed normally.
+            db.MeetingSafetySessions.AddRange(
+                new MeetingSafetySession { Id = older, MemberId = me, PreferredFirstName = "Fictional", StartsAt = now.AddHours(-6), FinalCheckInAt = now.AddHours(-3),
+                    TimeZoneId = "UTC", Status = MeetingSafetyStatus.Active, CreatedAt = now.AddHours(-8), UpdatedAt = now.AddHours(-8), MeetupId = meetup },
+                new MeetingSafetySession { Id = newer, MemberId = me, PreferredFirstName = "Fictional", StartsAt = now.AddHours(-6), FinalCheckInAt = now.AddHours(-3),
+                    TimeZoneId = "UTC", Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now.AddHours(-4), PurgeAfter = now.AddHours(-4).AddHours(720), CreatedAt = now.AddHours(-7), UpdatedAt = now.AddHours(-4), MeetupId = meetup });
+            await db.SaveChangesAsync();
+        }
+        async Task<bool> Open(bool on = true)
+        {
+            await using var db = new SwoovrDbContext(options);
+            return (await MeetupFeedbackEndpoints.OpenForAsync(db, me, [meetup], now, on, default)).Contains(meetup);
+        }
+        check("PR 914 an older linked session still running holds the question back after a newer one closed", !await Open());
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config(true)).BuildServiceProvider();
+            await new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance).MeetupFeedbackAsync(now, default);
+            check("PR 914 so the sweep doesn't ask the member yet", !await db.Notifications.AnyAsync(n => n.AccountId == me && n.SubjectId == meetup));
+            await db.MeetingSafetySessions.Where(s => s.Id == older).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, MeetingSafetyStatus.Ended)
+                .SetProperty(s => s.ClosedAt, now.AddHours(-1)).SetProperty(s => s.PurgeAfter, now.AddHours(-1).AddHours(720)));
+        }
+        check("PR 914 once every linked session closed normally, it opens", await Open());
+        await using (var db = new SwoovrDbContext(options))
+            await db.MeetingSafetySessions.Where(s => s.Id == older).ExecuteUpdateAsync(u => u.SetProperty(s => s.AfterPromptDismissedAt, now));
+        check("PR 914 a dismissed question on the older session keeps it away, though the newer one is untouched", !await Open());
+        await using (var db = new SwoovrDbContext(options))
+            await db.MeetingSafetySessions.Where(s => s.Id == older).ExecuteUpdateAsync(u => u.SetProperty(s => s.AfterPromptDismissedAt, (DateTimeOffset?)null));
+        check("PR 914 the switch off: closed for every caller", await Open() && !await Open(on: false));
+        // The sweep wrote the item and its push was asked to retry; then the host switch is turned off.
+        Guid question;
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config(true)).BuildServiceProvider();
+            await new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance).MeetupFeedbackAsync(now, default);
+            question = await db.Notifications.Where(n => n.AccountId == me && n.Kind == NotificationKind.MeetupFeedback && n.SubjectId == meetup).Select(n => n.Id).SingleAsync();
+            await db.NotificationDeliveries.Where(d => d.NotificationId == question).ExecuteDeleteAsync();
+            await db.Notifications.Where(n => n.Id == question).ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, (DateTimeOffset?)null));
+            db.NotificationDeliveries.Add(new NotificationDelivery { NotificationId = question, Channel = "push", Status = "retry", At = now.AddMinutes(-10), Attempts = 1, NextAttemptAt = now.AddMinutes(-1) });
+            await db.SaveChangesAsync();
+            check("PR 914 with the switch on the centre shows it", (await NotificationEndpoints.CentreAsync(db, me, false, now, default, meetupFeedback: true)).Items.Any(i => i.Kind == "meetupFeedback"));
+            check("PR 914 with the switch off the centre hides it", !(await NotificationEndpoints.CentreAsync(db, me, false, now, default, meetupFeedback: false)).Items.Any(i => i.Kind == "meetupFeedback"));
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config(false)).BuildServiceProvider();
+            var notifier = new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance);
+            check("PR 914 with the switch off the question no longer applies", !await notifier.StillAppliesAsync(await db.Notifications.SingleAsync(n => n.Id == question), now, default));
+            await notifier.DispatchClosureAsync(question, now, default, retry: true);
+            check("PR 914 its pending push retry is suppressed, never sent",
+                await db.NotificationDeliveries.AsNoTracking().Where(d => d.NotificationId == question && d.Channel == "push").Select(d => d.Status).ToListAsync() is [ "suppressed" ]);
+            var sessions = await db.MeetingSafetySessions.AsNoTracking().Where(s => s.MeetupId == meetup).ToListAsync();
+            check("PR 914 with the switch off the linked sessions ask their own question again",
+                sessions.Count == 2 && sessions.All(s => MeetingSafetyPolicy.AfterPrompt(s, now, meetupAsks: false) && !MeetingSafetyPolicy.AfterPrompt(s, now, meetupAsks: true)));
+        }
+        await using (var db = new SwoovrDbContext(options))
+        {
+            await db.Notifications.Where(n => n.AccountId == me || n.AccountId == ada).ExecuteDeleteAsync();
+            await db.MeetingSafetySessions.Where(s => s.MemberId == me).ExecuteDeleteAsync();
+            await db.Conversations.Where(c => c.Id == conversation).ExecuteDeleteAsync();
+            await db.Accounts.Where(a => a.Id == me || a.Id == ada).ExecuteDeleteAsync();
+        }
     }
 
     /// <summary>PR 914 review round 2: a linked session that had a help request or a missed check-in keeps the question away even
@@ -167,7 +256,7 @@ static class MeetupFeedbackPersistenceChecks
         }
         await using (var db = new SwoovrDbContext(options))
         {
-            var open = await MeetupFeedbackEndpoints.OpenForAsync(db, me, [incident, answered], now, default);
+            var open = await MeetupFeedbackEndpoints.OpenForAsync(db, me, [incident, answered], now, enabled: true, default);
             check("PR 914 a missed check-in keeps the question away after expiry", !open.Contains(incident) && open.Contains(answered));
             check("PR 914 so does a help request", !MeetupFeedbackPolicy.SessionAllows(new MeetingSafetySession { Status = MeetingSafetyStatus.Expired, ClosedAt = now }, incident: true));
         }
@@ -248,8 +337,11 @@ static class MeetupFeedbackPersistenceChecks
         }
         await using (var db = new SwoovrDbContext(options))
         {
+            // The persistence run disables pooling, and the sweep below walks 500 skipped meet-ups: hold one connection open
+            // rather than opening thousands (a dropped handshake under load failed the run).
+            await db.Database.OpenConnectionAsync();
             check("PR 914 an invitation never accepted asks nothing, even called off after its start",
-                !(await MeetupFeedbackEndpoints.OpenForAsync(db, people[1], [never], now, default)).Contains(never));
+                !(await MeetupFeedbackEndpoints.OpenForAsync(db, people[1], [never], now, enabled: true, default)).Contains(never));
             await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(config).BuildServiceProvider();
             await new Notifier(services, new NoPush(), new NoMail(), NullLogger<Notifier>.Instance).MeetupFeedbackAsync(now, default);
             var asked = await db.Notifications.AsNoTracking().Where(n => n.Kind == NotificationKind.MeetupFeedback && people.Contains(n.AccountId)).Select(n => new { n.AccountId, n.SubjectId }).ToListAsync();

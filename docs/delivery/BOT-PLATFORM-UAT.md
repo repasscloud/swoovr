@@ -12,7 +12,7 @@ UAT only, under the existing release rules. **No PROD deploy is part of this wor
 |---|---|---|
 | Unit and persistence checks | `SWOOVR_TEST_DATABASE=… ./scripts/check.sh` | Flow graph and seeds, structured provider journeys, card policy, turn ordering and retry, welcome and menu once, stale and forged choices |
 | `bot-chat-web` browser suite | `SWOOVR_OWNED_SUITES=bot-chat-web node tests/auth/run-owned.cjs` | The rest of this checklist's automated part, in all four modes (see below) |
-| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
+| `admin-bot-handoff` browser suite | `SWOOVR_OWNED_SUITES=admin-bot-handoff …` | Admin → Bot conversations: the queue without text, the detail, claim, reply as "Swoovr team" with Resolve, a second Support member refused, a block cancels. Admin → Bot insights: Summary tiles and per-bot, per-mode and topic summaries, All counts, counts only, "Fewer than 5", Support refused, and the [REVIEW] draft from a resolved question |
 | `admin-bots` browser suite | `SWOOVR_OWNED_SUITES=admin-bots …` | Admin → Bots create, welcome, modes and markets, RBAC |
 | Human chat regression | `SWOOVR_OWNED_SUITES=chats-web,unanswered-limit …` | Ordinary member chats are unchanged |
 
@@ -94,6 +94,7 @@ Data handling:
 ## 6. Insights (#769, D511)
 
 Admin → Bot insights (Admin only):
+- [ ] **Layout (issue 894).** Period tabs, then two views. **Summary** (the default) has a stat tile for each total and for the queue's waiting and claimed counts, then tables **By bot**, **By mode** and **Top topics** (the ten most reached). The API sums each of these over the whole period and suppresses it like the rows. **All counts** lists every detail row. The page has no explanatory text.
 - [ ] **Counts only.** The page shows counts by bot, mode, flow version, topic and what happened:
   - Answered, Couldn't answer, Topic reached;
   - Offered the team, Passed to the team, Declined the team, Request cancelled, Resolved by the team.
@@ -102,7 +103,7 @@ Admin → Bot insights (Admin only):
 - [ ] **Suppression.** Counts from 1 to 4 show as **"Fewer than 5"**, in rows and totals, following the beta scorecard rule. A count of 0 has no row.
 - [ ] **Each turn counts once.** Retries and repeats never double count. A staff cancel counts as Request cancelled. Resolve, or reply with Resolve, counts as Resolved by the team.
 - [ ] **Access.** Support has no Bot insights link and is refused at `/bot-insights` and `GET /api/admin/bot-insights`. Bots that are a conflict-of-interest subject for the Admin are left out.
-- [ ] The page reflows at 390 px. The totals list lines up (each label beside its count).
+- [ ] Both views reflow at 390 px. A suppressed tile reads "Fewer than 5" in smaller text.
 - [ ] **Retention.** Counts older than **13 months (397 days)** are deleted in the retention run.
 
 Draft a flow answer from a resolved question (Admin, recent sign-in):

@@ -28,7 +28,9 @@ public sealed record StaffRevokeResult(int RolesRemoved, int GrantsRevoked, bool
 /// <summary>Live application permissions for the current staff workspace. No provider roles or credentials.</summary>
 /// <summary><c>AccountId</c> is the signed-in staff account, so Admin can link to "your staff account" (#347). NameReviewsWaiting
 /// (#689) counts the open name reviews an Admin can decide; members still to act on their name aren't in it. BotHandoffsWaiting
-/// (#813) counts bot handoffs waiting to be claimed that this Support or Admin member may see (a count only).</summary>
+/// (#813) counts bot handoffs waiting to be claimed that this Support or Admin member may see (a count only). SocialLinks
+/// (#889) counts the social links needing a person, per view, for Support and Admin.</summary>
 public sealed record StaffWorkspace(bool Business, bool MemberOperations, bool Administration, bool Legal, bool Root, Guid? AccountId = null, int? DobReviewsWaiting = null, int? EscalationsWaiting = null,
-    int? PhotoVerifiedWaiting = null, int? NameReviewsWaiting = null, int? BotHandoffsWaiting = null, int? MeetupFeedbackWaiting = null);
+    int? PhotoVerifiedWaiting = null, int? NameReviewsWaiting = null, int? BotHandoffsWaiting = null, StaffSocialLinkCounts? SocialLinks = null,
+    int? MeetupFeedbackWaiting = null);
 // Issue 839 (D543): MeetupFeedbackWaiting counts "something felt off" answers waiting for Trust & Safety that this member may see.

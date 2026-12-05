@@ -36,6 +36,11 @@ static class MeetupFeedbackChecks
         Check("an incident in the session's history holds it back for good, even once expiry overwrote the status",
             !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Expired, now), incident: true) && MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Expired, now)));
         Check("a running session holds it back", !MeetupFeedbackPolicy.SessionAllows(Session(MeetingSafetyStatus.Active, null)));
+        // PR 914 review round 3: several sessions from one meet-up; every one must allow it, whichever is newest.
+        Check("every linked session must allow it", MeetupFeedbackPolicy.SessionsAllow([], _ => false)
+            && MeetupFeedbackPolicy.SessionsAllow([Session(MeetingSafetyStatus.HomeSafe, now), Session(MeetingSafetyStatus.Ended, now)], _ => false)
+            && !MeetupFeedbackPolicy.SessionsAllow([Session(MeetingSafetyStatus.HomeSafe, now), Session(MeetingSafetyStatus.Active, null)], _ => false)
+            && !MeetupFeedbackPolicy.SessionsAllow([Session(MeetingSafetyStatus.HomeSafe, now), Session(MeetingSafetyStatus.Expired, now)], _ => true));
         // PR 914 review: one question per meet-up. While the feature is on, a session started from the meet-up asks nothing of its
         // own; a session question already answered or dismissed (the feature was off) means no meet-up question either.
         Check("an answered session question means no meet-up question", !MeetupFeedbackPolicy.SessionAllows(new() { Status = MeetingSafetyStatus.HomeSafe, ClosedAt = now, PrivateFeedback = "Fictional" })

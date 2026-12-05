@@ -107,8 +107,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
 
     /// <summary>
     /// Whether a notification's feature still wants it delivered. A profile reminder stops once the member updated their
-    /// profile (D542); the post-meet-up question once it's answered, dismissed or closed (D543); an inactivity reminder once
-    /// the member has used Swoovr again (D545). Every other kind applies.
+    /// profile (D542); the post-meet-up question once it's answered, dismissed or closed, or the feature is switched off (D543);
+    /// an inactivity reminder once the member has used Swoovr again (D545). Every other kind applies.
     /// </summary>
     public async Task<bool> StillAppliesAsync(Notification notification, DateTimeOffset now, CancellationToken cancellationToken) => notification.Kind switch
     {
@@ -117,7 +117,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         NotificationKind.InactivityReminder => !InactivityPolicy.Handled(notification.CreatedAt,
             await Db.Accounts.Where(a => a.Id == notification.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken)),
         NotificationKind.MeetupFeedback => notification.SubjectId is { } meetup
-            && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now, cancellationToken)).Contains(meetup),
+            && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now,
+                Connections.MeetupFeedbackEndpoints.Enabled(services.GetRequiredService<IConfiguration>()), cancellationToken)).Contains(meetup),
         _ => true,
     };
 
@@ -559,7 +560,7 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
                     if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) continue;
                     if (await db.NotificationSettings.AnyAsync(s => s.AccountId == member && !s.MeetupFeedback, cancellationToken)) continue;
                     if (await db.MemberProfiles.AnyAsync(p => p.AccountId == member && p.Bot, cancellationToken)) continue;
-                    if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, cancellationToken)).Contains(meetup.Id)) continue;
+                    if (!(await Connections.MeetupFeedbackEndpoints.OpenForAsync(db, member, [meetup.Id], now, enabled: true, cancellationToken)).Contains(meetup.Id)) continue;
                     await NotifyAsync(member, NotificationKind.MeetupFeedback, null, null, meetup.Id, now, cancellationToken, dedupe: key);
                     if (await db.Notifications.AnyAsync(n => n.AccountId == member && n.DedupeKey == key, cancellationToken)) sent++;
                 }

@@ -300,6 +300,12 @@ public sealed partial class MemberClient(HttpClient transport)
         SendAsync<FavouriteState>(new HttpRequestMessage(favourite ? HttpMethod.Put : HttpMethod.Delete, $"api/people/{person}/favourite"), token);
     public Task<ApiResult<List<FavouriteView>>> FavouritesAsync(CancellationToken token = default) =>
         SendAsync<List<FavouriteView>>(new HttpRequestMessage(HttpMethod.Get, "api/me/favourites"), token);
+    /// <summary>Issue 573 (D547): a private share link to a profile (null: the member's own) in one mode.</summary>
+    public Task<ApiResult<ProfileShareLink>> ShareProfileAsync(Guid? person, string mode, CancellationToken token = default) =>
+        SendAsync<ProfileShareLink>(new HttpRequestMessage(HttpMethod.Post, "api/profile-shares") { Content = JsonContent.Create(new ProfileShareRequest(person, mode)) }, token);
+    /// <summary>Issue 573 (D547): where a share link leads, only for a viewer who can already see that profile in that mode.</summary>
+    public Task<ApiResult<ProfileShareTarget>> OpenProfileShareAsync(string shareToken, CancellationToken token = default) =>
+        SendAsync<ProfileShareTarget>(new HttpRequestMessage(HttpMethod.Get, "api/profile-shares/" + Uri.EscapeDataString(shareToken)), token);
     public Task<ApiResult<PersonProfile>> PersonAsync(Guid id, string? mode = null, CancellationToken cancellationToken = default) =>
         SendAsync<PersonProfile>(new HttpRequestMessage(HttpMethod.Get, "api/profiles/" + id + (mode is null ? "" : "?mode=" + Uri.EscapeDataString(mode))), cancellationToken);
 
