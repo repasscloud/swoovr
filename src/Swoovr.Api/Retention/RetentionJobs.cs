@@ -9,7 +9,7 @@ public sealed record RetentionJobRun(SafetyRetentionRun Safety, PurgeRun? Accoun
     public Swoovr.Api.Ticketing.HelpdeskRetentionRun? Helpdesk { get; init; }
 }
 
-public sealed class RetentionJobs(SafetyRetention safety, AccountDeletion accounts, MessageRetention messages, MediaPipeline media, StaffConflictHistory conflicts, BannedIdentifierRegistry bans, RegistryExpiry expiry, RegistryDisposal disposal, OperationalRetention operational, Swoovr.Infrastructure.Persistence.SwoovrDbContext db, Swoovr.Api.Safety.MeetingSafetyRetention meetingSafety, Swoovr.Api.Moderation.TextHarmRetention textHarm,Swoovr.Api.Moderation.ModerationTransparencyRetention reporting,Swoovr.Api.Notifications.PolicyNoticeRetention policyNotices,Swoovr.Api.Analytics.BetaJourneyRetention betaJourney,BetaEnrolmentRetention betaEnrolments,Swoovr.Api.Ticketing.HelpdeskRetention helpdesk,ILogger<RetentionJobs> log,Swoovr.Api.Profiles.RestrictedDetailRetention restrictedConsents,Swoovr.Api.Bots.BotHandoffRetention botHandoffs)
+public sealed class RetentionJobs(SafetyRetention safety, AccountDeletion accounts, MessageRetention messages, MediaPipeline media, StaffConflictHistory conflicts, BannedIdentifierRegistry bans, RegistryExpiry expiry, RegistryDisposal disposal, OperationalRetention operational, Swoovr.Infrastructure.Persistence.SwoovrDbContext db, Swoovr.Api.Safety.MeetingSafetyRetention meetingSafety, Swoovr.Api.Moderation.TextHarmRetention textHarm,Swoovr.Api.Moderation.ModerationTransparencyRetention reporting,Swoovr.Api.Notifications.PolicyNoticeRetention policyNotices,Swoovr.Api.Analytics.BetaJourneyRetention betaJourney,BetaEnrolmentRetention betaEnrolments,Swoovr.Api.Ticketing.HelpdeskRetention helpdesk,ILogger<RetentionJobs> log,Swoovr.Api.Profiles.RestrictedDetailRetention restrictedConsents,Swoovr.Api.Bots.BotHandoffRetention botHandoffs,IConfiguration configuration)
 {
     public async Task<RetentionJobRun> RunAsync(DateTimeOffset now, CancellationToken token,bool restoring=false)
     {
@@ -40,6 +40,8 @@ public sealed class RetentionJobs(SafetyRetention safety, AccountDeletion accoun
         await AuditRetention.RunAsync(db,now,token);
         // D427 (#530): Photo Verified ends after 12 months; evidence photos go 30 days after their decision (held ones stay).
         await Swoovr.Api.Verification.PhotoVerificationEndpoints.RetainAsync(db,media,now,token);
+        // D546 (issue 836): reverification grace periods end (only with the switch on); closed requests and flags go after 24 months.
+        await Swoovr.Api.Verification.PhotoReverificationEndpoints.RetainAsync(db,configuration,now,token);
         var meetingsPreserved=await meetingSafety.RunAsync(now,token);
         // D337: helpdesk retention runs after account deletion, so customers finally deleted this run are retired in it.
         // A helpdesk outage never fails the other retention work; due items simply wait for the next run.

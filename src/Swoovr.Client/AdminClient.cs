@@ -266,6 +266,20 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<bool>> VerificationOverrideAsync(Guid id, VerificationOverrideRequest request, CancellationToken cancellationToken = default) =>
         ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/verification-override", request, cancellationToken);
 
+    /// <summary>D546 (issue 836): ask a member to verify Photo Verified again (optionally from a case), or withdraw the request.</summary>
+    public Task<ApiResult<bool>> RequestPhotoReverificationAsync(Guid id, string reasonCode, Guid? caseId = null, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/photo-reverification", new PhotoReverificationRequestBody(reasonCode, caseId), cancellationToken);
+    public Task<ApiResult<bool>> WithdrawPhotoReverificationAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/photo-reverification/withdraw", null, cancellationToken);
+    /// <summary>D546: appeals of reverification requests waiting for this staff member, and their decision.</summary>
+    public Task<ApiResult<List<PhotoReverificationAppealItem>>> PhotoReverificationAppealsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<List<PhotoReverificationAppealItem>>(HttpMethod.Get, "api/admin/photo-reverification/appeals", null, cancellationToken);
+    public Task<ApiResult<bool>> DecidePhotoReverificationAppealAsync(Guid id, string outcome, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Post, $"api/admin/photo-reverification/{id}/appeal-decision", new PhotoReverificationAppealDecision(outcome), cancellationToken);
+    /// <summary>D546: send a published profile photo to the photo review queue as outdated or misleading.</summary>
+    public Task<ApiResult<bool>> FlagMediaAsync(Guid mediaId, string reason, Guid? caseId = null, CancellationToken cancellationToken = default) =>
+        ActionAsync(HttpMethod.Post, $"api/admin/media/{mediaId}/flag", new MediaFlagRequest(reason, caseId), cancellationToken);
+
     /// <summary>#665 (D471): grant or remove founding membership with a written reason (Admin only).</summary>
     public Task<ApiResult<bool>> FoundingMemberAsync(Guid id, bool grant, string reason, CancellationToken cancellationToken = default) =>
         ActionAsync(HttpMethod.Post, $"api/admin/accounts/{id}/founder", new FoundingMemberRequest(grant, reason), cancellationToken);

@@ -23,6 +23,33 @@
         </tbody>
     </table>
 </div>
+@* D546 (issue 836): ask the member to verify Photo Verified again (risk- or staff-triggered, never on a cadence). The member
+   gets a private notice, 14 days and an appeal; with neither, the badge ends. *@
+@if (Verification is { ReverificationAvailable: true } || Verification?.Reverification is not null)
+{
+    var again = Verification!.Reverification;
+    var open = again?.State == "open";
+    <div class="ui-card ad-gap" data-photo-reverification="@(again?.State ?? "none")">
+        <div class="ui-card-head"><h2>Photo Verified again</h2>
+            @if (again is not null) { <span class="ui-pill" data-tone="@(open ? "warn" : "quiet")">@ReverificationLabel(again)</span> }</div>
+        @if (again is not null)
+        {
+            <dl class="ad-dl">
+                <div><dt>Reason</dt><dd>@PhotoReverificationLabels.Reason(again.ReasonCode)</dd><dd class="ad-act"></dd></div>
+                <div><dt>Asked</dt><dd>@again.RequestedAt.ToString("d MMM yyyy")</dd><dd class="ad-act">@if (again.CaseId is { } fromCase) { <a class="ui-button-ghost" href="/cases/@fromCase" data-reverification-case>Open case</a> }</dd></div>
+                <div><dt>@(open ? "Due" : "Closed")</dt><dd>@((open ? again.DueAt : again.ClosedAt ?? again.DueAt).ToString("d MMM yyyy"))</dd><dd class="ad-act"></dd></div>
+                @if (again.AppealStatus is { } appeal) { <div><dt>Appeal</dt><dd data-reverification-appeal="@appeal">@(appeal switch { "pending" => "Waiting (Appeals)", "upheld" => "Upheld", _ => "Overturned" })</dd><dd class="ad-act"></dd></div> }
+            </dl>
+        }
+        @if (Verification.ReverificationAvailable)
+        {
+            <div class="acct-buttons">
+                @if (open) { <button type="button" class="ui-button-ghost" data-dialog-open="reverify-withdraw" data-op="reverify-withdraw">Withdraw request</button> }
+                else if (Verification.PhotoStatus == "verified") { <button type="button" class="ui-button-ghost" data-dialog-open="reverify-request" data-op="reverify-request">Request reverification</button> }
+            </div>
+        }
+    </div>
+}
 @if (attempts is { Attempts.Count: > 0 })
 {
     <ul class="ui-list ad-attempts" data-attempts="@attempts.Attempts.Count">
@@ -96,6 +123,13 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
         </ConfirmDialog>
     }
 }
+<ConfirmDialog Id="reverify-request" FormName="reverify-request" Title="Request reverification" Confirm="Send request" OnSubmit="ReverifyAsync">
+    <ReasonField Reasons="@ReverifyReasons" />
+    <p class="ui-help">The member has @PhotoReverificationLabels.GraceDays days to verify again or appeal. The badge stays until then.</p>
+</ConfirmDialog>
+<ConfirmDialog Id="reverify-withdraw" FormName="reverify-withdraw" Title="Withdraw request" Confirm="Withdraw" OnSubmit="WithdrawAsync">
+    <p class="ui-help">The badge stays. The member no longer needs to verify again.</p>
+</ConfirmDialog>
 <ConfirmDialog Id="founding" FormName="founding" Title="@(Founding ? "Remove Founding member" : "Grant Founding member")" Confirm="@(Founding ? "Remove" : "Grant")" OnSubmit="FoundingAsync">
     @* PR 674 review: the action shown when the dialog opened goes with the form, so a change made meanwhile never flips it. *@
     <input type="hidden" name="grant" value="@(Founding ? "false" : "true")" />
@@ -163,6 +197,14 @@ else { <p class="ui-help" data-verification-history="0">No staff overrides.</p> 
         var r = await Admin.StaffAffiliationAsync(Account.Id, !Account.Employee, Field("reasonCode"));
         await DoneAsync(r.Status, r.Code, Account.Employee ? "Staff badge turned off." : "Staff badge turned on.");
     }
+    private static readonly IReadOnlyList<AccountReasons.Reason> ReverifyReasons =
+        [.. PhotoReverificationLabels.Reasons.Where(r => r.Code is not ("photo-report" or "impersonation-report")).Select(r => new AccountReasons.Reason(r.Code, r.Label))];
+    private static string ReverificationLabel(PhotoReverificationAdminView r) => r.State switch
+    {
+        "open" => "Waiting for the member", "reverified" => "Verified again", "lapsed" => "Badge ended", "withdrawn" => "Withdrawn", _ => "Closed",
+    };
+    private async Task ReverifyAsync() { var r = await Admin.RequestPhotoReverificationAsync(Account.Id, Field("reasonCode")); await DoneAsync(r.Status, r.Code, "Reverification requested. The member has a notice."); }
+    private async Task WithdrawAsync() { var r = await Admin.WithdrawPhotoReverificationAsync(Account.Id); await DoneAsync(r.Status, r.Code, "Request withdrawn."); }
     private async Task AllowAgainAsync() { var r = await Admin.VerificationActionAsync(Account.Id, "allow-again"); await DoneAsync(r.Status, r.Code, "Another attempt allowed."); }
     private async Task AgeAsync() { var r = await Admin.AgeAssuranceAsync(Account.Id, Field("value") == "flag"); await DoneAsync(r.Status, r.Code, "Age assurance updated."); }
     private async Task AdultOverrideAsync() { var r = await Admin.AdultOverrideAsync(Account.Id); await DoneAsync(r.Status, r.Code, "Adult override recorded."); }

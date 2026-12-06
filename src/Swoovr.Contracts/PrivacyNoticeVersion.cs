@@ -83,6 +83,14 @@ public static class PrivacyNoticeVersion
     /// <summary>Q228 (D545): inactivity reminders only once the notice that describes them is in force.</summary>
     public static bool CoversInactivityReminders(string version, DateOnly today) => InForce(version, today, InactivityRemindersFrom);
 
+    /// <summary>Q229 (D546, issue 836): the notice revision that must say Swoovr may ask a member to verify their photos again and
+    /// that the badge ends if they don't. Notice 0.26 says Photo Verified "lasts 12 months, and ends sooner if you change a
+    /// verified profile photo", so it is 0.27, with Q217 and Q226–Q228. PrivacyNoticeChecks fails if the notice reaches it without the sentence.</summary>
+    public static readonly Version PhotoReverificationFrom = new(0, 27);
+
+    /// <summary>Q229 (D546): staff-requested Photo Verified reverification only once the notice that describes it is in force.</summary>
+    public static bool CoversPhotoReverification(string version, DateOnly today) => InForce(version, today, PhotoReverificationFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

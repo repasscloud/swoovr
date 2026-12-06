@@ -312,7 +312,9 @@ public static class NotificationEndpoints
                 NotificationKind.PolicyChange => "Safety policy update: "+publications[n.SubjectId!.Value].Title,
                 NotificationKind.Announcement => "From Swoovr: " + broadcasts[n.SubjectId!.Value],
                 NotificationKind.PhotoDecision => "There is an update to one of your photos. Open Your photos to review it.",
-                NotificationKind.PhotoVerified => "There is an update to your Photo Verified request. Open Verification to see it.",
+                // D546 (issue 836): a reverification notice has its own line, chosen by its key (ids only).
+                NotificationKind.PhotoVerified => Swoovr.Api.Verification.PhotoReverificationEndpoints.NotificationTitle(n.DedupeKey)
+                    ?? "There is an update to your Photo Verified request. Open Verification to see it.",
                 NotificationKind.SocialLinkDecision => "There is an update to one of your social links. Open your profile to see it.",
                 NotificationKind.ProfileReminder => ProfileFreshness.ReminderLine,
                 NotificationKind.MeetupFeedback => MeetupFeedbackPolicy.PromptLine,

@@ -165,6 +165,7 @@ Swoovr.Api.Profiles.FavouriteEndpoints.Map(app);
 // D547 (issue 573): private profile share links.
 Swoovr.Api.Profiles.ProfileShareEndpoints.Map(app);
 Swoovr.Api.Verification.PhotoVerificationEndpoints.Map(app);
+Swoovr.Api.Verification.PhotoReverificationEndpoints.Map(app);
 AdminEndpoints.Map(app);
 BotEndpoints.Map(app);
 Swoovr.Api.Bots.BotFlowEndpoints.Map(app);

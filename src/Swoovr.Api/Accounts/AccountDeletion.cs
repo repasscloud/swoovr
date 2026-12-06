@@ -269,6 +269,9 @@ public sealed class AccountDeletion(IServiceProvider services, IIdentityAdmin id
         // Issue 839 (D543): their own private answers about meet-ups. Answers others gave about them stay with those members
         // (ids only on this side) and follow their own retention.
         await db.MeetupFeedback.Where(f => f.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        // D546 (issue 836): reverification requests and staff flags on their photos.
+        await db.PhotoReverificationRequests.Where(r => r.AccountId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.MediaReviewFlags.Where(f => f.AccountId == id).ExecuteDeleteAsync(cancellationToken);
         // D479 (#569): their album requests, asked or received (their own cards go with their messages).
         await db.AlbumRequests.Where(r => r.AskerAccountId == id || r.OwnerAccountId == id).ExecuteDeleteAsync(cancellationToken);
         await db.Messages.Where(m => m.SenderAccountId == id).ExecuteDeleteAsync(cancellationToken);

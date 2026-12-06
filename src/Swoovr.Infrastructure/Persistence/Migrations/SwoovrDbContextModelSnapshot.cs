@@ -5199,6 +5199,69 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("media_placements");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MediaReviewFlag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset>("FlaggedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("flagged_at");
+
+                    b.Property<Guid>("FlaggedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("flagged_by");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<Guid?>("ResolvedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_media_review_flags");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_media_review_flags_account_id");
+
+                    b.HasIndex("ResolvedAt")
+                        .HasDatabaseName("ix_media_review_flags_resolved_at");
+
+                    b.HasIndex(new[] { "MediaId" }, "ix_media_review_flags_one_open")
+                        .IsUnique()
+                        .HasDatabaseName("ix_media_review_flags_one_open")
+                        .HasFilter("resolved_at IS NULL");
+
+                    b.ToTable("media_review_flags", (string)null);
+                });
+
             modelBuilder.Entity("Swoovr.Domain.MediaReviewView", b =>
                 {
                     b.Property<long>("Id")
@@ -7883,6 +7946,92 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasName("pk_photo_album_modes");
 
                     b.ToTable("photo_album_modes");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.PhotoReverificationRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset?>("AppealDecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appeal_decided_at");
+
+                    b.Property<Guid?>("AppealDecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("appeal_decided_by");
+
+                    b.Property<string>("AppealStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("appeal_status");
+
+                    b.Property<string>("AppealText")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("appeal_text");
+
+                    b.Property<DateTimeOffset?>("AppealedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("appealed_at");
+
+                    b.Property<Guid?>("CaseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("case_id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<DateTimeOffset>("DueAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("due_at");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_photo_reverification_requests");
+
+                    b.HasIndex("ClosedAt")
+                        .HasDatabaseName("ix_photo_reverification_requests_closed_at");
+
+                    b.HasIndex("State", "DueAt")
+                        .HasDatabaseName("ix_photo_reverification_requests_state_due_at");
+
+                    b.HasIndex(new[] { "AccountId" }, "ix_photo_reverification_requests_one_open")
+                        .IsUnique()
+                        .HasDatabaseName("ix_photo_reverification_requests_one_open")
+                        .HasFilter("state = 'Open'");
+
+                    b.ToTable("photo_reverification_requests", (string)null);
                 });
 
             modelBuilder.Entity("Swoovr.Domain.PhotoVerificationAttempt", b =>
@@ -12641,6 +12790,23 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_media_placements_media_items_media_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.MediaReviewFlag", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_media_review_flags_accounts_account_id");
+
+                    b.HasOne("Swoovr.Domain.MediaItem", null)
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_media_review_flags_media_items_media_id");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.MediaSafetyAcknowledgement", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)
@@ -13092,6 +13258,16 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_photo_album_modes_photo_albums_album_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.PhotoReverificationRequest", b =>
+                {
+                    b.HasOne("Swoovr.Domain.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_photo_reverification_requests_accounts_account_id");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.PhotoVerificationAttempt", b =>

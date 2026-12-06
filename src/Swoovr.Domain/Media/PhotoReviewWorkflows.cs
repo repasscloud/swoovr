@@ -48,6 +48,8 @@ public static class PhotoReviewPolicy
         "REJECT_EXPLICIT_NO_ID" => "Nudity or sexual content needs ID verification. Verify your ID, then you can upload adult photos into a private album.",
         "REJECT_EXPLICIT_BETA" => "Nudity or sexual content can't be used on your profile. If you're ID Verified, you can upload it into a private album instead.",
         "REJECT_IMPERSONATION" => "Use only photos you have the right to share, without impersonating someone else.",
+        // D546 (issue 836): "Be yourself" (no misleading profile imagery); a staff flag can lead here.
+        "REJECT_MISLEADING" => "Use photos that show you as you are now, so nobody is misled about who you are.",
         "REJECT_PRIVACY" => "This photo contains personal or location information that cannot be shown.",
         "REJECT_VIOLENCE" => "Graphic or disturbing images cannot be shown.",
         "REJECT_HATE" => "Hateful or prohibited extremist images cannot be shown.",
