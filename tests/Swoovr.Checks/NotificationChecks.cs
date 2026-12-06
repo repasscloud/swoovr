@@ -144,7 +144,11 @@ static class NotificationChecks
             Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata", ZoneFollowsDevice = false, DeviceTimeZone = "Europe/London" }).Id == "Asia/Kolkata", "a fixed zone overrides the device");
             Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata" }).Id == "Asia/Kolkata", "no device report yet: the fixed zone");
             Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata", DeviceTimeZone = "Mars/Base" }).Id == "Asia/Kolkata", "an invalid device zone falls back");
-            Expect(NotificationPolicy.Zone("AUS Central Standard Time") is null && NotificationPolicy.Zone("Australia/Adelaide") is not null, "IANA ids only");
+            Expect(NotificationPolicy.Zone("Australia/Adelaide") is not null && NotificationPolicy.Zone("Mars/Base") is null && NotificationPolicy.Zone(new string('x', 65)) is null, "IANA ids; unknown or overlong refused");
+            // PR 924 review: a Windows id stored as a fixed zone before D554 resolves to its IANA zone and is saved as IANA.
+            Expect(NotificationPolicy.IanaId("AUS Central Standard Time") == "Australia/Darwin" && NotificationPolicy.IanaId("Eastern Standard Time") == "America/New_York", "a Windows id becomes its IANA zone");
+            var legacy = new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), TimeZone = "Eastern Standard Time", ZoneFollowsDevice = false };
+            Expect(NotificationPolicy.EffectiveZone(legacy).Id == "America/New_York", "a legacy Windows fixed zone keeps its quiet hours (no silent Adelaide fallback)");
             // 23:30 in London is quiet; the same instant in Adelaide (09:00) isn't.
             var instant = new DateTimeOffset(2026, 12, 6, 23, 30, 0, TimeSpan.Zero);
             Expect(NotificationPolicy.InQuietHours(follow, instant) && !NotificationPolicy.InQuietHours(new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), TimeZone = "Australia/Adelaide", ZoneFollowsDevice = false, DeviceTimeZone = "Europe/London" }, instant), "travel: the device's zone decides");
