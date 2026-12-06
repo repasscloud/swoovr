@@ -669,9 +669,9 @@ Some features are built but only work where they have been switched on. A **swit
 - **UAT:** `deploy/vultr-uat/compose.yaml` (section `api` → `environment`) for switches that are the same on every UAT server, or `/opt/swoovr/swoovr-uat/env/api.env` on the server for values that belong to that server only. A change in the repository reaches UAT at the next deployment (section 3). After editing `api.env` on the server, recreate the API so it reads the new value (`./bin/swoovr compose up -d api`).
 - **Production:** the production environment's API settings, set the same way as `api.env`. There is no production deployment yet; the defaults below are what production gets unless someone sets a value.
 
-### The production guard (Privacy Notice 0.26)
+### The production guard (Privacy Notices 0.26 and 0.27)
 
-Locally and in UAT, the three member features below are on so they can be tried (D321). Production is different: **the API refuses to start** if one of them is switched on before the Privacy Notice that describes it is in force. The notice that describes all three is **0.26, in force from 3 December 2026** (D540). With 0.26 in force, production may switch them on; before that date, or with an older notice, the API stops at start-up with a message such as `notice-required:Profiles:Voice:Enabled`. That message names the switch: either switch it off or wait for the notice. UAT is never blocked by this guard.
+Locally and in UAT, the member features below are on so they can be tried (D321). Production is different: **the API refuses to start** if one of them is switched on before the Privacy Notice that describes it is in force. Voice introductions, bot request conversations and social links are described by **0.26, in force from 3 December 2026** (D540). Report images, post-meet-up feedback, recent activity, reminders while away and Photo Verified reverification are described by **0.27, in force from 6 December 2026** (D553). With the notice in force, production may switch them on; before its date, or with an older notice, the API stops at start-up with a message such as `notice-required:Profiles:Voice:Enabled`. That message names the switch: either switch it off or wait for the notice. UAT is never blocked by this guard.
 
 ### The switches
 
@@ -691,7 +691,8 @@ Locally and in UAT, the three member features below are on so they can be tried 
 Notes:
 - **ReviewDays:** leaving it unset means 365. `0` (or a negative number) switches periodic re-review **off**; links are then looked at again only when someone reports them or the member appeals. Any other number is the number of days.
 - **Google Maps:** the two Google settings are off everywhere by default. Don't switch them on in UAT or production until the owner says the Google terms question on #820 is settled.
-- **Report images** (`Reports:Attachments:Enabled`, D517) are not part of notice 0.26: their sentence is still waiting for the owner (Q217, #851), so production refuses them until notice 0.27 is in force. Local and UAT keep them on.
+- **Report images** (`Reports:Attachments:Enabled`, D517) are described by notice 0.27 (Q217 A, D553), so production may switch them on from 6 December 2026. Local and UAT keep them on.
+- **Photos in a bot request** (Q224, #896) are in notice 0.27 too, but the feature isn't built yet, so there is no switch to set.
 
 ### Checking what a server is using
 

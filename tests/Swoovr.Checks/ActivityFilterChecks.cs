@@ -116,8 +116,9 @@ static class ActivityFilterChecks
         Expect(Swoovr.Client.ActivityText.Band(null) is null && Swoovr.Client.ActivityText.Band("older") is null, "no band, no words");
         Expect(Swoovr.Client.ActivityText.Filters.Select(f => f.Value).SequenceEqual(ActivityPolicy.Filters), "the client lists every filter in order");
 
-        // Q227: the gate sits at 0.27, after the notice in force.
-        Expect(PrivacyNoticeVersion.ActivityFrom == new Version(0, 27) && !PrivacyNoticeVersion.CoversActivity(PrivacyNoticeVersion.Current, new DateOnly(2026, 12, 4)), "waits for notice 0.27");
+        // Q227: the gate sits at 0.27 (D553, in force from 6 December 2026), never with 0.26.
+        Expect(PrivacyNoticeVersion.ActivityFrom == new Version(0, 27) && !PrivacyNoticeVersion.CoversActivity("0.26, 3 December 2026", new DateOnly(2027, 1, 1))
+            && PrivacyNoticeVersion.CoversActivity(PrivacyNoticeVersion.Current, new DateOnly(2026, 12, 6)), "waits for notice 0.27");
         Console.WriteLine($"PASS: activity filters and bands ({checks}).");
     }
 }

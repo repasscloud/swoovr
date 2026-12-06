@@ -23,7 +23,7 @@ static class PrivacyNotice025Checks
         if (Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff("0.24, 30 November 2026", new(2027, 1, 1))
             || Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff("0.25, 2 December 2026", new(2026, 12, 1))
             || !Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff("0.25, 2 December 2026", new(2026, 12, 2))
-            || !Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff(Swoovr.Contracts.PrivacyNoticeVersion.Current, new(2026, 12, 3)))
+            || !Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoff(Swoovr.Contracts.PrivacyNoticeVersion.Current, new(2026, 12, 6)))
             throw new Exception("Privacy notice 0.25: bot handoff gate");
         Console.WriteLine("PASS: privacy notice 0.25 (handoff sharing sentence still word for word in 0.26; replaced sentences gone; gate).");
     }
