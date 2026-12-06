@@ -6,6 +6,7 @@ using System.Text.Json;
 
 // The HTTP route checks for the 1 December 2026 coverage audit on their own (PostgreSQL required).
 if(args is ["--route-checks"]){await PersistenceChecks.Run(routesOnly:true);return;}
+if(args is ["--bot-handoff-checks"]){await PersistenceChecks.Run(botHandoffsOnly:true);return;}
 if(args is ["--place-persistence-checks"]){await PersistenceChecks.Run(placesOnly:true);return;}
 if(args is ["--staff-management-checks"]){MfaChecks.Run();StaffManagementChecks.Run();EntraRoleSyncChecks.Run();await IdentityDirectoryChecks.Run();await PersistenceChecks.Run(staffOnly:true);return;}
 
