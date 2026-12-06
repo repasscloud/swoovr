@@ -200,7 +200,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         }
         var settings = await SettingsAsync(db, recipient, cancellationToken);
         // D554: each mode's push and email switches (a row exists only while one is off).
-        var off = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).ToDictionaryAsync(m => m.ModeId, cancellationToken);
+        // PR 924 review: untracked, so a change between two deliveries in one sweep (the worker shares a context) is honoured.
+        var off = await ModeChannelsAsync(db, recipient, cancellationToken);
         IReadOnlyCollection<string> about = mode is null ? [] : [mode];
         // PR 787 review: a Swoovr team reply has no actor (it reads as the team), but its chat's other participant (the bot) decides
         // eligibility like any sender: mutes, blocks and the other account's standing, on first delivery and on every retry.
@@ -319,6 +320,10 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         db.NotificationDeliveries.Add(new NotificationDelivery { NotificationId = notification.Id, Channel = channel, Status = status, DeviceId = device, At = now });
 
     /// <summary>The member's settings, or the defaults when they never saved any.</summary>
+    /// <summary>D554: the recipient's per-mode channel rows, read fresh (untracked) for every delivery (PR 924 review).</summary>
+    public static Task<Dictionary<string, NotificationModeMute>> ModeChannelsAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken) =>
+        db.NotificationModeMutes.AsNoTracking().Where(m => m.AccountId == account).ToDictionaryAsync(m => m.ModeId, cancellationToken);
+
     public static async Task<NotificationSettings> SettingsAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken) =>
         await db.NotificationSettings.AsNoTracking().SingleOrDefaultAsync(s => s.AccountId == account, cancellationToken) ?? new NotificationSettings { AccountId = account };
 
