@@ -253,10 +253,19 @@ public static class NotificationPolicy
     public static TimeZoneInfo? Zone(string? id)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 64) return null;
-        // D554: IANA ids only (as devices report them); a Windows id such as "AUS Central Standard Time" is refused.
-        try { return TimeZoneInfo.FindSystemTimeZoneById(id) is { HasIanaId: true } zone ? zone : null; }
+        // D554: zones are kept as IANA ids. A Windows id such as "AUS Central Standard Time" (accepted as a fixed zone before
+        // D554) resolves to its IANA zone, so existing settings keep their quiet hours and can still be saved (PR 924 review).
+        try
+        {
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(id);
+            if (zone.HasIanaId) return zone;
+            return TimeZoneInfo.TryConvertWindowsIdToIanaId(id, out var iana) ? TimeZoneInfo.FindSystemTimeZoneById(iana) is { HasIanaId: true } converted ? converted : null : null;
+        }
         catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; }
     }
+
+    /// <summary>D554: the IANA id to store for a zone id (a Windows id becomes its IANA zone), or null when it isn't a zone.</summary>
+    public static string? IanaId(string? id) => Zone(id)?.Id;
 
     /// <summary>A push device's platform: ios or android (web push isn't offered).</summary>
     public static bool ValidPlatform(string? platform) => platform is "ios" or "android";
