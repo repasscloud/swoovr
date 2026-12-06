@@ -475,46 +475,61 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         DateTimeOffset DayStart(int daysAgo) => new(InactivityPolicy.Day(now).AddDays(-daysAgo).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
         // One query per threshold band (last seen between this threshold and the next, in whole UTC days), each leaving out
         // members already reminded at that threshold since they were last seen, so settled members never fill a batch.
-        var due = new List<(Guid AccountId, DateTimeOffset LastSeenAt)>();
+        // PR 918 review: each band is walked in keyset pages (last seen, then id), so members held back below (quiet hours,
+        // a switch turned off or a return since the query) can't keep everyone after them waiting. At most 500 are written.
+        const int limit = 500;
+        var sent = 0;
         var thresholds = InactivityPolicy.Thresholds;
-        for (var i = thresholds.Count - 1; i >= 0 && due.Count < 500; i--)
+        for (var i = thresholds.Count - 1; i >= 0 && sent < limit; i--)
         {
             var threshold = thresholds[i];
             var newest = DayStart(threshold - 1);
             DateTimeOffset? oldest = i + 1 < thresholds.Count ? DayStart(thresholds[i + 1] - 1) : null;
             var suffix = ":" + threshold.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var band = await (from p in db.MemberProfiles.AsNoTracking()
-                              join a in db.Accounts on p.AccountId equals a.Id
-                              where a.Status == AccountStatus.Active && !p.Bot && p.OnboardingCompletedAt != null
-                                  && a.LastSeenAt < newest && (oldest == null || a.LastSeenAt >= oldest)
-                                  && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible && m.PausedAt == null)
-                                  && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.InactivityReminders)
-                                  && !db.Sanctions.Any(s => s.AccountId == p.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
-                                      && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination))
-                                  && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.InactivityReminder
-                                      && n.CreatedAt > a.LastSeenAt && n.DedupeKey != null && n.DedupeKey.EndsWith(suffix))
-                                  && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.CreatedAt > spaced
-                                      && (n.Kind == NotificationKind.InactivityReminder || n.Kind == NotificationKind.ProfileReminder))
-                              orderby a.LastSeenAt
-                              select new { p.AccountId, a.LastSeenAt }).Take(500 - due.Count).ToListAsync(cancellationToken);
-            due.AddRange(band.Select(b => (b.AccountId, b.LastSeenAt)));
-        }
-        var sent = 0;
-        foreach (var member in due)
-        {
-            if (InactivityPolicy.Due(member.LastSeenAt, now) is not { } threshold) continue;
-            var key = InactivityPolicy.Dedupe(member.LastSeenAt, threshold);
-            if (await db.Notifications.AnyAsync(n => n.AccountId == member.AccountId && n.DedupeKey == key, cancellationToken)) continue;
-            // Race-safe: the switch is read again here (it may have changed since the query). Quiet hours: wait rather than
-            // land silently; a later sweep sends it once they end.
-            var settings = await SettingsAsync(db, member.AccountId, cancellationToken);
-            if (!settings.InactivityReminders || NotificationPolicy.InQuietHours(settings, now)) continue;
-            // Race-safe: and the absence, just before writing (the member may have come back since the query).
-            if (await db.Accounts.AsNoTracking().Where(a => a.Id == member.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken) != member.LastSeenAt) continue;
-            await NotifyAsync(member.AccountId, NotificationKind.InactivityReminder, null, null, null, now, cancellationToken, dedupe: key);
-            if (await db.Notifications.AnyAsync(n => n.AccountId == member.AccountId && n.DedupeKey == key, cancellationToken)) sent++;
+            var candidates = from p in db.MemberProfiles.AsNoTracking()
+                             join a in db.Accounts on p.AccountId equals a.Id
+                             where a.Status == AccountStatus.Active && !p.Bot && p.OnboardingCompletedAt != null
+                                 && a.LastSeenAt < newest && (oldest == null || a.LastSeenAt >= oldest)
+                                 && db.MemberModes.Any(m => m.AccountId == p.AccountId && m.Enabled && m.Visible && m.PausedAt == null)
+                                 && !db.NotificationSettings.Any(s => s.AccountId == p.AccountId && !s.InactivityReminders)
+                                 && !db.Sanctions.Any(s => s.AccountId == p.AccountId && s.LiftedAt == null && s.StartsAt <= now && (s.EndsAt == null || s.EndsAt > now)
+                                     && (s.Kind == SanctionKind.Suspension || s.Kind == SanctionKind.Termination))
+                                 && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.Kind == NotificationKind.InactivityReminder
+                                     && n.CreatedAt > a.LastSeenAt && n.DedupeKey != null && n.DedupeKey.EndsWith(suffix))
+                                 && !db.Notifications.Any(n => n.AccountId == p.AccountId && n.CreatedAt > spaced
+                                     && (n.Kind == NotificationKind.InactivityReminder || n.Kind == NotificationKind.ProfileReminder))
+                             select new { p.AccountId, a.LastSeenAt };
+            (DateTimeOffset At, Guid Id)? cursor = null;
+            while (sent < limit)
+            {
+                var page = candidates;
+                if (cursor is { } c) page = page.Where(m => m.LastSeenAt > c.At || m.LastSeenAt == c.At && m.AccountId.CompareTo(c.Id) > 0);
+                var due = await page.OrderBy(m => m.LastSeenAt).ThenBy(m => m.AccountId).Take(limit).ToListAsync(cancellationToken);
+                if (due.Count == 0) break;
+                cursor = (due[^1].LastSeenAt, due[^1].AccountId);
+                foreach (var member in due)
+                {
+                    if (sent >= limit) break;
+                    if (await RemindIfStillAwayAsync(member.AccountId, member.LastSeenAt)) sent++;
+                }
+            }
         }
         return sent;
+
+        async Task<bool> RemindIfStillAwayAsync(Guid accountId, DateTimeOffset lastSeenAt)
+        {
+            if (InactivityPolicy.Due(lastSeenAt, now) is not { } threshold) return false;
+            var key = InactivityPolicy.Dedupe(lastSeenAt, threshold);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == accountId && n.DedupeKey == key, cancellationToken)) return false;
+            // Race-safe: the switch is read again here (it may have changed since the query). Quiet hours: wait rather than
+            // land silently; a later sweep sends it once they end.
+            var settings = await SettingsAsync(db, accountId, cancellationToken);
+            if (!settings.InactivityReminders || NotificationPolicy.InQuietHours(settings, now)) return false;
+            // Race-safe: and the absence, just before writing (the member may have come back since the query).
+            if (await db.Accounts.AsNoTracking().Where(a => a.Id == accountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken) != lastSeenAt) return false;
+            await NotifyAsync(accountId, NotificationKind.InactivityReminder, null, null, null, now, cancellationToken, dedupe: key);
+            return await db.Notifications.AnyAsync(n => n.AccountId == accountId && n.DedupeKey == key, cancellationToken);
+        }
     }
 
     /// <summary>

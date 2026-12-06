@@ -196,6 +196,30 @@ static class InactivityReminderPersistenceChecks
             await db.SaveChangesAsync();
             check("D545 the choice goes with the account", !await db.NotificationSettings.AnyAsync(s => s.AccountId == optedOut));
         }
+
+        // PR 918 review: 501 members waiting out their quiet hours, all away longer, can't hold back one member who isn't.
+        var held = Enumerable.Range(0, 501).Select(_ => Guid.NewGuid()).ToList();
+        var free = Guid.NewGuid();
+        await using (var db = new SwoovrDbContext(options))
+        {
+            void Away(Guid id, DateTimeOffset lastSeen, bool quietHours)
+            {
+                db.Accounts.Add(new Account { Id = id, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active,
+                    Email = $"fictional-held-{id:N}@example.test", CreatedAt = start, LastSeenAt = lastSeen });
+                db.MemberProfiles.Add(new MemberProfile { AccountId = id, PublicId = Guid.NewGuid(), DisplayName = "Fictional held", AgeStatus = AgeStatus.Attested,
+                    OnboardingCompletedAt = start, PublicContentUpdatedAt = start, Bot = false });
+                db.MemberModes.Add(new MemberMode { AccountId = id, ModeId = ConnectionModeIds.Dating, Enabled = true, Visible = true, About = "Fictional words.", UpdatedAt = start });
+                if (quietHours) db.NotificationSettings.Add(new NotificationSettings { AccountId = id, QuietFrom = new TimeOnly(23, 0), QuietUntil = new TimeOnly(1, 0), TimeZone = "UTC", UpdatedAt = start });
+            }
+            for (var i = 0; i < held.Count; i++) Away(held[i], Day(1000, 0).AddSeconds(i), quietHours: true);
+            Away(free, Day(1000, 2), quietHours: false);
+            await db.SaveChangesAsync();
+        }
+        await Sweep(Day(1400, 0, 30));
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 918 quiet hours can't fill the batch: the member after 501 held ones is reminded, the held ones wait",
+                await db.Notifications.AnyAsync(n => n.AccountId == free && n.Kind == NotificationKind.InactivityReminder)
+                && !await db.Notifications.AnyAsync(n => held.Contains(n.AccountId) && n.Kind == NotificationKind.InactivityReminder));
     }
 
     private sealed class Mail : IEmailSender
