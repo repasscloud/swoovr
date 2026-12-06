@@ -76,5 +76,16 @@ static class NotificationChannelPersistenceChecks
             var s = await db.NotificationSettings.AsNoTracking().SingleAsync(x => x.AccountId == partial);
             check("D554 a new row follows the device and keeps its report", s.ZoneFollowsDevice && s.DeviceTimeZone == "Asia/Kathmandu" && NotificationPolicy.EffectiveZone(s).Id == "Asia/Kathmandu");
         }
+        // PR 924 review: the notification worker shares one context for a sweep. A member who changes a mode's channels between
+        // two deliveries in that sweep is read afresh, not from the first delivery's tracked row.
+        await using (var sweep = new SwoovrDbContext(options))
+        {
+            var first = await Swoovr.Api.Notifications.Notifier.ModeChannelsAsync(sweep, partial, CancellationToken.None);
+            await using (var member = new SwoovrDbContext(options))
+                await member.NotificationModeMutes.Where(m => m.AccountId == partial).ExecuteUpdateAsync(u => u.SetProperty(m => m.Email, false));
+            var second = await Swoovr.Api.Notifications.Notifier.ModeChannelsAsync(sweep, partial, CancellationToken.None);
+            check("PR 924 review: a channel change between two deliveries in one sweep is honoured",
+                first[ConnectionModeIds.Friends] is { Push: false, Email: true } && second[ConnectionModeIds.Friends] is { Push: false, Email: false });
+        }
     }
 }
