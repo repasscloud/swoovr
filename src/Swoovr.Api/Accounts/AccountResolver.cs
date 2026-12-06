@@ -227,7 +227,9 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
                 If this wasn't you, contact Swoovr support straight away.
 
                 — Swoovr (RePass Cloud Pty Ltd)
-                """), cancellationToken);
+                """,
+                // Issue 355 layout (09-security-changed, approved), as the MFA notice: owner UAT feedback on #87, 7 December 2026.
+                EmailChangedHtml(Swoovr.Infrastructure.Email.EmailBranding.Read(key => configuration[key]))), cancellationToken);
         // External mail must not hold the global preservation barrier.
         if (emailChanged && profile is { FoundingMember: true })
             await services.GetRequiredService<Founders>().ReissueForEmailChangeAsync(account,profile,now,cancellationToken);
@@ -251,6 +253,13 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
     private string? EmailChangeKeepSession(string? sessionId, DateTimeOffset authenticatedAt, DateTimeOffset now) =>
         sessionId is { Length: > 0 } && AccountDeletionPolicy.Fresh(authenticatedAt, now,
             TimeSpan.FromSeconds(Math.Clamp(configuration.GetValue("Accounts:ReauthSeconds", 300), 30, 900))) ? sessionId : null;
+    /// <summary>#87 (D496): the previous address's notice in the approved 09-security-changed layout (issue 355), with the
+    /// "If this wasn't you" warning box. It never names the new address.</summary>
+    public static string EmailChangedHtml(Swoovr.Infrastructure.Email.EmailBranding branding) =>
+        Swoovr.Infrastructure.Email.EmailHtml.Page(branding, "The email address on your Swoovr account was changed.", "Your email address was changed",
+            Swoovr.Infrastructure.Email.EmailHtml.P("The email address on your Swoovr account was just changed, so this address won't get Swoovr emails any more.")
+            + Swoovr.Infrastructure.Email.EmailHtml.Note("**If this wasn't you**, contact Swoovr Support straight away at swoovr.com/support.", strong: true),
+            Swoovr.Infrastructure.Email.EmailHtml.MemberFooter);
 
     /// <summary>
     /// #87 (D496): after a confirmed email change, the same session revocation as a mobile change. With no session to keep
