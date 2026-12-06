@@ -1076,6 +1076,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             message.HasOne<Conversation>().WithMany().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
             message.HasOne<Account>().WithMany().HasForeignKey(m => m.SenderAccountId).OnDelete(DeleteBehavior.Cascade);
             message.Property(m => m.Body).HasMaxLength(MessagingPolicy.TextMax);
+            message.Property(m => m.Links).HasMaxLength(StaffQuickLinks.StoredMax);
             message.HasIndex(m => new { m.ConversationId, m.SentAt });
             message.HasIndex(m => new { m.SenderAccountId, m.SentAt });
             message.HasIndex(m => m.MediaId);
@@ -1181,6 +1182,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             message.HasIndex(m => new { m.HandoffId, m.SentAt });
             message.HasIndex(m => m.MessageId).IsUnique().HasFilter("message_id IS NOT NULL");
             message.Property(m => m.Text).HasMaxLength(MessagingPolicy.TextMax);
+            message.Property(m => m.Links).HasMaxLength(StaffQuickLinks.StoredMax);
         });
         // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
         model.Entity<BotFlow>(flow =>

@@ -59,6 +59,9 @@ public sealed class Message
     /// <summary>D423 (#546): an explicit photo that couldn't be delivered (the recipient wasn't eligible). The recipient never
     /// sees the message, a notification or a count for it; the sender sees "Recipient does not allow adult content."</summary>
     public DateTimeOffset? ExplicitRefusedAt { get; set; }
+    /// <summary>D555 (#893): a "staffReply" message's quick links to Swoovr pages (<see cref="StaffQuickLinks"/> keys, space
+    /// separated). Null for every other message.</summary>
+    public string? Links { get; set; }
 }
 
 /// <summary>A message one member hid from their own view (rule 9); the other member still sees it.</summary>

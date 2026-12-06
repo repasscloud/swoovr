@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Staff quick links in bot requests — 6 December 2026
+
+D555 (#893 item 5, Q224.3 A): staff replying in a bot request can add up to three links to Swoovr pages (a new support request, one of the member's own support requests, the safety, help and policy pages). They're stored as keys (migration `StaffQuickLinks`, additive) and shown to the member as buttons under the Swoovr team reply; a typed URL stays plain text, and staff still can't send files, photos or locations.
+
 ## Notification time zones and per-mode channels — 6 December 2026
 
 D554 (#841, owner decisions of 6 December 2026, superseding the #49 deferral): quiet hours follow the device's time zone (the web reports it; `PUT /api/me/device-time-zone`), with a fixed zone the member can choose instead. Each mode has its own push and email switch; existing muted modes stay muted (migration `NotificationZonesAndChannels`, additive). A chat shared across modes notifies once per channel if any of its modes allows it, and global switches always win. The essential-security allowlist for in-app kinds is empty; codes, verification, password resets and D135's account-notice email go by their own paths. API and web are done. The Flutter contract is in PUSH-NOTIFICATIONS.md, and physical-device acceptance is still an owner gate.

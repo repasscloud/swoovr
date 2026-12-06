@@ -68,7 +68,60 @@ public static class BotHandoffEndpoints
                 return null;
             }, "bot.handoff-cancelled"));
         admin.MapPost("/bot-handoffs/{id:guid}/reply", ReplyAsync);
+        admin.MapGet("/bot-handoffs/{id:guid}/links", LinksAsync);
     }
+
+    /// <summary>D555 (#893): how many of the member's own support cases Admin offers as quick links (newest first).</summary>
+    public const int CaseLinkLimit = 10;
+
+    /// <summary>
+    /// D555 (#893, Q224.3 A): the quick links staff may add to a reply here: the fixed Swoovr pages, then the member's own support
+    /// cases (requests the member opened, or staff opened for them, through Swoovr; newest first). Keys and case numbers only,
+    /// never titles or text, with the same staff, sign-in and conflict rules as reading the request.
+    /// </summary>
+    private static async Task<IResult> LinksAsync(Guid id, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
+        if (denied is not null) return denied;
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
+        if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
+        var cases = await MemberCasesAsync(db, handoff.MemberAccountId, CaseLinkLimit, token);
+        return Results.Ok(new BotHandoffLinks([.. StaffQuickLinks.Fixed, .. cases.Select(StaffQuickLinks.Case)]));
+    }
+
+    /// <summary>
+    /// D555: the member's own support cases (newest first). PR 925 review: from the durable helpdesk ledger (one row per ticket,
+    /// with its customer; the member's customer from their ticketing identity), not yet disposed, plus any Swoovr recorded
+    /// creating that the ledger hasn't seen yet. The integration's operation markers alone are purged after 90 days (D333),
+    /// while a request can stay open, or kept for 24 months once closed.
+    /// </summary>
+    public static async Task<List<long>> MemberCasesAsync(SwoovrDbContext db, Guid member, int limit, CancellationToken token)
+    {
+        var ledger = await Ledger(db, member).Select(r => new { Id = r.ProviderTicketId, At = r.FirstSeenAt }).ToListAsync(token);
+        var created = await Created(db, member).GroupBy(o => o.ProviderTicketId!.Value).Select(g => new { Id = g.Key, At = g.Max(o => o.CreatedAt) }).ToListAsync(token);
+        return ledger.Concat(created).GroupBy(c => c.Id).Select(g => (Id: g.Key, At: g.Min(c => c.At)))
+            .OrderByDescending(c => c.At).ThenByDescending(c => c.Id).Take(limit).Select(c => c.Id).ToList();
+    }
+
+    /// <summary>D555: every chosen link is a fixed page or one of the member's own support cases.</summary>
+    public static async Task<bool> LinksAllowedAsync(SwoovrDbContext db, Guid member, IReadOnlyList<string> keys, CancellationToken token)
+    {
+        var cases = keys.Select(StaffQuickLinks.CaseId).Where(c => c is not null).Select(c => c!.Value).Distinct().ToList();
+        if (cases.Count == 0) return true;
+        var owned = (await Ledger(db, member).Where(r => cases.Contains(r.ProviderTicketId)).Select(r => r.ProviderTicketId).ToListAsync(token))
+            .Concat(await Created(db, member).Where(o => cases.Contains(o.ProviderTicketId!.Value)).Select(o => o.ProviderTicketId!.Value).ToListAsync(token))
+            .ToHashSet();
+        return cases.All(owned.Contains);
+    }
+
+    private static IQueryable<HelpdeskTicketRetention> Ledger(SwoovrDbContext db, Guid member) =>
+        db.Set<HelpdeskTicketRetention>().AsNoTracking().Where(r => r.State != HelpdeskRetentionState.Disposing && r.State != HelpdeskRetentionState.Disposed
+            && db.Set<TicketingIdentity>().Any(i => i.AccountId == member && i.ProviderUserId != null && i.ProviderUserId == r.ProviderCustomerId));
+
+    private static IQueryable<TicketingOperation> Created(SwoovrDbContext db, Guid member) =>
+        db.Set<TicketingOperation>().AsNoTracking()
+            .Where(o => o.AccountId == member && o.Kind == "create-ticket" && o.State == TicketingOperationState.Applied && o.ProviderTicketId != null);
 
     private static async Task<IResult> ListAsync(string? status, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {
@@ -116,8 +169,9 @@ public static class BotHandoffEndpoints
         var summary = (await SummariesAsync(db, [handoff], me, token))[0];
         // D527 (#860): the rest of the request, in order, read with the question (one sensitive view of the whole thread).
         var thread = await db.BotHandoffMessages.AsNoTracking().Where(m => m.HandoffId == handoff.Id).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
-            .Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt)).ToListAsync(token);
-        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, thread, handoff.SharesFollowUps && StructuredFlowProvider.ConversationEnabled(configuration)));
+            .Select(m => new { m.Id, m.FromTeam, m.Text, m.SentAt, m.Links }).ToListAsync(token);
+        var items = thread.Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt, StaffQuickLinks.Read(m.Links) is { Count: > 0 } keys ? keys : null)).ToList();
+        return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, items, handoff.SharesFollowUps && StructuredFlowProvider.ConversationEnabled(configuration)));
     }
 
     /// <summary>
@@ -168,6 +222,9 @@ public static class BotHandoffEndpoints
         var (current, denied) = await GateAsync(user, accounts, clock, token);
         if (denied is not null) return denied;
         if (MessagingPolicy.CleanText(request.Text) is not { } text) return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidMessage, "Write 1 to 2,000 characters.");
+        // D555 (#893): quick links from the fixed list only, at most three; never trimmed silently.
+        var (links, invalidLinks) = StaffQuickLinks.Clean(request.Links);
+        if (invalidLinks) return Problem(StatusCodes.Status400BadRequest, BotHandoffCodes.InvalidLinks, "Choose up to three links from the list.");
         var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
         var isAdmin = current.Allows(AccountRole.Admin);
         await CancelClosedAsync(db, now, token);
@@ -180,6 +237,9 @@ public static class BotHandoffEndpoints
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM conversations WHERE id = {peek.ConversationId} FOR UPDATE", token);
         var handoff = await LockAsync(db, id, me, token);
         if (Refused(BotHandoffPolicy.CanAct(handoff, request.ExpectedRevision, me, isAdmin, needsAssignee: true)) is { } refused) return refused;
+        if (!await LinksAllowedAsync(db, handoff!.MemberAccountId, links, token))
+            return Problem(StatusCodes.Status400BadRequest, BotHandoffCodes.InvalidLinks, "That support case isn't one of this member's.");
+        var stored = StaffQuickLinks.Store(links);
         var conversation = await MessagingEndpoints.OpenAsync(db, handoff!.ConversationId, handoff.BotAccountId, token);
         // PR 785 review: the same standing rules as the bot's own replies (BotResponder): both accounts active, neither suspended,
         // terminated or restricted from messages.
@@ -189,10 +249,10 @@ public static class BotHandoffEndpoints
         var latest = await db.Messages.Where(m => m.ConversationId == conversation.Id).MaxAsync(m => (DateTimeOffset?)m.SentAt, token) ?? now;
         // Sent in the bot chat, from the bot's side of it, but always shown as "Swoovr team"; who wrote it is in the audit only.
         var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation.Id, SenderAccountId = handoff.BotAccountId, Kind = MessageKind.StaffReply, Body = text,
-            SentAt = BotTurnPolicy.SentAt(now, latest, 0) };
+            SentAt = BotTurnPolicy.SentAt(now, latest, 0), Links = stored };
         db.Messages.Add(message);
         // D527 (#860): the reply joins the request's thread, so whoever holds it next sees the whole conversation.
-        db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = handoff.Id, MessageId = message.Id, FromTeam = true, Text = text, SentAt = message.SentAt });
+        db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = handoff.Id, MessageId = message.Id, FromTeam = true, Text = text, SentAt = message.SentAt, Links = stored });
         conversation.LastMessageAt = message.SentAt;
         handoff.RepliedAt = now;
         Guid? closedCard = null;
@@ -202,7 +262,15 @@ public static class BotHandoffEndpoints
             closedCard = await ClearStateAsync(db, handoff, now, token);
         }
         handoff.Revision++;
-        Audit.Record(db, now, me, "account", "bot.handoff-replied", "bot-handoff", handoff.Id.ToString(), request.Resolve ? "resolved" : null);
+        // D555: the audit names the link keys (machine values, never text).
+        var detail = (request.Resolve, stored) switch
+        {
+            (true, null) => "resolved",
+            (true, { } keys) => "resolved links=" + keys.Replace(' ', ','),
+            (false, { } keys) => "links=" + keys.Replace(' ', ','),
+            _ => null,
+        };
+        Audit.Record(db, now, me, "account", "bot.handoff-replied", "bot-handoff", handoff.Id.ToString(), detail);
         if (request.Resolve)
         {
             Audit.Record(db, now, me, "account", "bot.handoff-resolved", "bot-handoff", handoff.Id.ToString());
