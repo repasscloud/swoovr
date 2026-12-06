@@ -35,12 +35,65 @@ static class CaseSignOffPersistenceChecks
             await using (var migrate = new SwoovrDbContext(options)) await migrate.Database.MigrateAsync();
             await using var db = new SwoovrDbContext(options);
             await RunAsync(db, check);
+            await LeaderAppointmentsAsync(options, check);
         }
         finally
         {
             NpgsqlConnection.ClearAllPools();
             await using var drop = new NpgsqlCommand("DROP DATABASE " + name + " WITH (FORCE)", admin); await drop.ExecuteNonQueryAsync();
         }
+    }
+
+    /// <summary>PR 923 review: grants to two different accounts, with one leader already holding it, must not both pass the
+    /// two-leader count. The shared leader lease (API and CLI) serialises them across connections.</summary>
+    private static async Task LeaderAppointmentsAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var setup = new SwoovrDbContext(options))
+        {
+            await setup.Accounts.ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, false));
+            var existing = await setup.Accounts.Where(a => a.Realm == AccountRealm.Staff).Select(a => a.Id).FirstAsync();
+            await setup.Accounts.Where(a => a.Id == existing).ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, true));
+        }
+        Guid[] candidates = [Guid.NewGuid(), Guid.NewGuid()];
+        await using (var setup = new SwoovrDbContext(options))
+        {
+            foreach (var id in candidates)
+                setup.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/staff", Subject = "leader-race-" + id, Realm = AccountRealm.Staff, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+            await setup.SaveChangesAsync();
+        }
+
+        await using (var first = new SwoovrDbContext(options))
+        await using (var second = new SwoovrDbContext(options))
+        {
+            var held = await AccountLifecycleLease.AcquireLeaderAppointmentsAsync(first, CancellationToken.None);
+            var waiting = AccountLifecycleLease.AcquireLeaderAppointmentsAsync(second, CancellationToken.None);
+            var blocked = await Task.WhenAny(waiting, Task.Delay(500)) != waiting;
+            await held.DisposeAsync();
+            var acquired = await Task.WhenAny(waiting, Task.Delay(5000)) == waiting;
+            if (acquired) await (await waiting).DisposeAsync();
+            check("PR 923 review: a second leader appointment waits while another holds the leader lease", blocked);
+            check("PR 923 review: the leader lease is released for the next appointment", acquired);
+        }
+
+        // The endpoint's critical section (lease → count → grant → save), raced from two connections with a pause between the
+        // count and the save: only one of the two candidates may become the second leader.
+        async Task<bool> AppointAsync(Guid id)
+        {
+            await using var db = new SwoovrDbContext(options);
+            await using var lease = await AccountLifecycleLease.AcquireLeaderAppointmentsAsync(db, CancellationToken.None);
+            var others = await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != id);
+            if (!CaseSignOffPolicy.CanAppointLeader(others)) return false;
+            await Task.Delay(300);
+            var target = await db.Accounts.SingleAsync(a => a.Id == id);
+            target.TrustSafetyLeader = true;
+            await db.SaveChangesAsync();
+            return true;
+        }
+        var results = await Task.WhenAll(candidates.Select(AppointAsync));
+        await using (var verify = new SwoovrDbContext(options))
+            check("PR 923 review: concurrent appointments to two accounts leave at most two leaders",
+                results.Count(r => r) == 1 && await verify.Accounts.CountAsync(a => a.TrustSafetyLeader) == CaseSignOffPolicy.MaxLeaders);
     }
 
     private static async Task RunAsync(SwoovrDbContext db, Action<string, bool> check)

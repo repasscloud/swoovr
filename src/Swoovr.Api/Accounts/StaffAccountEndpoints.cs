@@ -197,6 +197,9 @@ public static class StaffAccountEndpoints
         if (!request.Confirm || !ValidReason(request.Reason)) return Invalid();
         var db = resolver.Db!;
         await using var authority = await AccountLifecycleLease.AcquireManyAsync(db, [actor!.Account!.Id, id], ct);
+        // Q218.1 A (PR 923 review): the account leases cover only the actor and the target, so grants to different accounts
+        // wouldn't serialise. This shared lease, also taken by the CLI, holds the leader count and the save together.
+        await using var appointments = await AccountLifecycleLease.AcquireLeaderAppointmentsAsync(db, ct);
         (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
         var target = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ct);
         if (target is null) return Results.NotFound(); await db.Entry(target).ReloadAsync(ct);
