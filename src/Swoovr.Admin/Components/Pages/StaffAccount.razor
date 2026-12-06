@@ -117,7 +117,7 @@ else
                     </details>
                     @* Q207 (D522): the Trust and Safety Leader signs off decisions on cases about staff. Admin role only. *@
                     <details class="staff-action" data-staff-action="ts-leader">
-                        <summary><span><strong>@(a.TrustSafetyLeader ? "Remove Trust and Safety Leader" : "Make Trust and Safety Leader")</strong><span class="ui-sub">@(a.TrustSafetyLeader ? "They are the Trust and Safety Leader: they sign off decisions on cases about staff." : "Signs off decisions on cases about staff. Needs the Admin role.")</span></span></summary>
+                        <summary><span><strong>@(a.TrustSafetyLeader ? "Remove Trust and Safety Leader" : "Make Trust and Safety Leader")</strong><span class="ui-sub">@(a.TrustSafetyLeader ? "They are a Trust and Safety Leader: they sign off decisions on cases about staff." : "Signs off decisions on cases about staff. Needs the Admin role. Two people at most.")</span></span></summary>
                         <form method="post" @formname="staff-ts-leader" @onsubmit="LeaderAsync" class="ui-form" data-staff-ts-leader="@(a.TrustSafetyLeader ? "yes" : "no")">
                             <AntiforgeryToken /><input type="hidden" name="revision" value="@a.Revision" /><input type="hidden" name="leader" value="@(a.TrustSafetyLeader ? "no" : "yes")" />
                             <label class="ui-field"><span>Reason or case reference</span><input name="reason" required maxlength="80" placeholder="ts-leader-appointed" pattern="[a-z][a-z0-9-]{2,63}(:[0-9]{1,18})?" title="Lower-case words joined by hyphens, optionally :number" /></label>
@@ -214,7 +214,7 @@ else
     {
         if (!long.TryParse(Field("revision"), out var revision)) { message = "Reload this account before making changes."; return; }
         var r = await Admin.StaffLeaderAsync(Id, new(Field("leader") == "yes", revision, Field("reason"), Field("confirm") == "yes"));
-        if (r.Ok) message = r.Value!.TrustSafetyLeader ? "They are now the Trust and Safety Leader." : "Trust and Safety Leader removed."; else Refused(r.Status, r.Code);
+        if (r.Ok) message = r.Value!.TrustSafetyLeader ? "They are now a Trust and Safety Leader." : "Trust and Safety Leader removed."; else Refused(r.Status, r.Code);
         await ReloadAsync();
     }
     private async Task ResetMfaAsync()

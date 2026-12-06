@@ -12,6 +12,9 @@ public sealed class AccountLifecycleLease : IAsyncDisposable
     public const int Namespace = 0x41434354;
     public const int RegistrationNamespace = 0x52454749;
     public const int MediaNamespace = 0x4D454449;
+    /// <summary>Q218.1 A (D522): one writer at a time for Trust and Safety Leader appointments, across API replicas and the CLI,
+    /// so the count of leaders and the grant are atomic (PR 923 review). Always taken after any account lease, never before.</summary>
+    public const int LeaderNamespace = 0x54534C44;
     public static int Key(Guid account) => BinaryPrimitives.ReadInt32BigEndian(SHA256.HashData(account.ToByteArray()));
     private readonly SwoovrDbContext db;
     private readonly int key, space;
@@ -29,6 +32,9 @@ public sealed class AccountLifecycleLease : IAsyncDisposable
     public static async Task<AccountLifecycleLease> AcquireMediaAsync(SwoovrDbContext db, Guid account, CancellationToken token) =>
         await OpenAsync(db, account, MediaNamespace, false, token) ?? throw new InvalidOperationException("Media lease unavailable.");
     public static Task<AccountLifecycleLease?> TryAcquireMediaAsync(SwoovrDbContext db, Guid account, CancellationToken token) => OpenAsync(db, account, MediaNamespace, true, token);
+    /// <summary>Q218.1 A: serialises every Trust and Safety Leader grant (API and CLI) around the global two-leader count.</summary>
+    public static async Task<AccountLifecycleLease> AcquireLeaderAppointmentsAsync(SwoovrDbContext db, CancellationToken token) =>
+        await OpenAsync(db, Guid.Empty, LeaderNamespace, false, token) ?? throw new InvalidOperationException("Leader lease unavailable.");
     public static async Task<IAsyncDisposable> AcquireManyAsync(SwoovrDbContext db, IEnumerable<Guid> accounts, CancellationToken token)
     {
         var acquired = new List<AccountLifecycleLease>();

@@ -188,7 +188,8 @@ public static class StaffAccountEndpoints
 
     /// <summary>
     /// Q207 (D522): an admin who can manage this account (staff management rules: not themselves, not the root account), or the
-    /// root admin, grants or removes the Trust and Safety Leader. Only an active account with the Admin role can hold it.
+    /// root admin, grants or removes the Trust and Safety Leader. Only an active account with the Admin role can hold it, and at
+    /// most two accounts hold it at once (Q218.1 A: the owner and one named deputy).
     /// </summary>
     public static async Task<IResult> LeaderAsync(Guid id, StaffLeaderChange request, ClaimsPrincipal user, AccountResolver resolver, TimeProvider clock, CancellationToken ct)
     {
@@ -196,6 +197,9 @@ public static class StaffAccountEndpoints
         if (!request.Confirm || !ValidReason(request.Reason)) return Invalid();
         var db = resolver.Db!;
         await using var authority = await AccountLifecycleLease.AcquireManyAsync(db, [actor!.Account!.Id, id], ct);
+        // Q218.1 A (PR 923 review): the account leases cover only the actor and the target, so grants to different accounts
+        // wouldn't serialise. This shared lease, also taken by the CLI, holds the leader count and the save together.
+        await using var appointments = await AccountLifecycleLease.AcquireLeaderAppointmentsAsync(db, ct);
         (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
         var target = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ct);
         if (target is null) return Results.NotFound(); await db.Entry(target).ReloadAsync(ct);
@@ -205,6 +209,9 @@ public static class StaffAccountEndpoints
         if (request.ExpectedRevision != target.StaffRevision) return Changed();
         if (request.Leader && (target.Status != AccountStatus.Active || !roles.Contains(AccountRole.Admin)))
             return Problem(400, ProblemCodes.InvalidRequest, "The Trust and Safety Leader must be an active account with the Admin role.");
+        // Q218.1 A: the owner and one named deputy, so at most two leaders.
+        if (request.Leader && !target.TrustSafetyLeader && !CaseSignOffPolicy.CanAppointLeader(await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != id, ct)))
+            return Problem(409, ProblemCodes.LeaderLimit, "Two accounts already hold Trust and Safety Leader. Remove one first.");
         var now = clock.GetUtcNow();
         if (target.TrustSafetyLeader != request.Leader)
         {
