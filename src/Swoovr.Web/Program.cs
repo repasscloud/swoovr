@@ -44,6 +44,7 @@ var app = builder.Build();
 HostRuntime.Use(app,HostKind.Web);
 HostRuntime.MapPortalHealth(app);
 WebAuthnRelatedOrigins.Map(app);
+SecurityTxt.Map(app);
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -57,6 +58,8 @@ app.UseHttpsRedirection();
 
 app.UseAuthentication();
 app.Use(async(context,next)=>{if(context.User.Identity?.IsAuthenticated==true)context.Response.OnStarting(()=>{if(context.Response.ContentType?.StartsWith("text/html",StringComparison.OrdinalIgnoreCase)==true)context.Response.Headers.CacheControl="private, no-store";return Task.CompletedTask;});await next(context);});
+// D547 (Issue 573): a profile share link page is never cached, indexed or sent on as a referrer.
+app.Use(async(context,next)=>{if(context.Request.Path.StartsWithSegments("/p"))context.Response.OnStarting(()=>{var h=context.Response.Headers;h.CacheControl="private, no-store";h["Referrer-Policy"]="no-referrer";h["X-Robots-Tag"]="noindex, nofollow, noarchive";return Task.CompletedTask;});await next(context);});
 MeetingSafetyPages.UsePrivacy(app);
 app.UseRateLimiter();
 app.UseAntiforgery();

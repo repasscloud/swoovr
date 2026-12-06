@@ -1,3 +1,4 @@
+using System.Globalization;
 using Swoovr.Contracts;
 
 namespace Swoovr.Admin;
@@ -11,7 +12,6 @@ public static class BotText
     public const int DisplayNameMax = 40;
     /// <summary>D494 (issue 735): BotProfiles.WelcomeMax.</summary>
     public const int WelcomeMax = 1000;
-    public const string WelcomeHelp = "The bot accepts every connection request straight away. If you write a welcome, it sends it as the first message in the new chat. Leave it blank to just accept.";
 
     public static string Mode(string id) => Modes.FirstOrDefault(m => m.Id == id).Label ?? id;
 
@@ -24,8 +24,6 @@ public static class BotText
     public static string SignIn(bool signIn) => signIn ? "Member account (signs in)" : "No sign-in";
 
     /// <summary>Issue 763 (D505): the Profile editor's words. Plain text only; the API checks every limit and list again.</summary>
-    public const string ProfileHelp = "Plain text only. Members see these on the bot's profile, with the grey bird and \u201cOfficial Swoovr Bot\u201d. Leave a field blank to leave it out.";
-    public const string PhotoHelp = "One photo for every mode: a JPEG, PNG or WebP up to 10 MB, at least 200 pixels on each side. It is checked like a member's photo and shows once it passes. Without a photo, members see the grey bird.";
     public const string PhotoSignsIn = "This bot is a member account that signs in, so it manages its own photos.";
 
     /// <summary>Issue 763: a photo's state for staff (the member photo states).</summary>
@@ -73,12 +71,19 @@ public static class BotText
 /// <summary>D510 (#768): wording for Admin → Bot conversations.</summary>
 public static class BotHandoffText
 {
-    public const string Explainer = "Questions members chose to pass on when an official bot couldn't answer. You see the question and the conversation about it, the member's display name and which bot, never the rest of the chat. Replies appear in the chat as “Swoovr team”. No reply time is promised.";
-    /// <summary>D527 (#860): what the thread holds while the request is open, depending on <c>Bots:Handoff:Conversation:Enabled</c>.</summary>
-    public const string ConversationOn = "Messages the member types in the bot chat while this request is open appear here, and the bot stays quiet. It ends when you resolve or cancel it, or the member closes it.";
-    public const string ConversationOff = "Only the question is shared here. Messages the member sends after it stay in their chat with the bot.";
+    /// <summary>D527 (#860): shown in the thread of a request that shares only its question (its consent didn't cover follow-ups, or the switch is off).</summary>
+    public const string ConversationOff = "Only the question is shared for this request. Messages the member sends after it stay in their chat with the bot.";
     public const string ReleaseHelp = "Put it back in the queue, unassigned, for someone else to pick up.";
-    public const string Safety = "If a question is about someone's safety, reply with how to use Report or Safety in the app, or open the member's account to start a case. Nothing here is forwarded automatically.";
+
+    /// <summary>D541 (#893): waiting or claimed; a resolved or cancelled request opens read-only.</summary>
+    public static bool Open(string status) => status is "pending" or "assigned";
+    public static string Initial(string? name) => name is { Length: > 0 } n ? char.ToUpperInvariant(n.Trim()[0]).ToString() : "?";
+    public static string? Tone(string status) => status switch { "pending" => "pending", "resolved" => "quiet", "cancelled" => "revoked", _ => null };
+    /// <summary>D541: the chat's day dividers and message times are UTC, as everywhere in Admin.</summary>
+    public static string Day(DateTimeOffset at) => at.ToUniversalTime().ToString("ddd d MMM yyyy", CultureInfo.InvariantCulture) + " (UTC)";
+    public static string Time(DateTimeOffset at) => at.ToUniversalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+    public static string Locked(string status, DateTimeOffset? closedAt) =>
+        (status == "resolved" ? "Resolved" : "Cancelled") + (closedAt is { } at ? " " + AccountLabels.When(at) : "") + ". This conversation is locked.";
 
     public static string Status(string status) => status switch
     {
@@ -105,7 +110,6 @@ public static class BotHandoffText
 /// <summary>D511 (#769): wording for Admin → Bot insights.</summary>
 public static class BotInsightText
 {
-    public const string Explainer = "What official bots answered, by topic and mode, and how often a question went to the team. Counts only: no messages, no members. Counts from 1 to 4 show as “fewer than 5”.";
     public static string Count(int? count) => count is { } n ? n.ToString("N0") : "Fewer than 5";
     public static string Metric(string metric) => metric switch
     {

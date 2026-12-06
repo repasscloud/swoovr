@@ -1,0 +1,175 @@
+@page "/bot-conversations/{Id:guid}"
+@inject AdminClient Admin
+@* D541 (Issue 893): one bot request on its own page, reached from a row of the Bot conversations queue (it isn't in the
+   navigation). It reads like the member's chat: the member's messages on one side and the Swoovr team's on the other, with
+   times, the actions (Claim/Take over or Release, Resolve, Cancel) in the header and the reply box at the bottom. Reading it is
+   one sensitive view with MFA and a recent sign-in (D510); every action carries the revision this page loaded (D527).
+   A resolved or cancelled request opens here too, read-only: no reply box and no request actions. bot-conversations.js keeps
+   the thread scrolled to the newest message and, while the request is open, brings new messages in. *@
+<PageTitle>@Title — Swoovr admin</PageTitle>
+<a class="breadcrumb" href="/bot-conversations?status=@BackTab" data-handoff-back>← Bot conversations</a>
+@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-handoff-result="@resultCode"><span>@message</span>@if (draftFlow is { } flow) { <a class="notice-link" href="/bots/flows/@flow/draft" data-handoff-draft-link>Open the draft</a> }@if (reauth) { <a href="@AdminText.SignInAgain(ReturnUrl)" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }</p> }
+@if (detail is { } d)
+{
+    var h = d.Handoff;
+    var open = BotHandoffText.Open(h.Status);
+    var thread = d.Thread ?? [];
+    var member = h.MemberName ?? "Member";
+    DateOnly? day = null;
+    <section class="handoff-chat" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision"
+             data-handoff-messages="@thread.Count" data-handoff-live="@(open ? "true" : "false")" data-handoff-locked="@(open ? "false" : "true")">
+        <header class="handoff-chat-head">
+            <span class="handoff-avatar" aria-hidden="true">@BotHandoffText.Initial(h.MemberName)</span>
+            <div class="handoff-chat-who">
+                <h1 id="handoff-heading">@member</h1>
+                <span class="handoff-chat-meta">
+                    <span class="ui-pill" data-tone="@BotHandoffText.Tone(h.Status)" data-handoff-detail-status="@h.Status">@BotHandoffText.Status(h.Status)@if (h.CancelReason is { } why && BotHandoffText.Cancel(why) is { Length: > 0 } reason) { <text> · @reason</text> }</span>
+                    <span>to @(h.BotName ?? "a bot")</span>
+                    @if (h.ModeId is { } mode) { <span>@BotText.Mode(mode)</span> }
+                    <span>Claimed by <span data-handoff-assignee>@(h.Mine ? "You" : h.AssigneeName ?? "Nobody yet")</span></span>
+                </span>
+            </div>
+            <div class="handoff-chat-actions">
+                @if (open)
+                {
+                    <form method="post" @formname="handoff-action" @onsubmit="ActAsync" class="handoff-chat-form">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="revision" value="@h.Revision" />
+                        @if (!h.Mine) { <button type="submit" name="op" value="claim" class="ui-button-primary" data-op="handoff-claim">@(h.AssigneeId is null ? "Claim" : "Take over")</button> }
+                        else { <button type="submit" name="op" value="release" class="ui-button-ghost" data-op="handoff-release" title="@BotHandoffText.ReleaseHelp">Release</button> }
+                        <button type="submit" name="op" value="resolve" class="ui-button-ghost" data-op="handoff-resolve">Resolve</button>
+                        <button type="submit" name="op" value="cancel" class="ui-button-ghost" data-op="handoff-cancel">Cancel</button>
+                    </form>
+                }
+                else if (h.Status == "resolved" && !d.QuestionErased)
+                {
+                    @* D511 (Issue 769): an Admin can start a draft flow answer from a resolved question. It changes the flow's draft,
+                       never this conversation, which stays read-only. *@
+                    <form method="post" @formname="handoff-draft" @onsubmit="DraftAsync" class="handoff-chat-form">
+                        <AntiforgeryToken />
+                        <button type="submit" class="ui-button-ghost" data-op="handoff-draft">Draft a flow answer</button>
+                    </form>
+                }
+                <a class="ui-button-ghost" href="/accounts/@h.MemberId" data-handoff-member>Member account</a>
+            </div>
+        </header>
+        <div class="handoff-scroll" data-handoff-scroll role="region" aria-label="Conversation with @member" tabindex="0">
+            @if (d.QuestionErased)
+            {
+                <p class="handoff-system" data-handoff-question="erased">The question and its conversation were erased under the retention schedule.</p>
+            }
+            else
+            {
+                <ol class="handoff-thread" data-handoff-thread>
+                    @foreach (var (line, index) in Lines(d).Select((l, i) => (l, i)))
+                    {
+                        var on = DateOnly.FromDateTime(line.At.UtcDateTime);
+                        if (day != on)
+                        {
+                            day = on;
+                            <li class="handoff-day" role="separator" aria-label="@BotHandoffText.Day(line.At)"><span>@BotHandoffText.Day(line.At)</span></li>
+                        }
+                        <li class="handoff-line @(line.Team ? "handoff-team" : "handoff-member")" data-handoff-line="@(index == 0 ? "question" : line.Team ? "team" : "member")" data-handoff-line-id="@line.Id">
+                            <span class="sr-only">@(line.Team ? "Swoovr team" : member)@(index == 0 ? ", question" : ""): </span>
+                            @if (line.Team) { <span class="handoff-who" aria-hidden="true">Swoovr team</span> }
+                            else if (index == 0) { <span class="handoff-who" aria-hidden="true">Question</span> }
+                            @if (index == 0) { <p class="handoff-text" data-handoff-question>@line.Text</p> }
+                            else { <p class="handoff-text">@line.Text</p> }
+                            <time class="handoff-when" datetime="@line.At.ToString("O")" title="@AccountLabels.When(line.At)">@BotHandoffText.Time(line.At)</time>
+                        </li>
+                    }
+                    @if (open && !d.Conversation) { <li class="handoff-system" data-handoff-conversation="off">@BotHandoffText.ConversationOff</li> }
+                </ol>
+            }
+        </div>
+        <footer class="handoff-chat-foot">
+            @if (!open)
+            {
+                <p class="handoff-locked" data-handoff-locked-note><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6z M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg><span>@BotHandoffText.Locked(h.Status, h.ClosedAt)</span></p>
+            }
+            else if (h.Mine && h.ChatOpen)
+            {
+                <form method="post" @formname="handoff-reply" @onsubmit="ReplyAsync" class="handoff-composer" data-handoff-reply-form>
+                    <AntiforgeryToken />
+                    <input type="hidden" name="revision" value="@h.Revision" />
+                    <label class="sr-only" for="handoff-reply">Reply as Swoovr team</label>
+                    <div class="handoff-composer-row">
+                        <textarea id="handoff-reply" name="reply" rows="1" maxlength="2000" required placeholder="Reply as Swoovr team" data-handoff-reply>@(replied ? "" : Field("reply"))</textarea>
+                        <button type="submit" class="ui-button-primary handoff-send" data-op="handoff-reply">Send</button>
+                    </div>
+                    <label class="beta-check handoff-resolve-check"><input type="checkbox" name="resolve" value="yes" />Resolve after sending</label>
+                </form>
+            }
+            else if (!h.ChatOpen) { <p class="handoff-locked" data-handoff-chat="closed">The chat is closed, so no reply can be sent.</p> }
+            else { <p class="handoff-locked" data-handoff-claim-first>Claim it to reply.</p> }
+        </footer>
+    </section>
+}
+else
+{
+    <header class="ui-page-head"><h1>Bot conversation</h1></header>
+}
+@code {
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    [Parameter] public Guid Id { get; set; }
+    private BotHandoffDetail? detail;
+    private string? message, resultCode;
+    private bool reauth, replied;
+    // D511: the flow whose draft got the new step (the editor, Issue 767, opens it at /bots/flows/{id}/draft).
+    private Guid? draftFlow;
+    private string ReturnUrl => "/bot-conversations/" + Id;
+    private string BackTab => detail?.Handoff.Status is "resolved" or "cancelled" ? detail.Handoff.Status : "open";
+    private string Title => detail is { } d ? $"Request from {d.Handoff.MemberName ?? "a member"}" : "Bot conversation";
+
+    private sealed record Line(Guid? Id, bool Team, string Text, DateTimeOffset At);
+    // The question first, then the request's thread (the member's follow-ups and the team's replies) in order.
+    private static IEnumerable<Line> Lines(BotHandoffDetail d) =>
+        new[] { new Line(null, false, d.Question ?? "", d.Handoff.CreatedAt) }.Concat((d.Thread ?? []).Select(t => new Line(t.Id, t.FromTeam, t.Text, t.SentAt)));
+
+    // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var one = await Admin.BotHandoffAsync(Id);
+        if (one.Ok) detail = one.Value;
+        else
+        {
+            detail = null;
+            (message, resultCode, reauth) = (BotHandoffText.Refusal(one.Status, one.Code), one.Code ?? one.Status.ToString(), AdminText.NeedsSignIn(one.Status, one.Code));
+        }
+    }
+
+    private string Field(string field) => Context?.Request.HasFormContentType == true ? Context.Request.Form[field].ToString() : "";
+    private long Revision => long.TryParse(Field("revision"), out var r) ? r : -1;
+
+    private async Task ActAsync()
+    {
+        if (Field("op") is not ("claim" or "release" or "resolve" or "cancel") || Field("op") is not { } op) return;
+        var result = await Admin.BotHandoffActionAsync(Id, op, Revision);
+        Done(result.Ok, result.Status, result.Code, op switch { "claim" => "Claimed. You can reply now.", "release" => "Released. It's back in the queue for someone else to pick up.", "resolve" => "Resolved.", _ => "Cancelled." });
+        await LoadAsync();
+    }
+
+    private async Task ReplyAsync()
+    {
+        var result = await Admin.BotHandoffReplyAsync(Id, Field("reply"), Revision, Field("resolve") == "yes");
+        replied = result.Ok;
+        Done(result.Ok, result.Status, result.Code, Field("resolve") == "yes" ? "Reply sent and resolved." : "Reply sent.");
+        await LoadAsync();
+    }
+
+    private async Task DraftAsync()
+    {
+        var result = await Admin.BotDraftImprovementAsync(Id);
+        Done(result.Ok, result.Status, result.Code, result.Ok ? $"Draft step “{result.Value!.NodeId}” added to the flow's draft, marked [REVIEW]. It can't be published until the marker is gone." : "");
+        draftFlow = result.Ok ? result.Value!.FlowId : null;
+        await LoadAsync();
+    }
+
+    private void Done(bool ok, int status, string? code, string success)
+    {
+        (resultCode, reauth) = (ok ? "ok" : code ?? status.ToString(), AdminText.NeedsSignIn(status, code));
+        message = ok ? success : BotHandoffText.Refusal(status, code);
+    }
+}
