@@ -51,17 +51,26 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     await page.goto(admin + '/bots'); await page.locator('[data-bot-flows-link]').click(); await page.locator('[data-bot-flows]').waitFor();
     assert.equal(await page.locator('#sidebar-home [data-nav-bot-flows][aria-current=page]').count(), 1); pass();
     assert.equal(await page.locator('#sidebar-home [data-nav-bots][aria-current=page]').count(), 0); pass();
+    // Issue 895: no back link and no instructions; Flows and Bots tabs; a mode filter.
+    assert.equal(await page.locator('main .ui-page-head a, main .ui-page-head p').count(), 1, 'only the New flow button in the header'); pass();
+    assert.equal(await page.locator('[data-flows-tab="flows"][aria-current=page]').count(), 1); pass();
+    await page.goto(admin + '/bots/flows?mode=friends'); await page.locator('[data-flows-mode="friends"][aria-current=page]').waitFor();
+    assert.deepEqual(await page.locator('tr[data-flow-key]').evaluateAll(rows => [...new Set(rows.map(r => r.cells[1].textContent.trim()))]), ['Friends'], 'the mode filter'); pass();
+    await page.goto(admin + '/bots/flows'); await page.locator('[data-bot-flows]').waitFor();
     const starterRow = page.locator('tr[data-flow-key="starter-dating"]');
     assert.equal(await starterRow.locator('[data-flow-published]').getAttribute('data-flow-published') !== 'none', true); pass();
     if (output) await page.screenshot({ path: `${output}/bot-flows-list-1440.png`, fullPage: true });
     await reflows(page, 'bot-flows-list');
 
     // New flow from the small starter, then edit the answer's text.
+    await Promise.all([page.waitForURL(u => u.search.includes('new=1')), page.locator('[data-flow-new-open]').click()]);
+    assert.equal(await page.locator('dialog[data-flow-create-dialog]').evaluate(d => d.matches(':modal')), true, 'New flow is a modal dialog'); pass();
     const create = page.locator('[data-flow-create]');
     await create.locator('input[name=name]').fill('Fictional dating help ' + suffix);
     await create.locator('select[name=mode]').selectOption('dating');
     await submit(page, create.locator('[data-op="create-flow"]'));
     assert.equal(await page.locator('[data-flow-result]').getAttribute('data-flow-result'), 'ok'); pass();
+    assert.equal(await page.locator('[data-flow-create-dialog]').count(), 0, 'the dialog closes once the flow is created'); pass();
     const flowId = await page.locator('[data-flow-created]').getAttribute('data-flow-created');
     await page.goto(`${admin}/bots/flows/${flowId}/draft`); await page.locator('[data-flow-editor]').waitFor();
     assert.equal(await page.locator('[data-flow-errors]').getAttribute('data-flow-errors'), '0'); pass();
@@ -129,12 +138,26 @@ const output = process.env.SWOOVR_SCREENSHOTS;
     assert.equal(await sql(`SELECT count(*) FROM bot_flow_versions WHERE flow_id='${flowId}'`), '1'); pass();
 
     // Choose the flow for the bot in Dating.
-    await page.goto(admin + '/bots/flows'); await page.locator('table[data-flow-slots]').waitFor();
+    // Issue 895: on the Bots tab, Change opens a modal dialog with the flows for that mode.
+    await page.goto(admin + '/bots/flows'); await page.locator('[data-flows-tab="bots"]').click(); await page.locator('table[data-flow-slots]').waitFor();
     const slot = `${bot.body.id}:dating`;
-    await page.locator(`[data-flow-slot-select="${slot}"]`).selectOption(flowId);
-    await submit(page, page.locator(`tr[data-flow-slot="${slot}"] [data-op="assign-flow"]`));
+    assert.equal(await page.locator(`tr[data-flow-slot="${slot}"]`).getAttribute('data-flow-slot-flow'), 'starter'); pass();
+    await Promise.all([page.waitForURL(u => u.search.includes('assign=')), page.locator(`[data-flow-slot-change="${slot}"]`).click()]);
+    const assign = page.locator(`dialog[data-flow-assign-dialog="${slot}"]`); await assign.waitFor();
+    assert.equal(await assign.evaluate(d => d.matches(':modal')), true); pass();
+    await assign.locator(`[data-flow-slot-select="${slot}"]`).selectOption(flowId);
+    if (output) await page.screenshot({ path: `${output}/bot-flows-assign-1440.png`, fullPage: true });
+    await submit(page, assign.locator('[data-op="assign-flow"]'));
+    assert.equal(await page.locator('[data-flow-result]').getAttribute('data-flow-result'), 'ok'); pass();
+    assert.equal(await page.locator('[data-flow-assign-dialog]').count(), 0, 'the dialog closes once saved'); pass();
     assert.equal(await page.locator(`tr[data-flow-slot="${slot}"]`).getAttribute('data-flow-slot-flow'), flowId); pass();
+    // "Used by" is a count; its list opens in a dialog.
+    await page.goto(admin + '/bots/flows'); await page.locator('[data-bot-flows]').waitFor();
     assert.equal(await page.locator(`tr[data-flow="${flowId}"] [data-flow-used]`).getAttribute('data-flow-used'), '1'); pass();
+    assert.equal(await page.locator(`tr[data-flow="${flowId}"] [data-flow-used-open]`).innerText(), '1 bot'); pass();
+    await Promise.all([page.waitForURL(u => u.search.includes('used=')), page.locator(`tr[data-flow="${flowId}"] [data-flow-used-open]`).click()]);
+    await page.locator(`dialog[data-flow-used-dialog="${flowId}"] [data-flow-use="${slot}"]`).waitFor(); pass();
+    if (output) await page.screenshot({ path: `${output}/bot-flows-used-1440.png`, fullPage: true });
     assert.equal(await sql(`SELECT flow_id FROM bot_flow_assignments WHERE bot_account_id='${bot.body.id}' AND mode_id='dating'`), flowId); pass();
 
     // Support has no link and no page.

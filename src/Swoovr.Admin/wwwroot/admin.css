@@ -991,8 +991,6 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .json-raw { margin-top: 4px; }
 .json-raw > summary { cursor: pointer; font-size: .8125rem; font-weight: 600; padding: 6px 0; }
 @media (max-width: 640px) { .json-field { grid-template-columns: minmax(0, 1fr); gap: 0; } }
-/* D510 (Issue 768): a handed-off bot question, shown as the member wrote it (plain text, line breaks kept). */
-.handoff-question { margin: 12px 0; padding: 12px 14px; border-left: 3px solid var(--border); background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Issue 767 (D509): Admin → Bots → Conversation flows (the draft editor and its preview). */
 .flow-editor-head, .flow-step-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .flow-steps { list-style: none; margin: 16px 0; padding: 0; display: grid; gap: 14px; }
@@ -1030,27 +1028,50 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .social-review > .ui-sub { margin: 0; }
 .social-open { white-space: nowrap; }
 @media (max-width: 600px) { .social-decide { grid-auto-flow: row; } }
-/* D527 (Issue 860): an open bot request as a chat window: the question and its thread top to bottom (the member on the left,
-   the team on the right, as in the flow preview), actions in the header and the reply box underneath. Theme tokens only, so
-   light and dark follow the Standard scheme. */
-.handoff-window { display: grid; gap: 12px; }
-.handoff-window > * { margin: 0; }
-.handoff-window-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.handoff-window-head h2 { margin: 0; }
-.handoff-window-actions { margin: 0; }
-.handoff-thread { list-style: none; margin: 0; padding: 14px; display: grid; gap: 10px; align-content: start; max-height: min(60vh, 560px); overflow-y: auto;
-  border: 1px solid var(--border); border-radius: 12px; background: var(--bg); }
-.handoff-line { max-width: min(560px, 85%); padding: 10px 12px; border-radius: 12px; display: grid; gap: 4px; }
-.handoff-member { justify-self: start; background: var(--soft); color: var(--text); }
-.handoff-team { justify-self: end; border: 1px solid var(--border); background: var(--surface); }
-.handoff-who { font-size: .75rem; font-weight: 700; color: var(--muted); }
-.handoff-text { margin: 0; max-width: none; white-space: pre-wrap; overflow-wrap: anywhere; }
-.handoff-when { font-size: .75rem; color: var(--muted); justify-self: end; }
-.handoff-composer { display: grid; gap: 8px; }
-.handoff-composer > * { margin: 0; }
-.handoff-composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
-.handoff-composer-foot > button { width: auto; height: 40px; padding: 0 18px; }
-@media (max-width: 640px) { .handoff-line { max-width: 100%; } }
+/* D527 (Issue 860), D541 (Issue 893): a bot request on its own page, as a chat window like the member's (ConversationPanel):
+   the member's bubbles on the left, the Swoovr team's on the right in the primary colour, times in each bubble, day dividers,
+   the actions in the header and the reply box at the bottom. Theme tokens only, so light and dark follow the Standard scheme.
+   The window fills the viewport and only the thread scrolls. */
+.handoff-chat { display: flex; flex-direction: column; height: max(480px, calc(100dvh - 230px)); border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface); overflow: hidden; }
+.handoff-chat-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.handoff-avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--soft); color: var(--softText); font-weight: 700; }
+.handoff-chat-who { flex: 1 1 240px; min-width: 0; display: grid; gap: 6px; }
+.handoff-chat-who h1 { margin: 0; font-size: 1.125rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.handoff-chat-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: .8125rem; }
+.handoff-chat-actions, .handoff-chat-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.handoff-chat-actions button, .handoff-chat-actions a { width: auto; min-height: 36px; }
+.handoff-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 18px 16px; background: var(--bg); }
+.handoff-scroll:focus-visible { outline: 3px solid var(--text); outline-offset: -3px; }
+.handoff-thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.handoff-day { align-self: stretch; display: flex; align-items: center; gap: 12px; margin: 10px 0 4px; color: var(--muted); font-size: .75rem; }
+.handoff-day::before, .handoff-day::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.handoff-line { max-width: min(78%, 34rem); display: flex; flex-wrap: wrap; align-items: flex-end; column-gap: 10px; padding: 8px 12px 6px 14px; border-radius: 18px;
+  font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
+.handoff-member { align-self: flex-start; background: var(--soft); color: var(--softText); }
+.handoff-team { align-self: flex-end; background: var(--primary); color: var(--onPrimary); }
+.handoff-who { flex-basis: 100%; margin-bottom: 2px; font-size: .75rem; font-weight: 700; opacity: .8; }
+.handoff-text { flex: 0 1 auto; min-width: 0; margin: 0; max-width: none; white-space: pre-wrap; }
+.handoff-when { margin-left: auto; font-size: .6875rem; line-height: 1.4; opacity: .75; }
+.handoff-system { align-self: center; max-width: 100%; margin: 8px 0 0; color: var(--muted); font-size: .75rem; text-align: center; }
+.handoff-chat-foot { flex: none; display: grid; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--surface); }
+.handoff-chat-foot > .notice { margin: 0; }
+.handoff-composer { display: grid; gap: 8px; margin: 0; }
+.handoff-composer-row { display: flex; align-items: flex-end; gap: 10px; }
+.handoff-composer textarea { flex: 1 1 auto; width: auto; min-width: 0; min-height: 44px; max-height: 200px; padding: 11px 16px; border: 1px solid var(--border);
+  border-radius: 22px; background: var(--soft); color: var(--softText); font: .9375rem/1.4 var(--font); resize: vertical; }
+.handoff-composer textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.handoff-send { flex: none; width: auto; min-height: 44px; padding: 0 22px; border-radius: 999px; }
+.handoff-resolve-check { justify-self: start; }
+.handoff-locked { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: none; margin: 0; color: var(--muted); font-size: .875rem; text-align: center; }
+.handoff-locked svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 640px) {
+  .handoff-chat { height: max(420px, calc(100dvh - 170px)); }
+  .handoff-chat-head, .handoff-chat-foot { padding: 12px; }
+  .handoff-scroll { padding: 4px 12px 12px; }
+  .handoff-line { max-width: 88%; }
+}
 /* D528 (issue 823): the place form's weekly hours editor; one compact row a day, the times field only when it's open at set times. */
 .place-hours { border: 0; padding: 0; margin: 0; min-width: 0; }
 .place-hours > legend { padding: 0; margin-bottom: 6px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -1194,6 +1215,26 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .place-link-review, .place-check { display: grid; gap: 12px; margin-top: 12px; }
 .place-take { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
+/* Issues 892 and 895: Admin › Bots and Conversation flows. Create, edit and detail open in the address-driven media dialog
+   (photo-review.js makes it modal); choices sit in compact rows; the market picker scrolls inside the dialog, grouped by
+   market status with a search box; table rows end in small buttons. */
+.bot-dialog { width: min(640px, calc(100vw - 48px)); }
+.bot-dialog-body { display: grid; align-content: start; gap: 16px; padding: 20px; overflow: auto; max-height: calc(100dvh - 130px); }
+.bot-dialog-body > * { margin: 0; }
+.bot-dialog-h3 { font-size: .875rem; }
+.bot-choice-row { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.bot-markets { gap: 10px; }
+.bot-market-search { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; padding: 0 12px; border-radius: 8px; }
+.bot-market-list { display: grid; gap: 12px; max-height: 15rem; overflow: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+.bot-market-group { display: grid; gap: 8px; }
+.bot-market-group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.bot-market-group-head .ui-button-ghost { min-height: 28px; height: 28px; letter-spacing: 0; text-transform: none; }
+.bot-market-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 8px 16px; }
+.bot-market-group[hidden], .bot-market-options .beta-check[hidden], .bot-market-list [hidden] { display: none; }
+.bot-row-actions { display: inline-flex; justify-content: flex-end; gap: 6px; }
+.bot-uses { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.bot-uses li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
+.bot-uses li:last-child { border-bottom: 0; }
 /* Issue 894: Admin › Bot insights. Totals as stat tiles (five a row on wide screens), then per bot, and per mode beside the
    top topics. A suppressed count ("Fewer than 5") is set smaller so it doesn't read as a number. */
 .insight-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; margin: 0 0 8px; }
