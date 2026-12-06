@@ -148,7 +148,7 @@ public static class BotHandoffPolicy
 /// </summary>
 public static class HandoffPhotoPolicy
 {
-    public const string Purpose = "bot-handoff-photo";
+    public const string Purpose = "handoff-photo";
     /// <summary>CONFIRMED (Q224.1 A): photos one request message may carry. Every Swoovr chat message carries one photo, so it always holds.</summary>
     public const int MaxPerMessage = 3;
     /// <summary>CONFIRMED (Q224.1 A): photos a member may send to the team in a day, across all requests.</summary>

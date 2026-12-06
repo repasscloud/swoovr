@@ -152,7 +152,7 @@ static class BotHandoffPhotoPersistenceChecks
         async Task<MediaItem?> Fresh(Guid id) => await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id);
         check("D556 an unbound upload is removed after 25 hours, object and all", await Fresh(oldUnbound.Id) is null or { RemovedAt: not null }
             && await store.GetAsync(MediaKeys.HandoffPhoto(oldUnbound.Id), token) is null
-            && await db.AuditEntries.AnyAsync(a => a.Action == "media.removed" && a.TargetId == oldUnbound.Id.ToString() && a.Detail == "bot-handoff-photo-unbound"));
+            && await db.AuditEntries.AnyAsync(a => a.Action == "media.removed" && a.TargetId == oldUnbound.Id.ToString() && a.Detail == "handoff-photo-unbound"));
         check("D556 an unbound upload inside the margin stays", await Fresh(freshUnbound.Id) is { RemovedAt: null, ObjectKey: not null });
         check("D556 a photo its request names stays, however old", await Fresh(passed.Id) is { RemovedAt: null, Status: MediaStatus.Passed, ObjectKey: not null }
             && await store.GetAsync(MediaKeys.HandoffPhoto(passed.Id), token) is not null);

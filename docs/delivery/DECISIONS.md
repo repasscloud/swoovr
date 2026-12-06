@@ -3363,7 +3363,7 @@ This is #893 item 6; item 5 (staff quick links) is D555.
   - Photos also need the conversation switch, since a photo is a follow-up.
 - **The send decides (PR 868, round 4).**
   - The chat photo route (`POST /api/conversations/{id}/photos`, upload only; photos re-shared from an album aren't passed on) checks, under the conversation lock, whether the other side is a bot and a photo-sharing request is open.
-  - If so, the upload gets purpose `bot-handoff-photo` and its own daily limit of 10 (the ordinary chat limit of 20 doesn't count it). It is bound to the request in the same save (`bot_handoff_messages.media_id`, empty text, unique). The bot stays quiet for it.
+  - If so, the upload gets purpose `handoff-photo` and its own daily limit of 10 (the ordinary chat limit of 20 doesn't count it). It is bound to the request in the same save (`bot_handoff_messages.media_id`, empty text, unique). The bot stays quiet for it.
   - A photo uploaded for the team that ends up unbound (a Close request was waiting, or the member closed the request first) is marked removed when its turn runs. The bot says "I haven't passed that photo on…".
 - **3 per message** holds by construction: a Swoovr chat message carries one photo.
 - **Screening and storage.**

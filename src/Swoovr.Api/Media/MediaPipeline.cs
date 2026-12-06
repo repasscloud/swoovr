@@ -673,7 +673,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         if (ids.Count == 0) return 0;
         var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && i.Status != MediaStatus.Blocked)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
-        foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "bot-handoff-photo-unbound");
+        foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "handoff-photo-unbound");
         await db.SaveChangesAsync(cancellationToken);
         return count;
     }

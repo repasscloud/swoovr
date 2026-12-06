@@ -316,7 +316,7 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
             const sentPhoto = await upload(`${api}/api/conversations/${chat.id}/photos`, jpeg, { token });
             assert.equal(sentPhoto.status, 201, 'the photo is sent'); pass();
             const media = sentPhoto.body.photo?.id ?? (await sql(`SELECT media_id FROM messages WHERE id='${sentPhoto.body.id}'`));
-            assert.equal(await sql(`SELECT purpose FROM media_items WHERE id='${media}'`), 'bot-handoff-photo', 'it takes the team route'); pass();
+            assert.equal(await sql(`SELECT purpose FROM media_items WHERE id='${media}'`), 'handoff-photo', 'it takes the team route'); pass();
             assert.equal(await sql(`SELECT count(*) FROM bot_handoff_messages hm JOIN bot_handoffs h ON h.id = hm.handoff_id WHERE h.conversation_id='${chat.id}' AND h.status='Pending' AND hm.media_id='${media}'`), '1', 'it joined the request'); pass();
             assert.equal(sentPhoto.body.photo ?? null, null, 'no image link for the sender'); pass();
             const photoTurn = () => sql(`SELECT t.outcome FROM bot_turns t WHERE t.trigger_message_id='${sentPhoto.body.id}' AND t.status='Done'`);

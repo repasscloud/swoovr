@@ -61,6 +61,7 @@ static class BotHandoffChecks
         Check("D555 the member route for a case is that case", Swoovr.Client.StaffLinkText.Path("support-case:31") == "/me/support/31" && Swoovr.Client.StaffLinkText.Path("https://example.com") is null);
         Check("D555 the links list is a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/links", 200) is not null);
         // D556 (#893, Q224.1 A): member photos in a bot request.
+        Check("D556 the purpose fits media_items.purpose (16)", HandoffPhotoPolicy.Purpose.Length <= 16);
         Check("D556 the limits are the owner's: 10 a day, 3 a message", HandoffPhotoPolicy.PerDay == 10 && HandoffPhotoPolicy.MaxPerMessage == 3 && HandoffPhotoPolicy.MaxPerMessage >= 1);
         MediaItem Photo(MediaStatus status, string? key, DateTimeOffset? removed = null) => new() { Id = Guid.NewGuid(), Status = status, ObjectKey = key, RemovedAt = removed, ScreenedAt = now, Purpose = HandoffPhotoPolicy.Purpose };
         Check("D556 staff states", HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Pending, "quarantine/x")) == "checking" && HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Passed, "handoff/x")) == "ready"
