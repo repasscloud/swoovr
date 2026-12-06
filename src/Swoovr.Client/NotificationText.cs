@@ -19,6 +19,12 @@ public static class NotificationText
     public const string FixedZoneHelp = "Turn this off to keep quiet hours in one time zone, for example while you travel.";
     public static string ZoneNow(string zone) => $"Quiet hours now use {zone}.";
 
+    /// <summary>D554 (PR 924 review): the per-mode channels to save. The server replaces every row and treats an omitted mode as
+    /// push and email on, so the update carries every channel loaded from the settings (including modes not offered right now,
+    /// and all of them when the mode list failed to load) plus the modes shown, so saving never resets a stored opt-out.</summary>
+    public static IReadOnlyList<ModeChannelsView> ChannelsToSave(IReadOnlyDictionary<string, ModeChannelsView> loaded, IEnumerable<string> shown) =>
+        [.. loaded.Keys.Union(shown, StringComparer.Ordinal).Select(m => loaded.TryGetValue(m, out var c) ? c : new ModeChannelsView(m, true, true))];
+
     /// <summary>D554 (PR 924 review): the device zone to report. The browser's own answer (Intl) wins, including a genuine "UTC" or
     /// "Etc/UTC". Only when the browser gives none does .NET's local zone count, and then never "UTC", because WebAssembly falls
     /// back to UTC when it can't resolve the zone. Null: report nothing (the server keeps the fixed zone).</summary>
