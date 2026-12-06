@@ -34,7 +34,10 @@ public sealed class MessageRetention(SwoovrDbContext db, EvidencePreservation ev
             if (message.Kind == MessageKind.Photo && message.MediaId is { } mediaId)
             {
                 var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == mediaId, token);
-                if (item is not null)
+                // PR 926 review (D556): a photo sent to the team in a bot request keeps its own lifecycle, whatever happens to the
+                // chat message: one a request names goes with the request's thread (BotHandoffRetention, 90 days after it closed),
+                // and one none names is removed once screened (MediaPipeline). Deleting the chat message never takes it from the team.
+                if (item is not null && item.Purpose != HandoffPhotoPolicy.Purpose)
                 {
                     await db.Entry(item).ReloadAsync(token);
                     if (item.RemovedAt is null)

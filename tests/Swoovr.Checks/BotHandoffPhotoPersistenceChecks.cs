@@ -159,6 +159,21 @@ static class BotHandoffPhotoPersistenceChecks
         check("D556 a photo its request names stays, however old", await Fresh(passed.Id) is { RemovedAt: null, Status: MediaStatus.Passed, ObjectKey: not null }
             && await store.GetAsync(MediaKeys.HandoffPhoto(passed.Id), token) is not null);
 
+        // PR 926 review: the member deleting the chat message (delete for both) never takes a request's photo from the team: the
+        // chat-message purge leaves it to the request's own retention, while still purging the rest.
+        var deletedText = new Message { Id = Guid.NewGuid(), ConversationId = chat.Id, SenderAccountId = sender, Kind = MessageKind.Text, Body = "Fictional deleted text", SentAt = now.AddSeconds(sent++),
+            DeletedAt = now - MessagingPolicy.EvidenceRetention - TimeSpan.FromDays(1) };
+        db.Messages.Add(deletedText);
+        await db.SaveChangesAsync();
+        await db.Messages.Where(m => m.MediaId == passed.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.DeletedAt, now - MessagingPolicy.EvidenceRetention - TimeSpan.FromDays(1)));
+        var chatPurge = await scope.ServiceProvider.GetRequiredService<Swoovr.Api.Retention.MessageRetention>().PurgeAsync(now, token);
+        db.ChangeTracker.Clear();
+        check("PR 926 the chat-message purge ran (a deleted text is purged)", !chatPurge.HoldStatusUnavailable && chatPurge.Texts >= 1
+            && await db.Messages.AsNoTracking().AnyAsync(m => m.Id == deletedText.Id && m.Body == ""));
+        check("PR 926 a request's photo survives the member deleting its chat message", chatPurge.Photos == 0
+            && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == passed.Id && i.RemovedAt == null && i.Status == MediaStatus.Passed)
+            && await store.GetAsync(MediaKeys.HandoffPhoto(passed.Id), token) is not null);
+
         // Last, because it places a hold on the sender (which keeps everything of theirs from the purge).
         // Owner, 6 December 2026: a blocked one is a Serious Safety Incident on the sender, from a bot request; staff never see it.
         var blocked = await Send(ScreeningVerdict.Blocked);

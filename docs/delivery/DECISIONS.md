@@ -3381,6 +3381,7 @@ This is #893 item 6; item 5 (staff quick links) is D555.
   - **Live state (PR 926 review).** The request's refresh stamp also carries its photos' states, in order (states only: no ids, no text). A photo that finishes screening while the page is open is brought in, with its Open photo button, like a new message. It is not treated as a change by someone else, so a reply being typed is kept.
 - **Retention.**
   - `BotHandoffRetention` marks a request's photos removed in the transaction that erases its thread, so a held member keeps both. The media sweep then deletes the objects under the usual hold rules.
+  - The member deleting the chat message (delete for both) never takes the photo from the team (PR 926 review). The chat-message purge (30 days after the delete) skips request photos. A bound one goes with the thread, as above; an unbound one follows the screening rule below. This matches text follow-ups, whose thread copy stays.
   - An upload no thread names (a failed send) is removed by the first media sweep after 25 hours, like an unused report image.
   - Legal holds capture the thread rows (with `media_id`) as before. The member's export lists each photo in `botQuestions[].messages[].photo` (its id; no image, as for report images).
 - **Copy.** With photos on, a place or album sent in a photo-sharing request gets "Places and albums don't go to the Swoovr team…". Every other request keeps "Only text goes to the Swoovr team…".
