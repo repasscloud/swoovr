@@ -90,23 +90,38 @@ public static class BotHandoffEndpoints
         return Results.Ok(new BotHandoffLinks([.. StaffQuickLinks.Fixed, .. cases.Select(StaffQuickLinks.Case)]));
     }
 
-    /// <summary>D555: the member's own support cases, as Swoovr recorded creating them (newest first).</summary>
-    internal static Task<List<long>> MemberCasesAsync(SwoovrDbContext db, Guid member, int limit, CancellationToken token) =>
-        db.Set<TicketingOperation>().AsNoTracking()
-            .Where(o => o.AccountId == member && o.Kind == "create-ticket" && o.State == TicketingOperationState.Applied && o.ProviderTicketId != null)
-            .GroupBy(o => o.ProviderTicketId!.Value).Select(g => new { Id = g.Key, At = g.Max(o => o.CreatedAt) })
-            .OrderByDescending(c => c.At).Take(limit).Select(c => c.Id).ToListAsync(token);
+    /// <summary>
+    /// D555: the member's own support cases (newest first). PR 925 review: from the durable helpdesk ledger (one row per ticket,
+    /// with its customer; the member's customer from their ticketing identity), not yet disposed, plus any Swoovr recorded
+    /// creating that the ledger hasn't seen yet. The integration's operation markers alone are purged after 90 days (D333),
+    /// while a request can stay open, or kept for 24 months once closed.
+    /// </summary>
+    public static async Task<List<long>> MemberCasesAsync(SwoovrDbContext db, Guid member, int limit, CancellationToken token)
+    {
+        var ledger = await Ledger(db, member).Select(r => new { Id = r.ProviderTicketId, At = r.FirstSeenAt }).ToListAsync(token);
+        var created = await Created(db, member).GroupBy(o => o.ProviderTicketId!.Value).Select(g => new { Id = g.Key, At = g.Max(o => o.CreatedAt) }).ToListAsync(token);
+        return ledger.Concat(created).GroupBy(c => c.Id).Select(g => (Id: g.Key, At: g.Min(c => c.At)))
+            .OrderByDescending(c => c.At).ThenByDescending(c => c.Id).Take(limit).Select(c => c.Id).ToList();
+    }
 
     /// <summary>D555: every chosen link is a fixed page or one of the member's own support cases.</summary>
-    internal static async Task<bool> LinksAllowedAsync(SwoovrDbContext db, Guid member, IReadOnlyList<string> keys, CancellationToken token)
+    public static async Task<bool> LinksAllowedAsync(SwoovrDbContext db, Guid member, IReadOnlyList<string> keys, CancellationToken token)
     {
-        var cases = keys.Select(StaffQuickLinks.CaseId).Where(c => c is not null).Select(c => c!.Value).ToList();
+        var cases = keys.Select(StaffQuickLinks.CaseId).Where(c => c is not null).Select(c => c!.Value).Distinct().ToList();
         if (cases.Count == 0) return true;
-        var owned = await db.Set<TicketingOperation>().AsNoTracking()
-            .Where(o => o.AccountId == member && o.Kind == "create-ticket" && o.State == TicketingOperationState.Applied && o.ProviderTicketId != null && cases.Contains(o.ProviderTicketId.Value))
-            .Select(o => o.ProviderTicketId!.Value).Distinct().CountAsync(token);
-        return owned == cases.Count;
+        var owned = (await Ledger(db, member).Where(r => cases.Contains(r.ProviderTicketId)).Select(r => r.ProviderTicketId).ToListAsync(token))
+            .Concat(await Created(db, member).Where(o => cases.Contains(o.ProviderTicketId!.Value)).Select(o => o.ProviderTicketId!.Value).ToListAsync(token))
+            .ToHashSet();
+        return cases.All(owned.Contains);
     }
+
+    private static IQueryable<HelpdeskTicketRetention> Ledger(SwoovrDbContext db, Guid member) =>
+        db.Set<HelpdeskTicketRetention>().AsNoTracking().Where(r => r.State != HelpdeskRetentionState.Disposing && r.State != HelpdeskRetentionState.Disposed
+            && db.Set<TicketingIdentity>().Any(i => i.AccountId == member && i.ProviderUserId != null && i.ProviderUserId == r.ProviderCustomerId));
+
+    private static IQueryable<TicketingOperation> Created(SwoovrDbContext db, Guid member) =>
+        db.Set<TicketingOperation>().AsNoTracking()
+            .Where(o => o.AccountId == member && o.Kind == "create-ticket" && o.State == TicketingOperationState.Applied && o.ProviderTicketId != null);
 
     private static async Task<IResult> ListAsync(string? status, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
     {

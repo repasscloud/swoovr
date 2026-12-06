@@ -261,12 +261,26 @@ static class BotHandoffPersistenceChecks
             db.Set<TicketingOperation>().AddRange(
                 new TicketingOperation { Id = Guid.NewGuid(), AccountId = ana.Id, Kind = "create-ticket", RequestDigest = "fictional", State = TicketingOperationState.Applied, ProviderTicketId = 7001, CreatedAt = now, UpdatedAt = now },
                 new TicketingOperation { Id = Guid.NewGuid(), AccountId = support.Id, Kind = "create-ticket", RequestDigest = "fictional", State = TicketingOperationState.Applied, ProviderTicketId = 7002, CreatedAt = now, UpdatedAt = now });
+            // PR 925 review: 7003 is ana's older request, known only from the durable helpdesk ledger (its operation marker was purged
+            // after 90 days, D333); 7004 was hers but is disposed; 7005 is another customer's.
+            db.Set<TicketingIdentity>().AddRange(new TicketingIdentity { AccountId = ana.Id, ProviderUserId = 501, State = TicketingOperationState.Applied, CreatedAt = now, UpdatedAt = now },
+                new TicketingIdentity { AccountId = ben.Id, ProviderUserId = 502, State = TicketingOperationState.Applied, CreatedAt = now, UpdatedAt = now });
+            HelpdeskTicketRetention Ledger(long ticket, long customer, HelpdeskRetentionState state) => new() { ProviderTicketId = ticket, ProviderCustomerId = customer, GroupId = 1,
+                Category = HelpdeskRetentionCategory.General, State = state, FirstSeenAt = now.AddDays(-120), LastReviewedAt = now };
+            db.Set<HelpdeskTicketRetention>().AddRange(Ledger(7003, 501, HelpdeskRetentionState.Open), Ledger(7004, 501, HelpdeskRetentionState.Disposed), Ledger(7005, 502, HelpdeskRetentionState.Open));
             await db.SaveChangesAsync();
         }
         var offered = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "support");
         check("D555 the links offered are the fixed pages and only the member's own support requests", offered.Status == HttpStatusCode.OK
             && offered.Body.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList() is var keys
             && keys.Take(StaffQuickLinks.Fixed.Count).SequenceEqual(StaffQuickLinks.Fixed) && keys.Contains("support-case:7001") && !keys.Contains("support-case:7002"));
+        check("PR 925 an older request known only from the helpdesk ledger is still offered; a disposed one and another customer's never are",
+            offered.Body.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList() is var ledgerKeys && ledgerKeys.Contains("support-case:7003")
+            && !ledgerKeys.Contains("support-case:7004") && !ledgerKeys.Contains("support-case:7005"));
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 925 sending links to it is allowed; to a disposed or someone else's one is not", await BotHandoffEndpoints.LinksAllowedAsync(db, ana.Id, ["support-case:7003", "safety"], default)
+                && !await BotHandoffEndpoints.LinksAllowedAsync(db, ana.Id, ["support-case:7004"], default) && !await BotHandoffEndpoints.LinksAllowedAsync(db, ana.Id, ["support-case:7005"], default)
+                && !await BotHandoffEndpoints.LinksAllowedAsync(db, ana.Id, ["support-case:7001", "support-case:7002"], default));
         check("D555 a stale sign-in can't list links", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "support-stale")).Status == HttpStatusCode.Forbidden);
         check("D555 members can't list links", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "ana")).Status == HttpStatusCode.Forbidden);
         var urlLink = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("See this", revision, Links: ["https://example.com"]));
