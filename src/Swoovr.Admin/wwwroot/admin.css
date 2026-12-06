@@ -1191,6 +1191,26 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .place-link-review, .place-check { display: grid; gap: 12px; margin-top: 12px; }
 .place-take { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 
+/* Issues 892 and 895: Admin › Bots and Conversation flows. Create, edit and detail open in the address-driven media dialog
+   (photo-review.js makes it modal); choices sit in compact rows; the market picker scrolls inside the dialog, grouped by
+   market status with a search box; table rows end in small buttons. */
+.bot-dialog { width: min(640px, calc(100vw - 48px)); }
+.bot-dialog-body { display: grid; align-content: start; gap: 16px; padding: 20px; overflow: auto; max-height: calc(100dvh - 130px); }
+.bot-dialog-body > * { margin: 0; }
+.bot-dialog-h3 { font-size: .875rem; }
+.bot-choice-row { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+.bot-markets { gap: 10px; }
+.bot-market-search { box-sizing: border-box; width: 100%; height: 36px; min-height: 36px; padding: 0 12px; border-radius: 8px; }
+.bot-market-list { display: grid; gap: 12px; max-height: 15rem; overflow: auto; padding-top: 10px; border-top: 1px solid var(--border); }
+.bot-market-group { display: grid; gap: 8px; }
+.bot-market-group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .6875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.bot-market-group-head .ui-button-ghost { min-height: 28px; height: 28px; letter-spacing: 0; text-transform: none; }
+.bot-market-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 8px 16px; }
+.bot-market-group[hidden], .bot-market-options .beta-check[hidden], .bot-market-list [hidden] { display: none; }
+.bot-row-actions { display: inline-flex; justify-content: flex-end; gap: 6px; }
+.bot-uses { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.bot-uses li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: .875rem; }
+.bot-uses li:last-child { border-bottom: 0; }
 /* Issue 894: Admin › Bot insights. Totals as stat tiles (five a row on wide screens), then per bot, and per mode beside the
    top topics. A suppressed count ("Fewer than 5") is set smaller so it doesn't read as a number. */
 .insight-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 12px; margin: 0 0 8px; }

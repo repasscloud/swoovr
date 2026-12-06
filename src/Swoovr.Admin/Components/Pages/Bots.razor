@@ -6,66 +6,56 @@
    here. Admin only; the API also needs a recent sign-in with MFA and records each change. D494 (issue 735): each bot's optional
    welcome message, set when creating it or with Edit welcome (?welcome={id}); only chats started afterwards get a change.
    Issue 763 (D505): each bot's Profile (?profile={id}): headline, short bio, description, languages, capabilities and its one
-   photo (checked like a member's; members see the grey bird until one passes). D504: the badge reads "Official Swoovr Bot". *@
+   photo (checked like a member's; members see the grey bird until one passes). D504: the badge reads "Official Swoovr Bot".
+   Issue 892: no instructions on the page. "Create bot profile" (?new=1), Profile and Welcome open as dialogs; the bots are
+   listed under tabs (every official bot, and those listed nowhere), with a name search; "Conversation flows" is a button. *@
 <PageTitle>Bots — Swoovr admin</PageTitle>
-<header class="ui-page-head">
-    <h1>Bots</h1>
-    <p>Official bots show only the Official Swoovr Bot badge and are listed only in the connection modes and markets an Admin chooses. To mark an existing member account as a bot, open the account and use Verification. Scripted replies answer for every bot, so don't mark an account a person still uses.</p>
+<header class="ui-page-head ui-page-head-actions">
+    <div><h1>Bots</h1></div>
+    <div class="acct-buttons"><a class="ui-button-ghost" href="/bots/flows" data-bot-flows-link>Conversation flows</a>@if (loadError is null) { <a class="ui-button-primary" href="@Url(dialog: "new=1")" data-bot-create-open>Create bot profile</a> }</div>
 </header>
-@if (message is not null) { <p class="notice@(reauth ? " notice-action" : "")" role="status" data-bot-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/accounts/@created/verification" data-bot-created="@created">Open the bot</a> }</p> }
+@if (message is not null && !DialogOpen) { @Notice() }
 @if (loadError is not null)
 {
     <p class="notice" data-bots="unavailable">@loadError</p>
 }
 else
 {
-    <section class="ui-card staff-form-card" aria-labelledby="bot-new-heading">
-        <h2 id="bot-new-heading">Create bot profile</h2>
-        <form method="post" @formname="create-bot" @onsubmit="CreateAsync" class="ui-form" data-bot-create>
-            <AntiforgeryToken />
-            <label class="ui-field"><span>Display name</span><input name="displayName" required maxlength="@BotText.DisplayNameMax" autocomplete="off" value="@(createdId is null ? Field("displayName") : "")" /></label>
-            <fieldset class="ui-group"><legend>Connection modes</legend>
-                @foreach (var (id, label) in BotText.Modes)
-                {
-                    <label class="beta-check"><input type="checkbox" name="modes" value="@id" checked="@(createdId is null && Picked("modes").Contains(id))" /><span>@label</span></label>
-                }
-            </fieldset>
-            <fieldset class="ui-group"><legend>Markets</legend>
-                <label class="beta-check"><input type="checkbox" name="markets" value="@BotText.Everywhere" checked="@(createdId is null && Picked("markets").Contains(BotText.Everywhere))" /><span>Every open market</span></label>
-                @foreach (var market in markets)
-                {
-                    <label class="beta-check"><input type="checkbox" name="markets" value="@market.Id" checked="@(createdId is null && Picked("markets").Contains(market.Id))" /><span>@market.Name <span class="ui-sub">@AccountLabels.Status(market.Status)</span></span></label>
-                }
-            </fieldset>
-            <label class="ui-field"><span>Welcome message (optional)</span><textarea name="newWelcome" rows="3" maxlength="@BotText.WelcomeMax" data-bot-welcome-new>@(createdId is null ? Field("newWelcome") : "")</textarea></label>
-            <p class="ui-help">@BotText.WelcomeHelp</p>
-            <p class="ui-help">Add the profile details and photo with Edit profile once it's created. With no mode or no market chosen, the bot is listed nowhere.</p>
-            <label class="beta-check"><input type="checkbox" name="confirm" value="yes" required />Create this bot profile. It has no sign-in and no one can ever sign in to it.</label>
-            <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="create-bot">Create bot profile</button></div>
-        </form>
-    </section>
-    <h2 class="ad-h2">Official bots</h2>
-    <p class="ui-help">What each bot says is set in <a href="/bots/flows" data-bot-flows-link>Conversation flows</a>, which also chooses the flow each bot uses in each mode.</p>
-    @if (bots.Count == 0)
+    <nav class="ui-tabs" aria-label="Bot sections">
+        @foreach (var (key, label, count) in new[] { ("all", "Official bots", bots.Count), ("unlisted", "Listed nowhere", bots.Count(Unlisted)) })
+        {
+            <a href="@Url(tab: key, q: "")" aria-current="@(Tab == key ? "page" : null)" data-bots-tab="@key">@label <span class="ui-tab-count">@count</span></a>
+        }
+    </nav>
+    <form method="get" action="/bots" class="ui-inline-filter" data-enhance="false" data-bots-search>
+        @if (Tab != "all") { <input type="hidden" name="tab" value="@Tab" /> }
+        <label class="ui-field"><span>Search</span><input name="q" type="search" value="@Query" maxlength="80" placeholder="Bot name" autocomplete="off" /></label>
+        <button type="submit" class="ui-button-ghost">Search</button>
+        @if (!string.IsNullOrWhiteSpace(Query)) { <a class="ui-button-ghost" href="@Url(q: "")">Clear</a> }
+    </form>
+    @if (Shown.Count == 0)
     {
-        <p class="ui-help" data-bots="0">No official bots yet.</p>
+        <div class="ui-empty" data-bots="0"><strong>@(bots.Count == 0 ? "No official bots" : "No bots match")</strong></div>
     }
     else
     {
         <div class="ui-table table-scroll" role="region" aria-label="Official bots" tabindex="0">
-            <table data-bots="@bots.Count">
-                <thead><tr><th scope="col">Bot</th><th scope="col">Sign-in</th><th scope="col">Modes</th><th scope="col">Markets</th><th scope="col">Welcome</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+            <table data-bots="@Shown.Count">
+                <thead><tr><th scope="col">Bot</th><th scope="col">Modes</th><th scope="col">Markets</th><th scope="col">Welcome</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
                 <tbody>
-                    @foreach (var bot in bots)
+                    @foreach (var bot in Shown)
                     {
                         <tr data-bot="@bot.Id" data-bot-sign-in="@(bot.SignIn ? "yes" : "no")">
-                            <td><a href="/accounts/@bot.Id/verification">@(bot.DisplayName ?? "No display name")</a> <a class="ui-sub" href="/bots?profile=@bot.Id#bot-profile-heading" data-bot-profile-edit="@bot.Id">Edit profile</a></td>
-                            <td>@BotText.SignIn(bot.SignIn)</td>
+                            <td><a href="/accounts/@bot.Id/verification">@(bot.DisplayName ?? "No display name")</a><span class="ui-sub">@BotText.SignIn(bot.SignIn)</span></td>
                             <td>@BotText.List(bot.Modes.Select(BotText.Mode))</td>
-                            <td>@BotText.List(bot.Markets.Select(m => BotText.Market(m, markets)))</td>
-                            <td data-bot-welcome="@(bot.Welcome is null ? "none" : "set")">@(bot.Welcome is null ? "None" : "Set") <a href="/bots?welcome=@bot.Id#bot-welcome-heading" data-bot-welcome-edit="@bot.Id">Edit welcome</a></td>
+                            <td>@Markets(bot)</td>
+                            <td data-bot-welcome="@(bot.Welcome is null ? "none" : "set")">@(bot.Welcome is null ? "None" : "Set")</td>
                             <td>@AccountLabels.Status(bot.Status)</td>
                             <td><span class="ui-sub">@AccountLabels.When(bot.CreatedAt)</span></td>
+                            <td class="ui-right"><div class="bot-row-actions">
+                                <a class="ui-button-ghost" href="@Url(dialog: $"profile={bot.Id}")" data-bot-profile-edit="@bot.Id">Profile</a>
+                                <a class="ui-button-ghost" href="@Url(dialog: $"welcome={bot.Id}")" data-bot-welcome-edit="@bot.Id">Welcome</a>
+                            </div></td>
                         </tr>
                     }
                 </tbody>
@@ -78,74 +68,125 @@ else
     }
     @if (profile is { } shown)
     {
-        <section class="ui-card staff-form-card" aria-labelledby="bot-profile-heading" data-bot-profile-form="@shown.Id" data-bot-profile-revision="@shown.Revision">
-            <h2 id="bot-profile-heading">Profile for @(shown.DisplayName ?? "this bot")</h2>
-            <p class="ui-help">@BotText.ProfileHelp</p>
-            @if (profileMessage is not null) { <p class="notice" role="status" data-bot-profile-result="@profileCode">@profileMessage</p> }
-            <form method="post" @formname="bot-profile" @onsubmit="SaveProfileAsync" class="ui-form" data-bot-profile-details>
-                <AntiforgeryToken />
-                <input type="hidden" name="expectedRevision" value="@shown.Revision" data-bot-profile-expected />
-                <label class="ui-field"><span>Headline</span><input name="headline" maxlength="@Swoovr.Client.BotProfileText.HeadlineMax" autocomplete="off" value="@Posted("headline", shown.Headline)" data-bot-profile-field="headline" /></label>
-                <label class="ui-field"><span>Short bio</span><textarea name="shortBio" rows="2" maxlength="@Swoovr.Client.BotProfileText.ShortBioMax" data-bot-profile-field="shortBio">@Posted("shortBio", shown.ShortBio)</textarea></label>
-                <label class="ui-field"><span>Description</span><textarea name="description" rows="6" maxlength="@Swoovr.Client.BotProfileText.DescriptionMax" data-bot-profile-field="description">@Posted("description", shown.Description)</textarea></label>
-                <fieldset class="ui-group"><legend>Languages it answers in</legend>
-                    @foreach (var (id, label) in Swoovr.Client.BotProfileText.Languages)
-                    {
-                        <label class="beta-check"><input type="checkbox" name="languages" value="@id" checked="@PostedList("languages", shown.Languages).Contains(id)" data-bot-language="@id" /><span>@label</span></label>
-                    }
-                </fieldset>
-                <fieldset class="ui-group"><legend>What it can help with</legend>
-                    @foreach (var (id, label) in Swoovr.Client.BotProfileText.Capabilities)
-                    {
-                        <label class="beta-check"><input type="checkbox" name="capabilities" value="@id" checked="@PostedList("capabilities", shown.Capabilities).Contains(id)" data-bot-capability="@id" /><span>@label</span></label>
-                    }
-                </fieldset>
-                <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="bot-profile-save">Save profile</button></div>
-            </form>
-            <h3 id="bot-photo-heading">Photo</h3>
-            @if (shown.SignIn)
-            {
-                <p class="ui-help" data-bot-photo="signs-in">@BotText.PhotoSignsIn</p>
-            }
-            else
-            {
-                <div class="bot-photo-preview" data-bot-photo="@(shown.Photo is null ? "none" : "approved")">
-                    @if (shown.Photo is { Link: { } link } && Token(link) is { } token)
-                    {
-                        <img src="/media/@token" alt="@($"{shown.DisplayName ?? "The bot"}'s photo")" data-bot-photo-preview="@shown.Photo.Id" />
-                    }
-                    else
-                    {
-                        <p class="ui-help" data-bot-photo-none>No photo. Members see the grey bird.</p>
-                    }
-                    @if (shown.Pending is { } waiting) { <p class="ui-help" data-bot-photo-pending="@waiting.State">New photo: @BotText.PhotoState(waiting.State)</p> }
-                </div>
-                <p class="ui-help">@BotText.PhotoHelp</p>
-                <form method="post" @formname="bot-photo" @onsubmit="PhotoAsync" enctype="multipart/form-data" data-enhance="false" class="ui-form" data-bot-photo-form>
+        <dialog open class="media-dialog bot-dialog" data-admin-dialog aria-labelledby="bot-profile-heading" data-bot-profile-form="@shown.Id" data-bot-profile-revision="@shown.Revision">
+            @DialogHead("bot-profile-heading", $"Profile for {shown.DisplayName ?? "this bot"}")
+            <div class="bot-dialog-body">
+                @if (message is not null) { @Notice() }
+                @if (profileMessage is not null) { <p class="notice" role="status" data-bot-profile-result="@profileCode">@profileMessage</p> }
+                <form method="post" @formname="bot-profile" @onsubmit="SaveProfileAsync" class="ui-form" data-bot-profile-details>
                     <AntiforgeryToken />
-                    <label class="ui-field"><span>@(shown.Photo is null ? "Choose a photo" : "Choose a new photo")</span><input type="file" name="file" accept="image/jpeg,image/png,image/webp" data-bot-photo-file /></label>
+                    <input type="hidden" name="expectedRevision" value="@shown.Revision" data-bot-profile-expected />
+                    <label class="ui-field"><span>Headline</span><input name="headline" maxlength="@Swoovr.Client.BotProfileText.HeadlineMax" autocomplete="off" value="@Posted("headline", shown.Headline)" data-bot-profile-field="headline" data-dialog-focus /></label>
+                    <label class="ui-field"><span>Short bio</span><textarea name="shortBio" rows="2" maxlength="@Swoovr.Client.BotProfileText.ShortBioMax" data-bot-profile-field="shortBio">@Posted("shortBio", shown.ShortBio)</textarea></label>
+                    <label class="ui-field"><span>Description</span><textarea name="description" rows="5" maxlength="@Swoovr.Client.BotProfileText.DescriptionMax" data-bot-profile-field="description">@Posted("description", shown.Description)</textarea></label>
+                    <fieldset class="ui-group bot-choice-row"><legend>Languages it answers in</legend>
+                        @foreach (var (id, label) in Swoovr.Client.BotProfileText.Languages)
+                        {
+                            <label class="beta-check"><input type="checkbox" name="languages" value="@id" checked="@PostedList("languages", shown.Languages).Contains(id)" data-bot-language="@id" /><span>@label</span></label>
+                        }
+                    </fieldset>
+                    <fieldset class="ui-group bot-choice-row"><legend>What it can help with</legend>
+                        @foreach (var (id, label) in Swoovr.Client.BotProfileText.Capabilities)
+                        {
+                            <label class="beta-check"><input type="checkbox" name="capabilities" value="@id" checked="@PostedList("capabilities", shown.Capabilities).Contains(id)" data-bot-capability="@id" /><span>@label</span></label>
+                        }
+                    </fieldset>
+                    <div class="staff-form-actions"><button type="submit" class="ui-button-primary" data-op="bot-profile-save">Save profile</button></div>
+                </form>
+                <h3 id="bot-photo-heading" class="bot-dialog-h3">Photo</h3>
+                @if (shown.SignIn)
+                {
+                    <p class="ui-help" data-bot-photo="signs-in">@BotText.PhotoSignsIn</p>
+                }
+                else
+                {
+                    <div class="bot-photo-preview" data-bot-photo="@(shown.Photo is null ? "none" : "approved")">
+                        @if (shown.Photo is { Link: { } link } && Token(link) is { } token)
+                        {
+                            <img src="/media/@token" alt="@($"{shown.DisplayName ?? "The bot"}'s photo")" data-bot-photo-preview="@shown.Photo.Id" />
+                        }
+                        else
+                        {
+                            <p class="ui-help" data-bot-photo-none>No photo. Members see the grey bird.</p>
+                        }
+                        @if (shown.Pending is { } waiting) { <p class="ui-help" data-bot-photo-pending="@waiting.State">New photo: @BotText.PhotoState(waiting.State)</p> }
+                    </div>
+                    <form method="post" @formname="bot-photo" @onsubmit="PhotoAsync" enctype="multipart/form-data" data-enhance="false" class="ui-form" data-bot-photo-form>
+                        <AntiforgeryToken />
+                        <label class="ui-field"><span>@(shown.Photo is null ? "Choose a photo" : "Choose a new photo")</span><input type="file" name="file" accept="image/jpeg,image/png,image/webp" data-bot-photo-file /></label>
+                        <div class="staff-form-actions">
+                            @* PR 904 review: the non-destructive action stays first, so it is the form's default submitter (Enter, Ctrl/Cmd+Enter). *@
+                            <button type="submit" name="op" value="upload" class="ui-button-primary" data-op="bot-photo-upload">@(shown.Photo is null ? "Upload photo" : "Replace photo")</button>
+                            @if (shown.Photo is not null || shown.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="bot-photo-remove">Remove photo</button> }
+                        </div>
+                    </form>
+                }
+            </div>
+        </dialog>
+    }
+    else if (Editing is { } editing)
+    {
+        <dialog open class="media-dialog bot-dialog" data-admin-dialog aria-labelledby="bot-welcome-heading" data-bot-welcome-form="@editing.Id">
+            @DialogHead("bot-welcome-heading", $"Welcome message for {editing.DisplayName ?? "this bot"}")
+            <div class="bot-dialog-body">
+                @if (message is not null) { @Notice() }
+                <form method="post" @formname="bot-welcome" @onsubmit="SaveWelcomeAsync" class="ui-form">
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>Welcome message</span><textarea name="welcome" rows="5" maxlength="@BotText.WelcomeMax" data-dialog-focus>@(!welcomeSaved && Field("op") == "save" ? Field("welcome") : editing.Welcome)</textarea></label>
                     <div class="staff-form-actions">
-                        <button type="submit" name="op" value="upload" class="ui-button-primary" data-op="bot-photo-upload">@(shown.Photo is null ? "Upload photo" : "Replace photo")</button>
-                        @if (shown.Photo is not null || shown.Pending is not null) { <button type="submit" name="op" value="remove" class="ui-button-ghost" data-op="bot-photo-remove">Remove photo</button> }
+                        @* PR 904 review: Save stays first, so it is the form's default submitter; Remove never runs from a keyboard shortcut. *@
+                        <button type="submit" name="op" value="save" class="ui-button-primary" data-op="bot-welcome-save">Save welcome</button>
+                        @if (editing.Welcome is not null) { <button type="submit" name="op" value="clear" class="ui-button-ghost" data-op="bot-welcome-clear">Remove welcome</button> }
                     </div>
                 </form>
-            }
-        </section>
+            </div>
+        </dialog>
     }
-    @if (Editing is { } editing)
+    else if (Creating)
     {
-        <section class="ui-card staff-form-card" aria-labelledby="bot-welcome-heading" data-bot-welcome-form="@editing.Id">
-            <h2 id="bot-welcome-heading">Welcome message for @(editing.DisplayName ?? "this bot")</h2>
-            <form method="post" @formname="bot-welcome" @onsubmit="SaveWelcomeAsync" class="ui-form">
-                <AntiforgeryToken />
-                <label class="ui-field"><span>Welcome message</span><textarea name="welcome" rows="4" maxlength="@BotText.WelcomeMax">@(!welcomeSaved && Field("op") == "save" ? Field("welcome") : editing.Welcome)</textarea></label>
-                <p class="ui-help">@BotText.WelcomeHelp Changing it affects only chats started after you save.</p>
-                <div class="staff-form-actions">
-                    <button type="submit" name="op" value="save" class="ui-button-primary" data-op="bot-welcome-save">Save welcome</button>
-                    @if (editing.Welcome is not null) { <button type="submit" name="op" value="clear" class="ui-button-ghost" data-op="bot-welcome-clear">Remove welcome</button> }
-                </div>
-            </form>
-        </section>
+        <dialog open class="media-dialog bot-dialog" data-admin-dialog aria-labelledby="bot-new-heading" data-bot-create-dialog>
+            @DialogHead("bot-new-heading", "Create bot profile")
+            <div class="bot-dialog-body">
+                @if (message is not null) { @Notice() }
+                <form method="post" @formname="create-bot" @onsubmit="CreateAsync" class="ui-form" data-bot-create>
+                    <AntiforgeryToken />
+                    <label class="ui-field"><span>Display name</span><input name="displayName" required maxlength="@BotText.DisplayNameMax" autocomplete="off" value="@Field("displayName")" data-dialog-focus /></label>
+                    <fieldset class="ui-group bot-choice-row"><legend>Connection modes</legend>
+                        @foreach (var (id, label) in BotText.Modes)
+                        {
+                            <label class="beta-check"><input type="checkbox" name="modes" value="@id" checked="@Picked("modes").Contains(id)" /><span>@label</span></label>
+                        }
+                    </fieldset>
+                    @* Issue 892: the market list grows with every market, so it scrolls inside the dialog, grouped by market status, with a
+                       search box and "Select all" per group (admin-ui.js; without script every checkbox still works). *@
+                    <fieldset class="ui-group bot-markets" data-bot-markets="@markets.Count"><legend>Markets</legend>
+                        <label class="beta-check"><input type="checkbox" name="markets" value="@BotText.Everywhere" checked="@Picked("markets").Contains(BotText.Everywhere)" data-bot-market-everywhere /><span>Every open market</span></label>
+                        @if (markets.Count > 0)
+                        {
+                            <input type="search" class="bot-market-search" placeholder="Search markets" aria-label="Search markets" autocomplete="off" data-market-filter />
+                            <div class="bot-market-list" data-market-list>
+                                @foreach (var group in MarketGroups)
+                                {
+                                    <div class="bot-market-group" role="group" aria-label="@($"{AccountLabels.Status(group.Key)} markets")" data-market-group="@group.Key">
+                                        <div class="bot-market-group-head"><span>@AccountLabels.Status(group.Key) <span class="ui-tab-count">@group.Count()</span></span><button type="button" class="ui-button-ghost" data-market-all>Select all</button></div>
+                                        <div class="bot-market-options">
+                                            @foreach (var market in group)
+                                            {
+                                                <label class="beta-check" data-market-option="@market.Name.ToLowerInvariant()"><input type="checkbox" name="markets" value="@market.Id" checked="@Picked("markets").Contains(market.Id)" /><span>@market.Name</span></label>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+                                <p class="ui-help" data-market-none hidden>No markets match.</p>
+                            </div>
+                        }
+                    </fieldset>
+                    <label class="ui-field"><span>Welcome message (optional)</span><textarea name="newWelcome" rows="3" maxlength="@BotText.WelcomeMax" data-bot-welcome-new>@Field("newWelcome")</textarea></label>
+                    <label class="beta-check"><input type="checkbox" name="confirm" value="yes" required /><span>Create this bot profile. It has no sign-in and no one can ever sign in to it.</span></label>
+                    <div class="staff-form-actions"><a class="ui-button-ghost" href="@Url()">Cancel</a><button type="submit" class="ui-button-primary" data-op="create-bot">Create bot profile</button></div>
+                </form>
+            </div>
+        </dialog>
     }
 }
 @code {
@@ -156,6 +197,44 @@ else
     private Guid? createdId;
     private bool reauth, welcomeSaved;
     [SupplyParameterFromQuery(Name = "welcome")] public Guid? WelcomeFor { get; set; }
+    // Issue 892: the open dialog (?new=1, ?profile=, ?welcome=), the tab and the name search.
+    [SupplyParameterFromQuery(Name = "new")] public int? New { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public string? TabQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "q")] public string? Query { get; set; }
+    private string Tab => TabQuery == "unlisted" ? "unlisted" : "all";
+    private bool Creating => New == 1 && createdId is null;
+    private bool DialogOpen => profile is not null || Editing is not null || Creating;
+    /// <summary>Listed nowhere: no mode, no market, or the account isn't active.</summary>
+    private static bool Unlisted(BotProfileView bot) => bot.Modes.Count == 0 || bot.Markets.Count == 0 || bot.Status != "active";
+    private List<BotProfileView> Shown => bots.Where(b => (Tab == "all" || Unlisted(b))
+        && (string.IsNullOrWhiteSpace(Query) || (b.DisplayName ?? "").Contains(Query.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+    private static readonly string[] MarketOrder = ["active", "beta", "planned", "suspended"];
+    private IEnumerable<IGrouping<string, MarketAdminView>> MarketGroups => markets.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).GroupBy(m => m.Status)
+        .OrderBy(g => Array.IndexOf(MarketOrder, g.Key) is var i and >= 0 ? i : MarketOrder.Length).ThenBy(g => g.Key);
+
+    /// <summary>"Adelaide, Brisbane" or "Adelaide, Brisbane and 3 more": a bot's markets stay one short line.</summary>
+    private string Markets(BotProfileView bot)
+    {
+        var names = bot.Markets.Select(m => BotText.Market(m, markets)).ToList();
+        return names.Count <= 2 ? BotText.List(names) : $"{names[0]}, {names[1]} and {names.Count - 2} more";
+    }
+
+    /// <summary>/bots with the current tab and search kept (null keeps, "" clears), plus an optional dialog query.</summary>
+    private string Url(string? tab = null, string? q = null, string? dialog = null)
+    {
+        var parts = new List<string>();
+        if ((tab ?? Tab) is var t && t != "all") parts.Add("tab=" + t);
+        if ((q ?? Query)?.Trim() is { Length: > 0 } query) parts.Add("q=" + Uri.EscapeDataString(query));
+        if (dialog is not null) parts.Add(dialog);
+        return parts.Count == 0 ? "/bots" : "/bots?" + string.Join("&", parts);
+    }
+
+    private RenderFragment Notice() => @<p class="notice@(reauth ? " notice-action" : "")" role="status" data-bot-result="@resultCode"><span>@message</span>@if (reauth) { <a href="@AdminText.SignInAgain("/bots")" class="ui-button-primary notice-button" data-enhance-nav="false" data-reauth>Sign in again</a> }@if (createdId is { } created) { <a class="notice-link" href="/accounts/@created/verification" data-bot-created="@created">Open the bot</a> }</p>;
+
+    private RenderFragment DialogHead(string id, string title) => @<header class="media-dialog-head">
+        <h2 id="@id">@title</h2>
+        <nav class="media-dialog-nav" aria-label="Dialog"><a class="ui-icon-button" href="@Url()" data-photo-close aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a></nav>
+    </header>;
     // Issue 763 (D505): the bot whose profile is open, and the result of its last change.
     [SupplyParameterFromQuery(Name = "profile")] public Guid? ProfileFor { get; set; }
     private BotProfileDetailsView? profile;
