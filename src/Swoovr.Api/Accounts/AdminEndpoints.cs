@@ -41,9 +41,11 @@ public static class AdminEndpoints
             // Issue 889: social links needing a person, per view, for those who may open the queue (Support or Admin, D539).
             var socialLinks = administration || support
                 ? await SocialLinkEndpoints.CountsAsync(accounts.Db!, current.Account.Id, SocialLinkEndpoints.ReviewDays(configuration), clock.GetUtcNow(), token) : null;
+            // Issue 839 (D543): "something felt off" answers waiting for Trust & Safety (Meet-up feedback), a count only.
+            var meetupFeedback = administration || support ? await Connections.MeetupFeedbackEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, token) : (int?)null;
             return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified, nameReviews, botHandoffs, socialLinks)) : Results.Forbid();
+                    photoVerified, nameReviews, botHandoffs, socialLinks, meetupFeedback)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>

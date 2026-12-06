@@ -138,6 +138,8 @@ services:
       Profiles__SocialLinks__Enabled: "true"
       # Q222.2 A (owner, 3 December 2026): approved links are re-reviewed every 12 months (Admin, Social links, Re-review due). 0 turns it off.
       Profiles__SocialLinks__ReviewDays: "365"
+      # D543 (#839, Q226): private post-meet-up safety feedback is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27; HostingPolicy).
+      Meetups__Feedback__Enabled: "true"
       # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
       Profiles__RestrictedDetails__Enabled: "true"
       # D473 part 2 (#663 §2): intimate details have their own flag, on locally as in UAT.

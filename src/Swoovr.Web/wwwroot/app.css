@@ -1673,3 +1673,7 @@ body:has(.public-layout) { padding-bottom: 0; }
 /* D525 (Q208, Issue 449): a person's voice introduction in the profile header. */
 .person-voice { margin: 0; display: grid; gap: 6px; }
 .person-voice audio { width: 100%; max-width: 360px; }
+/* Issue 839 (D543): the private "How did it go?" question on My meet-ups. Buttons stay content width (D390). */
+.meetup-feedback-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.meetup-feedback-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.meetup-feedback-actions .button { width: auto; }

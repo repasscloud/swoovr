@@ -170,6 +170,11 @@ public static class DataExportBuilder
                 .Select(d => new { d.Platform, d.Revision, d.Action, reason = SocialLinkPolicy.MemberReason(d.ReasonCode), d.At }).ToList(),
             socialPlatformRestrictions = (await db.SocialPlatformRestrictions.AsNoTracking().Where(r => r.AccountId == id).OrderBy(r => r.CreatedAt).ToListAsync(cancellationToken))
                 .Select(r => new { r.Platform, reason = SocialLinkPolicy.MemberReason(r.ReasonCode), r.CreatedAt, r.LiftedAt }).ToList(),
+            // Issue 839 (D543): the member's own private answers about meet-ups (never what the other member said, if anything, and
+            // never Trust & Safety's review), and their "After a meet-up" notification choice.
+            meetupFeedback = (await db.MeetupFeedback.AsNoTracking().Where(f => f.AccountId == id).OrderBy(f => f.CreatedAt).ToListAsync(cancellationToken))
+                .Select(f => new { answer = MeetupFeedbackPolicy.Wire(f.Choice), f.Note, f.CreatedAt, mode = f.ModeId.Length == 0 ? null : f.ModeId }).ToList(),
+            afterMeetupNotifications = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.MeetupFeedback).SingleOrDefaultAsync(cancellationToken) ?? true,
             modes, filters, filterPresets, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.

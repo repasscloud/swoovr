@@ -35,6 +35,8 @@ public static class NotificationText
         "travel" => "Travel reminders",
         // D542 (issue 835): the private review reminder.
         "profileReminder" => "Your profile",
+        // D543 (issue 839): the private post-meet-up question.
+        "meetupFeedback" => "Meet-ups",
         "photoVerified" => "Photo Verified",
         // D502: the note that a member's own report arrived (D487) belongs with safety, not their account.
         "reportReceived" => "Safety",
@@ -43,7 +45,7 @@ public static class NotificationText
 
     /// <summary>The settings as an update that keeps everything as it is.</summary>
     public static NotificationSettingsUpdate Update(NotificationSettingsView s) => new(s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email,
-        s.PrivatePreviews, s.QuietFrom, s.QuietUntil, s.TimeZone, [.. s.MutedModes], s.ChatPhotos, s.UnansweredLimit, s.ProfileReminders);
+        s.PrivatePreviews, s.QuietFrom, s.QuietUntil, s.TimeZone, [.. s.MutedModes], s.ChatPhotos, s.UnansweredLimit, s.ProfileReminders, s.MeetupFeedback);
 
     /// <summary>A short summary for the settings link, for example "Quiet 22:00–07:00 · 1 mode muted".</summary>
     public static string Summary(NotificationSettingsView s)
