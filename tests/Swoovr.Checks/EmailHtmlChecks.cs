@@ -46,6 +46,7 @@ static class EmailHtmlChecks
             ["07-something-new"] = Notifier.NotificationHtml(branding, NotificationKind.Request),
             ["08-account-notice"] = ModerationEndpoints.NoticeHtml(branding),
             ["09-security-changed"] = MfaEndpoints.SecurityChangedHtml(branding, "Multi-factor authentication was disabled on your Swoovr account. If this wasn't you, contact Swoovr support straight away."),
+            ["09-email-changed"] = AccountResolver.EmailChangedHtml(branding),
             ["10-trusted-contact-invite"] = MeetingSafetyDelivery.InviteHtml(branding, "Sam", new Uri("https://uat.example.test/safety/contact/confirm-token"), new Uri("https://uat.example.test/safety/contact/manage-token")),
             ["11-meeting-safety-update"] = MeetingSafetyDelivery.UpdateHtml(branding, "Sam", "missed", "A check-in is missed/unconfirmed. This is not proof of an emergency.", new Uri("https://uat.example.test/safety/meeting/link-token"), new Uri("https://uat.example.test/safety/contact/link-token"), "000"),
             ["12-staff-urgent-report"] = ModerationEndpoints.EscalationHtml(branding, true, Guid.Parse("3f2a9c1e-5b7d-4e8a-9c2f-1a2b3c4d5e6f"), "threats-of-violence", "TrustSafety"),
@@ -55,6 +56,12 @@ static class EmailHtmlChecks
         Check("Account notice links to Me", emails["08-account-notice"].Contains("https://uat.example.test/account", StringComparison.Ordinal));
         Check("MFA disabled shows the warning box once", emails["09-security-changed"].Contains("<strong>If this wasn&#39;t you</strong>", StringComparison.Ordinal)
             && !emails["09-security-changed"].Contains("contact Swoovr support straight away.", StringComparison.Ordinal));
+        // #87 (owner UAT feedback, 7 December 2026): the previous address's notice was plain text.
+        Check("Email-changed notice shows the warning box once", emails["09-email-changed"].Split("<strong>If this wasn&#39;t you</strong>").Length == 2
+            && emails["09-email-changed"].Contains(">Your email address was changed</h1>", StringComparison.Ordinal));
+        Check("Email-changed notice names no address", !emails["09-email-changed"].Contains('@'));
+        var unbranded = UnbrandedApiEmails();
+        Check("Every API email passes its branded HTML" + (unbranded is [] ? "" : "; plain text only: " + string.Join(", ", unbranded)), unbranded is []);
         Check("MFA requirement change has no warning box", !MfaEndpoints.SecurityChangedHtml(branding, "The multi-factor authentication requirement on your Swoovr account was changed.").Contains("If this wasn", StringComparison.Ordinal));
         Check("Staff escalation deep-links the case", emails["12-staff-urgent-report"].Contains("https://admin-uat.example.test/cases/3f2a9c1e-5b7d-4e8a-9c2f-1a2b3c4d5e6f", StringComparison.Ordinal));
         Check("Security alert links Security incidents", emails["13-staff-security-alert"].Contains("https://admin-uat.example.test/security", StringComparison.Ordinal));
@@ -97,6 +104,39 @@ static class EmailHtmlChecks
             foreach (var (name, html) in emails) File.WriteAllText(Path.Combine(dir, name + ".html"), html);
         }
         Console.WriteLine($"PASS branded email HTML (issue 355): {count} checks; no outbound request.");
+    }
+
+    /// <summary>#87: every email the API builds passes branded HTML (its fourth argument), so a new one can't go out as plain
+    /// text unnoticed. Reads the source: each <c>EmailMessage(…)</c> call in src/Swoovr.Api, to its closing parenthesis, must
+    /// name an HTML value. The simulated push and SMS sinks (Swoovr.Infrastructure/Messaging) are outside it.</summary>
+    static List<string> UnbrandedApiEmails()
+    {
+        string? root = null;
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null && root is null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "Swoovr.sln"))) root = dir.FullName;
+        if (root is null) throw new Exception("Email checks need the repository (Swoovr.sln not found above the checks).");
+        var found = new List<string>();
+        var calls = 0;
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src", "Swoovr.Api"), "*.cs", SearchOption.AllDirectories))
+        {
+            var source = File.ReadAllText(file);
+            for (var at = source.IndexOf("EmailMessage(", StringComparison.Ordinal); at >= 0; at = source.IndexOf("EmailMessage(", at + 1, StringComparison.Ordinal))
+            {
+                if (at > 0 && (char.IsLetterOrDigit(source[at - 1]) || source[at - 1] == '_')) continue;
+                var open = at + "EmailMessage".Length;
+                var depth = 0; var end = open;
+                for (; end < source.Length; end++)
+                {
+                    if (source[end] == '(') depth++;
+                    else if (source[end] == ')' && --depth == 0) break;
+                }
+                calls++;
+                if (!source[open..end].Contains("html", StringComparison.OrdinalIgnoreCase))
+                    found.Add($"{Path.GetRelativePath(root, file)}:{source[..at].Count(c => c == '\n') + 1}");
+            }
+        }
+        if (calls < 10) throw new Exception($"Email source scan found only {calls} EmailMessage calls; the scan is broken.");
+        return found;
     }
 
     private sealed class Fake(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
