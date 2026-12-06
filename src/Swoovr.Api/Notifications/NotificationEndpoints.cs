@@ -109,7 +109,8 @@ public static class NotificationEndpoints
             var (db, account, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
             var from = Time(update.QuietFrom);
             var until = Time(update.QuietUntil);
-            var zone = update.TimeZone ?? NotificationPolicy.DefaultTimeZone;
+            // D554: stored as IANA; a Windows id kept from before D554 is saved as its IANA zone (PR 924 review).
+            var zone = NotificationPolicy.IanaId(update.TimeZone ?? NotificationPolicy.DefaultTimeZone) ?? update.TimeZone ?? NotificationPolicy.DefaultTimeZone;
             var modes = await db.ConnectionModes.Select(m => m.Id).ToListAsync(cancellationToken);
             var muted = update.MutedModes ?? [];
             var channels = update.ModeChannels;
@@ -168,8 +169,9 @@ public static class NotificationEndpoints
             var settings = await db.NotificationSettings.SingleOrDefaultAsync(s => s.AccountId == account, cancellationToken);
             if (settings is null) db.NotificationSettings.Add(settings = new NotificationSettings { AccountId = account, UpdatedAt = now });
             // The same zone within a day needs no write (every page load reports it).
-            if (settings.DeviceTimeZone == report.TimeZone && settings.DeviceTimeZoneAt > now - TimeSpan.FromDays(1)) return Results.NoContent();
-            (settings.DeviceTimeZone, settings.DeviceTimeZoneAt) = (report.TimeZone, now);
+            var reported = NotificationPolicy.IanaId(report.TimeZone)!;
+            if (settings.DeviceTimeZone == reported && settings.DeviceTimeZoneAt > now - TimeSpan.FromDays(1)) return Results.NoContent();
+            (settings.DeviceTimeZone, settings.DeviceTimeZoneAt) = (reported, now);
             await db.SaveChangesAsync(cancellationToken);
             return Results.NoContent();
         });
