@@ -44,6 +44,22 @@ static class BotHandoffChecks
             .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")));
         Check("D527 the stamp (no text) isn't a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/stamp", 200) is null);
         Check("D527 a release is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/release", 200) is ("bot-handoff", _, "change"));
+        // D555 (#893, Q224.3 A): staff quick links come from a fixed list of Swoovr pages, at most three, never a URL.
+        Check("D555 fixed pages and a support case are known", StaffQuickLinks.Fixed.All(StaffQuickLinks.Known) && StaffQuickLinks.Known(StaffQuickLinks.Case(42)));
+        Check("D555 a URL, an unknown page or a malformed case is not", !StaffQuickLinks.Known("https://example.com") && !StaffQuickLinks.Known("explore")
+            && StaffQuickLinks.CaseId("support-case:007") is null && StaffQuickLinks.CaseId("support-case:-1") is null && StaffQuickLinks.CaseId("support-case:") is null
+            && StaffQuickLinks.CaseId("support-case:12 ") is null && StaffQuickLinks.CaseId("support-case:12") == 12);
+        Check("D555 no links is fine", StaffQuickLinks.Clean(null) is { Keys.Count: 0, Invalid: false } && StaffQuickLinks.Store([]) is null);
+        Check("D555 repeats collapse", StaffQuickLinks.Clean(["safety", "safety", "terms"]) is { Invalid: false, Keys: ["safety", "terms"] });
+        Check("D555 more than three is refused, never trimmed", StaffQuickLinks.Clean(["safety", "terms", "privacy", "report"]).Invalid);
+        Check("D555 any unknown key refuses the reply", StaffQuickLinks.Clean(["safety", "https://example.com"]).Invalid);
+        Check("D555 stored keys read back, unknown ones dropped", StaffQuickLinks.Read(StaffQuickLinks.Store(["support-new", "support-case:9"])) is ["support-new", "support-case:9"]
+            && StaffQuickLinks.Read("safety javascript:alert(1) terms") is ["safety", "terms"] && StaffQuickLinks.Read(null).Count == 0);
+        Check("D555 three of the longest case keys fit the column", StaffQuickLinks.Store([StaffQuickLinks.Case(long.MaxValue), StaffQuickLinks.Case(long.MaxValue - 1), StaffQuickLinks.Case(long.MaxValue - 2)])!.Length <= StaffQuickLinks.StoredMax);
+        Check("D555 every key the server accepts has a member route and label inside Swoovr", StaffQuickLinks.Fixed.Append(StaffQuickLinks.Case(31))
+            .All(k => Swoovr.Client.StaffLinkText.Path(k) is { } path && path.StartsWith('/') && !path.StartsWith("//") && Swoovr.Client.StaffLinkText.Label(k) is { Length: > 0 }));
+        Check("D555 the member route for a case is that case", Swoovr.Client.StaffLinkText.Path("support-case:31") == "/me/support/31" && Swoovr.Client.StaffLinkText.Path("https://example.com") is null);
+        Check("D555 the links list is a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/links", 200) is not null);
         Console.WriteLine($"PASS: bot handoffs ({count} checks).");
     }
 }

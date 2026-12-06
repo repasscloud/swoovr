@@ -1064,6 +1064,12 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 .handoff-composer textarea:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .handoff-send { flex: none; width: auto; min-height: 44px; padding: 0 22px; border-radius: 999px; }
 .handoff-resolve-check { justify-self: start; }
+/* D555 (issue 893): a team reply's quick links in the thread, and the picker under the reply box. */
+.handoff-links { flex-basis: 100%; list-style: none; margin: 4px 0 2px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.handoff-links li { padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: .8125rem; font-weight: 600; }
+.handoff-link-picker { justify-self: start; font-size: .875rem; }
+.handoff-link-picker summary { cursor: pointer; color: var(--muted); }
+.handoff-link-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; padding: 0; border: 0; }
 .handoff-locked { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: none; margin: 0; color: var(--muted); font-size: .875rem; text-align: center; }
 .handoff-locked svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 @media (max-width: 640px) {

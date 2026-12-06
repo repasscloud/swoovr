@@ -132,6 +132,13 @@ const ADELAIDE = 2078025;
     }
     const reply ='Hi, this is the fictional Swoovr team. You can change your email in Me → Account.';
     await page.fill('[data-handoff-reply]', reply);
+    // D555 (Q224.3 A): quick links from a fixed list of Swoovr pages; no URL box, no files.
+    await page.click('[data-handoff-link-picker] summary');
+    const offered = await page.locator('[data-handoff-link-option]').evaluateAll(es => es.map(e => e.value));
+    assert.ok(offered.includes('support-new') && offered.includes('safety') && offered.every(k => !k.includes('/')), 'fixed Swoovr pages only'); pass();
+    assert.equal(await page.locator('[data-handoff-reply-form] input[type=file], [data-handoff-reply-form] input[type=url]').count(), 0, 'staff send text and links only'); pass();
+    await page.check('[data-handoff-link-option="safety"]');
+    await page.check('[data-handoff-link-option="support-new"]');
     await page.check('[data-handoff-reply-form] input[name=resolve]');
     const sentFrom = await sql('SELECT now()');
     await submit(page, '[data-op="handoff-reply"]');
@@ -158,6 +165,7 @@ const ADELAIDE = 2078025;
     const items = (await call(token, `/api/conversations/${chat}/messages`)).body.items;
     const staffReply = items.find(m => m.kind === 'staffReply');
     assert.ok(staffReply && staffReply.text === reply && staffReply.mine === false, 'the reply arrives as a staffReply'); pass();
+    assert.deepEqual(staffReply.links, ['support-new', 'safety'], 'with its links, in the offered order'); pass();
     const memberPage = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     await memberPage.goto(web + '/account/sign-in?intro=done');
     await memberPage.fill('#username', member.email); await memberPage.fill('#password', member.password);
@@ -167,6 +175,8 @@ const ADELAIDE = 2078025;
     assert.equal((await bubble.locator('[data-staff-reply]').textContent()).trim(), 'Swoovr team'); pass();
     assert.match(await bubble.locator('.visually-hidden').first().textContent(), /^Swoovr team:/, 'the screen-reader name is Swoovr team'); pass();
     assert.ok(!(await bubble.textContent()).includes('Fictional Handoff Guide'), 'never shown as the bot'); pass();
+    assert.deepEqual(await bubble.locator('[data-staff-link]').evaluateAll(es => es.map(e => [e.dataset.staffLink, e.getAttribute('href'), e.textContent.trim()])),
+      [['support-new', '/me/support/new', 'Open a support request'], ['safety', '/me/safety', 'Safety and support']], 'links open inside Swoovr'); pass();
     if (output) { await bubble.scrollIntoViewIfNeeded(); await memberPage.screenshot({ path: `${output}/bot-handoff-member-reply-1280.png` }); }
     await memberPage.context().close();
 

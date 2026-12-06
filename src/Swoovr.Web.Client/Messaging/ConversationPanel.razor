@@ -150,6 +150,16 @@
                     @* D510 (Issue 768): a Swoovr team member answering a question the member chose to pass on; never shown as the bot. *@
                     <p class="staff-reply-label" data-staff-reply>Swoovr team</p>
                     <p>@m.Text</p>
+                    @if (m.Links is { Count: > 0 } quick)
+                    {
+                        @* D555 (Q224.3 A): links the team chose from a fixed list of Swoovr pages; a key this client doesn't know isn't shown. *@
+                        <ul class="staff-reply-links" data-staff-links>
+                            @foreach (var key in quick)
+                            {
+                                if (StaffLinkText.Path(key) is { } path && StaffLinkText.Label(key) is { } label) { <li><a href="@path" data-staff-link="@key">@label</a></li> }
+                            }
+                        </ul>
+                    }
                 }
                 else if (m.Kind == "botCard" && m.BotCard is { } card)
                 {

@@ -662,7 +662,9 @@ public static partial class MessagingEndpoints
             place is null ? null : new ChatLocationView(place.Latitude, place.Longitude, place.Label),
             message.Kind == MessageKind.Album && message.DeletedAt is null ? album ?? new SharedAlbumCard(Guid.Empty, AlbumPreview, 0, false, false) : null,
             message.Kind == MessageKind.AlbumRequest && message.DeletedAt is null ? albumRequest ?? new AlbumRequestCard(Guid.Empty, false) : null,
-            message.Kind == MessageKind.BotCard && card is not null ? BotCardView(card, message.SenderAccountId != viewer && chatOpen) : null);
+            message.Kind == MessageKind.BotCard && card is not null ? BotCardView(card, message.SenderAccountId != viewer && chatOpen) : null,
+            // D555 (#893): a staff reply's quick links to Swoovr pages (keys; unknown ones dropped).
+            message.Kind == MessageKind.StaffReply && message.DeletedAt is null && StaffQuickLinks.Read(message.Links) is { Count: > 0 } quick ? quick : null);
     }
 
     /// <summary>D507: a bot card for one viewer. Only the member (not the bot) sees it open, and only while it can be answered.</summary>

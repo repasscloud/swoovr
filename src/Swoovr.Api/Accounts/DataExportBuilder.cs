@@ -113,7 +113,9 @@ public static class DataExportBuilder
             .ToListAsync(cancellationToken)).ToLookup(m => m.HandoffId);
         var botQuestions = (await db.BotHandoffs.Where(h => h.MemberAccountId == id).OrderBy(h => h.CreatedAt).ToListAsync(cancellationToken))
             .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt,
-                messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt }).ToList() })
+                messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt,
+                    // D555 (#893): a team reply's links to Swoovr pages (keys; empty for every other message).
+                    links = StaffQuickLinks.Read(m.Links) }).ToList() })
             .ToList();
 
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)

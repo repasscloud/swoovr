@@ -66,6 +66,8 @@ public sealed class BotHandoffMessage
     public bool FromTeam { get; set; }
     public string Text { get; set; } = "";
     public DateTimeOffset SentAt { get; set; }
+    /// <summary>D555 (#893): a staff reply's quick links (<see cref="StaffQuickLinks"/> keys), erased with the thread.</summary>
+    public string? Links { get; set; }
 }
 
 public enum BotHandoffRefusal { None, NotFound, Closed, NotAssignee, Stale, ChatClosed, NotClaimed }

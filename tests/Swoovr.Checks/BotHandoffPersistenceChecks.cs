@@ -255,12 +255,36 @@ static class BotHandoffPersistenceChecks
                 && !await db.Messages.AnyAsync(m => m.ConversationId == chat && m.Kind == MessageKind.StaffReply));
             await db.Sanctions.Where(x => x.Id == restriction.Id).ExecuteDeleteAsync();
         }
+        // D555 (#893, Q224.3 A): quick links. The member owns support request 7001 (created through Swoovr); 7002 is someone else's.
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.Set<TicketingOperation>().AddRange(
+                new TicketingOperation { Id = Guid.NewGuid(), AccountId = ana.Id, Kind = "create-ticket", RequestDigest = "fictional", State = TicketingOperationState.Applied, ProviderTicketId = 7001, CreatedAt = now, UpdatedAt = now },
+                new TicketingOperation { Id = Guid.NewGuid(), AccountId = support.Id, Kind = "create-ticket", RequestDigest = "fictional", State = TicketingOperationState.Applied, ProviderTicketId = 7002, CreatedAt = now, UpdatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        var offered = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "support");
+        check("D555 the links offered are the fixed pages and only the member's own support requests", offered.Status == HttpStatusCode.OK
+            && offered.Body.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList() is var keys
+            && keys.Take(StaffQuickLinks.Fixed.Count).SequenceEqual(StaffQuickLinks.Fixed) && keys.Contains("support-case:7001") && !keys.Contains("support-case:7002"));
+        check("D555 a stale sign-in can't list links", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "support-stale")).Status == HttpStatusCode.Forbidden);
+        check("D555 members can't list links", (await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/links", "ana")).Status == HttpStatusCode.Forbidden);
+        var urlLink = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("See this", revision, Links: ["https://example.com"]));
+        var otherCase = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("See this", revision, Links: ["support-case:7002"]));
+        var tooMany = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("See this", revision, Links: ["safety", "terms", "privacy", "report"]));
+        await using (var db = new SwoovrDbContext(options))
+            check("D555 a URL, someone else's support request or four links are refused, and nothing is written", urlLink.Raw.Contains(BotHandoffCodes.InvalidLinks)
+                && otherCase.Raw.Contains(BotHandoffCodes.InvalidLinks) && tooMany.Raw.Contains(BotHandoffCodes.InvalidLinks)
+                && !await db.Messages.AnyAsync(m => m.ConversationId == chat && m.Kind == MessageKind.StaffReply));
         const string replyText = "Hi! Usernames can't be changed yet, but you can edit your display name in Me → Profile.";
-        var replied = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply(replyText, revision, Resolve: true));
+        var replied = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply(replyText, revision, Resolve: true,
+            Links: ["support-case:7001", "safety", "support-new"]));
         check("D510 the assignee replies and resolves", replied.Status == HttpStatusCode.OK && replied.Body.GetProperty("status").GetString() == "resolved");
         var reply = await Last(chat);
         check("D510 the reply is a staffReply in the chat, from the bot's side, never a bot text message", reply is { Kind: MessageKind.StaffReply, Body: replyText } && reply.SenderAccountId == guide.Id
             && MessagingEndpoints.View(reply, ana.Id, now) is { Kind: "staffReply", Mine: false, Text: replyText });
+        check("D555 the reply carries its links, in order, for the member's chat", reply.Links == "support-case:7001 safety support-new"
+            && MessagingEndpoints.View(reply, ana.Id, now).Links is ["support-case:7001", "safety", "support-new"]);
         await using (var db = new SwoovrDbContext(options))
         {
             check("PR 787 a staff reply resets the member's unanswered run", await MessagingEndpoints.UnansweredCountAsync(db, chat, ana.Id, guide.Id, 10, default) == 0);
@@ -268,6 +292,8 @@ static class BotHandoffPersistenceChecks
             check("D510 resolving clears the chat's waiting state", (await db.BotConversationStates.SingleAsync(s => s.ConversationId == chat)).HandoffId is null);
             check("D510 the audit names the staff member, never the reply", await db.AuditEntries.AnyAsync(a => a.Action == "bot.handoff-replied" && a.ActorAccountId == support.Id)
                 && !await db.AuditEntries.AnyAsync(a => a.Detail != null && a.Detail.Contains("Usernames")));
+            check("D555 the audit names the link keys and the thread copy keeps them", await db.AuditEntries.AnyAsync(a => a.Action == "bot.handoff-replied" && a.Detail == "resolved links=support-case:7001,safety,support-new")
+                && (await db.BotHandoffMessages.SingleAsync(m => m.MessageId == reply.Id)).Links == reply.Links);
         }
         check("D510 a resolved handoff can't be changed", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/cancel", "admin", new BotHandoffAction(Rev(replied.Body)))).Raw.Contains(BotHandoffCodes.Closed));
 

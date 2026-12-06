@@ -225,8 +225,12 @@ public sealed partial class AdminClient(HttpClient transport)
         SendAsync<BotInsightsView>(HttpMethod.Get, $"api/admin/bot-insights?days={days}", null, cancellationToken);
     public Task<ApiResult<BotDraftImprovementView>> BotDraftImprovementAsync(Guid handoffId, CancellationToken cancellationToken = default) =>
         SendAsync<BotDraftImprovementView>(HttpMethod.Post, $"api/admin/bot-handoffs/{handoffId}/draft-improvement", null, cancellationToken);
-    public Task<ApiResult<BotHandoffSummary>> BotHandoffReplyAsync(Guid id, string text, long expectedRevision, bool resolve, CancellationToken cancellationToken = default) =>
-        SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/reply", new BotHandoffReply(text, expectedRevision, resolve), cancellationToken);
+    public Task<ApiResult<BotHandoffSummary>> BotHandoffReplyAsync(Guid id, string text, long expectedRevision, bool resolve, IReadOnlyList<string>? links = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffSummary>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/reply", new BotHandoffReply(text, expectedRevision, resolve, links), cancellationToken);
+    /// <summary>D555 (#893): the quick links staff may add to a reply on this request (fixed pages, then the member's own support requests).</summary>
+    public Task<ApiResult<BotHandoffLinks>> BotHandoffLinksAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<BotHandoffLinks>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}/links", null, cancellationToken);
     // Issue 763 (D505): a bot's profile details and its one photo (Admin → Bots → Profile).
     public Task<ApiResult<BotProfileDetailsView>> BotProfileAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotProfileDetailsView>(HttpMethod.Get, $"api/admin/bots/{id}/profile", null, cancellationToken);

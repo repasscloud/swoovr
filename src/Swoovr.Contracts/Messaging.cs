@@ -19,10 +19,11 @@ public sealed record ConversationView(Guid Id, PersonSummary Person, DateTimeOff
 /// in-review, approved or not-approved (a blocked photo reads as not-approved). The recipient never sees a photo message before it passed.
 /// D423 (#546): Explicit is true for an explicit photo (it opens blurred with Show, for both), and absent otherwise. The sender's PhotoState is
 /// not-accepted when it couldn't be delivered; the recipient then never sees the message at all.
+/// D555 (#893): Links are a "staffReply" message's quick links to Swoovr pages, as keys the client maps to its own routes.
 /// </summary>
 public sealed record MessageView(Guid Id, Guid ConversationId, bool Mine, string Kind, string Text, DateTimeOffset SentAt, bool CanDelete, bool Deleted = false,
     PhotoView? Photo = null, string? PhotoState = null, MeetupView? Meetup = null, bool? Explicit = null, ChatLocationView? Location = null, SharedAlbumCard? Album = null,
-    AlbumRequestCard? AlbumRequest = null, BotCardView? BotCard = null);
+    AlbumRequestCard? AlbumRequest = null, BotCardView? BotCard = null, IReadOnlyList<string>? Links = null);
 
 /// <summary>
 /// D507 (#765): a "botCard" message's card. Open is true only for the member while it can still be answered (the chat's newest

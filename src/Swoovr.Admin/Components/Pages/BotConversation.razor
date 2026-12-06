@@ -75,6 +75,13 @@
                             else if (index == 0) { <span class="handoff-who" aria-hidden="true">Question</span> }
                             @if (index == 0) { <p class="handoff-text" data-handoff-question>@line.Text</p> }
                             else { <p class="handoff-text">@line.Text</p> }
+                            @if (line.Links is { Count: > 0 } quick)
+                            {
+                                @* D555 (Issue 893): the quick links the team sent, as the member sees them (labels only; no navigation from here). *@
+                                <ul class="handoff-links" data-handoff-links>
+                                    @foreach (var key in quick) { if (StaffLinkText.Label(key) is { } label) { <li data-handoff-link="@key">@label</li> } }
+                                </ul>
+                            }
                             <time class="handoff-when" datetime="@line.At.ToString("O")" title="@AccountLabels.When(line.At)">@BotHandoffText.Time(line.At)</time>
                         </li>
                     }
@@ -97,6 +104,20 @@
                         <textarea id="handoff-reply" name="reply" rows="1" maxlength="2000" required placeholder="Reply as Swoovr team" data-handoff-reply>@(replied ? "" : Field("reply"))</textarea>
                         <button type="submit" class="ui-button-primary handoff-send" data-op="handoff-reply">Send</button>
                     </div>
+                    @if (linkKeys.Count > 0)
+                    {
+                        @* D555 (Issue 893, Q224.3 A): up to three links to Swoovr pages; staff never send files, photos, locations or other sites. *@
+                        <details class="handoff-link-picker" data-handoff-link-picker open="@(Field("link").Length > 0 && !replied)">
+                            <summary>Add links (up to @MaxLinks)</summary>
+                            <fieldset class="handoff-link-options">
+                                <legend class="sr-only">Links to Swoovr pages</legend>
+                                @foreach (var key in linkKeys)
+                                {
+                                    <label class="beta-check"><input type="checkbox" name="link" value="@key" checked="@(!replied && Chosen.Contains(key))" data-handoff-link-option="@key" />@StaffLinkText.StaffLabel(key)</label>
+                                }
+                            </fieldset>
+                        </details>
+                    }
                     <label class="beta-check handoff-resolve-check"><input type="checkbox" name="resolve" value="yes" />Resolve after sending</label>
                 </form>
             }
@@ -121,10 +142,15 @@ else
     private string BackTab => detail?.Handoff.Status is "resolved" or "cancelled" ? detail.Handoff.Status : "open";
     private string Title => detail is { } d ? $"Request from {d.Handoff.MemberName ?? "a member"}" : "Bot conversation";
 
-    private sealed record Line(Guid? Id, bool Team, string Text, DateTimeOffset At);
+    private sealed record Line(Guid? Id, bool Team, string Text, DateTimeOffset At, IReadOnlyList<string>? Links = null);
     // The question first, then the request's thread (the member's follow-ups and the team's replies) in order.
     private static IEnumerable<Line> Lines(BotHandoffDetail d) =>
-        new[] { new Line(null, false, d.Question ?? "", d.Handoff.CreatedAt) }.Concat((d.Thread ?? []).Select(t => new Line(t.Id, t.FromTeam, t.Text, t.SentAt)));
+        new[] { new Line(null, false, d.Question ?? "", d.Handoff.CreatedAt) }.Concat((d.Thread ?? []).Select(t => new Line(t.Id, t.FromTeam, t.Text, t.SentAt, t.Links)));
+
+    // D555 (Issue 893): the links offered for this request (loaded only while the caller can reply).
+    private IReadOnlyList<string> linkKeys = [];
+    private const int MaxLinks = 3;
+    private IReadOnlyList<string> Chosen => Context?.Request.HasFormContentType == true ? Context.Request.Form["link"].Where(v => v is { Length: > 0 }).Select(v => v!).ToList() : [];
 
     // Loaded on every request, POST included: static rendering dispatches a submit only to a form it renders.
     protected override async Task OnInitializedAsync() => await LoadAsync();
@@ -132,7 +158,12 @@ else
     private async Task LoadAsync()
     {
         var one = await Admin.BotHandoffAsync(Id);
-        if (one.Ok) detail = one.Value;
+        if (one.Ok)
+        {
+            detail = one.Value;
+            var h = detail!.Handoff;
+            linkKeys = h.Mine && h.ChatOpen && BotHandoffText.Open(h.Status) && (await Admin.BotHandoffLinksAsync(Id)) is { Ok: true, Value: { } offered } ? offered.Keys : [];
+        }
         else
         {
             detail = null;
@@ -153,7 +184,7 @@ else
 
     private async Task ReplyAsync()
     {
-        var result = await Admin.BotHandoffReplyAsync(Id, Field("reply"), Revision, Field("resolve") == "yes");
+        var result = await Admin.BotHandoffReplyAsync(Id, Field("reply"), Revision, Field("resolve") == "yes", Chosen.Count > 0 ? Chosen : null);
         replied = result.Ok;
         Done(result.Ok, result.Status, result.Code, Field("resolve") == "yes" ? "Reply sent and resolved." : "Reply sent.");
         await LoadAsync();
