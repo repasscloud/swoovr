@@ -43,6 +43,9 @@ static class BotHandoffChecks
         Check("D527 the fixed lines are clean messages", new[] { BotCopy.HandoffConversationConsent, BotCopy.HandoffMediaNotShared, BotCopy.HandoffTextNotShared, BotCopy.HandoffConversationPrompt }
             .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")));
         Check("D527 the stamp (no text) isn't a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/stamp", 200) is null);
+        Check("D555 reading a request's quick links is logged on its own, not as a second view of the request",
+            StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/links", 200) is ("bot-handoff-links", var linksId, "view") && linksId == id.ToString()
+            && StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}", 200) is ("bot-handoff", _, "view"));
         Check("D527 a release is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/release", 200) is ("bot-handoff", _, "change"));
         // D555 (#893, Q224.3 A): staff quick links come from a fixed list of Swoovr pages, at most three, never a URL.
         Check("D555 fixed pages and a support case are known", StaffQuickLinks.Fixed.All(StaffQuickLinks.Known) && StaffQuickLinks.Known(StaffQuickLinks.Case(42)));
