@@ -18,7 +18,11 @@ public sealed record NotificationCentre(IReadOnlyList<NotificationView> Items, i
 /// </summary>
 public sealed record NotificationSettingsView(bool Messages, bool Requests, bool Connections, bool Travel, bool Push, bool Email, bool PrivatePreviews,
     string? QuietFrom, string? QuietUntil, string TimeZone, IReadOnlyList<string> MutedModes, bool ChatPhotos, int Devices, int UnansweredLimit = 0,
-    bool ProfileReminders = true, bool MeetupFeedback = true, bool InactivityReminders = true, bool InactivityRemindersOffered = false);
+    bool ProfileReminders = true, bool MeetupFeedback = true, bool InactivityReminders = true, bool InactivityRemindersOffered = false,
+    IReadOnlyList<ModeChannelsView>? ModeChannels = null, bool ZoneFollowsDevice = true, string? DeviceTimeZone = null, string? EffectiveTimeZone = null);
+// Issue 841 (D554): ModeChannels lists every mode with its own push and email switch; MutedModes (kept for older clients) is the
+// modes with both off. Quiet hours use EffectiveTimeZone: DeviceTimeZone (the zone a signed-in device last reported) while
+// ZoneFollowsDevice is on and a device has reported, otherwise TimeZone (the fixed zone, also the fallback).
 // Issue 831 (D545): InactivityReminders is "Reminders while I'm away" (on by default); off, none is written. InactivityRemindersOffered
 // is whether this host sends them at all (the switch shows only then). In an update, omitted (null) keeps the current choice.
 // Issue 839 (D543): MeetupFeedback is "After a meet-up" (on by default); omitted (null) in an update keeps the current choice.
@@ -33,7 +37,17 @@ public sealed record NotificationSettingsView(bool Messages, bool Requests, bool
 /// </summary>
 public sealed record NotificationSettingsUpdate(bool? Messages, bool? Requests, bool? Connections, bool? Travel, bool? Push, bool? Email, bool? PrivatePreviews,
     string? QuietFrom, string? QuietUntil, string? TimeZone, List<string>? MutedModes, bool? ChatPhotos, int? UnansweredLimit = null,
-    bool? ProfileReminders = null, bool? MeetupFeedback = null, bool? InactivityReminders = null);
+    bool? ProfileReminders = null, bool? MeetupFeedback = null, bool? InactivityReminders = null,
+    List<ModeChannelsView>? ModeChannels = null, bool? ZoneFollowsDevice = null);
+// Issue 841 (D554): ModeChannels, when sent, replaces every mode's push and email switches (a mode left out has both on) and
+// MutedModes is ignored. Without it, an older client's MutedModes still works: a listed mode has both off, and a mode it leaves
+// out that had both off has both on again (one with only one channel off keeps it). ZoneFollowsDevice omitted keeps the choice.
+
+/// <summary>Issue 841 (D554): one mode's channels: Push and Email on (true) or off.</summary>
+public sealed record ModeChannelsView(string Mode, bool Push, bool Email);
+
+/// <summary>Issue 841 (D554): the IANA time zone a signed-in device is in now ("Australia/Adelaide"), reported by the app or browser.</summary>
+public sealed record DeviceTimeZoneReport(string? TimeZone);
 
 /// <summary>
 /// Only the chat settings (#415, D390), saved from Privacy & safety: accept photos in chat and the unanswered-message

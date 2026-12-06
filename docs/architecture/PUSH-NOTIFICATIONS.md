@@ -45,6 +45,16 @@ The member requests OS permission using Enable notifications on this device. Sig
 
 Owner gates: APNs key/team/app entitlement/profile, Firebase project/service account/app configuration, and physical iOS/Android tests for permission denial, rotation, foreground/background/terminated state, logout, invalidation, quiet hours, block and deep links. Unsigned simulator compilation and fake HTTP tests do not satisfy physical-device delivery acceptance. No credentials or deployment is supplied/authorised by this document.
 
+## Time zone and per-mode channels (D554)
+
+Issue 841 (D554). What the Flutter app must do, and what the API already does for it:
+
+- **Time zone.** At sign-in, on every return to the foreground, and when the OS reports a time-zone change, send `PUT /api/me/device-time-zone` with `{"timeZone": "<IANA id>"}` (from the OS, for example `flutter_timezone`; never a Windows id, never derived from GPS). `204` means stored; `400 invalid-settings` means the id wasn't IANA, so don't retry it. The latest report from any of the member's devices wins. An older app that never reports leaves quiet hours on the member's fixed zone.
+- **Settings.** `GET /api/me/notification-settings` returns `modeChannels` (each mode with `push` and `email`), `zoneFollowsDevice`, `deviceTimeZone` and `effectiveTimeZone` (the zone quiet hours use now). Save with `PUT` and send `modeChannels` and `zoneFollowsDevice`. Only older clients send `mutedModes`; its meaning is kept for them.
+- **Delivery.** The server decides everything: quiet hours, per-mode channels, the global switches and private previews. The app shows what it receives and never filters or delays a push itself. A push held by quiet hours is never sent later; the item waits in the centre.
+- **Essential security** never depends on push (D210). Codes, verification and password resets come by SMS or email, and account notices by D135's email.
+- **Physical-device acceptance** (owner gate, separate from MAUI evidence, which doesn't count): on real iOS and Android devices, check a time-zone change while travelling, including a non-hour offset (Adelaide, Kathmandu), quiet hours across midnight and across a DST change, a fixed-zone override, and per-mode push off with email on. Also check that a chat shared across modes notifies once, that private previews hide names and text on the lock screen, and that denied OS permission still leaves the centre complete. Record the device, OS version, zone and outcome for each check.
+
 ## Android packages and Firebase projects (D306)
 
 | Build | Android package | Firebase project | Client file (private, ignored) | API service account (private) |

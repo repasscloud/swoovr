@@ -83,6 +83,8 @@ public sealed class NotificationDelivery
 /// <summary>
 /// A member's notification settings (#49). Without a row the defaults apply: everything on, private previews, no quiet
 /// hours, photos in chat accepted. Quiet hours are local times in the member's time zone and may cross midnight.
+/// Issue 841 (D554): that zone follows the device (the zone a signed-in device last reported) unless the member fixes one;
+/// <see cref="TimeZone"/> is the fixed zone and the fallback while no device has reported.
 /// </summary>
 public sealed class NotificationSettings
 {
@@ -98,6 +100,11 @@ public sealed class NotificationSettings
     public TimeOnly? QuietFrom { get; set; }
     public TimeOnly? QuietUntil { get; set; }
     public string TimeZone { get; set; } = NotificationPolicy.DefaultTimeZone;
+    /// <summary>Issue 841 (D554): quiet hours follow the device's time zone (the default) rather than <see cref="TimeZone"/>.</summary>
+    public bool ZoneFollowsDevice { get; set; } = true;
+    /// <summary>Issue 841 (D554): the IANA zone a signed-in device last reported, and when. The latest report wins.</summary>
+    public string? DeviceTimeZone { get; set; }
+    public DateTimeOffset? DeviceTimeZoneAt { get; set; }
     /// <summary>Policy §14: the member accepts photo attachments in chat (Q84 default on).</summary>
     public bool ChatPhotos { get; set; } = true;
     /// <summary>
@@ -115,11 +122,17 @@ public sealed class NotificationSettings
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-/// <summary>A mode the member muted: nothing about it is pushed or emailed (it still shows in the centre).</summary>
+/// <summary>
+/// A mode with a channel switched off (#49; issue 841, D554). Push and Email say whether that mode may push or email; a row
+/// exists only while at least one is off, and a row with both off is a muted mode (rows from before D554 read that way).
+/// Nothing switched off here is pushed or emailed; it still shows in the centre.
+/// </summary>
 public sealed class NotificationModeMute
 {
     public Guid AccountId { get; set; }
     public string ModeId { get; set; } = "";
+    public bool Push { get; set; }
+    public bool Email { get; set; }
 }
 
 /// <summary>
@@ -146,9 +159,10 @@ public sealed class PushDevice
 /// <param name="HasActor">Another member caused it.</param>
 /// <param name="ActorAllowed">That member is active, not barred, and neither has blocked the other.</param>
 /// <param name="KindOn">The member's switch for this kind (account notices are always on).</param>
-/// <param name="ModeMuted">The notification is about a mode the member muted (a message: every mode connecting the pair is muted).</param>
+/// <param name="ModePushOff">Push is off for the notification's mode (a message: for every mode connecting the pair, D554).</param>
+/// <param name="ModeEmailOff">Email is off for the notification's mode, likewise per channel (D554).</param>
 public sealed record NotificationFacts(NotificationKind Kind, bool RecipientActive, bool RecipientBarred, bool HasActor, bool ActorAllowed, bool KindOn,
-    bool ModeMuted, bool QuietNow, bool PushOn, bool EmailOn, bool RecipientOnline = false);
+    bool ModePushOff, bool QuietNow, bool PushOn, bool EmailOn, bool RecipientOnline = false, bool ModeEmailOff = false);
 
 /// <summary>Where a notification goes: the centre, a push, an email, and why a channel was skipped.</summary>
 public sealed record NotificationDecision(bool Centre, string Push, string Email)
@@ -174,6 +188,10 @@ public static class NotificationPolicy
     public static NotificationDecision Decide(NotificationFacts f)
     {
         if (!f.RecipientActive) return NotificationDecision.None;
+        // Issue 841 (D554): essential security communications bypass quiet hours and ordinary opt-outs. None is an in-app kind
+        // today (the allowlist is empty): sign-in and verification codes, password resets, contact-change codes and D135's
+        // account-notice email go by their own email and SMS paths, never through these settings.
+        if (EssentialSecurity(f.Kind)) return new(true, Send, Send);
         // Support stays open to barred members (like notices and appeals), so its replies do too.
         if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PhotoDecision or NotificationKind.Support)) return NotificationDecision.None;
         if (f.HasActor && !f.ActorAllowed) return NotificationDecision.None;
@@ -182,11 +200,32 @@ public static class NotificationPolicy
         if (f.Kind == NotificationKind.Message && f.RecipientOnline) return NotificationDecision.None;
         // D454 (#530): a Photo Verified decision is a centre item only, like a photo decision.
         if(f.Kind is NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PolicyChange or NotificationKind.PhotoDecision or NotificationKind.PhotoVerified)return new(true,NotForKind,NotForKind);
-        var wanted = f.Kind is NotificationKind.Account or NotificationKind.Support || f.KindOn && !f.ModeMuted;
-        string Channel(bool on, bool forKind) => !forKind ? NotForKind : !wanted || !on ? Off : f.QuietNow ? Quiet : Send;
+        var always = f.Kind is NotificationKind.Account or NotificationKind.Support;
+        // D554: global switches first, then the kind, then the mode's own switch for that channel; quiet hours hold what's left.
+        string Channel(bool on, bool modeOff, bool forKind) => !forKind ? NotForKind : !on || !always && (!f.KindOn || modeOff) ? Off : f.QuietNow ? Quiet : Send;
         // Account notices are emailed by D135's own notice email; messages are never emailed.
-        return new(true, Channel(f.PushOn, true), Channel(f.EmailOn, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder or NotificationKind.InactivityReminder));
+        return new(true, Channel(f.PushOn, f.ModePushOff, true), Channel(f.EmailOn, f.ModeEmailOff, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder or NotificationKind.InactivityReminder));
     }
+
+    /// <summary>
+    /// Issue 841 (D554): the in-app kinds that are essential security communications. Empty: account notices, reminders,
+    /// announcements and support replies are not. Essential security reaches members outside this pipeline (Keycloak's
+    /// verification and password emails, SMS and email codes, D135's account-notice email), so push is never the only path.
+    /// </summary>
+    public static readonly IReadOnlySet<NotificationKind> EssentialSecurityKinds = new HashSet<NotificationKind>();
+
+    public static bool EssentialSecurity(NotificationKind kind) => EssentialSecurityKinds.Contains(kind);
+
+    /// <summary>
+    /// D554: whether a channel is off for a notification about these modes. One mode: its own switch. A conversation shared
+    /// across modes: off only when that channel is off in every mode connecting the pair, so it is sent once if any allows it.
+    /// No mode: never off here (account-wide notices aren't given a mode).
+    /// </summary>
+    public static bool ChannelOff(IReadOnlyCollection<string> modes, Func<string, bool> off) => modes.Count > 0 && modes.All(off);
+
+    /// <summary>D554: the zone quiet hours use: the device's while following it and one has reported a valid zone, else the fixed one.</summary>
+    public static TimeZoneInfo EffectiveZone(NotificationSettings s) =>
+        (s.ZoneFollowsDevice ? Zone(s.DeviceTimeZone) : null) ?? Zone(s.TimeZone) ?? Zone(DefaultTimeZone)!;
 
     public static bool KindOn(NotificationSettings s, NotificationKind kind) => kind switch
     {
@@ -207,14 +246,15 @@ public static class NotificationPolicy
     public static bool InQuietHours(NotificationSettings s, DateTimeOffset now)
     {
         if (s.QuietFrom is null || s.QuietUntil is null) return false;
-        var zone = Zone(s.TimeZone) ?? Zone(DefaultTimeZone)!;
+        var zone = EffectiveZone(s);
         return InQuietHours(s.QuietFrom, s.QuietUntil, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
     }
 
     public static TimeZoneInfo? Zone(string? id)
     {
         if (string.IsNullOrWhiteSpace(id) || id.Length > 64) return null;
-        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        // D554: IANA ids only (as devices report them); a Windows id such as "AUS Central Standard Time" is refused.
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id) is { HasIanaId: true } zone ? zone : null; }
         catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException) { return null; }
     }
 

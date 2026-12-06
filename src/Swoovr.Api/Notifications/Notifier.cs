@@ -199,27 +199,31 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             return;
         }
         var settings = await SettingsAsync(db, recipient, cancellationToken);
-        var muted = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).Select(m => m.ModeId).ToListAsync(cancellationToken);
-        var modeMuted = mode is not null && muted.Contains(mode);
+        // D554: each mode's push and email switches (a row exists only while one is off).
+        var off = await db.NotificationModeMutes.Where(m => m.AccountId == recipient).ToDictionaryAsync(m => m.ModeId, cancellationToken);
+        IReadOnlyCollection<string> about = mode is null ? [] : [mode];
         // PR 787 review: a Swoovr team reply has no actor (it reads as the team), but its chat's other participant (the bot) decides
         // eligibility like any sender: mutes, blocks and the other account's standing, on first delivery and on every retry.
         var participant = actor ?? await TeamReplyParticipantAsync(db, recipient, kind, subject, cancellationToken);
         var muteSender = participant;
-        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && muteSender is { } sender && muted.Count > 0)
+        if (kind is NotificationKind.Message or NotificationKind.ConversationEnded && muteSender is { } sender && off.Count > 0)
         {
-            // A conversation is shared across modes (D143): muted only when every mode connecting the pair is muted.
+            // A conversation is shared across modes (D143): a channel is off only when it is off in every mode connecting the pair
+            // (D554: decided per channel, so the member hears once on a channel if any of those modes allows it).
             var (low, high) = ConnectionRequest.Pair(recipient, sender);
             var closureAt = prepared?.CreatedAt ?? now;
             var modes = await db.ConnectionRequests.Where(r => r.PairLow == low && r.PairHigh == high && (r.Status == ConnectionRequestStatus.Accepted || kind == NotificationKind.ConversationEnded && r.Status == ConnectionRequestStatus.Disconnected && r.EndedAt == closureAt))
                 .Select(r => r.ModeId).Distinct().ToListAsync(cancellationToken);
-            modeMuted = modes.Count > 0 && modes.All(muted.Contains);
+            about = modes;
         }
         var decision = NotificationPolicy.Decide(new NotificationFacts(kind,
             await ActiveAsync(db, recipient, cancellationToken), await BarredAsync(db, recipient, now, cancellationToken),
             participant is not null, participant is not { } a || await AllowedAsync(db, recipient, a, now, cancellationToken),
-            NotificationPolicy.KindOn(settings, kind), modeMuted, NotificationPolicy.InQuietHours(settings, now), settings.Push, settings.Email,
+            NotificationPolicy.KindOn(settings, kind), NotificationPolicy.ChannelOff(about, m => off.TryGetValue(m, out var row) && !row.Push),
+            NotificationPolicy.InQuietHours(settings, now), settings.Push, settings.Email,
             // D516 (issue 817): online means a live messaging connection on this API instance (none is registered in the worker).
-            kind == NotificationKind.Message && services.GetService<Swoovr.Api.Connections.MessagesConnections>()?.IsOnline(recipient) == true));
+            kind == NotificationKind.Message && services.GetService<Swoovr.Api.Connections.MessagesConnections>()?.IsOnline(recipient) == true,
+            NotificationPolicy.ChannelOff(about, m => off.TryGetValue(m, out var row) && !row.Email)));
         if (!decision.Centre)
         {
             if (prepared is not null)

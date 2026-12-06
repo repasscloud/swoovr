@@ -7716,6 +7716,18 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode_id");
 
+                    b.Property<bool>("Email")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("email");
+
+                    b.Property<bool>("Push")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("push");
+
                     b.HasKey("AccountId", "ModeId")
                         .HasName("pk_notification_mode_mutes");
 
@@ -7738,6 +7750,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Connections")
                         .HasColumnType("boolean")
                         .HasColumnName("connections");
+
+                    b.Property<string>("DeviceTimeZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("device_time_zone");
+
+                    b.Property<DateTimeOffset?>("DeviceTimeZoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("device_time_zone_at");
 
                     b.Property<bool>("Email")
                         .HasColumnType("boolean")
@@ -7802,6 +7823,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<bool>("ZoneFollowsDevice")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("zone_follows_device");
 
                     b.HasKey("AccountId")
                         .HasName("pk_notification_settings");

@@ -585,12 +585,18 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             settings.Property(s => s.MeetupFeedback).HasDefaultValue(true).HasSentinel(true);
             // Issue 831 (D545): "Reminders while I'm away", on by default.
             settings.Property(s => s.InactivityReminders).HasDefaultValue(true).HasSentinel(true);
+            // Issue 841 (D554): quiet hours follow the device by default; the migration fixes the zone for rows that chose another one.
+            settings.Property(s => s.ZoneFollowsDevice).HasDefaultValue(true).HasSentinel(true);
+            settings.Property(s => s.DeviceTimeZone).HasMaxLength(64);
             settings.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationModeMute>(mute =>
         {
             mute.HasKey(m => new { m.AccountId, m.ModeId });
             mute.Property(m => m.ModeId).HasMaxLength(32);
+            // Issue 841 (D554): which channels the mode still allows. Rows from before D554 are muted modes: both false.
+            mute.Property(m => m.Push).HasDefaultValue(false);
+            mute.Property(m => m.Email).HasDefaultValue(false);
             mute.HasOne<Account>().WithMany().HasForeignKey(m => m.AccountId).OnDelete(DeleteBehavior.Cascade);
             mute.HasOne<ConnectionMode>().WithMany().HasForeignKey(m => m.ModeId).OnDelete(DeleteBehavior.Cascade);
         });

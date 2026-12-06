@@ -25,6 +25,17 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
     private readonly SemaphoreSlim refreshing = new(1, 1);
     private CancellationTokenSource? polling;
     private int watchers;
+    private bool zoneReported;
+
+    private async Task ReportZoneAsync()
+    {
+        try
+        {
+            var zone = TimeZoneInfo.Local;
+            if (zone.HasIanaId && zone.Id is { Length: > 0 and <= 64 } id && id != "UTC") await members.ReportDeviceTimeZoneAsync(id);
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or TaskCanceledException or TimeZoneNotFoundException) { }
+    }
     private MessagesHubClient? hub;
     private DotNetObjectReference<UnreadNotifications>? self;
     private int settling;
@@ -86,6 +97,9 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
     /// <summary>A badge starts watching: the first one starts polling.</summary>
     public void Watch()
     {
+        // Issue 841 (D554): once per page load in the browser (never in prerendering), tell the API this device's IANA time zone,
+        // so quiet hours follow the member when they travel. A refusal or failure changes nothing.
+        if (!zoneReported && OperatingSystem.IsBrowser()) { zoneReported = true; _ = ReportZoneAsync(); }
         if (watchers++ > 0) return;
         polling = new CancellationTokenSource();
         navigation.LocationChanged += OnLocationChanged;
