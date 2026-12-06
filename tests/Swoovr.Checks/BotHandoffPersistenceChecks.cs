@@ -833,7 +833,7 @@ static class BotHandoffPersistenceChecks
             await db.SaveChangesAsync();
             return message;
         }
-        await Say(eveChat, eve, "Can you recommend a florist in Glenelg, with photos?");
+        await Say(eveChat, eve, "Can you recommend a florist in Glenelg, please?");
         await Choose(eveChat, eve, "ask-team");
         check("D556 with photos on, the consent line says photos go to the team too", await BotSaid(eveChat, BotCopy.HandoffConversationConsentPhotos) && !await BotSaid(eveChat, BotCopy.HandoffConversationConsent));
         await Choose(eveChat, eve, "share");
@@ -860,7 +860,7 @@ static class BotHandoffPersistenceChecks
         await Answer(eveChat);
         // A request accepted while photos were off never passes photos on, also once the switch is on.
         photosOn = false;
-        await Say(eveChat, eve, "Can you recommend a florist in Glenelg, without photos?");
+        await Say(eveChat, eve, "Can you recommend a florist in Glenelg, thanks?");
         await Choose(eveChat, eve, "ask-team");
         await Choose(eveChat, eve, "share");
         photosOn = true;
