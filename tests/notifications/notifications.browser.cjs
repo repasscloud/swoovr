@@ -93,9 +93,13 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     // ---- Settings validation and tampered bodies.
     for (const bad of [{ quietFrom: '22:00' }, { quietUntil: '07:00' }, { quietFrom: '25:00', quietUntil: '07:00' }, { quietFrom: '9pm', quietUntil: '07:00' },
       { timeZone: 'Mars/Base' }, { timeZone: 'x'.repeat(65) }, { mutedModes: ['nonsense'] }, { mutedModes: ['dating', 'dating'] },
-      { timeZone: 'AUS Central Standard Time' }, { modeChannels: [{ mode: 'nonsense', push: true, email: true }] },
+      { modeChannels: [{ mode: 'nonsense', push: true, email: true }] },
       { modeChannels: [{ mode: 'dating', push: false, email: true }, { mode: 'dating', push: true, email: true }] }])
     { assert.deepEqual(code(await settings('ana', bad)), [400, 'invalid-settings'], JSON.stringify(bad)); pass(); }
+    // PR 924 review (D554): a Windows id (accepted before D554) is saved as its IANA zone, never refused.
+    r = await settings('ana', { timeZone: 'AUS Central Standard Time' });
+    assert.deepEqual([r.status, r.body.timeZone], [200, 'Australia/Darwin']); pass();
+    assert.equal((await settings('ana', { timeZone: 'Australia/Adelaide' })).body.timeZone, 'Australia/Adelaide'); pass();
     assert.equal((await settings('ana', { push: 'yes' })).status, 400); pass();
     r = await settings('ana', { accountId: ids.bob, email: true, mutedModes: [] });
     assert.equal(r.status, 200); pass();
@@ -105,7 +109,10 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     { const zone = (who, timeZone) => call(who, '/api/me/device-time-zone', { method: 'PUT', body: { timeZone } });
       assert.equal((await zone(null, 'Europe/London')).status, 401); pass();
       assert.equal((await zone(sup, 'Europe/London')).status, 403); pass();
-      for (const bad of ['Mars/Base', 'AUS Central Standard Time', '', 'x'.repeat(65)]) { assert.deepEqual(code(await zone(tokens.ana, bad)), [400, 'invalid-settings'], bad); pass(); }
+      for (const bad of ['Mars/Base', '', 'x'.repeat(65)]) { assert.deepEqual(code(await zone(tokens.ana, bad)), [400, 'invalid-settings'], bad); pass(); }
+      // PR 924 review: a device reporting a Windows id is stored as its IANA zone.
+      assert.equal((await zone(tokens.ana, 'AUS Central Standard Time')).status, 204); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings')).body.deviceTimeZone, 'Australia/Darwin'); pass();
       assert.equal((await zone(tokens.ana, 'Europe/London')).status, 204); pass();
       r = await call(tokens.ana, '/api/me/notification-settings');
       assert.deepEqual([r.body.deviceTimeZone, r.body.effectiveTimeZone], ['Europe/London', 'Europe/London']); pass();
