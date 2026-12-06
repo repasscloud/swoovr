@@ -90,7 +90,7 @@ public static class BotHandoffEndpoints
             && db.BotHandoffMessages.Any(m => m.HandoffId == id && m.MediaId == mediaId && !m.FromTeam), token);
         if (item is null || !HandoffPhotoPolicy.Openable(item))
             return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo can't be opened.");
-        if (accounts.Services.GetRequiredService<Media.MediaLinks>().For(item.Id, "case", now) is not { } link)
+        if (accounts.Services.GetRequiredService<Media.MediaLinks>().For(item.Id, "handoff", now) is not { } link)
             return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photo links aren't configured.");
         db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = me, Purpose = $"bot-handoff {id:N}", At = now });
         Audit.Record(db, now, me, "account", "media.viewed", "media", item.Id.ToString(), "bot-handoff");
@@ -216,7 +216,12 @@ public static class BotHandoffEndpoints
         var (db, me) = (accounts.Db!, current!.Account!.Id);
         var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
         if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
-        return Results.Ok(new BotHandoffStamp(Wire(handoff.Status), handoff.Revision, await db.BotHandoffMessages.CountAsync(m => m.HandoffId == id, token)));
+        // PR 926 review: a photo's screening finishing changes neither the revision nor the count, so its state is in the stamp too.
+        var photoIds = await db.BotHandoffMessages.AsNoTracking().Where(m => m.HandoffId == id && m.MediaId != null).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
+            .Select(m => m.MediaId!.Value).ToListAsync(token);
+        var photos = photoIds.Count == 0 ? [] : await db.MediaItems.AsNoTracking().Where(i => photoIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, token);
+        return Results.Ok(new BotHandoffStamp(Wire(handoff.Status), handoff.Revision, await db.BotHandoffMessages.CountAsync(m => m.HandoffId == id, token),
+            BotHandoffStamp.PhotoStates(photoIds.Select(i => HandoffPhotoPolicy.StaffState(photos.GetValueOrDefault(i))))));
     }
 
     private static async Task<IResult> ChangeAsync(Guid id, long expected, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token,

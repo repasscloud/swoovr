@@ -3373,8 +3373,12 @@ This is #893 item 6; item 5 (staff quick links) is D555.
 - **Staff view.**
   - `POST /api/admin/bot-handoffs/{id}/photos/{mediaId}/view`: Support or Admin, recent sign-in, MFA (the bot-handoff routes are MFA-privileged), and the conflict exclusion.
   - It opens only a photo the request's thread names, once screening passed it or flagged it. Opening a flagged one, as for report images (D499), is the builder's reading of "once it has passed"; the owner can narrow it to passed only.
-  - It returns a short-lived case link. Each open is recorded in `media_review_views` (purpose `bot-handoff {request}`), audited `media.viewed` (`bot-handoff`), and logged as a sensitive change.
+  - It returns a short-lived link. Each open is recorded in `media_review_views` (purpose `bot-handoff {request}`), audited `media.viewed` (`bot-handoff`), and logged as a sensitive change.
+  - **Its own link variant (PR 926 review).** The link is a `handoff` link, not a case link. A case link is for Admin or Legal only, so Support's image would not load. Only handoff photos are served on a `handoff` link, and a case link never serves one.
+    - At delivery (the Admin `/media` proxy, `MfaEvidenceAccess`), the link is checked again: Support or Admin (as for reading the request), a recent sign-in, a view of this photo recorded from a request whose thread names it, and no conflict with that request's member or bot. MFA applies as for any staff link.
+    - Support gains no access to ordinary case evidence.
   - The Admin thread shows a "Photo:" line with its state and an **Open photo** button. A blocked one reads "withheld … it can't be opened".
+  - **Live state (PR 926 review).** The request's refresh stamp also carries its photos' states, in order (states only: no ids, no text). A photo that finishes screening while the page is open is brought in, with its Open photo button, like a new message. It is not treated as a change by someone else, so a reply being typed is kept.
 - **Retention.**
   - `BotHandoffRetention` marks a request's photos removed in the transaction that erases its thread, so a held member keeps both. The media sweep then deletes the objects under the usual hold rules.
   - An upload no thread names (a failed send) is removed by the first media sweep after 25 hours, like an unused report image.
@@ -3385,4 +3389,4 @@ This is #893 item 6; item 5 (staff quick links) is D555.
 - `BotHandoffChecks`: limits, staff and sender states, what opens, clean copy, and the photo view as a sensitive change.
 - `HostingPolicyChecks`: not with notice 0.26; with 0.27 in force, not before; UAT before the notice.
 - `BotHandoffPersistenceChecks`: the photos consent line; acceptance sets the flags; a bound photo joins the thread and the bot is quiet; an unbound one is told, and removed only if already screened (a pending one is left to screening); a request without the line never takes photos; retention removes the photo with the thread; staff view gating (stale sign-in, member, blocked, unnamed); a recorded and audited open; the sender sees state only.
-- `BotHandoffPhotoPersistenceChecks`, on the real pipeline: quarantine, then the private `handoff/` place for passed and flagged photos; served only on a case link; never exported or queued; the blocked route on the sender with the bot-request source; an unbound pending photo left to screening, then removed once it clears, or blocked on the sender; the screened unbound purge after 25 hours.
+- `BotHandoffPhotoPersistenceChecks`, on the real pipeline: quarantine, then the private `handoff/` place for passed and flagged photos; served only on its own `handoff` link (never a case link, and a handoff link never serves report evidence); never exported or queued; the blocked route on the sender with the bot-request source; an unbound pending photo left to screening, then removed once it clears, or blocked on the sender; the screened unbound purge after 25 hours.

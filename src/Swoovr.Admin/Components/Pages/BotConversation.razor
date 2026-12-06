@@ -17,7 +17,7 @@
     var member = h.MemberName ?? "Member";
     DateOnly? day = null;
     <section class="handoff-chat" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision"
-             data-handoff-messages="@thread.Count" data-handoff-live="@(open ? "true" : "false")" data-handoff-locked="@(open ? "false" : "true")">
+             data-handoff-messages="@thread.Count" data-handoff-photos="@BotHandoffStamp.PhotoStates(thread.Where(t => t.PhotoId is not null).Select(t => t.PhotoState))" data-handoff-live="@(open ? "true" : "false")" data-handoff-locked="@(open ? "false" : "true")">
         <header class="handoff-chat-head">
             <span class="handoff-avatar" aria-hidden="true">@BotHandoffText.Initial(h.MemberName)</span>
             <div class="handoff-chat-who">

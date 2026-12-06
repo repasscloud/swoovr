@@ -77,11 +77,11 @@ static class BotHandoffPersistenceChecks
         };
         Account ana = A(AccountRealm.Members), ben = A(AccountRealm.Members), cara = A(AccountRealm.Members), dan = A(AccountRealm.Members), eve = A(AccountRealm.Members), guide = A(AccountRealm.Members, bot: true);
         guide.Subject = BotProfiles.Subject(guide.Id);
-        Account support = A(AccountRealm.Staff), support2 = A(AccountRealm.Staff), staffAdmin = A(AccountRealm.Staff);
+        Account support = A(AccountRealm.Staff), support2 = A(AccountRealm.Staff), staffAdmin = A(AccountRealm.Staff), business = A(AccountRealm.Staff), legal = A(AccountRealm.Staff);
         const string welcome = "Hey! I'm Swoovr's fictional dating companion.";
         await using (var db = new SwoovrDbContext(options))
         {
-            db.Accounts.AddRange(ana, ben, cara, dan, eve, guide, support, support2, staffAdmin);
+            db.Accounts.AddRange(ana, ben, cara, dan, eve, guide, support, support2, staffAdmin, business, legal);
             foreach (var a in new[] { ana, ben, cara, dan, eve, guide })
             {
                 var bot = a == guide;
@@ -91,7 +91,9 @@ static class BotHandoffPersistenceChecks
             }
             db.RoleGrants.AddRange(new RoleGrant { Id = Guid.NewGuid(), AccountId = support.Id, Role = AccountRole.Support, GrantedAt = now },
                 new RoleGrant { Id = Guid.NewGuid(), AccountId = support2.Id, Role = AccountRole.Support, GrantedAt = now },
-                new RoleGrant { Id = Guid.NewGuid(), AccountId = staffAdmin.Id, Role = AccountRole.Admin, GrantedAt = now });
+                new RoleGrant { Id = Guid.NewGuid(), AccountId = staffAdmin.Id, Role = AccountRole.Admin, GrantedAt = now },
+                new RoleGrant { Id = Guid.NewGuid(), AccountId = business.Id, Role = AccountRole.Business, GrantedAt = now },
+                new RoleGrant { Id = Guid.NewGuid(), AccountId = legal.Id, Role = AccountRole.Legal, GrantedAt = now });
             await db.SaveChangesAsync();
             await BotFlowSeeder.SeedAsync(db, now, default);
         }
@@ -222,7 +224,7 @@ static class BotHandoffPersistenceChecks
         // Staff routes.
         await using var host = await Host.StartAsync(options, keycloak, new Dictionary<string, ClaimsPrincipal>
         {
-            ["ana"] = User(ana, now, Scheme, staff: false), ["cara"] = User(cara, now, Scheme, staff: false), ["support"] = User(support, now, Scheme), ["support2"] = User(support2, now, Scheme), ["admin"] = User(staffAdmin, now, Scheme),
+            ["ana"] = User(ana, now, Scheme, staff: false), ["cara"] = User(cara, now, Scheme, staff: false), ["support"] = User(support, now, Scheme), ["support2"] = User(support2, now, Scheme), ["admin"] = User(staffAdmin, now, Scheme), ["business"] = User(business, now, Scheme), ["legal"] = User(legal, now, Scheme),
             ["support-stale"] = User(support, now.AddHours(-6), Scheme),
         });
         async Task<(HttpStatusCode Status, JsonElement Body, string Raw)> Send(HttpMethod method, string path, string who, object? body = null)
@@ -315,16 +317,57 @@ static class BotHandoffPersistenceChecks
         var photoLines = withPhotos.Body.GetProperty("thread").EnumerateArray().Where(t => t.TryGetProperty("photoId", out var p) && p.ValueKind == JsonValueKind.String).ToList();
         check("D556 staff read each photo's state in the thread, never a link", photoLines.Count == 2 && photoLines[0].GetProperty("photoState").GetString() == "ready"
             && photoLines[1].GetProperty("photoState").GetString() == "withheld" && !withPhotos.Raw.Contains("api/media/"));
+        // PR 926 review: a photo finishing screening changes neither the revision nor the count, so the stamp carries photo states.
+        var stampReady = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/stamp", "support");
+        await using (var db = new SwoovrDbContext(options))
+            await db.MediaItems.Where(i => i.Id == readyPhoto.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Pending));
+        var stampChecking = await Send(HttpMethod.Get, $"/api/admin/bot-handoffs/{handoff.Id}/stamp", "support");
+        await using (var db = new SwoovrDbContext(options))
+            await db.MediaItems.Where(i => i.Id == readyPhoto.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Passed));
+        check("PR 926 the stamp changes when a photo finishes screening, with the same revision and count (states only)",
+            stampReady.Body.GetProperty("photos").GetString() == "ready,withheld" && stampChecking.Body.GetProperty("photos").GetString() == "checking,withheld"
+            && stampReady.Body.GetProperty("revision").GetInt64() == stampChecking.Body.GetProperty("revision").GetInt64()
+            && stampReady.Body.GetProperty("messages").GetInt32() == stampChecking.Body.GetProperty("messages").GetInt32()
+            && !stampReady.Raw.Contains(readyPhoto.Id.ToString()) && !stampReady.Raw.Contains(readyPhoto.Id.ToString("N")));
         check("D556 a stale sign-in can't open a photo", (await Send(HttpMethod.Post, PhotoPath(readyPhoto.Id), "support-stale")).Status == HttpStatusCode.Forbidden);
         check("D556 members can't open one", (await Send(HttpMethod.Post, PhotoPath(readyPhoto.Id), "ana")).Status == HttpStatusCode.Forbidden);
         check("D556 a blocked photo is withheld (no view)", (await Send(HttpMethod.Post, PhotoPath(withheldPhoto.Id), "support")).Status == HttpStatusCode.NotFound);
         check("D556 a photo the request doesn't name never opens through it", (await Send(HttpMethod.Post, PhotoPath(strayPhoto.Id), "support")).Status == HttpStatusCode.NotFound);
         var opened = await Send(HttpMethod.Post, PhotoPath(readyPhoto.Id), "support");
-        check("D556 a screened photo opens on a short-lived case link", opened.Status == HttpStatusCode.OK && opened.Body.GetProperty("link").GetString()!.StartsWith("api/media/", StringComparison.Ordinal));
+        check("D556 a screened photo opens on a short-lived handoff link (PR 926 review: its own variant, not a case link)", opened.Status == HttpStatusCode.OK
+            && opened.Body.GetProperty("link").GetString() is { } openedLink && openedLink.StartsWith("api/media/", StringComparison.Ordinal) && openedLink.Contains($"{readyPhoto.Id:N}.handoff."));
         await using (var db = new SwoovrDbContext(options))
             check("D556 each view is recorded with the request, and audited", await db.MediaReviewViews.AnyAsync(v => v.MediaId == readyPhoto.Id && v.ActorAccountId == support.Id && v.Purpose == $"bot-handoff {handoff.Id:N}")
                 && await db.AuditEntries.AnyAsync(a => a.Action == "media.viewed" && a.TargetId == readyPhoto.Id.ToString() && a.Detail == "bot-handoff" && a.ActorAccountId == support.Id)
                 && !await db.MediaReviewViews.AnyAsync(v => v.MediaId == withheldPhoto.Id || v.MediaId == strayPhoto.Id));
+        // PR 926 review: the link is checked again at delivery (the Admin /media proxy): Support or Admin who opened this photo from
+        // this request, signed in recently, with no conflict; never another role, never without that recorded view, and a handoff
+        // link never opens ordinary case evidence (nor does a case link open a handoff photo, MediaPipeline.ServeAsync).
+        var principals = host.App.Services.GetRequiredService<IReadOnlyDictionary<string, ClaimsPrincipal>>();
+        async Task<bool> Delivered(Guid media, Guid owner, string variant, string who)
+        {
+            await using var deliverScope = host.App.Services.CreateAsyncScope();
+            return await Swoovr.Api.Media.MfaEvidenceAccess.CheckAsync(media, owner, variant, principals[who], deliverScope.ServiceProvider.GetRequiredService<AccountResolver>(), DateTimeOffset.UtcNow, default) is null;
+        }
+        var reportImage = new MediaItem { Id = Guid.NewGuid(), AccountId = ana.Id, Status = MediaStatus.Passed, Purpose = ReportEvidencePolicy.Purpose, CreatedAt = now, Sha256 = [3], UploadSha256 = [3],
+            ContentType = "image/jpeg", Width = 400, Height = 300, Bytes = 1, ScreenedAt = now };
+        reportImage.ObjectKey = MediaKeys.ReportEvidence(reportImage.Id);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            db.MediaItems.Add(reportImage);
+            foreach (var actor in new[] { business.Id, legal.Id, support.Id })
+                db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = actor, Purpose = $"bot-handoff {handoff.Id:N}", At = DateTimeOffset.UtcNow });
+            db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = support2.Id, Purpose = "case-review", At = DateTimeOffset.UtcNow });
+            db.MediaReviewViews.Add(new MediaReviewView { MediaId = reportImage.Id, ActorAccountId = support.Id, Purpose = $"bot-handoff {handoff.Id:N}", At = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+        }
+        check("PR 926 Support who opened the photo from this request can load it", await Delivered(readyPhoto.Id, ana.Id, "handoff", "support"));
+        check("PR 926 Business and Legal can't, even with a recorded view", !await Delivered(readyPhoto.Id, ana.Id, "handoff", "business") && !await Delivered(readyPhoto.Id, ana.Id, "handoff", "legal"));
+        check("PR 926 Support without a view from this request can't (another purpose doesn't count)", !await Delivered(readyPhoto.Id, ana.Id, "handoff", "support2"));
+        check("PR 926 a stale sign-in can't load it", !await Delivered(readyPhoto.Id, ana.Id, "handoff", "support-stale"));
+        check("PR 926 a handoff link names this request's photo only: not one the thread doesn't name", !await Delivered(strayPhoto.Id, ana.Id, "handoff", "support"));
+        check("PR 926 Support still can't load ordinary case evidence, on a case link or a handoff link", !await Delivered(reportImage.Id, ana.Id, "case", "support")
+            && !await Delivered(reportImage.Id, ana.Id, "handoff", "support"));
         check("D556 the sender sees the photo's state, never a link", await Task.Run(async () =>
         {
             await using var db = new SwoovrDbContext(options);

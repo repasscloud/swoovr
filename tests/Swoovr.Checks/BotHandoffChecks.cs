@@ -78,6 +78,10 @@ static class BotHandoffChecks
             && Swoovr.Client.PhotoText.ChatState("team-sent").Length > 0 && Swoovr.Client.PhotoText.ChatState("team-checking").Length > 0);
         Check("D556 the photo lines are clean messages", new[] { BotCopy.HandoffConversationConsentPhotos, BotCopy.HandoffPlacesNotShared, BotCopy.HandoffPhotoNotShared }
             .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")) && BotCopy.HandoffConversationConsentPhotos.Contains("photos"));
+        Check("PR 926 the stamp's photo value is the states in order, nothing else", Swoovr.Contracts.BotHandoffStamp.PhotoStates(["ready", "checking", "withheld"]) == "ready,checking,withheld"
+            && Swoovr.Contracts.BotHandoffStamp.PhotoStates([]) == "" && new Swoovr.Contracts.BotHandoffStamp("open", 3, 2).Photos == "");
+        Check("PR 926 a handoff media link reads back as its own variant", MediaPolicy.ReadLink(Enumerable.Repeat((byte)7, 32).ToArray(),
+            MediaPolicy.Link(Enumerable.Repeat((byte)7, 32).ToArray(), id, "handoff", DateTimeOffset.UtcNow.AddMinutes(5)), DateTimeOffset.UtcNow) is ({ } linkMedia, "handoff") && linkMedia == id);
         Check("D556 opening a photo is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/photos/{Guid.NewGuid()}/view", 200) is ("bot-handoff", _, "change"));
         Console.WriteLine($"PASS: bot handoffs ({count} checks).");
     }

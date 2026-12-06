@@ -117,12 +117,16 @@ static class BotHandoffPhotoPersistenceChecks
             && HandoffPhotoPolicy.StaffState(flagged) == "flagged" && HandoffPhotoPolicy.Openable(flagged) && HandoffPhotoPolicy.MemberState(flagged.Status) == "team-sent");
         foreach (var image in new[] { passed, flagged })
         {
-            foreach (var variant in new[] { "member", "explicit", "own", "review", "inspection", "appeal", "verification", "share", "anything" })
+            foreach (var variant in new[] { "member", "explicit", "own", "review", "inspection", "appeal", "verification", "share", "case", "anything" })
                 check($"D556 privacy: a {image.Status} team photo is never served on a {variant} link", await pipeline.ServeAsync(image, variant, token) is null);
-            check($"D556 privacy: staff on the request can load the {image.Status} one", await pipeline.ServeAsync(image, "case", token) is { Length: > 0 });
+            check($"D556 privacy: staff on the request can load the {image.Status} one", await pipeline.ServeAsync(image, "handoff", token) is { Length: > 0 });
             check($"D556 privacy: a {image.Status} team photo is never exported as an image", await pipeline.ExportBytesAsync(image, token) is null);
             check($"D556 privacy: a {image.Status} team photo can't be re-sent from a library or album", !AttachmentPolicy.FromLibrary(image) && !AttachmentPolicy.FromAlbum(image, sender, true));
         }
+        // PR 926 review: the handoff link serves nothing but these photos, so it never opens ordinary case evidence.
+        var reportLike = new MediaItem { Id = passed.Id, AccountId = sender, Status = MediaStatus.Passed, Purpose = ReportEvidencePolicy.Purpose, ObjectKey = passed.ObjectKey, ContentType = "image/jpeg" };
+        check("PR 926 privacy: a handoff link never serves report evidence (a case link does)", await pipeline.ServeAsync(reportLike, "handoff", token) is null
+            && await pipeline.ServeAsync(reportLike, "case", token) is { Length: > 0 });
         check("D556 privacy: never in the photo review queue, even when flagged", !await PhotoReviewWorkflows.Eligible(db, staff).AnyAsync(i => i.Purpose == HandoffPhotoPolicy.Purpose));
         check("D556 privacy: nothing publishes one outside screening", !await pipeline.PassAsync(pending, null, now, token)
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == pending.Id && i.Status == MediaStatus.Pending && i.ObjectKey == MediaKeys.Quarantine(pending.Id)));
@@ -165,7 +169,7 @@ static class BotHandoffPhotoPersistenceChecks
         var hold = blocked.HoldId is { } holdId ? await db.LegalHolds.AsNoTracking().SingleOrDefaultAsync(h => h.Id == holdId) : null;
         var holdTargets = await db.LegalHoldScopes.AsNoTracking().Where(x => x.HoldId == blocked.HoldId).Select(x => x.TargetId).ToListAsync();
         check("D556 a blocked photo is withheld: no staff view and no link of any kind", blocked.Status == MediaStatus.Blocked && HandoffPhotoPolicy.StaffState(blocked) == "withheld"
-            && !HandoffPhotoPolicy.Openable(blocked) && await pipeline.ServeAsync(blocked, "case", token) is null && HandoffPhotoPolicy.MemberState(blocked.Status) == "not-approved");
+            && !HandoffPhotoPolicy.Openable(blocked) && await pipeline.ServeAsync(blocked, "handoff", token) is null && HandoffPhotoPolicy.MemberState(blocked.Status) == "not-approved");
         check("D556 its case and hold are on the sender, urgent, from the known-content route", incident is { SystemFlag: "media-known-content", Queue: CaseQueue.Admin, Priority: ReportPriority.Urgent }
             && incident.SubjectAccountId == sender && holdTargets.SequenceEqual([sender]) && !holdTargets.Contains(bot));
         check("D556 the hold and the case's source say it came from a bot request", hold?.Reason.Contains("sent to the Swoovr team in a bot request") == true

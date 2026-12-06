@@ -796,8 +796,10 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // D499 (#86): a reporter's image is only ever served to staff working its case, on a case link; never on a member,
         // shared-album, explicit, own-preview or any other link, so neither the reporter nor the reported member can load it.
         if (item.Purpose == ReportEvidencePolicy.Purpose && variant != "case") return null;
-        // D556 (#893): a photo sent to the team in a bot request likewise, only to staff holding the request, on a case link.
-        if (item.Purpose == HandoffPhotoPolicy.Purpose && variant != "case") return null;
+        // D556 (#893): a photo sent to the team in a bot request likewise, only to staff working the request. PR 926 review: on
+        // its own handoff link (checked against that request at delivery, MfaEvidenceAccess), and that link serves nothing else,
+        // so it never opens ordinary case evidence.
+        if ((item.Purpose == HandoffPhotoPolicy.Purpose) != (variant == "handoff")) return null;
         // D525 (Q208): a voice clip only on a voice link (approved, for members who may see it), its owner's own link, or a
         // staff review, case or appeal link; never on a photo link. No photo is ever served on a voice link.
         if (item.Purpose == VoiceIntroPolicy.Purpose ? variant is not ("voice" or "voice-own" or "review" or "case" or "appeal") : variant is "voice" or "voice-own") return null;
@@ -808,7 +810,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             "verification" => item is { RemovedAt: null, Status: MediaStatus.Uncertain or MediaStatus.Passed or MediaStatus.Rejected } && item.ObjectKey?.StartsWith("verification/") == true,
             "member" => item is { Status: MediaStatus.Passed, RemovedAt: null },
             "inspection" => MediaPolicy.ProfileInspectable(item),
-            "case" => MediaPolicy.CaseReviewable(item),
+            "case" or "handoff" => MediaPolicy.CaseReviewable(item),
             "appeal" => item is { Status: MediaStatus.Rejected, RemovedAt: null, RejectedRetainUntil: not null } && item.RejectedRetainUntil > DateTimeOffset.UtcNow,
             // #231: the owner's own rejected photo while it can be appealed (the link is only issued to the owner).
             "own" => MediaPolicy.OwnerPreview(item, DateTimeOffset.UtcNow),

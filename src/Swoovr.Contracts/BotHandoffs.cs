@@ -25,7 +25,13 @@ public sealed record BotHandoffThreadItem(Guid Id, bool FromTeam, string Text, D
 
 /// <summary>D527 (#860): what changed on a request, for the Admin page's light refresh. Ids and counts only, never text, so
 /// reading it isn't a sensitive view.</summary>
-public sealed record BotHandoffStamp(string Status, long Revision, int Messages);
+/// <param name="Photos">PR 926 review: the thread's photo states in order (see <see cref="PhotoStates"/>), so a photo that finishes
+/// screening while the page is open is brought in (the Open photo button appears) without counting as a change by someone else.</param>
+public sealed record BotHandoffStamp(string Status, long Revision, int Messages, string Photos = "")
+{
+    /// <summary>The photo states of a thread, in order, as one value (states only: no ids, no text).</summary>
+    public static string PhotoStates(IEnumerable<string?> states) => string.Join(",", states);
+}
 
 /// <summary>A staff action on a handoff, at the revision the caller saw.</summary>
 public sealed record BotHandoffAction(long ExpectedRevision);
