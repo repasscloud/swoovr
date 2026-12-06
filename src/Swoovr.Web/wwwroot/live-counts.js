@@ -33,4 +33,11 @@
       account = null; accountId = null;
     },
   };
+  // D554 (PR 924 review): the device's IANA time zone straight from the browser, so a device that really is on UTC is
+  // reported too (.NET in WebAssembly falls back to UTC when it can't resolve the zone). Null when the browser can't say.
+  window.SwoovrDeviceZone = {
+    id() {
+      try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; }
+    },
+  };
 })();

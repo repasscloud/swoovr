@@ -18,6 +18,16 @@ public static class NotificationText
     public const string FollowDeviceLabel = "Use this device's time zone";
     public const string FixedZoneHelp = "Turn this off to keep quiet hours in one time zone, for example while you travel.";
     public static string ZoneNow(string zone) => $"Quiet hours now use {zone}.";
+
+    /// <summary>D554 (PR 924 review): the device zone to report. The browser's own answer (Intl) wins, including a genuine "UTC" or
+    /// "Etc/UTC". Only when the browser gives none does .NET's local zone count, and then never "UTC", because WebAssembly falls
+    /// back to UTC when it can't resolve the zone. Null: report nothing (the server keeps the fixed zone).</summary>
+    public static string? DeviceZone(string? browserZone, string? localZone, bool localHasIanaId)
+    {
+        static bool Plausible(string? id) => id is { Length: > 0 and <= 64 } && !string.IsNullOrWhiteSpace(id);
+        if (Plausible(browserZone)) return browserZone!.Trim();
+        return localHasIanaId && Plausible(localZone) && localZone != "UTC" ? localZone : null;
+    }
     public const string EmailHelp = "Emails go for requests, new connections and travel reminders, never for messages, and say only that something is waiting.";
     /// <summary>Issue 831 (D545): the switch's one line. No mode, and never a hint that anyone is waiting.</summary>
     public const string AwayHelp = "If you haven't used Swoovr for 30, 60, 90 or 180 days and your profile is still shown, we remind you that you can pause it. We never pause or hide it for you.";
