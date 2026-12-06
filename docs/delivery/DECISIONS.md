@@ -3091,6 +3091,25 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 
 **Evidence:** `PrivacyNotice026Checks` (every sentence word for word and where it belongs, version, status, key, hash, gates); `PrivacyNoticeChecks` (each sentence present once its gate's revision is reached; report images wait for 0.27); `PrivacyNotice025Checks` (the replaced 0.25 sentences are gone); `HostingPolicyChecks` (the three switches pass in production from 3 December 2026, not the day before; report images still refused). Operators: [UAT operations SOP §10, Feature switches](UAT-OPERATIONS-SOP.md#10-feature-switches). Legal record: [LEGAL-APPROVAL-2026-11-02.md](LEGAL-APPROVAL-2026-11-02.md).
 
+### D541 — A bot request opens on its own chat page; the waiting card is shown once (#893 items 1–4, 4 December 2026)
+
+**CONFIRMED (owner, #893):**
+- The Bot conversations queue shows row items only. The conversation itself is never visible there.
+- Clicking a request opens a dedicated Admin screen, reachable no other way, that looks and acts like the normal chat, with **Claim**, **Resolve** and **Cancel**.
+- Once a request is claimed, the member has a direct conversation with the team and doesn't keep getting the waiting card ("pop-up boxes") again and again.
+- The dedicated screen refreshes when the member posts, and scrolls to the bottom when it opens and when new messages come through.
+- An old (resolved or cancelled) request opens on the same screen, immutable because it is locked.
+
+**DEFAULT (builder):**
+- **The page.** `/bot-conversations/{id}` (`BotConversation.razor`), not in the navigation; the queue's rows open it (the whole row is clickable). `/bot-conversations?id=` (older links, and the D511 `[REVIEW]` step text, now pointing at the new address) redirects there. The queue keeps its Open, Resolved and Cancelled tabs and drops its explainer paragraph (Admin style rule, #889–#895: no helper paragraphs for staff).
+- **The window.** As the member chat (`ConversationPanel`): a head with the member's initial, name, status pill, bot, mode and who holds it; Claim/Take over or Release, Resolve, Cancel and **Member account** in the head; the thread in the middle (only it scrolls), the member's bubbles on the left (soft), the team's on the right (primary, labelled "Swoovr team"), the question first and labelled, a time in each bubble and a divider for each day (UTC, as everywhere in Admin); the reply box at the bottom (Enter sends, Shift+Enter adds a line; **Resolve after sending** stays). Theme tokens only, so light and dark follow the Standard scheme. Admin stays server-rendered and references only `Swoovr.Client` (nothing shared with `Swoovr.Web.Client`; the look is copied in `admin.css`). The D527 safety and conversation explainer paragraphs are gone; a request that shares only its question says so in one line at the end of its thread.
+- **Scrolling.** `bot-conversations.js` scrolls the thread to the newest message on open, after an enhanced navigation or form post, and every time the 8-second stamp check (D527, unchanged) brings messages in. A reply being typed is kept.
+- **Locked.** A resolved or cancelled request opens on the same page with a lock line ("Resolved {when}. This conversation is locked."), no reply box and no request actions. The only form left is D511's **Draft a flow answer** on a resolved question, which changes the flow's draft, never the conversation.
+- **The waiting card at most once per request.** It is posted when the request is made. A later turn that would post it again (more unanswered text or a second "pass it on" on a question-only request, a photo, place or album, a text that wasn't passed on) gets one line instead: D527's lines for media and unbound texts, and a new one otherwise, "Your question is still with the Swoovr team, and I haven't passed that message on. Type “close request” if you want to close it." An answer with no card leaves the open waiting card open, so **Close request** stays where the member saw it. The card is posted again when no usable one is left (PR 906 review: on a question-only request the member can move on to Main menu or a topic, whose card closes the waiting card; the next message that would show it brings it back, open) or when what it says has changed (the conversation switch turned off or on during the request), so **Close request** is always there and the card never claims more or less sharing than is true. Nothing about what is shared changes: D527's consent rules (only a request whose accepted offer carried the follow-ups line shares follow-ups, the send decides) are exactly as before.
+- **Evidence:** `BotHandoffPersistenceChecks` (D541 checks: one line and no second card for question-only follow-ups, photos and conversation requests, the card kept open, re-posted only when its wording changes, still one card after a claim and a reply; re-posted after a topic card closed it, then one line again); `admin-bot-handoff` (rows only, the page, the redirect, scroll to the newest message, locked when resolved or cancelled, 390 px, accessibility floor) and `bot-chat-web` browser suites.
+
+**Not in this change:** member photos to the team and staff quick links (#893 items 5–6) wait for **Q224** (#896); they become a follow-up PR (A6) once it is answered.
+
 ### D542 — Profile freshness band and private review reminders (#835, 4 December 2026)
 
 Builds [#835](https://github.com/repasscloud/swoovr/issues/835) (epic #829). The issue carries no owner gate; its proposals are **DEFAULT** (owner, 4 December 2026, in session), keeping its constraints: a coarse band, meaningful public edits only, private reminders, no ranking effect, and never a claim that photos are recent.
@@ -3189,6 +3208,18 @@ Builds [#830](https://github.com/repasscloud/swoovr/issues/830) (epic #829) on t
 - **Not changed:** an outdated database never holds uploads. The D497 gate still uses check freshness only, and it stays off by default. Older markers without `daily_built` read as `unknown`.
 
 **Evidence:** `ScannerFreshnessChecks` covers parsing, offsets, unreadable values, the 72-hour boundary, the future check, the monitor's single warning, and the Admin text. `tests/deploy/test_clamav_freshness.py` checks that the script writes `daily_built`, and writes it empty without a database.
+
+### D549 — security.txt names the support address for security reports (#89, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026 ticket review; the owner can change it):** the member web serves an RFC 9116 `/.well-known/security.txt`, which D198 had left until hosting. `/security.txt` redirects there permanently. The file has:
+- **Contact:** `mailto:support@swoovr.com`, the confirmed support address (D214). It doesn't name a person and doesn't promise a response time or a bug bounty (D225: no SLA).
+- **Expires:** 180 days after the current UTC day, worked out on each request, so it never lapses while the site runs. RFC 9116 asks for less than a year.
+- **Preferred-Languages:** `en`.
+- **Canonical:** the host's `Hosting:PublicOrigin` + `/.well-known/security.txt`, only when that origin is an https root URL.
+
+It's anonymous and cached for an hour. Not added: a published disclosure policy page, `Encryption` and `Acknowledgments`. They wait for the security operations work in #89 (penetration testing, disclosure procedure). Admin, Venue and the API don't serve the file; the member site is the public front door.
+
+**Evidence:** `tests/hosting/security-txt.test.cjs` (run by `check.sh`) starts the Release web host and checks the fields, a future expiry under a year, the canonical URL, no environment wording, and the redirect.
 
 ### D550 — Swoovr's own ClamAV image: ClamAV 1.5.4 on Alpine 3.24.4 (#230, 4 December 2026)
 
