@@ -893,9 +893,13 @@ static class BotHandoffPersistenceChecks
         await Answer(eveChat);
         check("D556 so its photo isn't bound, and the bot keeps saying only text goes", (await Thread(noPhotos.Id)).Count == 0
             && (await Last(eveChat)) is { Kind: MessageKind.Text, Body: BotCopy.HandoffMediaNotShared } && !await BotThreadHas(refusedPhoto.Id));
-        // Retention: a photo goes with its request's thread, 90 days after it closed.
+        // Retention: a photo goes with its request's thread, 90 days after it closed (screened by then; PR 926 review: one still
+        // pending is left to its screening, which removes it once no thread names it).
         await using (var db = new SwoovrDbContext(options))
+        {
             await db.BotHandoffs.Where(h => h.Id == photoRequest.Id).ExecuteUpdateAsync(u => u.SetProperty(h => h.ClosedAt, now.AddDays(-91)));
+            await db.MediaItems.Where(i => i.Id == sentPhoto.MediaId).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, MediaStatus.Passed));
+        }
         await using (var scope = host.App.Services.CreateAsyncScope())
             check("D556 retention runs", await scope.ServiceProvider.GetRequiredService<BotHandoffRetention>().EraseAsync(now, default));
         await using (var db = new SwoovrDbContext(options))
