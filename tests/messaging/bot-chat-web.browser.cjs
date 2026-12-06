@@ -314,7 +314,7 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
             const jpeg = await synthetic(canvas, { kind: 'gradient', type: 'image/jpeg', width: 640, height: 480, seed: 77, label: 'SWOOVR TEAM PHOTO' });
             await canvas.close();
             const sentPhoto = await upload(`${api}/api/conversations/${chat.id}/photos`, jpeg, { token });
-            assert.equal(sentPhoto.status, 201, 'the photo is sent'); pass();
+            assert.equal(sentPhoto.status, 202, 'the photo is sent (accepted, pending its screening)'); pass();
             const media = sentPhoto.body.photo?.id ?? (await sql(`SELECT media_id FROM messages WHERE id='${sentPhoto.body.id}'`));
             assert.equal(await sql(`SELECT purpose FROM media_items WHERE id='${media}'`), 'handoff-photo', 'it takes the team route'); pass();
             assert.equal(await sql(`SELECT count(*) FROM bot_handoff_messages hm JOIN bot_handoffs h ON h.id = hm.handoff_id WHERE h.conversation_id='${chat.id}' AND h.status='Pending' AND hm.media_id='${media}'`), '1', 'it joined the request'); pass();
