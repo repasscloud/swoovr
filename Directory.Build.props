@@ -18,7 +18,7 @@
     -->
     <SwoovrVersionMajor>1</SwoovrVersionMajor>
     <SwoovrVersionMinor>3</SwoovrVersionMinor>
-    <SwoovrVersionBuild Condition="'$(SwoovrVersionBuild)' == ''">23</SwoovrVersionBuild>
+    <SwoovrVersionBuild Condition="'$(SwoovrVersionBuild)' == ''">24</SwoovrVersionBuild>
     <SwoovrVersion>$(SwoovrVersionMajor).$(SwoovrVersionMinor).$(SwoovrVersionBuild)</SwoovrVersion>
     <Version>$(SwoovrVersion)</Version>
   </PropertyGroup>
