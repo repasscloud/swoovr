@@ -108,13 +108,15 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     /// <summary>
     /// Whether a notification's feature still wants it delivered. A profile reminder stops once the member updated their
     /// profile (D542); the post-meet-up question once it's answered, dismissed or closed, or the feature is switched off (D543);
-    /// an inactivity reminder once the member has used Swoovr again (D545). Every other kind applies.
+    /// an inactivity reminder once the member has used Swoovr again or the feature is switched off (D545; PR 918 review: a queued
+    /// push retry must not outlive the Privacy Notice gate). Every other kind applies.
     /// </summary>
     public async Task<bool> StillAppliesAsync(Notification notification, DateTimeOffset now, CancellationToken cancellationToken) => notification.Kind switch
     {
         NotificationKind.ProfileReminder => !ProfileFreshness.Handled(notification.CreatedAt,
             await Db.MemberProfiles.Where(p => p.AccountId == notification.AccountId).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken), notification.DedupeKey),
-        NotificationKind.InactivityReminder => !InactivityPolicy.Handled(notification.CreatedAt,
+        NotificationKind.InactivityReminder => services.GetRequiredService<IConfiguration>().GetValue<bool>(InactivityPolicy.Switch)
+            && !InactivityPolicy.Handled(notification.CreatedAt,
             await Db.Accounts.Where(a => a.Id == notification.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken)),
         NotificationKind.MeetupFeedback => notification.SubjectId is { } meetup
             && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now,
