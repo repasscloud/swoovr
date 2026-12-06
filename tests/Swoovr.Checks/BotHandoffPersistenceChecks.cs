@@ -834,10 +834,10 @@ static class BotHandoffPersistenceChecks
         // request that accepted it is open joins the request (the send binds it; the bot stays quiet). Anything else isn't passed on.
         photosOn = true;
         var eveChat = await Connect(eve);
-        async Task<Message> SendPhoto(bool forTeam)
+        async Task<Message> SendPhoto(bool forTeam, MediaStatus status = MediaStatus.Pending)
         {
             await using var db = new SwoovrDbContext(options);
-            var media = new MediaItem { Id = Guid.NewGuid(), AccountId = eve.Id, Status = MediaStatus.Pending, Purpose = HandoffPhotoPolicy.Purpose, CreatedAt = now, Sha256 = [2], UploadSha256 = [2],
+            var media = new MediaItem { Id = Guid.NewGuid(), AccountId = eve.Id, Status = status, Purpose = HandoffPhotoPolicy.Purpose, CreatedAt = now, Sha256 = [2], UploadSha256 = [2],
                 ContentType = "image/jpeg", Width = 400, Height = 300, Bytes = 1 };
             media.ObjectKey = MediaKeys.Quarantine(media.Id);
             db.MediaItems.Add(media);
@@ -863,10 +863,17 @@ static class BotHandoffPersistenceChecks
         var strayChatPhoto = await SendPhoto(forTeam: false);
         await Answer(eveChat);
         await using (var db = new SwoovrDbContext(options))
-            check("D556 a photo the send didn't bind isn't passed on: the bot says so and the upload is removed", (await Thread(photoRequest.Id)).Count == 1
+            check("D556 a photo the send didn't bind isn't passed on: the bot says so", (await Thread(photoRequest.Id)).Count == 1
                 && (await Last(eveChat)) is { Kind: MessageKind.Text, Body: BotCopy.HandoffPhotoNotShared }
-                && await db.MediaItems.AnyAsync(i => i.Id == strayChatPhoto.MediaId && i.RemovedAt != null)
                 && await db.MediaItems.AnyAsync(i => i.Id == sentPhoto.MediaId && i.RemovedAt == null));
+        // PR 926 review: a removal intent would skip its known-content screening, so a pending one is left for screening (which
+        // removes it, or blocks it on the sender: BotHandoffPhotoPersistenceChecks); one already screened is removed now.
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 926 an unbound photo still pending isn't marked removed before its screening", await db.MediaItems.AnyAsync(i => i.Id == strayChatPhoto.MediaId && i.RemovedAt == null && i.Status == MediaStatus.Pending));
+        var screenedStray = await SendPhoto(forTeam: false, MediaStatus.Passed);
+        await Answer(eveChat);
+        await using (var db = new SwoovrDbContext(options))
+            check("PR 926 an unbound photo already screened is removed at its turn", await db.MediaItems.AnyAsync(i => i.Id == screenedStray.MediaId && i.RemovedAt != null));
         await using (var db = new SwoovrDbContext(options))
             check("D556 the send finds this request for photos", await BotTurns.OpenPhotoRequestAsync(db, eveChat, eve.Id, default) == photoRequest.Id
                 && await BotTurns.OpenPhotoRequestAsync(db, danChat, dan.Id, default) is null);

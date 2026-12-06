@@ -118,6 +118,9 @@ async function main(){
    // its own); media-voice uploads real clips, so its API skips the (absent) ClamAV. SWOOVR_OWNED_VOICE=0 runs with them off.
    ...(process.env.SWOOVR_OWNED_VOICE==='0'?{}:{Profiles__Voice__Enabled:'true',...(ffmpegPath()?{Media__Audio__FfmpegPath:ffmpegPath()}:{})}),
    ...(selected.includes('media-voice')?{Attachments__Scanning__Enabled:'false'}:{}),
+   // D556 (#893): bot-chat-web sends a real photo to the team in a bot request, so its API skips the (absent) ClamAV too; the
+   // blocked simulation and no worker keep the photo pending (the sender sees "the team is checking it").
+   ...(selected.includes('bot-chat-web')&&process.env.SWOOVR_OWNED_BOT_HANDOFF_PHOTOS!=='0'?{Attachments__Scanning__Enabled:'false'}:{}),
    Email__Smtp__Host:'127.0.0.1',Email__Smtp__Port:'1025',Email__Provider:'smtp',Sms__Provider:'simulated',Push__Provider:'simulated',Retention__Worker:'false',MeetingSafety__Worker:'false',Notifications__Worker:'false',TextHarm__Enabled:'false',PolicyNotices__Enabled:'false',
    SWOOVR_OWNED_RUN_MANIFEST:manifestPath,SWOOVR_TEST_API_BASE:manifest.api,SWOOVR_TEST_APP_DATABASE:manifest.database,SWOOVR_TEST_WEB_BASE:manifest.web,SWOOVR_TEST_ADMIN_BASE:manifest.admin,SWOOVR_TEST_ENV_PATH:manifest.envPath,
    SWOOVR_TEST_PG_CONTAINER:manifest.pgContainer,SWOOVR_TEST_PG_PORT:String(manifest.pgPort),SWOOVR_TEST_ROOT_FIXTURE:manifest.rootFixture,SWOOVR_TEST_MEMBER_CLIENT:manifest.memberClient,SWOOVR_TEST_STAFF_CLIENT:manifest.staffClient,

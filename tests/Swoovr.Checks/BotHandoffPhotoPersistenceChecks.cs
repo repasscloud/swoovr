@@ -127,9 +127,22 @@ static class BotHandoffPhotoPersistenceChecks
         check("D556 privacy: nothing publishes one outside screening", !await pipeline.PassAsync(pending, null, now, token)
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == pending.Id && i.Status == MediaStatus.Pending && i.ObjectKey == MediaKeys.Quarantine(pending.Id)));
 
-        // An upload no request names (the send failed) is removed after 25 hours; bound ones stay with their request.
-        var oldUnbound = await Send(ScreeningVerdict.Passed, bind: false);
-        var freshUnbound = await Send(ScreeningVerdict.Passed, bind: false);
+        // PR 926 review: an upload no request names is never removed before its known-content screening; screening removes it.
+        var unscreened = await Send(null, bind: false);
+        await db.MediaItems.Where(i => i.Id == unscreened.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-26)));
+        check("PR 926 the 25-hour expiry leaves an unbound pending photo to its screening", await pipeline.ExpireUnboundHandoffPhotosAsync(now, token) == 0
+            && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == unscreened.Id && i.RemovedAt == null && i.Status == MediaStatus.Pending));
+        screener.Next = ScreeningVerdict.Passed;
+        await pipeline.ScreenAsync(unscreened.Id, now, token);
+        db.ChangeTracker.Clear();
+        check("PR 926 once it clears screening, an unbound one is removed", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == unscreened.Id && i.RemovedAt != null && i.Status == MediaStatus.Passed)
+            && await db.AuditEntries.AnyAsync(a => a.Action == "media.removed" && a.TargetId == unscreened.Id.ToString() && a.Detail == "handoff-photo-unbound"));
+        check("PR 926 a bound one that clears screening stays", await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == passed.Id && i.RemovedAt == null));
+
+        // A screened upload whose binding is gone (backstop) is removed after 25 hours; bound ones stay with their request.
+        var oldUnbound = await Send(ScreeningVerdict.Passed);
+        var freshUnbound = await Send(ScreeningVerdict.Passed);
+        await db.BotHandoffMessages.Where(m => m.MediaId == oldUnbound.Id || m.MediaId == freshUnbound.Id).ExecuteDeleteAsync();
         await db.MediaItems.Where(i => i.Id == oldUnbound.Id || i.Id == passed.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-26)));
         await db.MediaItems.Where(i => i.Id == freshUnbound.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-24)));
         check("D556 the purge sweep runs", await pipeline.SweepAsync(now, token) is not null);
@@ -160,6 +173,15 @@ static class BotHandoffPhotoPersistenceChecks
 
         check("D556 the blocked one stays on its known-content route, untouched by the purge", await pipeline.SweepAsync(now, token) is not null
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == blocked.Id && i.Status == MediaStatus.Blocked && i.RemovedAt == null));
+
+        // PR 926 review: an unbound one (the member closed the request first) is still screened, and a match is blocked on the sender.
+        var strayBlocked = await Send(ScreeningVerdict.Blocked, bind: false);
+        await pipeline.RecoverBlockedAsync(strayBlocked.Id, now, token);
+        db.ChangeTracker.Clear();
+        strayBlocked = await db.MediaItems.AsNoTracking().SingleAsync(i => i.Id == strayBlocked.Id);
+        var strayCase = await db.ModerationCases.AsNoTracking().SingleOrDefaultAsync(c => c.Id == strayBlocked.CaseId);
+        check("PR 926 an unbound photo with a known-content match is blocked, with its case on the sender", strayBlocked is { Status: MediaStatus.Blocked, RemovedAt: null, HoldId: not null }
+            && strayCase is { SystemFlag: "media-known-content", Priority: ReportPriority.Urgent } && strayCase.SubjectAccountId == sender);
     }
 
     private sealed class SwitchScreening : IMediaScreening

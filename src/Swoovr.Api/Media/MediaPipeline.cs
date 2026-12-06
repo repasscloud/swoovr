@@ -265,6 +265,14 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             if (quarantined != item.ObjectKey) await DeleteSupersededCopyAsync(quarantined, cancellationToken);
             // D556: the sender's chat shows the photo's new state (never the image).
             if (item.Purpose == HandoffPhotoPolicy.Purpose) await AttachmentChangedAsync(item, now, cancellationToken);
+            // PR 926 review: a photo for the team that no request names (a Close request was waiting, or the member closed it first)
+            // was left pending for this screening; now it has cleared, it is removed (the sweep deletes the object).
+            if (item.Purpose == HandoffPhotoPolicy.Purpose && !await db.BotHandoffMessages.AnyAsync(x => x.MediaId == item.Id, cancellationToken))
+            {
+                item.RemovedAt ??= now;
+                Audit.Record(db, now, null, "retention", "media.removed", "media", item.Id.ToString(), "handoff-photo-unbound");
+                await db.SaveChangesAsync(cancellationToken);
+            }
             return;
         }
         switch (decision.Verdict)
@@ -667,11 +675,12 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
     public async Task<int> ExpireUnboundHandoffPhotosAsync(DateTimeOffset now, CancellationToken cancellationToken, Guid? onlyAccount = null)
     {
         var unused = now - HandoffPhotoPolicy.UnboundPurgeAfter;
-        var ids = await db.MediaItems.Where(i => i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && i.Status != MediaStatus.Blocked && i.CreatedAt < unused
+        // PR 926 review: only screened ones (a pending one awaits its known-content screening, which removes it if still unnamed).
+        var ids = await db.MediaItems.Where(i => i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain) && i.CreatedAt < unused
                 && (onlyAccount == null || i.AccountId == onlyAccount) && !db.BotHandoffMessages.Any(m => m.MediaId == i.Id))
             .Select(i => i.Id).Take(500).ToListAsync(cancellationToken);
         if (ids.Count == 0) return 0;
-        var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && i.Status != MediaStatus.Blocked)
+        var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
         foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "handoff-photo-unbound");
         await db.SaveChangesAsync(cancellationToken);

@@ -37,8 +37,9 @@ public sealed class BotHandoffRetention(SwoovrDbContext db, EvidencePreservation
                 .ExecuteUpdateAsync(u => u.SetProperty(h => h.Question, (string?)null).SetProperty(h => h.QuestionErasedAt, now), token);
         }
         // D556 (#893): a member's photo in an erased request's thread is removed with it (a blocked one stays on its known-content
-        // route); the media sweep then deletes the object unless a hold names it.
-        await db.MediaItems.Where(i => i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && i.Status != MediaStatus.Blocked
+        // route); the media sweep then deletes the object unless a hold names it. PR 926 review: one still pending is left to its
+        // screening, which removes it once no thread names it.
+        await db.MediaItems.Where(i => i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain)
                 && db.BotHandoffMessages.Any(m => m.MediaId == i.Id && db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.QuestionErasedAt != null)))
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), token);
         await db.BotHandoffMessages.Where(m => db.BotHandoffs.Any(h => h.Id == m.HandoffId && h.QuestionErasedAt != null)).ExecuteDeleteAsync(token);

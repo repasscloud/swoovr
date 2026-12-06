@@ -179,9 +179,12 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             }
             var bound = boundRow is not null;
             // D556 (#893): a photo uploaded for the team that didn't end up in a request (a Close request was waiting, or the member
-            // closed it first) is removed now, so it is never kept or shown as sent; screening still runs on it for known content.
+            // closed it first) is removed, so it is never kept or shown as sent. PR 926 review: only once screened. One still pending
+            // is left for its known-content screening to finish (a removal intent would skip it); screening then removes it, as no
+            // request names it (MediaPipeline), or blocks it and opens the sender's case and hold.
             if (!bound && trigger.Kind == MessageKind.Photo && trigger.MediaId is { } unboundPhoto)
-                await db.MediaItems.Where(i => i.Id == unboundPhoto && i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && i.Status != MediaStatus.Blocked)
+                await db.MediaItems.Where(i => i.Id == unboundPhoto && i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null
+                    && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
                     .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
             // PR 868 review, round 4: the send decides. A text goes to the team only if it was bound when it was sent, never
             // afresh here: one sent unbound (switch off then, or a Close request was waiting) is told it wasn't passed on.
