@@ -1,7 +1,8 @@
 (() => {
   // Issue 689: the name change review opens as the same centred modal (it has no photo or keyboard decisions); so does the
-  // social link review (issue 890).
-  const reviews = '[data-photo-dialog],[data-review-dialog],[data-name-review-dialog],dialog[data-social-detail]';
+  // social link review (issue 890). Issues 892 and 895: Admin › Bots and Conversation flows open their create, edit and
+  // detail dialogs the same way.
+  const reviews = '[data-photo-dialog],[data-review-dialog],[data-name-review-dialog],dialog[data-social-detail],[data-admin-dialog]';
   let returnId;
   function openReview() {
     const dialog = document.querySelector(reviews);
@@ -9,7 +10,7 @@
     if (typeof dialog.showModal === 'function' && !dialog.matches(':modal')) { dialog.removeAttribute('open'); dialog.showModal(); }
     // Issue 405: land on the photo control (Reveal/Conceal), not the first header link (the Next chevron), so after V
     // the focus ring stays where the reviewer is looking.
-    (dialog.querySelector('[data-reveal]') ?? dialog.querySelector('a,button,input,select,textarea'))?.focus();
+    (dialog.querySelector('[data-reveal]') ?? dialog.querySelector('[data-dialog-focus]') ?? dialog.querySelector('a,button,input,select,textarea'))?.focus();
     if (dialog.dataset.ready) return;
     dialog.dataset.ready = 'true';
     dialog.addEventListener('close', () => { dialog.querySelectorAll('img').forEach(image => image.removeAttribute('src')); });

@@ -92,7 +92,7 @@ public sealed record BotFlowGraph(int Schema, string Entry, string Fallback, IRe
     /// behind the handoff's own access rules (conflict exclusion, recent sign-in, sensitive-access log, MFA).
     /// </summary>
     public static string ReviewDraft(Guid handoffId) =>
-        ReviewMarker + $" Write a general answer here, with nothing personal in it, then remove this marker. The question is in Admin → Bot conversations → Resolved (/bot-conversations?status=resolved&id={handoffId}).";
+        ReviewMarker + $" Write a general answer here, with nothing personal in it, then remove this marker. The question is in Admin → Bot conversations → Resolved (/bot-conversations/{handoffId}).";
 
     /// <summary>PR 784 review: the most messages one step and the steps that follow it by themselves may send in one turn.</summary>
     public const int MaxRenderedOutputs = 6;
