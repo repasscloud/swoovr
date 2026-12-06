@@ -127,6 +127,22 @@ static class BotHandoffPhotoPersistenceChecks
         check("D556 privacy: nothing publishes one outside screening", !await pipeline.PassAsync(pending, null, now, token)
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == pending.Id && i.Status == MediaStatus.Pending && i.ObjectKey == MediaKeys.Quarantine(pending.Id)));
 
+        // An upload no request names (the send failed) is removed after 25 hours; bound ones stay with their request.
+        var oldUnbound = await Send(ScreeningVerdict.Passed, bind: false);
+        var freshUnbound = await Send(ScreeningVerdict.Passed, bind: false);
+        await db.MediaItems.Where(i => i.Id == oldUnbound.Id || i.Id == passed.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-26)));
+        await db.MediaItems.Where(i => i.Id == freshUnbound.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-24)));
+        check("D556 the purge sweep runs", await pipeline.SweepAsync(now, token) is not null);
+        db.ChangeTracker.Clear();
+        async Task<MediaItem?> Fresh(Guid id) => await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id);
+        check("D556 an unbound upload is removed after 25 hours, object and all", await Fresh(oldUnbound.Id) is null or { RemovedAt: not null }
+            && await store.GetAsync(MediaKeys.HandoffPhoto(oldUnbound.Id), token) is null
+            && await db.AuditEntries.AnyAsync(a => a.Action == "media.removed" && a.TargetId == oldUnbound.Id.ToString() && a.Detail == "handoff-photo-unbound"));
+        check("D556 an unbound upload inside the margin stays", await Fresh(freshUnbound.Id) is { RemovedAt: null, ObjectKey: not null });
+        check("D556 a photo its request names stays, however old", await Fresh(passed.Id) is { RemovedAt: null, Status: MediaStatus.Passed, ObjectKey: not null }
+            && await store.GetAsync(MediaKeys.HandoffPhoto(passed.Id), token) is not null);
+
+        // Last, because it places a hold on the sender (which keeps everything of theirs from the purge).
         // Owner, 6 December 2026: a blocked one is a Serious Safety Incident on the sender, from a bot request; staff never see it.
         var blocked = await Send(ScreeningVerdict.Blocked);
         await pipeline.RecoverBlockedAsync(blocked.Id, now, token);
@@ -142,21 +158,8 @@ static class BotHandoffPhotoPersistenceChecks
         check("D556 the hold and the case's source say it came from a bot request", hold?.Reason.Contains("sent to the Swoovr team in a bot request") == true
             && await db.AuditEntries.AnyAsync(a => a.Action == "media.known-content-source" && a.TargetId == incident!.Id.ToString() && a.Detail == $"media:{blocked.Id:N};bot-handoff:{request.Id:N}"));
 
-        // An upload no request names (the send failed) is removed after 25 hours; bound ones stay with their request.
-        var oldUnbound = await Send(ScreeningVerdict.Passed, bind: false);
-        var freshUnbound = await Send(ScreeningVerdict.Passed, bind: false);
-        await db.MediaItems.Where(i => i.Id == oldUnbound.Id || i.Id == passed.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-26)));
-        await db.MediaItems.Where(i => i.Id == freshUnbound.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.CreatedAt, now.AddHours(-24)));
-        check("D556 the purge sweep runs", await pipeline.SweepAsync(now, token) is not null);
-        db.ChangeTracker.Clear();
-        async Task<MediaItem?> Fresh(Guid id) => await db.MediaItems.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id);
-        check("D556 an unbound upload is removed after 25 hours, object and all", await Fresh(oldUnbound.Id) is null or { RemovedAt: not null }
-            && await store.GetAsync(MediaKeys.HandoffPhoto(oldUnbound.Id), token) is null
-            && await db.AuditEntries.AnyAsync(a => a.Action == "media.removed" && a.TargetId == oldUnbound.Id.ToString() && a.Detail == "handoff-photo-unbound"));
-        check("D556 an unbound upload inside the margin stays", await Fresh(freshUnbound.Id) is { RemovedAt: null, ObjectKey: not null });
-        check("D556 a photo its request names stays, however old", await Fresh(passed.Id) is { RemovedAt: null, Status: MediaStatus.Passed, ObjectKey: not null }
-            && await store.GetAsync(MediaKeys.HandoffPhoto(passed.Id), token) is not null);
-        check("D556 the blocked one stays on its known-content route", await Fresh(blocked.Id) is { Status: MediaStatus.Blocked, RemovedAt: null });
+        check("D556 the blocked one stays on its known-content route, untouched by the purge", await pipeline.SweepAsync(now, token) is not null
+            && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == blocked.Id && i.Status == MediaStatus.Blocked && i.RemovedAt == null));
     }
 
     private sealed class SwitchScreening : IMediaScreening
