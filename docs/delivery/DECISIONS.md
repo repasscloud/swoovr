@@ -3132,3 +3132,14 @@ Reversible: drop the two tables and the foreign key (Down). Places keep their D4
 - **Publishing workflow, fully commented out** (`.github/workflows/clamav-image.yml`, not in `ENABLED_WORKFLOWS`): manual dispatch; builds amd64 + arm64; scans amd64 with Grype and fails before pushing on any fixable Critical or High; pushes `1.5.4-<commit>` (never overwritten) with BuildKit SBOM and max-mode provenance; adds a GitHub build-provenance attestation (`gh attestation verify`), which answers D395's OPEN "how are signatures verified for our own image". Every action pinned to a full commit SHA.
 - **Evidence:** [supply-chain/swoovr-clamav-1.5.4/](supply-chain/swoovr-clamav-1.5.4/README.md) (local arm64 build: SBOMs, licences, Grype and Trivy reports, runtime checks).
 - **Not done (stays on #230):** publishing to GHCR and the UAT switch (owner); an amd64 build and scan (the workflow does it); a read-only root filesystem; production sign-off.
+
+### D551 — Bot insights summaries (#894, PR #907, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026; the owner can change it):** Admin › Bot insights opens on a Summary: stat tiles for each total, then By bot, By mode and Top topics (the ten most reached). All counts keeps the full table.
+- The API computes and suppresses the summaries: one sum per group, and any value from 1 to 4 reads "Fewer than 5" (D511).
+- **Known limit:** as with D511's totals, a group sum shown next to its detail rows can let a reader work out a hidden 1–4 value by subtraction. If the owner wants summaries that can't be differenced, complementary cells need to be suppressed too. That would be a follow-up.
+- The tile order and the ten-topic cap are DEFAULTs.
+
+### D552 — Bots list tabs (#892/#895, PR #904, 4 December 2026)
+
+**DEFAULT (builder, 4 December 2026; the owner can change it):** the Bots page has an **Official** tab and a **Listed nowhere** tab. Listed nowhere holds bots with no mode, no market, or an account that isn't active. The market picker groups markets by status, because markets have no region field.
