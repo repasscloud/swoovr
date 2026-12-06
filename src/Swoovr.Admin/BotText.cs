@@ -12,7 +12,6 @@ public static class BotText
     public const int DisplayNameMax = 40;
     /// <summary>D494 (issue 735): BotProfiles.WelcomeMax.</summary>
     public const int WelcomeMax = 1000;
-    public const string WelcomeHelp = "The bot accepts every connection request straight away. If you write a welcome, it sends it as the first message in the new chat. Leave it blank to just accept.";
 
     public static string Mode(string id) => Modes.FirstOrDefault(m => m.Id == id).Label ?? id;
 
@@ -25,8 +24,6 @@ public static class BotText
     public static string SignIn(bool signIn) => signIn ? "Member account (signs in)" : "No sign-in";
 
     /// <summary>Issue 763 (D505): the Profile editor's words. Plain text only; the API checks every limit and list again.</summary>
-    public const string ProfileHelp = "Plain text only. Members see these on the bot's profile, with the grey bird and \u201cOfficial Swoovr Bot\u201d. Leave a field blank to leave it out.";
-    public const string PhotoHelp = "One photo for every mode: a JPEG, PNG or WebP up to 10 MB, at least 200 pixels on each side. It is checked like a member's photo and shows once it passes. Without a photo, members see the grey bird.";
     public const string PhotoSignsIn = "This bot is a member account that signs in, so it manages its own photos.";
 
     /// <summary>Issue 763: a photo's state for staff (the member photo states).</summary>
