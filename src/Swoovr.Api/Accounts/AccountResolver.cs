@@ -196,6 +196,13 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
                 && Profiles.ProfileEndpoints.OnlineStatus(configuration) && services.GetService<IHttpContextAccessor>()?.HttpContext?.Request is { } request
                 && OnlineStatusPolicy.Counts(request.Method, request.Path.Value ?? "", Swoovr.Contracts.BackgroundRequest.Marked(request.Headers[Swoovr.Contracts.BackgroundRequest.Header].ToString())))
                 await Db.MemberProfiles.Where(p => p.AccountId == account.Id && p.ShowOnline).ExecuteUpdateAsync(u => u.SetProperty(p => p.ActiveAt, now), cancellationToken);
+            // Issue 830 (D544): the UTC day of meaningful activity (the same rule), kept only while the member shows recent
+            // activity, and written at most once a day.
+            var today = ActivityPolicy.Today(now);
+            if (profile.ShowRecentActivity && profile.ActiveOn != today && Profiles.ProfileEndpoints.Activity(configuration)
+                && services.GetService<IHttpContextAccessor>()?.HttpContext?.Request is { } activityRequest
+                && OnlineStatusPolicy.Counts(activityRequest.Method, activityRequest.Path.Value ?? "", Swoovr.Contracts.BackgroundRequest.Marked(activityRequest.Headers[Swoovr.Contracts.BackgroundRequest.Header].ToString())))
+                await Db.MemberProfiles.Where(p => p.AccountId == account.Id && p.ShowRecentActivity).ExecuteUpdateAsync(u => u.SetProperty(p => p.ActiveOn, today), cancellationToken);
         }
         else
         {

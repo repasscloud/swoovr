@@ -34,6 +34,17 @@
                     <label class="mf-switch"><input type="checkbox" class="mf-toggle" @bind="availableNow" data-available-now /><span>Available now</span></label>
                 </div>
             </section>
+            @if (ActivityOffered)
+            {
+                @* Issue 830 (D544): every plan; only people who chose to be included, and only the choices this member's own switches allow. *@
+                <section class="mf-sec" aria-labelledby="activity-heading" data-activity-filter="@activity">
+                    <h3 class="mf-sec-title" id="activity-heading"><label for="activity-filter">Activity</label></h3>
+                    <span class="mf-sel"><select id="activity-filter" @bind="activity" data-activity-select>
+                        @foreach (var (value, label) in ActivityText.Filters) { <option value="@value" disabled="@(!ActivityUsable(value))" data-activity-option="@value">@label</option> }
+                    </select></span>
+                    <p class="mf-hint" data-activity-hint>@(ActivityLimited ? ActivityText.Off : ActivityText.Hint)</p>
+                </section>
+            }
             <section class="mf-sec" aria-labelledby="want-heading">
                 <div class="mf-sec-head">
                     <h3 class="mf-sec-title" id="want-heading">Must have <span class="mf-count">· @required.Count of 5</span></h3>
@@ -121,6 +132,17 @@ else if (filter is not null)
             <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="photoVerifiedOnly" data-photo-only /><span>Photo Verified people only</span></label>
             <label class="rd-switch"><input type="checkbox" class="ph-switch" @bind="availableNow" data-available-now /><span>People available now</span></label>
         </div>
+        @if (ActivityOffered)
+        {
+            @* Issue 830 (D544): every plan; only people who chose to be included, and only the choices this member's own switches allow. *@
+            <div class="field" data-activity-filter="@activity">
+                <label for="activity-filter">Activity</label>
+                <select id="activity-filter" @bind="activity" data-activity-select>
+                    @foreach (var (value, label) in ActivityText.Filters) { <option value="@value" disabled="@(!ActivityUsable(value))" data-activity-option="@value">@label</option> }
+                </select><span class="field-chevron" aria-hidden="true"><Icon Name="back" Size="18" /></span>
+            </div>
+            <p class="field-help" data-activity-hint>@(ActivityLimited ? ActivityText.Off : ActivityText.Hint)</p>
+        }
         <fieldset class="rd-group">
             <legend>Must have <span class="rd-count">· @required.Count of 5</span></legend>
             <div class="segmented" role="radiogroup" aria-label="Match">
@@ -214,6 +236,11 @@ else
     [Parameter] public string? DetailsHref { get; set; }
     private bool busy, idVerifiedOnly, photoVerifiedOnly, availableNow;
     private bool hideDeclined; // D536
+    private string activity = "all"; // D544
+    /// <summary>D544: the API lists the activity choices only where the host offers them; just All until the member's own switches allow more.</summary>
+    private bool ActivityOffered => filter?.ActivityOptions is not null;
+    private bool ActivityLimited => filter?.ActivityOptions is not { Count: > 1 };
+    private bool ActivityUsable(string value) => value == "all" || (filter?.ActivityOptions?.Contains(value) ?? false);
     private string modeId = "", match = "any", visitors = "both", sort = "recent";
     private string? filterStatus, filterMessage;
     private HashSet<Guid> required = [], excluded = [];
@@ -266,25 +293,26 @@ else
 
     // Local drafts survive mode changes; nothing is persisted until Save filters succeeds.
     private sealed record Draft(int? Min, int? Max, Guid[] Required, string Match, Guid[] Excluded,
-        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly, bool AvailableNow, bool HideDeclined);
+        bool IdOnly, string Visitors, int? Distance, string Sort, DetailFilter[] Details, bool PhotoOnly, bool AvailableNow, bool HideDeclined, string Activity);
     private readonly Dictionary<string, Draft> drafts = [];
-    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly, availableNow, hideDeclined);
+    private Draft Capture() => new(minAge, maxAge, required.ToArray(), match, excluded.ToArray(), idVerifiedOnly, visitors, distance, sort, DetailList().ToArray(), photoVerifiedOnly, availableNow, hideDeclined, activity);
     /// <summary>Same filter values (chip order doesn't matter). Records compare arrays by reference, so this compares them as sets.</summary>
     private static bool Same(Draft a, Draft b) => a.Min == b.Min && a.Max == b.Max && a.Match == b.Match && a.IdOnly == b.IdOnly && a.PhotoOnly == b.PhotoOnly && a.AvailableNow == b.AvailableNow && a.Visitors == b.Visitors
         && a.Distance == b.Distance && a.Sort == b.Sort && a.Required.ToHashSet().SetEquals(b.Required) && a.Excluded.ToHashSet().SetEquals(b.Excluded) && DetailKey(a.Details) == DetailKey(b.Details)
-        && a.HideDeclined == b.HideDeclined;
+        && a.HideDeclined == b.HideDeclined && a.Activity == b.Activity;
     private void Restore(Draft d)
     {
         (minAge, maxAge, required, match, excluded, idVerifiedOnly, photoVerifiedOnly, visitors, distance, sort) =
             (d.Min, d.Max, d.Required.ToHashSet(), d.Match, d.Excluded.ToHashSet(), d.IdOnly, d.PhotoOnly, d.Visitors, d.Distance, d.Sort);
         availableNow = d.AvailableNow;
         hideDeclined = d.HideDeclined;
+        activity = d.Activity;
         ApplyDetails(d.Details);
     }
     private bool Dirty => filter is not null && (minAge != filter.MinAge || maxAge != filter.MaxAge ||
         !required.SetEquals(filter.RequiredChips) || match != filter.RequiredMatch || !excluded.SetEquals(filter.ExcludedChips) ||
         idVerifiedOnly != filter.IdVerifiedOnly || photoVerifiedOnly != filter.PhotoVerifiedOnly || availableNow != filter.AvailableNow || visitors != filter.Visitors || distance != filter.MaxDistanceKm || sort != filter.Sort ||
-        DetailKey(DetailList()) != DetailKey(filter.Details ?? []) || hideDeclined != filter.HideDeclined);
+        DetailKey(DetailList()) != DetailKey(filter.Details ?? []) || hideDeclined != filter.HideDeclined || activity != filter.Activity);
     // A new mode keeps the old one's unsaved changes as a draft (the old ChangeModeAsync behaviour).
     protected override async Task OnParametersSetAsync()
     {
@@ -331,11 +359,12 @@ else
             view.RequiredChips.ToHashSet(), view.RequiredMatch, view.ExcludedChips.ToHashSet(), view.IdVerifiedOnly, view.PhotoVerifiedOnly, view.Visitors, view.MaxDistanceKm, view.Sort);
         availableNow = view.AvailableNow;
         hideDeclined = view.HideDeclined;
+        activity = view.Activity;
         ApplyDetails(view.Details);
     }
 
     /// <summary>The form's values as a filter save (D538: also what Save current keeps in a preset).</summary>
-    private FilterUpdate CurrentUpdate() => new(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, availableNow, hideDeclined);
+    private FilterUpdate CurrentUpdate() => new(minAge, maxAge, required.ToList(), match, excluded.ToList(), idVerifiedOnly, visitors, distance, sort, DetailList(), photoVerifiedOnly, availableNow, hideDeclined, activity);
 
     /// <summary>
     /// D538: a preset fills the form as unsaved changes; Save filters (or Reset) as usual. False (nothing changed) while

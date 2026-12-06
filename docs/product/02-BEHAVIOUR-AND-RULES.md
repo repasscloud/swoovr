@@ -78,6 +78,8 @@ DEFAULT D263: invitations expire after seven days. External meeting details requ
 
 ### Small result sets (D270 DEFAULT)
 
+**Activity filters and recent-activity bands (D544, #830; production waits for Privacy Notice 0.27, Q227):** Explore's Activity filter (Everyone / Online now / Active in the last 24 hours, 3, 7, 14 or 30 days) is the same on every plan and never changes the order. Three separate member switches, all off by default: Show when I'm online (D410), Show my recent activity (a broad band on the profile, mutual, never a time) and Include me in activity filters (opt-in, CONFIRMED). Only included members who show the matching signal are found by a constrained filter; everyone stays in Everyone. A member uses a filter only with their own matching switches on. No counts, no cached lists, no exact last-seen anywhere.
+
 Successful empty/short discovery lists explain the actual market, mode and reciprocal-filter scope without estimating population or activity. Offer explicit review of filters, enabled modes and Travel; never change those choices automatically. Errors are unavailable, not empty supply. Only the latest selected mode response may populate its cards.
 
 ### Internal beta analytics (D272 DEFAULT)

@@ -112,6 +112,7 @@ AlbumRequestChecks.Run();
 ProfileAttributeChecks.Run();
 DetailFilterChecks.Run();
 DeclinedFilterChecks.Run();
+ActivityFilterChecks.Run();
 FilterPresetChecks.Run();
 RestrictedDetailChecks.Run();
 await RestrictedFeatureChecks.Run();

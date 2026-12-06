@@ -109,6 +109,22 @@ public sealed class MemberProfile
     /// <summary>The member's last activity, to about a minute. Kept only while <see cref="ShowOnline"/> is on and never returned to anyone else.</summary>
     public DateTimeOffset? ActiveAt { get; set; }
     /// <summary>
+    /// Issue 830 (D544): "Show my recent activity". Off by default and separate from <see cref="ShowOnline"/>. While on, members
+    /// who also show theirs see one broad band on this member's profile (<see cref="ActivityPolicy.Band"/>), never a time.
+    /// </summary>
+    public bool ShowRecentActivity { get; set; }
+    /// <summary>
+    /// Issue 830 (D544, CONFIRMED opt-in): "Include me in activity filters". Off by default. Only members with this on (and the
+    /// matching visibility switch) can be found by Online now or Active in the last … filters; everyone stays in All.
+    /// </summary>
+    public bool ActivityFilters { get; set; }
+    /// <summary>
+    /// Issue 830 (D544): the UTC day of the member's last meaningful activity (<see cref="OnlineStatusPolicy.Counts"/>). A day,
+    /// never a time; kept only while <see cref="ShowRecentActivity"/> is on, cleared when it is turned off, and never returned to
+    /// anyone else.
+    /// </summary>
+    public DateOnly? ActiveOn { get; set; }
+    /// <summary>
     /// Issue 389 (D382, Q181.5 A): "What would you like your picture to say?" (up to 100 characters,
     /// <see cref="PictureTextPolicy"/>). Drawn by the app as a text tile on Explore while no main photo is approved; never an
     /// image file. Moderated like the about (its own <see cref="TextHarmSource"/> and revision).

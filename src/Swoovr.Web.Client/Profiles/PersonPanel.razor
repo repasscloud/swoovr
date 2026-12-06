@@ -123,6 +123,8 @@
             </div>
         }
         @if (!IsBot && MemberText.Distance(person.Distance) is { } distance) { <p class="person-facts person-distance" data-person-distance><Icon Name="pin" Size="13" />@distance</p> }
+        @* Issue 830 (D544): a broad band the person chose to show, only when the viewer shows theirs too; never a time. *@
+        @if (!IsBot && ActivityText.Band(person.Active) is { } active) { <p class="person-facts person-active" data-person-active="@person.Active" title="@ActivityText.Meaning">@active</p> }
         @* D526 (Q210, issue 59): their "Available for…" status, only when the API sent it for a mode shown here. *@
         @if (!IsBot && MemberText.Available(person.Available, DateTimeOffset.UtcNow) is { } available) { <p class="person-facts person-available" data-person-available="@person.Available!.Choice"><Icon Name="clock" Size="13" />@available</p> }
         @* Issue 446/568/638: one primary action and a compact menu; each action opens a dialog with the existing flow. The

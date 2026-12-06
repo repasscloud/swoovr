@@ -94,8 +94,14 @@ public sealed record LocationSettingsView(bool AppearInNearby, bool ShowDistance
 public sealed record LocationSettingsUpdate(bool AppearInNearby, bool ShowDistance);
 
 /// <summary>Issue 499 (D410): the member's own online status choice, off by default. Available: the host offers it.</summary>
-public sealed record OnlineStatusView(bool Available, bool ShowOnline);
-public sealed record OnlineStatusUpdate(bool ShowOnline);
+/// <param name="ActivityAvailable">Issue 830 (D544): the host offers recent activity and activity filters.</param>
+/// <param name="ShowRecentActivity">D544: "Show my recent activity", off by default.</param>
+/// <param name="ActivityFilters">D544: "Include me in activity filters", off by default (opt-in, CONFIRMED).</param>
+/// <param name="Band">D544: the broad band members who can see it get now ("day", "week", "month"), for the member's own view.</param>
+public sealed record OnlineStatusView(bool Available, bool ShowOnline, bool ActivityAvailable = false, bool ShowRecentActivity = false, bool ActivityFilters = false,
+    string? Band = null);
+/// <summary>D544: null keeps the saved choice, so a client that predates the recent-activity switches changes only ShowOnline.</summary>
+public sealed record OnlineStatusUpdate(bool ShowOnline, bool? ShowRecentActivity = null, bool? ActivityFilters = null);
 
 /// <summary>D348, #278: after an accepted Near me reading, the open market it is in (null outside every open market) and
 /// when it stops being used. Never the position.</summary>
@@ -187,7 +193,8 @@ public sealed record MarketInterestUpdate(bool Interested);
 public sealed record PersonProfile(Guid Id, string DisplayName, string? About, IReadOnlyList<SharedModeView> Modes, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, PhotoView? Photo = null, DistanceView? Distance = null, string? PictureText = null,
     bool Online = false, string? Updated = null, bool Favourite = false, ProfileTravelView? Travel = null,
-    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null, AvailableView? Available = null);
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null, AvailableView? Available = null, string? Active = null);
+// Issue 830 (D544): Active is the person's broad recent-activity band ("day", "week", "month") when both show recent activity; never a time.
 // D526 (Q210, #59): Available is the person's active "Available for…" status when they picked one of the modes shown here.
 /// <summary>
 /// Issue 763 (D505): an official bot's public details, present only on a bot's profile (null for every person). Plain text;

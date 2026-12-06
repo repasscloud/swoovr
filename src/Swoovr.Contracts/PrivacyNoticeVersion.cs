@@ -67,6 +67,14 @@ public static class PrivacyNoticeVersion
     /// <summary>Q226 (D543): post-meet-up safety feedback only once the notice that describes it is in force.</summary>
     public static bool CoversMeetupFeedback(string version, DateOnly today) => InForce(version, today, MeetupFeedbackFrom);
 
+    /// <summary>Q227 (D544, issue 830): the notice revision that must describe recent-activity bands and activity filters. Notice
+    /// 0.26 describes online status only ("We do not disclose your last activity time to other members"), so it is 0.27, where
+    /// Q217 already points. PrivacyNoticeChecks fails if the notice reaches this version without the sentence.</summary>
+    public static readonly Version ActivityFrom = new(0, 27);
+
+    /// <summary>Q227 (D544): recent activity and activity filters only once the notice that describes them is in force.</summary>
+    public static bool CoversActivity(string version, DateOnly today) => InForce(version, today, ActivityFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);
