@@ -201,6 +201,8 @@ public static class StaffAccessPolicy
             "accounts" when parts.Length > 4 && parts[4] is "date-of-birth" or "dob-history" or "didit-decision" or "id-image" => ("identity", Id(3), false),
             // D473: opening a member's restricted profile details (with a recorded reason) is always a view.
             "accounts" when parts.Length > 4 && parts[4] == "restricted-details" => ("restricted-details", Id(3), false),
+            // PR 920 review (D546): requesting or withdrawing a member's photo reverification is a change on that member.
+            "accounts" when parts.Length > 4 && parts[4] == "photo-reverification" => ("photo-reverification", Id(3), false),
             "accounts" when parts.Length > 4 && parts[4] is "profile-preview" or "profile-photos" or "action-history" or "assurance" or "dob-correction" => ("account-inspection", Id(3), false),
             "media" => ("media", Id(3), false),
             // D527 (#860): a request's stamp (status, revision, message count; no text) is what the open page polls, so it isn't a view.
@@ -211,6 +213,8 @@ public static class StaffAccessPolicy
             "meetup-feedback" when parts.Length == 4 && parts[3] == "counts" => null,
             // D543: a member's private "something felt off" answer about a meet-up (its note is member-written).
             "meetup-feedback" => ("meetup-feedback", Id(3), false),
+            // PR 920 review (D546): the appeal queue holds members' own appeal statements, like /api/admin/appeals.
+            "photo-reverification" => ("photo-reverification", Id(3), false),
             _ => null,
         };
         if (kind is not var (resource, id, export)) return null;

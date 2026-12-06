@@ -90,6 +90,17 @@ static class PhotoReverificationChecks
         Expect(PhotoReverificationEndpoints.Enabled(Config(true, true)) && !PhotoReverificationEndpoints.Enabled(Config(true, false)) && !PhotoReverificationEndpoints.Enabled(Config(false, true)),
             "on only with Photo Verified and its own switch");
         Expect(PhotoReverificationEndpoints.Switch == "Verification:PhotoVerified:Reverification:Enabled", "the switch name the compose files and HostingPolicy use");
+        // PR 920 review: the appeal queue (members' own statements) and every staff action are in the sensitive-access log.
+        var member = Guid.NewGuid(); var request = Guid.NewGuid();
+        Expect(StaffAccessPolicy.Classify("GET", "/api/admin/photo-reverification/appeals", 200) is ("photo-reverification", null, "query"),
+            "reading the appeal queue is a sensitive query");
+        Expect(StaffAccessPolicy.Classify("POST", $"/api/admin/photo-reverification/{request}/appeal-decision", 200) is ("photo-reverification", var decided, "change")
+            && decided == request.ToString(), "an appeal decision is a sensitive change");
+        Expect(StaffAccessPolicy.Classify("POST", $"/api/admin/accounts/{member}/photo-reverification", 200) is ("photo-reverification", var asked, "change")
+            && asked == member.ToString()
+            && StaffAccessPolicy.Classify("POST", $"/api/admin/accounts/{member}/photo-reverification/withdraw", 200) is ("photo-reverification", _, "change"),
+            "requesting and withdrawing are sensitive changes");
+        Expect(StaffAccessPolicy.Classify("GET", "/api/admin/photo-reverification/appeals", 403)?.Action == "refused", "a refused read is logged as refused");
         Console.WriteLine($"PASS: photo reverification ({checks}).");
     }
 }
