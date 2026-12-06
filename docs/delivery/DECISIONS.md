@@ -3343,3 +3343,45 @@ This amends **D207** (muted modes become per-mode channels; the time zone is no 
 - **No Privacy Notice change:** the links name Swoovr pages and carry no new personal data. No switch: they arrive with the request page and the reply route (D527 switches unchanged).
 
 **Evidence:** `BotHandoffChecks` (keys, refusals, storage, routes inside Swoovr, the links list as a sensitive view); `BotHandoffPersistenceChecks` (the offered list has only the member's own requests; URL, another member's request and four links refused with nothing written; the reply, its view, thread copy and audit keep the keys).
+
+### D556 — Member photos in a bot request (#893, Q224.1 A, 6 December 2026)
+
+**CONFIRMED (owner, [#896](https://github.com/repasscloud/swoovr/issues/896), Q224.1 A and 224.2 A, 6 December 2026; blocked-photo route, owner in session, 6 December 2026).**
+- While a bot request the team holds is open, a photo the member sends in that bot chat goes to the team through the report-image route (D499): quarantine, malware check and screening.
+- Staff see a photo only through the request, as a sensitive view (MFA and a recent sign-in).
+- A blocked photo follows the known-content route with its **case and hold on the sender**, as a Serious Safety Incident whose hold and case source say it came from a bot request. Staff get no view of it.
+- Photos are deleted with the request, 90 days after it is resolved or cancelled, unless a legal hold applies.
+- The limits are 3 per message and 10 a day. Places and albums still aren't passed on.
+- The switch is `Bots:Handoff:Photos:Enabled`. It is on locally and in UAT (D321). Production refuses to start with it on until Privacy Notice 0.27 (D553, which carries the 224.2 wording) is in force.
+
+This is #893 item 6; item 5 (staff quick links) is D555.
+
+**DEFAULT (builder; the owner can change it):**
+- **Which requests take photos.**
+  - Only a request whose accepted consent said photos go too. With the switch on, the consent line before the card becomes `HandoffConversationConsentPhotos` ("…anything you type and any photos you send in this chat…"). Accepting it sets `bot_handoffs.shares_photos`; `bot_conversation_states.photos_offered` records that the line was shown.
+  - A request accepted without that line never passes photos on, even once the switch is on, mirroring PR 868's rule for follow-ups.
+  - Photos also need the conversation switch, since a photo is a follow-up.
+- **The send decides (PR 868, round 4).**
+  - The chat photo route (`POST /api/conversations/{id}/photos`, upload only; photos re-shared from an album aren't passed on) checks, under the conversation lock, whether the other side is a bot and a photo-sharing request is open.
+  - If so, the upload gets purpose `bot-handoff-photo` and its own daily limit of 10 (the ordinary chat limit of 20 doesn't count it). It is bound to the request in the same save (`bot_handoff_messages.media_id`, empty text, unique). The bot stays quiet for it.
+  - A photo uploaded for the team that ends up unbound (a Close request was waiting, or the member closed the request first) is marked removed when its turn runs. The bot says "I haven't passed that photo on…".
+- **3 per message** holds by construction: a Swoovr chat message carries one photo.
+- **Screening and storage.**
+  - A passed or flagged photo moves to its own private place (`handoff/{id}`). The ordinary pipeline never publishes it.
+  - It is never in the photo review queue, a profile, an album or the library, never exported as an image, and never served on any member link, not even to its sender. The sender sees its state only: "Checking — the Swoovr team will see it once it's checked", then "Sent to the Swoovr team — only they can see it". A refused or blocked one reads "Not approved", exactly as any refusal (D203).
+- **Staff view.**
+  - `POST /api/admin/bot-handoffs/{id}/photos/{mediaId}/view`: Support or Admin, recent sign-in, MFA (the bot-handoff routes are MFA-privileged), and the conflict exclusion.
+  - It opens only a photo the request's thread names, once screening passed it or flagged it. Opening a flagged one, as for report images (D499), is the builder's reading of "once it has passed"; the owner can narrow it to passed only.
+  - It returns a short-lived case link. Each open is recorded in `media_review_views` (purpose `bot-handoff {request}`), audited `media.viewed` (`bot-handoff`), and logged as a sensitive change.
+  - The Admin thread shows a "Photo:" line with its state and an **Open photo** button. A blocked one reads "withheld … it can't be opened".
+- **Retention.**
+  - `BotHandoffRetention` marks a request's photos removed in the transaction that erases its thread, so a held member keeps both. The media sweep then deletes the objects under the usual hold rules.
+  - An upload no thread names (a failed send) is removed by the first media sweep after 25 hours, like an unused report image.
+  - Legal holds capture the thread rows (with `media_id`) as before. The member's export lists each photo in `botQuestions[].messages[].photo` (its id; no image, as for report images).
+- **Copy.** With photos on, a place or album sent in a photo-sharing request gets "Places and albums don't go to the Swoovr team…". Every other request keeps "Only text goes to the Swoovr team…".
+
+**Evidence:**
+- `BotHandoffChecks`: limits, staff and sender states, what opens, clean copy, and the photo view as a sensitive change.
+- `HostingPolicyChecks`: not with notice 0.26; with 0.27 in force, not before; UAT before the notice.
+- `BotHandoffPersistenceChecks`: the photos consent line; acceptance sets the flags; a bound photo joins the thread and the bot is quiet; an unbound one is told and removed; a request without the line never takes photos; retention removes the photo with the thread; staff view gating (stale sign-in, member, blocked, unnamed); a recorded and audited open; the sender sees state only.
+- `BotHandoffPhotoPersistenceChecks`, on the real pipeline: quarantine, then the private `handoff/` place for passed and flagged photos; served only on a case link; never exported or queued; the blocked route on the sender with the bot-request source; the unbound purge after 25 hours.

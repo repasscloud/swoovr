@@ -231,6 +231,9 @@ public sealed partial class AdminClient(HttpClient transport)
     /// <summary>D555 (#893): the quick links staff may add to a reply on this request (fixed pages, then the member's own support requests).</summary>
     public Task<ApiResult<BotHandoffLinks>> BotHandoffLinksAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotHandoffLinks>(HttpMethod.Get, $"api/admin/bot-handoffs/{id}/links", null, cancellationToken);
+    /// <summary>D556 (#893): a short-lived link to a member's photo in this request's thread (a recorded sensitive view).</summary>
+    public Task<ApiResult<MediaReviewLink>> BotHandoffPhotoAsync(Guid id, Guid mediaId, CancellationToken cancellationToken = default) =>
+        SendAsync<MediaReviewLink>(HttpMethod.Post, $"api/admin/bot-handoffs/{id}/photos/{mediaId}/view", null, cancellationToken);
     // Issue 763 (D505): a bot's profile details and its one photo (Admin → Bots → Profile).
     public Task<ApiResult<BotProfileDetailsView>> BotProfileAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<BotProfileDetailsView>(HttpMethod.Get, $"api/admin/bots/{id}/profile", null, cancellationToken);

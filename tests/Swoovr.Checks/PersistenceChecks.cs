@@ -160,6 +160,8 @@ static class PersistenceChecks
             await BotFlowEditorPersistenceChecks.Run(options, Check);
             await ConversationArchivePersistenceChecks.Run(options, Check);
             await ReportAttachmentPersistenceChecks.Run(options, Check);
+            // D556 (#893, Q224.1 A): photos sent to the team in a bot request.
+            await BotHandoffPhotoPersistenceChecks.Run(options, Check);
             // D525 (Q208, #449): voice introductions.
             await VoiceIntroPersistenceChecks.Run(options, Check);
             await ReportEvidencePersistenceChecks.Run(options, Check);

@@ -29,7 +29,7 @@ namespace Swoovr.Api.Bots;
 public static class BotHandoffSteps
 {
     public static async Task<BotTurnResult> ApplyAsync(SwoovrDbContext db, BotTurnResult result, BotTurn turn, Message trigger, BotConversationState state,
-        BotHandoff? handoff, bool cancel, DateTimeOffset now, CancellationToken cancellationToken, bool conversation = false)
+        BotHandoff? handoff, bool cancel, DateTimeOffset now, CancellationToken cancellationToken, bool conversation = false, bool photos = false)
     {
         var outputs = result.Outputs.ToList();
         // D527 (PR 868 review): the waiting card says what this request shares: follow-ups only if its consent said so.
@@ -64,8 +64,10 @@ public static class BotHandoffSteps
                 Status = BotHandoffStatus.Pending, CreatedAt = now, Revision = 1,
                 // D527 (PR 868 review): follow-ups are shared only if the offer accepted carried that line and the switch is on now.
                 SharesFollowUps = conversation && state.FollowUpsOffered,
+                // D556 (#893): photos likewise, only if the accepted offer's line said so and the photos switch is on now.
+                SharesPhotos = conversation && state.FollowUpsOffered && photos && state.PhotosOffered,
             };
-            state.FollowUpsOffered = false;
+            (state.FollowUpsOffered, state.PhotosOffered) = (false, false);
             db.BotHandoffs.Add(created);
             (state.HandoffId, state.PendingQuestionMessageId) = (created.Id, null);
             // The member's consent is the action; ids and the mode only, never the question.
@@ -82,12 +84,13 @@ public static class BotHandoffSteps
         // PR 868 review: every offer records whether it carried that line, so only an offer that did can share follow-ups.
         if (handoff is null && result.Outcome == BotOutcomes.HandoffOffered)
         {
-            state.FollowUpsOffered = false;
+            (state.FollowUpsOffered, state.PhotosOffered) = (false, false);
             if (conversation && outputs.Count < BotTurnPolicy.MaxOutputs && outputs.FindLastIndex(o => o is BotCardOutput) is var consentAt and >= 0)
             {
-                outputs.Insert(consentAt, new BotTextOutput(BotCopy.HandoffConversationConsent));
+                // D556 (#893): with photos on, the line says photos go to the team too.
+                outputs.Insert(consentAt, new BotTextOutput(photos ? BotCopy.HandoffConversationConsentPhotos : BotCopy.HandoffConversationConsent));
                 result = result with { Outputs = outputs };
-                state.FollowUpsOffered = true;
+                (state.FollowUpsOffered, state.PhotosOffered) = (true, photos);
             }
         }
         // PR 787 review: also when the fallback step is an escalation (the outcome is then the offer, but the question went unanswered).

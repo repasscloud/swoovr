@@ -30,10 +30,16 @@ public static class BotCopy
     public const string HandoffConversationPrompt = "Your request is open with the Swoovr team. Anything you type here goes to them, and their replies appear here, until the request is closed.";
     /// <summary>D527 (#860): said before the consent card while the conversation switch is on, so the member knows before saying yes.</summary>
     public const string HandoffConversationConsent = "Before you choose: if you pass your question on, anything you type in this chat while the request is open also goes to the team, so you can keep talking with them. Earlier messages aren't shared.";
+    /// <summary>D556 (#893): the same line when photos go to the team too (Privacy Notice 0.27, D553).</summary>
+    public const string HandoffConversationConsentPhotos = "Before you choose: if you pass your question on, anything you type and any photos you send in this chat while the request is open also go to the team, so you can keep talking with them. Earlier messages aren't shared.";
     /// <summary>D527: a photo, place or album sent while the request is open isn't passed on.</summary>
     /// <summary>D527 (PR 868 review): a text that wasn't passed on when it was sent (switch off, or a Close request was waiting).</summary>
     public const string HandoffTextNotShared = "I haven't passed that message on to the Swoovr team. Send it again if it's for them.";
     public const string HandoffMediaNotShared = "Only text goes to the Swoovr team, so I haven't passed that on. Type your message instead.";
+    /// <summary>D556 (#893): with photos on, a place or album still isn't passed on to the team.</summary>
+    public const string HandoffPlacesNotShared = "Places and albums don't go to the Swoovr team, so I haven't passed that on. You can type a message or send a photo instead.";
+    /// <summary>D556: a photo sent while the request was closing, so it wasn't passed on.</summary>
+    public const string HandoffPhotoNotShared = "I haven't passed that photo on to the Swoovr team. Send it again if it's for them.";
     /// <summary>
     /// D541 (#893): said instead of the waiting card when the request's card is already in the chat and still says what is
     /// shared, for a message that isn't passed on (the card is posted at most once per request, never again with each reply).

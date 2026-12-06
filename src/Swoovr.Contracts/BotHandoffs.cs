@@ -19,7 +19,9 @@ public sealed record BotHandoffDetail(BotHandoffSummary Handoff, string? Questio
 
 /// <summary>D527 (#860): one message in a request's thread. FromTeam: a "Swoovr team" reply (never who wrote it); otherwise the member's.
 /// D555 (#893): Links are a team reply's quick links (keys, see <see cref="BotHandoffLinks"/>).</summary>
-public sealed record BotHandoffThreadItem(Guid Id, bool FromTeam, string Text, DateTimeOffset SentAt, IReadOnlyList<string>? Links = null);
+/// <param name="PhotoId">D556 (#893): a member's photo sent to the team (Text is then empty); open it with the photo view.</param>
+/// <param name="PhotoState">D556: checking, ready, flagged, withheld (blocked by screening; never viewable) or removed.</param>
+public sealed record BotHandoffThreadItem(Guid Id, bool FromTeam, string Text, DateTimeOffset SentAt, IReadOnlyList<string>? Links = null, Guid? PhotoId = null, string? PhotoState = null);
 
 /// <summary>D527 (#860): what changed on a request, for the Admin page's light refresh. Ids and counts only, never text, so
 /// reading it isn't a sensitive view.</summary>

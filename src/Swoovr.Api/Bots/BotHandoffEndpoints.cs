@@ -69,6 +69,33 @@ public static class BotHandoffEndpoints
             }, "bot.handoff-cancelled"));
         admin.MapPost("/bot-handoffs/{id:guid}/reply", ReplyAsync);
         admin.MapGet("/bot-handoffs/{id:guid}/links", LinksAsync);
+        admin.MapPost("/bot-handoffs/{id:guid}/photos/{mediaId:guid}/view", PhotoViewAsync);
+    }
+
+    /// <summary>
+    /// D556 (#893, Q224.1 A): a short-lived staff link to a member's photo in this request's thread. Support or Admin, a recent
+    /// sign-in and MFA (MfaPrivilegedMiddleware), and the conflict exclusion, as reading the request. Only a photo the thread names,
+    /// once screening passed or flagged it; a blocked one is withheld (its case and hold are on the sender) and never opens. Each
+    /// view is recorded (media review views and the audit) and is a sensitive change in the staff access log.
+    /// </summary>
+    private static async Task<IResult> PhotoViewAsync(Guid id, Guid mediaId, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await GateAsync(user, accounts, clock, token);
+        if (denied is not null) return denied;
+        var (db, me, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+        var handoff = await db.BotHandoffs.AsNoTracking().SingleOrDefaultAsync(h => h.Id == id, token);
+        if (handoff is null || await StaffAccessEndpoints.ExcludedAsync(db, me, [handoff.MemberAccountId, handoff.BotAccountId], token)) return NotFound();
+        await using var barrier = await Retention.PreservationLease.SharedAsync(db, token);
+        var item = await db.MediaItems.SingleOrDefaultAsync(i => i.Id == mediaId && i.Purpose == HandoffPhotoPolicy.Purpose && i.AccountId == handoff.MemberAccountId
+            && db.BotHandoffMessages.Any(m => m.HandoffId == id && m.MediaId == mediaId && !m.FromTeam), token);
+        if (item is null || !HandoffPhotoPolicy.Openable(item))
+            return Problem(StatusCodes.Status404NotFound, ProblemCodes.UnknownPhoto, "That photo can't be opened.");
+        if (accounts.Services.GetRequiredService<Media.MediaLinks>().For(item.Id, "case", now) is not { } link)
+            return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photo links aren't configured.");
+        db.MediaReviewViews.Add(new MediaReviewView { MediaId = item.Id, ActorAccountId = me, Purpose = $"bot-handoff {id:N}", At = now });
+        Audit.Record(db, now, me, "account", "media.viewed", "media", item.Id.ToString(), "bot-handoff");
+        await db.SaveChangesAsync(token);
+        return Results.Ok(new MediaReviewLink(item.Id, link, now + MediaPolicy.LinkLifetime));
     }
 
     /// <summary>D555 (#893): how many of the member's own support cases Admin offers as quick links (newest first).</summary>
@@ -154,8 +181,12 @@ public static class BotHandoffEndpoints
         var summary = (await SummariesAsync(db, [handoff], me, token))[0];
         // D527 (#860): the rest of the request, in order, read with the question (one sensitive view of the whole thread).
         var thread = await db.BotHandoffMessages.AsNoTracking().Where(m => m.HandoffId == handoff.Id).OrderBy(m => m.SentAt).ThenBy(m => m.Id)
-            .Select(m => new { m.Id, m.FromTeam, m.Text, m.SentAt, m.Links }).ToListAsync(token);
-        var items = thread.Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt, StaffQuickLinks.Read(m.Links) is { Count: > 0 } keys ? keys : null)).ToList();
+            .Select(m => new { m.Id, m.FromTeam, m.Text, m.SentAt, m.Links, m.MediaId }).ToListAsync(token);
+        // D556 (#893): a photo line carries its id and state only; the image opens through the photo view.
+        var photoIds = thread.Where(m => m.MediaId is not null).Select(m => m.MediaId!.Value).ToList();
+        var photos = photoIds.Count == 0 ? [] : await db.MediaItems.AsNoTracking().Where(i => photoIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, token);
+        var items = thread.Select(m => new BotHandoffThreadItem(m.Id, m.FromTeam, m.Text, m.SentAt, StaffQuickLinks.Read(m.Links) is { Count: > 0 } keys ? keys : null,
+            m.MediaId, m.MediaId is { } photo ? HandoffPhotoPolicy.StaffState(photos.GetValueOrDefault(photo)) : null)).ToList();
         return Results.Ok(new BotHandoffDetail(summary, handoff.Question, handoff.QuestionErasedAt is not null, items, handoff.SharesFollowUps && StructuredFlowProvider.ConversationEnabled(configuration)));
     }
 

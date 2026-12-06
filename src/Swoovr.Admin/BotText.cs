@@ -74,6 +74,15 @@ public static class BotHandoffText
     /// <summary>D527 (#860): shown in the thread of a request that shares only its question (its consent didn't cover follow-ups, or the switch is off).</summary>
     public const string ConversationOff = "Only the question is shared for this request. Messages the member sends after it stay in their chat with the bot.";
     public const string ReleaseHelp = "Put it back in the queue, unassigned, for someone else to pick up.";
+    /// <summary>D556 (#893): what staff read about a member's photo in the thread.</summary>
+    public static string PhotoState(string? state) => state switch
+    {
+        "ready" => "passed screening; open it to look",
+        "flagged" => "flagged by screening; open it with care",
+        "checking" => "checking (screening hasn't finished)",
+        "withheld" => "withheld: blocked by screening and sent to the serious-incident route; it can't be opened",
+        _ => "removed",
+    };
 
     /// <summary>D541 (#893): waiting or claimed; a resolved or cancelled request opens read-only.</summary>
     public static bool Open(string status) => status is "pending" or "assigned";

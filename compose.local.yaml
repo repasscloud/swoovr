@@ -130,6 +130,8 @@ services:
       Bots__Handoff__Enabled: "true"
       # D527 (#860): an open bot request is a conversation with the team locally and in UAT (D321). Production needs the notice that says so (Q220, HostingPolicy).
       Bots__Handoff__Conversation__Enabled: "true"
+      # D556 (#893, Q224.1 A): photos sent while a request is open go to the team locally and in UAT (D321). Production needs notice 0.27 in force (D553; HostingPolicy).
+      Bots__Handoff__Photos__Enabled: "true"
       # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Reports__Attachments__Enabled: "true"
       # D525 (Q208, #449): voice introductions are on locally and in UAT (D321). Production needs the notice revision that mentions them (Q219, HostingPolicy).

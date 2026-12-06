@@ -132,12 +132,14 @@ public static class MediaKeys
     public static string Verification(Guid id) => $"verification/{id:N}";
     /// <summary>D499 (#86): a reporter's image that cleared screening; served only on a staff case link, never to any member.</summary>
     public static string ReportEvidence(Guid id) => $"reports/{id:N}";
+    /// <summary>D556 (#893): a member's photo sent to the team in a bot request, after screening; staff-only, like a report image.</summary>
+    public static string HandoffPhoto(Guid id) => $"handoff/{id:N}";
     /// <summary>D525 (Q208, #449): an approved voice introduction (re-encoded audio), served on a member voice link.</summary>
     public static string Voice(Guid id) => $"voice/{id:N}";
 
     public static bool Valid(string key)
     {
         var parts = key.Split('/');
-        return parts.Length == 2 && parts[0] is "quarantine" or "photos" or "evidence" or "selftest" or "attachments" or "verification" or "reports" or "voice" && Guid.TryParseExact(parts[1], "N", out _);
+        return parts.Length == 2 && parts[0] is "quarantine" or "photos" or "evidence" or "selftest" or "attachments" or "verification" or "reports" or "voice" or "handoff" && Guid.TryParseExact(parts[1], "N", out _);
     }
 }

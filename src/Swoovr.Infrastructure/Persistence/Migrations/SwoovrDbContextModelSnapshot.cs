@@ -1365,6 +1365,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pending_question_message_id");
 
+                    b.Property<bool>("PhotosOffered")
+                        .HasColumnType("boolean")
+                        .HasColumnName("photos_offered");
+
                     b.Property<long>("Revision")
                         .HasColumnType("bigint")
                         .HasColumnName("revision");
@@ -1612,6 +1616,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("shares_follow_ups");
 
+                    b.Property<bool>("SharesPhotos")
+                        .HasColumnType("boolean")
+                        .HasColumnName("shares_photos");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -1661,6 +1669,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .HasColumnName("links");
 
+                    b.Property<Guid?>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
                     b.Property<Guid?>("MessageId")
                         .HasColumnType("uuid")
                         .HasColumnName("message_id");
@@ -1677,6 +1689,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_bot_handoff_messages");
+
+                    b.HasIndex("MediaId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_bot_handoff_messages_media_id")
+                        .HasFilter("media_id IS NOT NULL");
 
                     b.HasIndex("MessageId")
                         .IsUnique()

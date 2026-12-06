@@ -70,6 +70,9 @@ public static class PhotoText
         // D423 (#546): neutral; never says whether it was their ID or their settings.
         "not-accepted" => "Recipient does not allow adult content",
         "removed" => "Removed",
+        // D556 (#893): a photo sent to the Swoovr team in a bot request; only the team can open it.
+        "team-checking" => "Checking — the Swoovr team will see it once it's checked",
+        "team-sent" => "Sent to the Swoovr team — only they can see it",
         _ => "",
     };
 

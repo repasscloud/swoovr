@@ -72,6 +72,15 @@ public sealed class StructuredFlowProvider(SwoovrDbContext db, IConfiguration co
     public const string ConversationSwitch = "Bots:Handoff:Conversation:Enabled";
     public static bool ConversationEnabled(IConfiguration? configuration) =>
         configuration is not null && HandoffEnabled(configuration) && configuration.GetValue(ConversationSwitch, false);
+
+    /// <summary>
+    /// D556 (#893, Q224.1 A): photos a member sends while a request is open go to the team (<see cref="HandoffPhotoPolicy"/>).
+    /// Needs the conversation switch too, and only for a request whose accepted consent shares follow-ups (D527). On locally and
+    /// in UAT (D321); production refuses to start with it on until notice 0.27 is in force (HostingPolicy).
+    /// </summary>
+    public const string PhotosSwitch = "Bots:Handoff:Photos:Enabled";
+    public static bool PhotosEnabled(IConfiguration? configuration) =>
+        ConversationEnabled(configuration) && configuration!.GetValue(PhotosSwitch, false);
 }
 
 /// <summary>
