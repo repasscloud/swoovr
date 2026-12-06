@@ -233,7 +233,7 @@
             form.PrivatePreviews, Text(form.QuietFrom), Text(form.QuietUntil), form.TimeZone, null, ChatPhotos: null, UnansweredLimit: null,
             ProfileReminders: form.ProfileReminders, MeetupFeedback: form.MeetupFeedback,
             InactivityReminders: settings?.InactivityRemindersOffered == true ? form.InactivityReminders : null,
-            ModeChannels: [.. modes.Select(m => Channel(m.Id))], ZoneFollowsDevice: form.FollowDevice));
+            ModeChannels: [.. NotificationText.ChannelsToSave(form.Channels, modes.Select(m => m.Id))], ZoneFollowsDevice: form.FollowDevice));
         busy = false;
         if (result.Value is { } s) { Show(s); (status, message) = ("saved", "Saved."); }
         else (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.InvalidSettings

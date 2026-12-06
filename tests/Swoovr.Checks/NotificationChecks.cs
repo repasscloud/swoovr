@@ -168,6 +168,12 @@ static class NotificationChecks
             // Essential security: no in-app kind, so account notices, reminders and announcements follow the member's settings.
             Expect(NotificationPolicy.EssentialSecurityKinds.Count == 0 && Enum.GetValues<NotificationKind>().All(k => !NotificationPolicy.EssentialSecurity(k)), "no in-app kind is essential security");
             Expect(new NotificationSettings().ZoneFollowsDevice, "new members follow their device");
+            // PR 924 review: saving keeps channels for modes not shown (unavailable, or the mode list failed to load).
+            var loaded = new Dictionary<string, ModeChannelsView> { ["dating"] = new("dating", false, true), ["business"] = new("business", false, false) };
+            var saved = NotificationText.ChannelsToSave(loaded, ["dating", "friends"]).ToDictionary(c => c.Mode);
+            Expect(saved.Count == 3 && saved["business"] == new ModeChannelsView("business", false, false) && saved["dating"] == loaded["dating"] && saved["friends"] == new ModeChannelsView("friends", true, true),
+                "an unavailable mode's stored opt-out is sent back, shown modes default on");
+            Expect(NotificationText.ChannelsToSave(loaded, []).Count == 2, "a failed mode list never becomes an empty replacement");
             // PR 924 review: a device that really is on UTC reports it; WebAssembly's UTC fallback alone does not.
             Expect(NotificationText.DeviceZone("UTC", "UTC", true) == "UTC" && NotificationText.DeviceZone("Etc/UTC", "UTC", true) == "Etc/UTC", "the browser's own UTC is reported");
             Expect(NotificationPolicy.Zone("UTC") is not null && NotificationPolicy.Zone("Etc/UTC") is not null, "the server accepts UTC as an IANA zone");
