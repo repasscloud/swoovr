@@ -124,7 +124,7 @@ static class BotHandoffPhotoPersistenceChecks
             check($"D556 privacy: a {image.Status} team photo can't be re-sent from a library or album", !AttachmentPolicy.FromLibrary(image) && !AttachmentPolicy.FromAlbum(image, sender, true));
         }
         // PR 926 review: the handoff link serves nothing but these photos, so it never opens ordinary case evidence.
-        var reportLike = new MediaItem { Id = passed.Id, AccountId = sender, Status = MediaStatus.Passed, Purpose = ReportEvidencePolicy.Purpose, ObjectKey = passed.ObjectKey, ContentType = "image/jpeg" };
+        var reportLike = new MediaItem { Id = passed.Id, AccountId = sender, Status = MediaStatus.Passed, Purpose = ReportEvidencePolicy.Purpose, ObjectKey = passed.ObjectKey, ContentType = "image/jpeg", ScreenedAt = now };
         check("PR 926 privacy: a handoff link never serves report evidence (a case link does)", await pipeline.ServeAsync(reportLike, "handoff", token) is null
             && await pipeline.ServeAsync(reportLike, "case", token) is { Length: > 0 });
         check("D556 privacy: never in the photo review queue, even when flagged", !await PhotoReviewWorkflows.Eligible(db, staff).AnyAsync(i => i.Purpose == HandoffPhotoPolicy.Purpose));
