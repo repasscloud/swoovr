@@ -12,7 +12,7 @@
 //   suite (as locally and in UAT, D321); SWOOVR_OWNED_BOT_HANDOFF=0 runs it off. The suite reads the setting from its
 //   environment and asserts per configuration: on, the fallback adds "Ask the Swoovr team" and Dating walks the handoff
 //   (the offer says what is shared; No thanks shares nothing; Yes creates one handoff and the waiting card; more unknown
-//   text gets the waiting card; Close request; one left pending). Staff replies are in admin-bot-handoff. Insights
+//   text gets one line and the waiting card stays the open one, D541; Close request; one left pending). Staff replies are in admin-bot-handoff. Insights
 //   (issue 769) extend this suite later.
 // - D527 (issue 860): with Bots:Handoff:Conversation:Enabled on as well (the runner's default; SWOOVR_OWNED_BOT_HANDOFF_CONVERSATION=0
 //   turns it off), the offer first says that what the member types while the request is open goes to the team too; the waiting
@@ -52,6 +52,7 @@ const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider
 const CONVERSATION = HANDOFF && process.env.Bots__Handoff__Conversation__Enabled === 'true';
 const HANDOFF_CONSENT = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationConsent');
 const WAITING = CONVERSATION ? constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationPrompt') : constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffPendingPrompt');
+const STILL_OPEN = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffStillOpen');
 const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestOption'), label: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestLabel') };
 
 (async () => {
@@ -303,8 +304,12 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
           assert.equal(await page.locator(`[data-bot-card="${waitingCard}"]`).getAttribute('data-bot-card-open'), 'true', 'the request\'s card stays open'); pass();
           if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-follow-up-1280.png` });
         } else {
-          // More unknown text gets the waiting card again, and is not added to the handoff.
-          await type(followUp, WAITING); pass();
+          // D541 (issue 893): more unknown text gets one line, not the waiting card again; the card stays open. Nothing is added.
+          const cards = await cardCount(), waitingCard = await newest().getAttribute('data-bot-card');
+          await page.fill('[data-message-input]', followUp); await page.press('[data-message-input]', 'Enter');
+          await botSaid(STILL_OPEN); pass();
+          assert.equal(await cardCount(), cards, 'no new card'); pass();
+          assert.equal(await page.locator(`[data-bot-card="${waitingCard}"]`).getAttribute('data-bot-card-open'), 'true', 'the request\'s card stays open'); pass();
         }
         assert.equal(await handoffs(), '1', 'no second handoff'); pass();
         assert.equal(await handoffs(`question='${question}'`), '1', 'the question is unchanged'); pass();
