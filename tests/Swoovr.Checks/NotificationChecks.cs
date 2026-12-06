@@ -164,6 +164,12 @@ static class NotificationChecks
             // Essential security: no in-app kind, so account notices, reminders and announcements follow the member's settings.
             Expect(NotificationPolicy.EssentialSecurityKinds.Count == 0 && Enum.GetValues<NotificationKind>().All(k => !NotificationPolicy.EssentialSecurity(k)), "no in-app kind is essential security");
             Expect(new NotificationSettings().ZoneFollowsDevice, "new members follow their device");
+            // PR 924 review: a device that really is on UTC reports it; WebAssembly's UTC fallback alone does not.
+            Expect(NotificationText.DeviceZone("UTC", "UTC", true) == "UTC" && NotificationText.DeviceZone("Etc/UTC", "UTC", true) == "Etc/UTC", "the browser's own UTC is reported");
+            Expect(NotificationPolicy.Zone("UTC") is not null && NotificationPolicy.Zone("Etc/UTC") is not null, "the server accepts UTC as an IANA zone");
+            Expect(NotificationText.DeviceZone(null, "UTC", true) is null && NotificationText.DeviceZone(" ", "UTC", true) is null, "only .NET's UTC fallback reports nothing");
+            Expect(NotificationText.DeviceZone(null, "Europe/London", true) == "Europe/London" && NotificationText.DeviceZone(null, "Europe/London", false) is null, "without the browser, a real IANA local zone is used");
+            Expect(NotificationText.DeviceZone("Australia/Adelaide", "UTC", true) == "Australia/Adelaide", "the browser wins over .NET's fallback");
         }
         Console.WriteLine($"PASS: notification rules ({checks} checks).");
     }

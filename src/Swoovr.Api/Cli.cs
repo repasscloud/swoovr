@@ -189,6 +189,8 @@ public static class Cli
                 var staff = await db.Accounts.Where(a => a.Realm == AccountRealm.Staff && a.Subject == leaderSubject).ToListAsync();
                 if (staff.Count != 1) { Console.Error.WriteLine("No single staff-realm account has that subject; sign in once first."); return 1; }
                 await using var leaderAuthority = await Accounts.AccountLifecycleLease.AcquireAsync(db, staff[0].Id, CancellationToken.None);
+                // Q218.1 A: the same shared lease as the Admin endpoint, so the two-leader count and the grant are atomic.
+                await using var leaderAppointments = await Accounts.AccountLifecycleLease.AcquireLeaderAppointmentsAsync(db, CancellationToken.None);
                 await db.Entry(staff[0]).ReloadAsync();
                 var grant = args[1] == "grant";
                 if (grant && (staff[0].Status != AccountStatus.Active

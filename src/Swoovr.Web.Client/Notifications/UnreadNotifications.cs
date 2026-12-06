@@ -31,10 +31,13 @@ public sealed class UnreadNotifications(MemberClient members, NavigationManager 
     {
         try
         {
+            // PR 924 review: ask the browser first, so a device that really is on UTC reports it.
+            string? browser = null;
+            try { browser = await js.InvokeAsync<string?>("SwoovrDeviceZone.id"); } catch (JSException) { }
             var zone = TimeZoneInfo.Local;
-            if (zone.HasIanaId && zone.Id is { Length: > 0 and <= 64 } id && id != "UTC") await members.ReportDeviceTimeZoneAsync(id);
+            if (NotificationText.DeviceZone(browser, zone.Id, zone.HasIanaId) is { } id) await members.ReportDeviceTimeZoneAsync(id);
         }
-        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or TaskCanceledException or TimeZoneNotFoundException) { }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or TaskCanceledException or TimeZoneNotFoundException or JSDisconnectedException) { }
     }
     private MessagesHubClient? hub;
     private DotNetObjectReference<UnreadNotifications>? self;
