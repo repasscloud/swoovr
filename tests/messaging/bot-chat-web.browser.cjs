@@ -174,8 +174,9 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
         assert.equal(await old.locator(`[data-bot-option="${option.id}"]`).getAttribute('aria-pressed'), 'true', 'the choice is marked');
         const after = await page.evaluate(id => { const all = [...document.querySelectorAll('[data-message]')], at = all.findIndex(m => m.querySelector(`[data-bot-card="${id}"]`));
           return all.slice(at + 1).map(m => [m.dataset.messageKind, m.dataset.mine, m.querySelector('p')?.textContent.trim() ?? null]); }, chooserId);
-        // D527: the request's card stays open while the member writes to the team, so their texts may come between it and the choice.
-        assert.deepEqual(after.find(m => !(m[0] === 'text' && m[1] === 'true')), ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
+        // D527: the request's card stays open while the member writes to the team, so their texts (D556: and photos) may come
+        // between it and the choice.
+        assert.deepEqual(after.find(m => !((m[0] === 'text' || m[0] === 'photo') && m[1] === 'true')), ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
         assert.ok(!(await focusLost()), 'focus is not lost after choosing');
       };
       const mineText = text => page.evaluate(t => [...document.querySelectorAll('[data-mine=true][data-message-kind=text] > p')].filter(p => p.textContent.trim() === t).length, text);
