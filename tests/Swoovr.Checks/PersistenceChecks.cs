@@ -145,6 +145,7 @@ static class PersistenceChecks
             await AvailabilityPersistenceChecks.Run(options, Check);
             await DeclinedFilterPersistenceChecks.Run(options, Check);
             await ActivityFilterPersistenceChecks.Run(options, Check);
+            await InactivityReminderPersistenceChecks.Run(options, Check);
             await FilterPresetPersistenceChecks.Run(options, Check);
             await SwoovrPlacePersistenceChecks.Run(options, Check);
             await PlaceCoverPersistenceChecks.Run(options, Check);

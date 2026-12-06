@@ -29,6 +29,8 @@ public static class NotificationLinks
         NotificationKind.SocialLinkDecision => "/me/profile#social-links",
         // Issue 835 (D542): the member's own profile editor.
         NotificationKind.ProfileReminder => "/me/profile",
+        // Issue 831 (D545): the member's own profile, where each mode's card offers Pause (D535).
+        NotificationKind.InactivityReminder => "/me/profile",
         // Issue 839 (D543): My meet-ups opens the question for that meet-up.
         NotificationKind.MeetupFeedback => n.SubjectId is { } meetup ? $"/me/meetups?feedback={meetup}" : "/me/meetups",
         NotificationKind.Support => SupportNotice.Ticket(n.SubjectId) is { } ticket ? $"/me/support/{ticket}" : "/me/support",
@@ -94,13 +96,13 @@ public static class NotificationEndpoints
             return Results.NoContent();
         });
 
-        me.MapGet("/notification-settings", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
+        me.MapGet("/notification-settings", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
-            return denied ?? Results.Ok(await SettingsViewAsync(accounts.Db!, current!.Account!.Id, cancellationToken));
+            return denied ?? Results.Ok(await SettingsViewAsync(accounts.Db!, current!.Account!.Id, cancellationToken, configuration));
         });
         me.MapPut("/notification-settings", async (NotificationSettingsUpdate update, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock,
-            IHubContext<MessagesHub> hub, CancellationToken cancellationToken) =>
+            IHubContext<MessagesHub> hub, IConfiguration configuration, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
@@ -124,6 +126,7 @@ public static class NotificationEndpoints
             settings.Travel = update.Travel ?? true;
             settings.ProfileReminders = update.ProfileReminders ?? settings.ProfileReminders; // D542: omitted keeps the current choice
             settings.MeetupFeedback = update.MeetupFeedback ?? settings.MeetupFeedback; // D543: omitted keeps the current choice
+            settings.InactivityReminders = update.InactivityReminders ?? settings.InactivityReminders; // D545: omitted keeps the current choice
             settings.Push = update.Push ?? true;
             settings.Email = update.Email ?? true;
             settings.PrivatePreviews = update.PrivatePreviews ?? true;
@@ -138,7 +141,7 @@ public static class NotificationEndpoints
             await db.SaveChangesAsync(cancellationToken);
             // #300 (D380): a looser limit takes effect at once in chats already open on the other members' screens.
             await MessagingEndpoints.PushReleasedAsync(hub, await MessagingEndpoints.ReleasedByAsync(db, account, limitBefore, limit, cancellationToken), cancellationToken);
-            return Results.Ok(await SettingsViewAsync(db, account, cancellationToken));
+            return Results.Ok(await SettingsViewAsync(db, account, cancellationToken, configuration));
         });
 
         // #415 (D390): the chat settings on their own, so saving them never touches (or restores) any other notification setting.
@@ -234,14 +237,15 @@ public static class NotificationEndpoints
         string.IsNullOrEmpty(text) ? (null, false)
         : TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? (time, false) : (null, true);
 
-    public static async Task<NotificationSettingsView> SettingsViewAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken)
+    /// <remarks>Issue 831 (D545): InactivityRemindersOffered says whether this host sends inactivity reminders at all (the Privacy Notice gate).</remarks>
+    public static async Task<NotificationSettingsView> SettingsViewAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken, IConfiguration? configuration = null)
     {
         var s = await Notifier.SettingsAsync(db, account, cancellationToken);
         var muted = await db.NotificationModeMutes.Where(m => m.AccountId == account).OrderBy(m => m.ModeId).Select(m => m.ModeId).ToListAsync(cancellationToken);
         var devices = await db.PushDevices.CountAsync(d => d.AccountId == account && d.InvalidatedAt == null, cancellationToken);
         return new(s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email, s.PrivatePreviews, s.QuietFrom?.ToString("HH:mm", CultureInfo.InvariantCulture),
             s.QuietUntil?.ToString("HH:mm", CultureInfo.InvariantCulture), s.TimeZone, muted, s.ChatPhotos, devices, s.UnansweredLimit ?? 0,
-            s.ProfileReminders, s.MeetupFeedback);
+            s.ProfileReminders, s.MeetupFeedback, s.InactivityReminders, configuration?.GetValue<bool>(InactivityPolicy.Switch) == true);
     }
 
     /// <summary>The centre as the member may see it now: worded here, from ids, with the rules applied again.</summary>
@@ -312,6 +316,7 @@ public static class NotificationEndpoints
                 NotificationKind.SocialLinkDecision => "There is an update to one of your social links. Open your profile to see it.",
                 NotificationKind.ProfileReminder => ProfileFreshness.ReminderLine,
                 NotificationKind.MeetupFeedback => MeetupFeedbackPolicy.PromptLine,
+                NotificationKind.InactivityReminder => InactivityPolicy.ReminderLine,
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
                 NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),

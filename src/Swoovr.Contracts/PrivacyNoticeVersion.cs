@@ -75,6 +75,14 @@ public static class PrivacyNoticeVersion
     /// <summary>Q227 (D544): recent activity and activity filters only once the notice that describes them is in force.</summary>
     public static bool CoversActivity(string version, DateOnly today) => InForce(version, today, ActivityFrom);
 
+    /// <summary>Q228 (D545, issue 831): the notice revision that must describe reminders sent while a member is away (inactivity
+    /// reminders). Notice 0.26 says activity is processed for online status only when that is on, and that Swoovr sends no direct
+    /// marketing, so it is 0.27, with Q217, Q226 and Q227. PrivacyNoticeChecks fails if the notice reaches it without the sentence.</summary>
+    public static readonly Version InactivityRemindersFrom = new(0, 27);
+
+    /// <summary>Q228 (D545): inactivity reminders only once the notice that describes them is in force.</summary>
+    public static bool CoversInactivityReminders(string version, DateOnly today) => InForce(version, today, InactivityRemindersFrom);
+
     private static bool InForce(string version, DateOnly today, Version minimum)
     {
         var parts = version.Split(',', 2, StringSplitOptions.TrimEntries);

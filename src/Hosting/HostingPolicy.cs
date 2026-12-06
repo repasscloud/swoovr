@@ -130,6 +130,10 @@ public static class HostingPolicy
         // in force (0.26 describes online status only). Local and UAT run them as D321 does.
         if(Flag("Explore:Activity:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversActivity(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Explore:Activity:Enabled");
+        // D545 (issue 831, Q228): inactivity reminders only once a notice revision that describes them is in force. Local and
+        // UAT run them as D321 does.
+        if(Flag("Notifications:Inactivity:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversInactivityReminders(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Notifications:Inactivity:Enabled");
         foreach(var key in new[]{"Moderation:EscalationEmail","Moderation:EscalationBackupEmail"})Require(key);
         // D336 (#221): production always scans support attachments before they can be downloaded; never switched off.
         if(!Flag("Attachments:Scanning:Enabled",true))errors.Add("required-enabled:Attachments:Scanning:Enabled");

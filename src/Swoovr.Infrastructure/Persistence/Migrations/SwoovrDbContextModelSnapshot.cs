@@ -7680,6 +7680,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("email");
 
+                    b.Property<bool>("InactivityReminders")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("inactivity_reminders");
+
                     b.Property<bool>("MeetupFeedback")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")

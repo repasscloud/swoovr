@@ -102,6 +102,11 @@ static class HostingPolicyChecks
          Expect(With("0.26, 3 December 2026").SequenceEqual(["notice-required:Explore:Activity:Enabled"]),"activity filters not with notice 0.26");
          Expect(With("0.27, 9 January 2027").Length==0&&With("0.27, 11 January 2027").Length==1,"activity filters with 0.27 in force, not before");
          Expect(With("0.26, 3 December 2026","Uat").Length==0,"activity filters in UAT before the notice");}
+        // D545 (issue 831, Q228): inactivity reminders wait for notice 0.27 in force; local and UAT run them.
+        {string[] With(string notice,string env="Production"){var c=Api();c["Notifications:Inactivity:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2027,1,10)).ToArray();}
+         Expect(With("0.26, 3 December 2026").SequenceEqual(["notice-required:Notifications:Inactivity:Enabled"]),"inactivity reminders not with notice 0.26");
+         Expect(With("0.27, 9 January 2027").Length==0&&With("0.27, 11 January 2027").Length==1,"inactivity reminders with 0.27 in force, not before");
+         Expect(With("0.26, 3 December 2026","Uat").Length==0,"inactivity reminders in UAT before the notice");}
         // D336/D337: scanning always on with a scanner; a configured helpdesk needs its retention identity.
         {var c=Api();c["Attachments:Scanning:Enabled"]="false";Expect(Errors(c).Contains("required-enabled:Attachments:Scanning:Enabled"),"attachment scanning can't be switched off");Expect(Errors(c,env:"Development").Length==0,"Development may switch scanning off");}
         {var c=Api();c["Attachments:Scanning:Worker"]="false";Expect(Errors(c).Contains("required-enabled:Attachments:Scanning:Worker"),"scan worker required");}

@@ -581,6 +581,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             settings.Property(s => s.ProfileReminders).HasDefaultValue(true).HasSentinel(true);
             // Issue 839 (D543): "After a meet-up", on by default for every account.
             settings.Property(s => s.MeetupFeedback).HasDefaultValue(true).HasSentinel(true);
+            // Issue 831 (D545): "Reminders while I'm away", on by default.
+            settings.Property(s => s.InactivityReminders).HasDefaultValue(true).HasSentinel(true);
             settings.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NotificationModeMute>(mute =>

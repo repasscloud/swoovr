@@ -142,6 +142,8 @@ services:
       Meetups__Feedback__Enabled: "true"
       # D544 (#830, Q227): recent-activity bands and activity filters are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
       Explore__Activity__Enabled: "true"
+      # D545 (#831, Q228): private reminders while a member is away are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
+      Notifications__Inactivity__Enabled: "true"
       # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
       Profiles__RestrictedDetails__Enabled: "true"
       # D473 part 2 (#663 §2): intimate details have their own flag, on locally as in UAT.
