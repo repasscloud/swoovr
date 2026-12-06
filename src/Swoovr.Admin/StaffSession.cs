@@ -103,7 +103,8 @@ public static class AdminText
     public static string StaffListRefusal(int status, string? code) =>
         status == 400 ? "Those filters didn't work. Clear them, or narrow the search before filtering by MFA." : Refusal(status, code);
     public static string StaffRefusal(int status, string? code) =>
-        status == 400 ? "Check the staff details, roles, reason and confirmation." : Refusal(status, code);
+        code == Swoovr.Contracts.ProblemCodes.LeaderLimit ? "Two people are already Trust and Safety Leader. Remove one first."
+        : status == 400 ? "Check the staff details, roles, reason and confirmation." : Refusal(status, code);
 }
 
 /// <summary>Wording for legal-hold refusals (D189).</summary>

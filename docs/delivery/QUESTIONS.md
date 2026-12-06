@@ -3213,7 +3213,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q218 — Trust and Safety Leader: who else holds it, and a proposal by the leader
 
-- Issue: [#857](https://github.com/repasscloud/swoovr/issues/857) (follows Q207 / #743, D304, D522). Status: **OPEN**. D522's defaults apply until answered.
+- Issue: [#857](https://github.com/repasscloud/swoovr/issues/857) (follows Q207 / #743, D304, D522). Status: **ANSWERED** (owner, 6 December 2026): 218.1 A, 218.2 A. Recorded in **D522**: the owner and one named deputy hold leader (at most two), and the leader may give both approvals when they are the only other admin.
 - **Why:** a decision on a case about staff needs another admin with no conflict and the Trust and Safety Leader, and nobody approves their own proposal. If the leader proposes, or is conflicted, nobody else can give the leader's approval, so the case waits.
 - **218.1 Who else holds it during the beta.** **A (recommended):** one named deputy admin, granted in Admin → Staff → *Make Trust and Safety Leader*; either leader signs off when the other proposed or is conflicted. **B:** only the owner; such a case waits for the external reviewer (Q207 B, before public launch).
 - **218.2 The leader as the only other admin.** **A (recommended, today's DEFAULT):** the leader gives both approvals at once, audited as `admin+leader`. **B:** no; a second admin must exist first.

@@ -2,7 +2,8 @@ using Swoovr.Domain;
 
 /// <summary>
 /// Q207 (D522, #743): decisions on cases about staff are proposed and signed off by an admin and the Trust and Safety Leader,
-/// neither of them the proposer and never one person twice (except the DEFAULT when no other admin can approve).
+/// neither of them the proposer and never one person twice (except when no other admin can approve, Q218.2 A). Q218.1 A: at
+/// most two leaders, the owner and one named deputy, and either signs off when the other proposed or is conflicted.
 /// </summary>
 static class CaseSignOffChecks
 {
@@ -64,6 +65,21 @@ static class CaseSignOffChecks
         o.State = CaseSignOffState.Approved;
         Expect(CaseSignOffPolicy.Approve(o, admin, true, false, false).Refusal == SignOffRefusal.NotPending, "applied stays applied");
 
+        // Q218.1 A (owner, 6 December 2026): the owner and one named deputy hold leader; either signs off when the other proposed.
+        Expect(CaseSignOffPolicy.MaxLeaders == 2 && CaseSignOffPolicy.CanAppointLeader(0) && CaseSignOffPolicy.CanAppointLeader(1) && !CaseSignOffPolicy.CanAppointLeader(2),
+            "at most two leaders: the owner and one deputy");
+        var deputy = Guid.NewGuid();
+        var byLeader = new CaseSignOff { Id = Guid.NewGuid(), ProposedBy = leader, State = CaseSignOffState.Proposed, Action = "warn" };
+        Expect(CaseSignOffPolicy.Approve(byLeader, leader, true, true, true).Refusal == SignOffRefusal.OwnProposal, "the proposing leader can't approve");
+        (r, a, l) = CaseSignOffPolicy.Approve(byLeader, deputy, true, true, false);
+        Expect(r == SignOffRefusal.None && !a && l, "the deputy gives the leader part when the other leader proposed");
+        byLeader.LeaderApprovedBy = deputy;
+        (r, a, l) = CaseSignOffPolicy.Approve(byLeader, admin, true, false, false);
+        Expect(r == SignOffRefusal.None && a && !l && (byLeader.AdminApprovedBy = admin) == admin && CaseSignOffPolicy.Complete(byLeader), "another admin completes it");
+        // Q218.2 A: the deputy as the only other admin gives both parts at once (audited admin+leader).
+        var alone = new CaseSignOff { Id = Guid.NewGuid(), ProposedBy = leader, State = CaseSignOffState.Proposed, Action = "warn" };
+        (r, a, l) = CaseSignOffPolicy.Approve(alone, deputy, true, true, true);
+        Expect(r == SignOffRefusal.None && a && l, "the deputy gives both when no other admin can");
         Console.WriteLine($"Case sign-off checks passed ({checks}).");
     }
 }

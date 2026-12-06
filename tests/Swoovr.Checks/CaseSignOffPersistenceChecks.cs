@@ -58,6 +58,12 @@ static class CaseSignOffPersistenceChecks
         check("D522 the Trust and Safety Leader flag is off unless granted", !await db.Accounts.AnyAsync(a => a.TrustSafetyLeader));
         await db.Accounts.Where(a => a.Id == leader).ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, true));
         check("D522 the leader flag is stored", await db.Accounts.Where(a => a.TrustSafetyLeader).Select(a => a.Id).SingleAsync() == leader);
+        // Q218.1 A: with the leader and a deputy holding it, a third can't be appointed (the count StaffAccountEndpoints and the CLI read).
+        check("Q218.1 A one deputy may still be appointed", CaseSignOffPolicy.CanAppointLeader(await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != proposer)));
+        await db.Accounts.Where(a => a.Id == proposer).ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, true));
+        check("Q218.1 A no third leader", !CaseSignOffPolicy.CanAppointLeader(await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != subject))
+            && CaseSignOffPolicy.CanAppointLeader(await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != proposer)));
+        await db.Accounts.Where(a => a.Id == proposer).ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, false));
         db.ChangeTracker.Clear();
         check("D522 the case's reviewer is stored", (await db.ModerationCases.AsNoTracking().SingleAsync(c => c.Id == item.Id)).AssignedTo == proposer);
 

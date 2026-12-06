@@ -410,6 +410,8 @@ public static class ProblemCodes
     public const string SignOffRequired = "sign-off-required";
     /// <summary>Q207 (D522): this person can't approve or reject this proposal (their own, already approved, or not eligible), or none is pending.</summary>
     public const string SignOffRefused = "sign-off-refused";
+    /// <summary>Q218.1 A (D522): two accounts already hold Trust and Safety Leader (the owner and one deputy); remove one first.</summary>
+    public const string LeaderLimit = "ts-leader-limit";
     /// <summary>Q207 (D522): the case is assigned to another reviewer.</summary>
     public const string CaseAssigned = "case-assigned";
     public const string ReportAttachmentLimit = "report-attachment-limit";

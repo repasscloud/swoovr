@@ -143,6 +143,14 @@ public static class CaseSignOffPolicy
         return (SignOffRefusal.None, admin, leader);
     }
 
+    /// <summary>Q218.1 A (owner, 6 December 2026): during the beta the Trust and Safety Leader is held by the owner and one
+    /// named deputy admin, so at most two accounts hold it. Either leader gives the leader approval when the other proposed
+    /// or is conflicted.</summary>
+    public const int MaxLeaders = 2;
+
+    /// <summary>Q218.1 A: whether another account may be made leader, given how many other accounts hold it now.</summary>
+    public static bool CanAppointLeader(int othersHolding) => othersHolding < MaxLeaders;
+
     public static bool Complete(CaseSignOff signOff) => signOff.AdminApprovedBy is not null && signOff.LeaderApprovedBy is not null;
 
     /// <summary>Rejecting needs the same standing as approving: an admin or the leader, never the proposer.</summary>

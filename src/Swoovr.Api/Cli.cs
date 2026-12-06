@@ -194,6 +194,9 @@ public static class Cli
                 if (grant && (staff[0].Status != AccountStatus.Active
                     || !staff[0].IsRootAdmin && !await db.RoleGrants.AnyAsync(g => g.AccountId == staff[0].Id && g.Role == AccountRole.Admin)))
                 { Console.Error.WriteLine("The Trust and Safety Leader must be an active staff account with the Admin role."); return 1; }
+                // Q218.1 A: the owner and one named deputy, so at most two leaders.
+                if (grant && !staff[0].TrustSafetyLeader && !CaseSignOffPolicy.CanAppointLeader(await db.Accounts.CountAsync(a => a.TrustSafetyLeader && a.Id != staff[0].Id)))
+                { Console.Error.WriteLine("Two accounts already hold Trust and Safety Leader. Revoke one first."); return 1; }
                 staff[0].TrustSafetyLeader = grant;
                 staff[0].StaffRevision++;
                 Audit.Record(db, now, null, "cli", "ts-leader." + (grant ? "granted" : "revoked"), "account", staff[0].Id.ToString());
