@@ -14,7 +14,7 @@ static class PrivacyNoticeChecks
         string Text(string id) => string.Join(" ", PrivacyNotice.Sections.Single(s => s.Id == id).Paragraphs);
         var all = string.Join(" ", PrivacyNotice.Sections.SelectMany(s => s.Paragraphs));
 
-        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 3 December 2026") && PrivacyNotice.Version == "0.26, 3 December 2026", "0.26 effective 3 December 2026 (D540), never draft");
+        Expect(!PrivacyNotice.StatusLabel.Contains("draft", StringComparison.OrdinalIgnoreCase) && PrivacyNotice.StatusLabel.Contains("approved 6 December 2026") && PrivacyNotice.Version == "0.27, 6 December 2026", "0.27 effective 6 December 2026 (D553), never draft");
         // Issue 208 / D333–D334: helpdesk collection, self-hosted Zammad, support retention, customer retirement, logs and backups.
         Expect(Text("collect").Contains("Customer support: when you contact us") && Text("collect").Contains("internal case notes"), "support information collected (issue 208 §2)");
         Expect(Text("sharing").Contains("self-hosted customer support system using Zammad") && Text("sharing").Contains("not an independent recipient") && Text("sharing").Contains("email service provider"), "self-hosted Zammad, not a recipient (issue 208 §3)");
@@ -108,8 +108,10 @@ static class PrivacyNoticeChecks
                 && p.Contains("request is open", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens bot request conversations (D527) must say messages sent while the request is open are shared");
         Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffConversationFrom
-            || Text("messages").Contains(PrivacyNotice026Checks.HandoffMode) && Text("retention").Contains(PrivacyNotice026Checks.HandoffRetention),
-            "the approved bot request sentences (Q220.1 A, D540) are in \"messages\" and \"retention\" word for word");
+            || (current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffPhotosFrom
+                ? Text("messages").Contains(PrivacyNotice026Checks.HandoffMode) && Text("retention").Contains(PrivacyNotice026Checks.HandoffRetention)
+                : Text("messages").Contains(PrivacyNotice027Checks.HandoffMode) && Text("retention").Contains(PrivacyNotice027Checks.HandoffRetention)),
+            "the approved bot request sentences (Q220.1 A, D540; photos from 0.27, Q224.2 A, D553) are in \"messages\" and \"retention\" word for word");
         // Q221 (D533, #838): from 0.26 the inspection and removal paragraphs name introductions sent with connection requests.
         Expect(current < new Version(0, 26) || Text("text-review").Contains(PrivacyNotice026Checks.Inspection) && Text("moderated-content").Contains(PrivacyNotice026Checks.Removal),
             "the approved request introduction wording (Q221.1 A, D540) is in \"text-review\" and \"moderated-content\"");
@@ -144,6 +146,11 @@ static class PrivacyNoticeChecks
             || Text("photos").Contains("Photo Verified") && Swoovr.Client.PrivacyNotice.Sections.SelectMany(s => s.Paragraphs).Any(p => p.Contains("verify again", StringComparison.OrdinalIgnoreCase)
                 && p.Contains("Photo Verified", StringComparison.Ordinal) && p.Contains("appeal", StringComparison.OrdinalIgnoreCase)),
             "the revision that opens Photo Verified reverification (D546, Q229) must describe it");
-        Console.WriteLine($"PASS: approved privacy notice 0.26 ({checks}).");
+        // Q224 (D527, issue 893): from the revision that opens member photos in a bot request, the notice must say photos sent
+        // while the request is open are shared and deleted with it; otherwise move BotHandoffPhotosFrom on.
+        Expect(current < Swoovr.Contracts.PrivacyNoticeVersion.BotHandoffPhotosFrom
+            || Text("messages").Contains(PrivacyNotice027Checks.HandoffMode) && Text("retention").Contains(PrivacyNotice027Checks.HandoffRetention),
+            "the revision that opens bot request photos (Q224.2 A, D553) must name photos in \"messages\" and \"retention\"");
+        Console.WriteLine($"PASS: approved privacy notice 0.27 ({checks}).");
     }
 }

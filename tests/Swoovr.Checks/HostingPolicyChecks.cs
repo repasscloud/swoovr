@@ -52,7 +52,7 @@ static class HostingPolicyChecks
          Expect(With("0.21, 26 November 2026","Uat").Length==0,"private UAT before the notice");
          {var c=Api();Expect(Errors(c).Length==0,"off by default needs nothing");}
          // D453/D474: the notice in force now is 0.23 (from 29 November 2026), which still covers Photo Verified.
-         Expect(Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoVerification(Swoovr.Contracts.PrivacyNoticeVersion.Current,new(2026,12,3)),"the notice in force (0.26, D540) still covers it");}
+         Expect(Swoovr.Contracts.PrivacyNoticeVersion.CoversPhotoVerification(Swoovr.Contracts.PrivacyNoticeVersion.Current,new(2026,12,6)),"the notice in force (0.27, D553) still covers it");}
         // D485 (Q203, #705): the name-review ID check only with notice 0.24 in force; private UAT may run it.
         {string[] With(string notice,string env="Production"){var c=Api();c["Verification:NameReviewIdCheck:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
          Expect(With("0.24, 30 November 2026").Length==0,"name review with notice 0.24 in force");
@@ -85,13 +85,18 @@ static class HostingPolicyChecks
          Expect(With("0.25, 2 December 2026").SequenceEqual(["notice-required:Profiles:SocialLinks:Enabled"]),"social links not with notice 0.25");
          Expect(With("0.26, 9 December 2026").Length==0&&With("0.26, 11 December 2026").Length==1,"social links with 0.26 in force, not before");
          Expect(With("0.25, 2 December 2026","Uat").Length==0,"social links in UAT before the notice");}
-        // D540: with the notice in force now (0.26, from 3 December 2026), production may run voice introductions, bot request
-        // conversations and social links; report images still wait for 0.27 (Q217).
+        // D540: with notice 0.26 in force (from 3 December 2026), production may run voice introductions, bot request
+        // conversations and social links; report images waited for 0.27 (Q217).
         {var c=Api();c["Profiles:Voice:Enabled"]="true";c["Bots:Handoff:Enabled"]="true";c["Bots:Handoff:Conversation:Enabled"]="true";c["Profiles:SocialLinks:Enabled"]="true";
-         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,null,new(2026,12,3)).Count()==0,"0.26 in force on 3 December 2026 opens all three in production");
-         {var before=HostingPolicy.Validate(HostKind.Api,"Production",c,true,null,new(2026,12,2));Expect(new[]{"notice-required:Profiles:Voice:Enabled","notice-required:Bots:Handoff:Conversation:Enabled","notice-required:Profiles:SocialLinks:Enabled"}.All(before.Contains),"not the day before 0.26 takes effect");}
+         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,"0.26, 3 December 2026",new(2026,12,3)).Count()==0,"0.26 in force on 3 December 2026 opens all three in production");
+         {var before=HostingPolicy.Validate(HostKind.Api,"Production",c,true,"0.26, 3 December 2026",new(2026,12,2));Expect(new[]{"notice-required:Profiles:Voice:Enabled","notice-required:Bots:Handoff:Conversation:Enabled","notice-required:Profiles:SocialLinks:Enabled"}.All(before.Contains),"not the day before 0.26 takes effect");}
          c["Reports:Attachments:Enabled"]="true";
-         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,null,new(2026,12,3)).SequenceEqual(["notice-required:Reports:Attachments:Enabled"]),"report images still refused with 0.26 in force");}
+         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,"0.26, 3 December 2026",new(2026,12,3)).SequenceEqual(["notice-required:Reports:Attachments:Enabled"]),"report images refused with 0.26 in force");}
+        // D553: with the notice in force now (0.27, from 6 December 2026), production may also run report images, meet-up feedback,
+        // recent activity and activity filters, away reminders and Photo Verified reverification; not the day before.
+        {var c=Api();foreach(var k in new[]{"Reports:Attachments:Enabled","Meetups:Feedback:Enabled","Explore:Activity:Enabled","Notifications:Inactivity:Enabled","Verification:PhotoVerified:Reverification:Enabled"})c[k]="true";
+         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,null,new(2026,12,6)).Count()==0,"0.27 in force on 6 December 2026 opens all five in production");
+         Expect(HostingPolicy.Validate(HostKind.Api,"Production",c,true,null,new(2026,12,5)).Count()==5,"not the day before 0.27 takes effect");}
         // D543 (issue 839, Q226): post-meet-up feedback Trust & Safety can read waits for notice 0.27 in force; local and UAT run it.
         {string[] With(string notice,string env="Production"){var c=Api();c["Meetups:Feedback:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2027,1,10)).ToArray();}
          Expect(With("0.26, 3 December 2026").SequenceEqual(["notice-required:Meetups:Feedback:Enabled"]),"meet-up feedback not with notice 0.26");

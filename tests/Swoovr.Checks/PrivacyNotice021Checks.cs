@@ -1,7 +1,8 @@
 /// <summary>
 /// Privacy Notice 0.21 (D432), effective 26 November 2026: every approved paragraph, as the owner approved it, must appear
 /// word for word. Sources: D351 location wording (#271, §2–§9), staff viewing an ID (#513, Q188, D413) and online status
-/// (#525, D422). Curly quotes and apostrophes are compared as straight ones, the notice's own style.
+/// (#525, D422). Curly quotes and apostrophes are compared as straight ones, the notice's own style. Wording a later revision
+/// replaced is checked by that revision's checks instead.
 /// </summary>
 static class PrivacyNotice021Checks
 {
@@ -36,7 +37,7 @@ static class PrivacyNotice021Checks
         "geolocation information: your chosen home city and trip destinations; one-time trip check-in readings and their confirmation outcomes; and, when you use Near me, device-location readings that may constitute precise geolocation. The latest Near me position is stored in rounded, encrypted form, used for up to two hours and normally deleted within the following five minutes. We also retain the limited daily Home City outcomes and count-only assessments described above",  // §9 sits inside the California list, so it ends with ";" not "."
         "precise geolocation, when you use device-location features",
         "Online status: if you enable the \"Show when I'm online\" setting, we collect and process your recent activity to determine whether you are online. Your online status is displayed only to eligible members who have also enabled this setting. We do not disclose your last activity time to other members. You can disable this setting at any time, which stops the collection of activity data for this purpose and removes your online status from other members' view.",
-        "Other members see only the profile information your settings allow in each mode, your online status if the conditions described above are met, and the messages you send them.",
+        // 0.27 (D553, Q227.2 A) widened the online status sharing sentence to the recent activity band; PrivacyNotice027Checks holds it.
         "If the date of birth on your Swoovr account doesn't match your ID, or we can't confirm it from your ID check, a Swoovr administrator may view your ID check result and the images of your ID document held by Didit, to check your date of birth and complete your verification. The images are shown from Didit and we don't keep a copy. The administrator must record a reason, access is time-limited, and every view is logged.",
         "Except as described in the next paragraph, other staff see only that an identity is on file, when, and the issuing country.",
         "ID verification selfies and documents never go through this process; Didit holds them, and our staff view ID document images only as described under ID verification and your identity record.",

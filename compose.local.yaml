@@ -130,7 +130,7 @@ services:
       Bots__Handoff__Enabled: "true"
       # D527 (#860): an open bot request is a conversation with the team locally and in UAT (D321). Production needs the notice that says so (Q220, HostingPolicy).
       Bots__Handoff__Conversation__Enabled: "true"
-      # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.27: Q217 is open; HostingPolicy).
+      # D517 (Q212, #758): report images are on locally and in UAT (D321). Production needs the notice revision that mentions them (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Reports__Attachments__Enabled: "true"
       # D525 (Q208, #449): voice introductions are on locally and in UAT (D321). Production needs the notice revision that mentions them (Q219, HostingPolicy).
       Profiles__Voice__Enabled: "true"
@@ -138,13 +138,13 @@ services:
       Profiles__SocialLinks__Enabled: "true"
       # Q222.2 A (owner, 3 December 2026): approved links are re-reviewed every 12 months (Admin, Social links, Re-review due). 0 turns it off.
       Profiles__SocialLinks__ReviewDays: "365"
-      # D543 (#839, Q226): private post-meet-up safety feedback is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27; HostingPolicy).
+      # D543 (#839, Q226): private post-meet-up safety feedback is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Meetups__Feedback__Enabled: "true"
-      # D544 (#830, Q227): recent-activity bands and activity filters are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
+      # D544 (#830, Q227): recent-activity bands and activity filters are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Explore__Activity__Enabled: "true"
-      # D545 (#831, Q228): private reminders while a member is away are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27; HostingPolicy).
+      # D545 (#831, Q228): private reminders while a member is away are on locally and in UAT (D321). Production needs the notice revision that describes them (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Notifications__Inactivity__Enabled: "true"
-      # D546 (#836, Q229): staff-requested Photo Verified reverification is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27; HostingPolicy).
+      # D546 (#836, Q229): staff-requested Photo Verified reverification is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Verification__PhotoVerified__Reverification__Enabled: "true"
       # D473/D474 (#663): restricted profile details (identity and background, income) are on locally, as in UAT (D321).
       Profiles__RestrictedDetails__Enabled: "true"
