@@ -133,8 +133,25 @@ static class InactivityReminderPersistenceChecks
                 && await db.MemberModes.Where(m => m.AccountId == paused).Select(m => m.PausedAt).SingleAsync() == start);
         }
 
-        // Renewed activity: a waiting push retry of the last reminder is dropped, and a new absence starts over.
+        // PR 918 review: switching the feature off drops a waiting push retry, even while the member is still away.
         var last = (await Reminders(owner))[^1];
+        await using (var db = new SwoovrDbContext(options))
+        {
+            var device = Guid.NewGuid();
+            db.NotificationDeliveries.Add(new NotificationDelivery { NotificationId = last.Id, Channel = "push", DeviceId = device, Status = "retry", Attempts = 1, At = Day(181), NextAttemptAt = Day(181) });
+            await db.SaveChangesAsync();
+            var sentOff = mail.Sent;
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(Config(false)).BuildServiceProvider();
+            var notifier = new Notifier(services, new NoPush(), mail, NullLogger<Notifier>.Instance);
+            check("PR 918 with the switch off an inactivity reminder no longer applies", !await notifier.StillAppliesAsync(last, Day(182), default));
+            await notifier.DispatchClosureAsync(last.Id, Day(182), default, retry: true);
+            check("PR 918 with the switch off a waiting push retry is suppressed, never sent",
+                await db.NotificationDeliveries.Where(d => d.NotificationId == last.Id && d.DeviceId == device).Select(d => d.Status).SingleAsync() == "suppressed"
+                && mail.Sent == sentOff);
+            await db.NotificationDeliveries.Where(d => d.NotificationId == last.Id && d.DeviceId == device).ExecuteDeleteAsync();
+        }
+
+        // Renewed activity: a waiting push retry of the last reminder is dropped, and a new absence starts over.
         await using (var db = new SwoovrDbContext(options))
         {
             db.NotificationDeliveries.Add(new NotificationDelivery { NotificationId = last.Id, Channel = "push", DeviceId = Guid.NewGuid(), Status = "retry", Attempts = 1, At = Day(181), NextAttemptAt = Day(181) });
