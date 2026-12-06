@@ -21,7 +21,9 @@ public sealed record MyModeView(string Id, bool Enabled, bool Visible, IReadOnly
 /// <param name="PictureText">Issue 389 (D382): "What would you like your picture to say?", drawn as a text tile while no main photo is approved.</param>
 public sealed record MyProfileView(Guid PublicId, string? DisplayName, string? About, IReadOnlyList<MyModeView> Modes, PlaceView? HomeCity = null,
     bool MarketInterest = false, string? PictureText = null, bool ExploreNoticeDismissed = false, string Units = "metric",
-    IReadOnlyList<string>? SectionOrder = null, string? Accent = null);
+    IReadOnlyList<string>? SectionOrder = null, string? Accent = null, string? Updated = null, bool ReviewSuggested = false);
+// Issue 835 (D542): Updated is the member's own band (as PersonProfile.Updated, from their last meaningful update), private
+// to them; ReviewSuggested says a review reminder is due (nothing changed for the reminder age).
 
 /// <summary>
 /// D500 (#573): the member's profile layout, replaced whole. SectionOrder: the profile's card keys in the order to show
@@ -184,7 +186,7 @@ public sealed record ProfileAtReport(DateTimeOffset ReportedAt, List<ProfileVers
 public sealed record MarketInterestUpdate(bool Interested);
 public sealed record PersonProfile(Guid Id, string DisplayName, string? About, IReadOnlyList<SharedModeView> Modes, IReadOnlyList<BadgeView> Badges,
     int? Age = null, string? Gender = null, string? Pronouns = null, PhotoView? Photo = null, DistanceView? Distance = null, string? PictureText = null,
-    bool Online = false, DateOnly? LastUpdated = null, bool Favourite = false, ProfileTravelView? Travel = null,
+    bool Online = false, string? Updated = null, bool Favourite = false, ProfileTravelView? Travel = null,
     IReadOnlyList<string>? SectionOrder = null, string? Accent = null, PersonBotView? Bot = null, AvailableView? Available = null);
 // D526 (Q210, #59): Available is the person's active "Available for…" status when they picked one of the modes shown here.
 /// <summary>
@@ -201,5 +203,6 @@ public sealed record PersonBotView(string? Headline, string? ShortBio, string? D
 /// (D137, D352): city and dates only, never an exact place or distance. Visiting: the stay has started.
 /// </summary>
 public sealed record ProfileTravelView(string City, string Country, DateOnly Arrival, DateOnly Departure, bool Visiting);
-// Issue 568: Online is the D410/D422 green dot (both members chose to show it; never a time). LastUpdated is the day the
-// profile the viewer can see last changed (its captured versions, #91): a date only, never activity.
+// Issue 568: Online is the D410/D422 green dot (both members chose to show it; never a time). Issue 835 (D542): Updated is a
+// coarse band ("month", "3-months", "6-months" or "older") of when the member last changed what the viewer can see; never a
+// date, a time or activity, and never a claim about when a photo was taken. Replaces D436's LastUpdated date.

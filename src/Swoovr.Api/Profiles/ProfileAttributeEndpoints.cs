@@ -47,11 +47,14 @@ public static class ProfileAttributeEndpoints
             var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
             if (denied is not null) return denied;
             var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+            var gone = await db.ProfileAttributeValues.AsNoTracking().Where(v => v.AccountId == me && v.AttributeId == id).Select(v => v.Modes).SingleOrDefaultAsync(cancellationToken);
             if (await db.ProfileAttributeValues.Where(v => v.AccountId == me && v.AttributeId == id).ExecuteDeleteAsync(cancellationToken) > 0)
             {
+                // PR 912 review (D542): removing a published restricted detail is an update too (versions never hold it).
+                if (gone is not null) await RestrictedChangedAsync(db, me, RestrictedDetails.From(accounts.Services), ProfileAttributes.Find(id), gone, [], true, now, cancellationToken);
                 Audit.Record(db, now, me, "account", "profile.detail.removed", "profile-detail", id);
                 await db.SaveChangesAsync(cancellationToken);
-                await ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+                await ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             }
             return Results.Ok(await MineAsync(db, me, cancellationToken, RestrictedDetails.From(accounts.Services)));
         });
@@ -108,6 +111,7 @@ public static class ProfileAttributeEndpoints
             // Part 2: an intimate detail also starts connections only.
             if (existing is null) modes = [];
         }
+        var (modesBefore, connectionsOnlyBefore) = (existing?.Modes.ToList() ?? [], existing?.ConnectionsOnly ?? false);
         if (existing is null)
             db.ProfileAttributeValues.Add(existing = new ProfileAttributeValue { AccountId = me, AttributeId = id });
         // D463: changed free text is screened like About me, in the same transaction (TextHarmQueue); publishing only isn't.
@@ -119,9 +123,39 @@ public static class ProfileAttributeEndpoints
         // D473 part 2: connections only (intimate details only); on from the first save, then as the member chooses.
         existing.ConnectionsOnly = definition.Intimate && (previous is null || (request.ConnectionsOnly ?? existing.ConnectionsOnly));
         Audit.Record(db, now, me, "account", "profile.detail.saved", "profile-detail", id);
+        // PR 912 review (D542): a restricted value never enters profile versions, so its published change stamps here.
+        await RestrictedChangedAsync(db, me, restricted, definition, modesBefore, modes,
+            previous != canonical || existing.ConnectionsOnly != connectionsOnlyBefore, now, token);
         await db.SaveChangesAsync(token);
-        await ProfilePrivacy.CaptureAsync(db, me, now, token);
+        await ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, token);
         return Results.Ok(await MineAsync(db, me, token, restricted));
+    }
+
+    /// <summary>
+    /// PR 912 review (D542): restricted details (identity and background, income, intimate) are sealed and never in profile
+    /// versions, so CaptureAsync can't see their changes. A member's change stamps their private
+    /// <see cref="MemberProfile.PublicContentUpdatedAt"/> here (and settles reminders) only when what viewers see changes:
+    /// the release flag on (the intimate flag and ID Verified now for an intimate detail), and, over the member's enabled,
+    /// visible modes, either the shown modes differ before and after, or the value or its audience changed while it shows
+    /// in one (round 5: adding or removing only a hidden mode is no update). A removal has no modes after. Viewers' bands come
+    /// from profile versions and so never reflect it, which never reveals when a restricted detail changed. Returns whether it
+    /// stamped. Unsaved.
+    /// </summary>
+    internal static async Task<bool> RestrictedChangedAsync(SwoovrDbContext db, Guid me, RestrictedDetails? restricted, AttributeDefinition? definition,
+        IReadOnlyCollection<string> before, IReadOnlyCollection<string> after, bool contentChanged, DateTimeOffset now, CancellationToken token)
+    {
+        if (definition is not { Restricted: true } || before.Count == 0 && after.Count == 0) return false;
+        if (await db.MemberProfiles.FindAsync([me], token) is not { Bot: false } profile) return false;
+        // PR 912 review round 3: flag off, saved values are hidden from everyone (null: the caller can't tell, so it counts).
+        if (restricted is not null && (!restricted.Enabled || definition.Intimate && (!restricted.IntimateEnabled || !IntimateDetailPolicy.IdVerified(profile)))) return false;
+        var visible = (await db.MemberModes.Where(m => m.AccountId == me && m.Enabled && m.Visible).Select(m => m.ModeId).ToListAsync(token)).ToHashSet();
+        var (shownBefore, shownAfter) = (before.Where(visible.Contains).ToHashSet(), after.Where(visible.Contains).ToHashSet());
+        if (!shownBefore.SetEquals(shownAfter) || contentChanged && shownBefore.Count > 0)
+        {
+            await ProfilePrivacy.StampAsync(db, profile, now, token);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>

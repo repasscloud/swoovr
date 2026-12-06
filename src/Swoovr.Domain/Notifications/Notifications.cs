@@ -5,8 +5,9 @@ namespace Swoovr.Domain;
 /// Message requests in Swoovr are connection requests: people can only message once connected (D143).
 /// </summary>
 /// <remarks>Issue 588 (D446): Announcement is a notification Swoovr sends to every member; it opens its own read-only page.
-/// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.</remarks>
-public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision }
+/// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.
+/// D542 (issue 835): ProfileReminder privately suggests reviewing a profile nobody has changed for a while (ProfileFreshness).</remarks>
+public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision, ProfileReminder }
 
 /// <summary>
 /// D487 (issue 719): "we've received your report". One centre item per report (the dedupe key is the report's id), for the
@@ -102,6 +103,8 @@ public sealed class NotificationSettings
     /// or 10, or null for Off (the default for every account). See MessagingPolicy.UnansweredLimits.
     /// </summary>
     public int? UnansweredLimit { get; set; }
+    /// <summary>Issue 835 (D542): "Profile review reminders". On by default; off, no reminder is written at all.</summary>
+    public bool ProfileReminders { get; set; } = true;
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -175,7 +178,7 @@ public static class NotificationPolicy
         var wanted = f.Kind is NotificationKind.Account or NotificationKind.Support || f.KindOn && !f.ModeMuted;
         string Channel(bool on, bool forKind) => !forKind ? NotForKind : !wanted || !on ? Off : f.QuietNow ? Quiet : Send;
         // Account notices are emailed by D135's own notice email; messages are never emailed.
-        return new(true, Channel(f.PushOn, true), Channel(f.EmailOn, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel));
+        return new(true, Channel(f.PushOn, true), Channel(f.EmailOn, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder));
     }
 
     public static bool KindOn(NotificationSettings s, NotificationKind kind) => kind switch
@@ -184,6 +187,7 @@ public static class NotificationPolicy
         NotificationKind.Request => s.Requests,
         NotificationKind.Connection => s.Connections,
         NotificationKind.Travel => s.Travel,
+        NotificationKind.ProfileReminder => s.ProfileReminders,
         _ => true,
     };
 
@@ -220,6 +224,8 @@ public static class NotificationPolicy
         if (kind == NotificationKind.MeetingSafety) return ("Swoovr", "You have a meeting safety update. Open Swoovr to check in.");
         if (kind == NotificationKind.ConversationEnded) return ("Swoovr", ConversationEnding.Notification);
         if (kind == NotificationKind.Support) return ("Swoovr", "Swoovr support replied to your request.");
+        // D542: the same private line whatever the preview setting; never a mode, a name or what changed.
+        if (kind == NotificationKind.ProfileReminder) return ("Swoovr", ProfileFreshness.ReminderLine);
         if (privatePreviews || kind == NotificationKind.Account)
             return ("Swoovr", kind switch
             {
@@ -245,6 +251,7 @@ public static class NotificationPolicy
         {
             NotificationKind.Request => "a new request",
             NotificationKind.Connection => "a new connection",
+            NotificationKind.ProfileReminder => "a reminder to review your profile",
             _ => "a travel reminder",
         }} on Swoovr. Sign in to Swoovr to see it.
 

@@ -17,7 +17,10 @@ public sealed record NotificationCentre(IReadOnlyList<NotificationView> Items, i
 /// for Off (the default).
 /// </summary>
 public sealed record NotificationSettingsView(bool Messages, bool Requests, bool Connections, bool Travel, bool Push, bool Email, bool PrivatePreviews,
-    string? QuietFrom, string? QuietUntil, string TimeZone, IReadOnlyList<string> MutedModes, bool ChatPhotos, int Devices, int UnansweredLimit = 0);
+    string? QuietFrom, string? QuietUntil, string TimeZone, IReadOnlyList<string> MutedModes, bool ChatPhotos, int Devices, int UnansweredLimit = 0,
+    bool ProfileReminders = true);
+// Issue 835 (D542): ProfileReminders is "Profile review reminders" (on by default); off, none is written at all. In an update, omitted (null)
+// keeps the current choice, as ChatPhotos does.
 
 /// <summary>
 /// A full replacement of the notification settings; omitted switches keep their defaults. The two chat settings are the
@@ -26,7 +29,8 @@ public sealed record NotificationSettingsView(bool Messages, bool Requests, bool
 /// never put back an older value.
 /// </summary>
 public sealed record NotificationSettingsUpdate(bool? Messages, bool? Requests, bool? Connections, bool? Travel, bool? Push, bool? Email, bool? PrivatePreviews,
-    string? QuietFrom, string? QuietUntil, string? TimeZone, List<string>? MutedModes, bool? ChatPhotos, int? UnansweredLimit = null);
+    string? QuietFrom, string? QuietUntil, string? TimeZone, List<string>? MutedModes, bool? ChatPhotos, int? UnansweredLimit = null,
+    bool? ProfileReminders = null);
 
 /// <summary>
 /// Only the chat settings (#415, D390), saved from Privacy & safety: accept photos in chat and the unanswered-message

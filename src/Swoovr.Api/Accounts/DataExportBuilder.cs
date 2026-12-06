@@ -22,6 +22,8 @@ public static class DataExportBuilder
         var adviceAcknowledgement = await AdviceAcknowledgements.ReadAsync(db,id,cancellationToken);
         var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
         var identity = await db.MemberIdentities.FindAsync([id], cancellationToken);
+        // Issue 835 (D542): the member's "Profile review reminders" choice (no row means the default, on).
+        var profileReminders = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.ProfileReminders).SingleOrDefaultAsync(cancellationToken) ?? true;
         var home = profile?.HomeGeoNameId is { } homeId ? await db.GeoCities.FindAsync([homeId], cancellationToken) : null;
         var chips = await (from c in db.MemberModeIntentions join i in db.ModeIntentions on c.IntentionId equals i.Id
                            where c.AccountId == id select new { c.ModeId, i.Label }).ToListAsync(cancellationToken);
@@ -137,6 +139,8 @@ public static class DataExportBuilder
                 profile.ExploreNoticeDismissedAt,
                 // D500 (#573): the profile's card order (null: the default) and header accent (null: none).
                 profile.SectionOrder, profileAccent = profile.ProfileAccent,
+                // Issue 835 (D542): when they last made a meaningful update to what others see, and their review-reminder choice.
+                profile.PublicContentUpdatedAt, profileReviewReminders = profileReminders,
             },
             identity = identity is null ? null : new
             {

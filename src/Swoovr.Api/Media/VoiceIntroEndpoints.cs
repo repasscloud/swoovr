@@ -102,7 +102,7 @@ public static class VoiceIntroEndpoints
             db.VoiceIntroModes.AddRange(modes.Select(m => new VoiceIntroMode { AccountId = me, ModeId = m }));
             Audit.Record(db, now, me, "account", "voice.modes", "account", me.ToString(), $"modes:{modes.Count}");
             await db.SaveChangesAsync(cancellationToken);
-            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+            await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return Results.Ok(await OwnAsync(accounts, me, now, cancellationToken));
         });
@@ -139,7 +139,7 @@ public static class VoiceIntroEndpoints
         clip.Caption = text;
         Audit.Record(db, now, me, "account", "voice.text.updated", "media", clip.Id.ToString(), text is null ? "removed" : "set");
         await db.SaveChangesAsync(cancellationToken);
-        await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, cancellationToken);
+        await Profiles.ProfilePrivacy.CaptureAsync(db, me, now, ProfileChangeOrigin.Member, cancellationToken);
     }
 
     public static async Task<MyVoiceView> OwnAsync(AccountResolver accounts, Guid me, DateTimeOffset now, CancellationToken cancellationToken)
