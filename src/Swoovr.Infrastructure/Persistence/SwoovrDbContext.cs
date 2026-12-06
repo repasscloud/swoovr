@@ -1183,6 +1183,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             message.HasIndex(m => m.MessageId).IsUnique().HasFilter("message_id IS NOT NULL");
             message.Property(m => m.Text).HasMaxLength(MessagingPolicy.TextMax);
             message.Property(m => m.Links).HasMaxLength(StaffQuickLinks.StoredMax);
+            // D556 (#893): a member's photo in the thread; at most one copy names a photo.
+            message.HasIndex(m => m.MediaId).IsUnique().HasFilter("media_id IS NOT NULL");
         });
         // D508 (#766): versioned conversation flows. A published version never changes (trigger in migration BotFlows).
         model.Entity<BotFlow>(flow =>

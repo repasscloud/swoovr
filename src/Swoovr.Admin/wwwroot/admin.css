@@ -1067,6 +1067,9 @@ a.ad-stat:hover { border-color: color-mix(in srgb, var(--muted) 55%, var(--borde
 /* D555 (issue 893): a team reply's quick links in the thread, and the picker under the reply box. */
 .handoff-links { flex-basis: 100%; list-style: none; margin: 4px 0 2px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .handoff-links li { padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: .8125rem; font-weight: 600; }
+/* D556 (#893): a member's photo in the thread; the image shows only after a recorded open. */
+.handoff-photo { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.handoff-photo img { max-width: 100%; height: auto; border-radius: 8px; }
 .handoff-link-picker { justify-self: start; font-size: .875rem; }
 .handoff-link-picker summary { cursor: pointer; color: var(--muted); }
 .handoff-link-options { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; padding: 0; border: 0; }

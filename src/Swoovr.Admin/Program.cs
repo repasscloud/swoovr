@@ -209,11 +209,11 @@ app.MapGet("/law-enforcement/audit-export", async (string? quarter, Swoovr.Clien
     return body is null ? Results.Content($"<!doctype html><title>Audit export unavailable — Swoovr admin</title><p data-audit-status=\"{status}\">That quarter isn't available to you.</p><p><a href=\"/law-enforcement/transparency\">Back</a></p>", "text/html", statusCode: status is 400 or 401 or 403 ? status : 404)
         : Results.File(body, "application/json", $"swoovr-le-audit-{quarter}.json");
 }).RequireAuthorization();
-// D203: a review image (and #41: a reported chat photo), only for signed-in staff and only through a link the API issued for a recorded purpose.
+// D203: a review image (and #41: a reported chat photo; PR 926 review, D556: a bot request photo on its own handoff link), only for signed-in staff and only through a link the API issued for a recorded purpose.
 app.MapGet("/media/{token}", async (string token, HttpContext context, Swoovr.Client.AdminClient admin, CancellationToken cancellationToken) =>
 {
     context.Response.Headers.CacheControl = "no-store";
-    if (!System.Text.RegularExpressions.Regex.IsMatch(token, @"^[0-9a-f]{32}\.(review|case|member|inspection|appeal|verification)\.[0-9]{1,12}\.[A-Za-z0-9_-]{43}$")) return Results.NotFound();
+    if (!System.Text.RegularExpressions.Regex.IsMatch(token, @"^[0-9a-f]{32}\.(review|case|member|inspection|appeal|verification|handoff)\.[0-9]{1,12}\.[A-Za-z0-9_-]{43}$")) return Results.NotFound();
     // D525: a voice clip comes back as audio/mp4 (with ranges, which audio players ask for); everything else stays image/jpeg.
     return await admin.MediaFileAsync("api/media/" + token, cancellationToken) is { } file ? Results.File(file.Data, file.ContentType, enableRangeProcessing: file.ContentType == "audio/mp4") : Results.NotFound();
 }).RequireAuthorization();

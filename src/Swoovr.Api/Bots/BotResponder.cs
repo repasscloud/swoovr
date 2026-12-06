@@ -18,11 +18,17 @@ public static class BotTurns
     /// <param name="conversation">D527 (PR 868 review): <c>Bots:Handoff:Conversation:Enabled</c>. A text sent while a request is
     /// open is bound to that request here, in the send's own transaction under the conversation lock (the lock staff take before
     /// they resolve or cancel), so a follow-up whose turn runs after a resolve, cancel or release still lands in the request.</param>
+    /// <param name="photo">D556 (#893): the message is a photo uploaded for the team (<see cref="HandoffPhotoPolicy"/>, decided by the
+    /// send under the same lock); it is bound to the open request the same way.</param>
     public static async Task<bool> EnqueueAsync(SwoovrDbContext db, Message message, Guid member, Guid other, DateTimeOffset now, CancellationToken cancellationToken,
-        BotCard? card = null, string? optionId = null, bool conversation = false)
+        BotCard? card = null, string? optionId = null, bool conversation = false, bool photo = false)
     {
         if (BotTurnPolicy.InputFor(message.Kind) is not { } input) return false;
         if (!await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)) return false;
+        if (photo && message.Kind == MessageKind.Photo && message.MediaId is { } media && card is null
+            && await OpenPhotoRequestAsync(db, message.ConversationId, member, cancellationToken) is { } photoRequest
+            && !await CloseMayBeQueuedAsync(db, message.ConversationId, member, cancellationToken))
+            db.BotHandoffMessages.Add(new BotHandoffMessage { Id = Guid.NewGuid(), HandoffId = photoRequest, MessageId = message.Id, FromTeam = false, Text = "", SentAt = message.SentAt, MediaId = media });
         if (conversation && input == BotInputKind.Text && card is null
             && await db.BotHandoffs.Where(h => h.ConversationId == message.ConversationId && h.MemberAccountId == member
                     && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned) && h.SharesFollowUps)
@@ -37,6 +43,12 @@ public static class BotTurns
         });
         return true;
     }
+
+    /// <summary>D556 (#893): the open request in this chat whose accepted consent shares photos (and follow-ups), if any.</summary>
+    public static Task<Guid?> OpenPhotoRequestAsync(SwoovrDbContext db, Guid conversation, Guid member, CancellationToken cancellationToken) =>
+        db.BotHandoffs.Where(h => h.ConversationId == conversation && h.MemberAccountId == member
+                && (h.Status == BotHandoffStatus.Pending || h.Status == BotHandoffStatus.Assigned) && h.SharesFollowUps && h.SharesPhotos)
+            .Select(h => (Guid?)h.Id).SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// D527 (PR 868 review, round 2): an earlier turn of this member's, not yet answered, that might close the request: a card
@@ -157,7 +169,8 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             // even if staff resolved, cancelled or released it before this turn ran; the bot says nothing for it.
             // Turns run in the order they were sent, so a bound text whose request the member has already closed was sent after
             // their Close request: it isn't for the team after all, and the bot answers it.
-            var boundRow = turn.InputKind == BotInputKind.Text ? await db.BotHandoffMessages.SingleOrDefaultAsync(m => m.MessageId == trigger.Id, cancellationToken) : null;
+            // D556 (#893): a photo bound to the request when it was sent follows the same rule.
+            var boundRow = turn.InputKind is BotInputKind.Text or BotInputKind.Media ? await db.BotHandoffMessages.SingleOrDefaultAsync(m => m.MessageId == trigger.Id, cancellationToken) : null;
             if (boundRow is not null && await db.BotHandoffs.AnyAsync(h => h.Id == boundRow.HandoffId && h.Status == BotHandoffStatus.Cancelled
                     && h.CancelReason == BotHandoffPolicy.CancelMember, cancellationToken))
             {
@@ -165,6 +178,14 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
                 boundRow = null;
             }
             var bound = boundRow is not null;
+            // D556 (#893): a photo uploaded for the team that didn't end up in a request (a Close request was waiting, or the member
+            // closed it first) is removed, so it is never kept or shown as sent. PR 926 review: only once screened. One still pending
+            // is left for its known-content screening to finish (a removal intent would skip it); screening then removes it, as no
+            // request names it (MediaPipeline), or blocks it and opens the sender's case and hold.
+            if (!bound && trigger.Kind == MessageKind.Photo && trigger.MediaId is { } unboundPhoto)
+                await db.MediaItems.Where(i => i.Id == unboundPhoto && i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null
+                    && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
+                    .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
             // PR 868 review, round 4: the send decides. A text goes to the team only if it was bound when it was sent, never
             // afresh here: one sent unbound (switch off then, or a Close request was waiting) is told it wasn't passed on.
             var notShared = route == BotHandoffRoute.Team && !bound;
@@ -202,13 +223,18 @@ public sealed class BotResponder(SwoovrDbContext db, IServiceProvider services, 
             BotTurnResult result;
             if (route == BotHandoffRoute.Media)
             {
-                List<BotOutput> said = [new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared : BotCopy.HandoffMediaNotShared)];
+                // D556 (#893): for a request that shares photos (and the switch still on), a photo that wasn't passed on (sent unbound)
+                // is told so; places and albums still never are. Any other request keeps "only text".
+                var photosOn = handoff is { SharesPhotos: true } && StructuredFlowProvider.PhotosEnabled(services.GetService<IConfiguration>());
+                List<BotOutput> said = [new BotTextOutput(notShared ? BotCopy.HandoffTextNotShared
+                    : !photosOn ? BotCopy.HandoffMediaNotShared : trigger.Kind == MessageKind.Photo ? BotCopy.HandoffPhotoNotShared : BotCopy.HandoffPlacesNotShared)];
                 if (handoff is not null && await BotHandoffSteps.RepostAsync(db, handoff, conversationSwitch, cancellationToken) is { } card) said.Add(card);
                 result = new BotTurnResult(said, BotOutcomes.Answered, state.FlowVersionId, state.NodeId);
             }
             else result = await providers.Current.RespondAsync(context, cancellationToken);
             if (route != BotHandoffRoute.Media)
-                result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken, conversationSwitch);
+                result = await BotHandoffSteps.ApplyAsync(db, result, turn, trigger, state, handoff, cancel, now, cancellationToken, conversationSwitch,
+                    StructuredFlowProvider.PhotosEnabled(services.GetService<IConfiguration>()));
             if (!BotTurnPolicy.Acceptable(result)) throw new BotAnswerRefusedException();
             var latest = await db.Messages.Where(m => m.ConversationId == turn.ConversationId).MaxAsync(m => (DateTimeOffset?)m.SentAt, cancellationToken) ?? now;
             var openCards = await OpenCardsAsync(turn.ConversationId, cancellationToken);

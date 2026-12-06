@@ -115,7 +115,9 @@ public static class DataExportBuilder
             .Select(h => new { mode = h.ModeId, question = h.Question, status = h.Status.ToString().ToLowerInvariant(), askedAt = h.CreatedAt, repliedAt = h.RepliedAt, closedAt = h.ClosedAt,
                 messages = botThreads[h.Id].Select(m => new { from = m.FromTeam ? BotHandoffPolicy.TeamName : "you", text = m.Text, sentAt = m.SentAt,
                     // D555 (#893): a team reply's links to Swoovr pages (keys; empty for every other message).
-                    links = StaffQuickLinks.Read(m.Links) }).ToList() })
+                    links = StaffQuickLinks.Read(m.Links),
+                    // D556 (#893): a photo you sent to the team (its id; the image itself isn't in the export, as for report images).
+                    photo = m.MediaId }).ToList() })
             .ToList();
 
         var reports = await db.Reports.Where(r => r.ReporterAccountId == id).OrderBy(r => r.CreatedAt)

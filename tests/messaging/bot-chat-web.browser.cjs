@@ -18,13 +18,17 @@
 //   turns it off), the offer first says that what the member types while the request is open goes to the team too; the waiting
 //   card offers only Close request; a follow-up joins the request with no bot reply and no new card; typing "close request"
 //   closes it.
+// - D556 (issue 893): with Bots:Handoff:Photos:Enabled on too (the runner's default; SWOOVR_OWNED_BOT_HANDOFF_PHOTOS=0 turns it
+//   off), that line says photos go too; a photo sent while the request is open joins it (bot quiet), shows the sender its state
+//   only (no image link), and never appears on the photo review queue.
 // - Layout and accessibility: the card wraps at 390 px with no sideways scroll; focus is never lost after a choice.
 // Expected copy comes from the seeds (src/Swoovr.Api/Bots/Seed/<mode>.json) and the C# constants, never retyped here.
 // Every person and bot is fictional; nothing here says "AI" (D503).
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require(process.env.SWOOVR_PLAYWRIGHT_PATH || 'playwright');
-const { web, createMember, memberToken, elevatedRootToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
+const { api, web, createMember, memberToken, elevatedRootToken, cli, call, sql, matchReady } = require('../auth/local-tokens.cjs');
+const { synthetic, upload } = require('../media/synthetic-images.cjs');
 const audit = require('../accessibility/audit.cjs');
 const output = process.env.SWOOVR_SCREENSHOTS;
 const ADELAIDE = 2078025;
@@ -50,7 +54,8 @@ const HANDOFF_DECLINED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.
 const HANDOFF_CREATED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCreated');
 const HANDOFF_CANCELLED = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffCancelled');
 const CONVERSATION = HANDOFF && process.env.Bots__Handoff__Conversation__Enabled === 'true';
-const HANDOFF_CONSENT = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationConsent');
+const PHOTOS = CONVERSATION && process.env.Bots__Handoff__Photos__Enabled === 'true';
+const HANDOFF_CONSENT = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', PHOTOS ? 'HandoffConversationConsentPhotos' : 'HandoffConversationConsent');
 const WAITING = CONVERSATION ? constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffConversationPrompt') : constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffPendingPrompt');
 const STILL_OPEN = constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'HandoffStillOpen');
 const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestOption'), label: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 'CloseRequestLabel') };
@@ -169,8 +174,9 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
         assert.equal(await old.locator(`[data-bot-option="${option.id}"]`).getAttribute('aria-pressed'), 'true', 'the choice is marked');
         const after = await page.evaluate(id => { const all = [...document.querySelectorAll('[data-message]')], at = all.findIndex(m => m.querySelector(`[data-bot-card="${id}"]`));
           return all.slice(at + 1).map(m => [m.dataset.messageKind, m.dataset.mine, m.querySelector('p')?.textContent.trim() ?? null]); }, chooserId);
-        // D527: the request's card stays open while the member writes to the team, so their texts may come between it and the choice.
-        assert.deepEqual(after.find(m => !(m[0] === 'text' && m[1] === 'true')), ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
+        // D527: the request's card stays open while the member writes to the team, so their texts (D556: and photos) may come
+        // between it and the choice.
+        assert.deepEqual(after.find(m => !((m[0] === 'text' || m[0] === 'photo') && m[1] === 'true')), ['botChoice', 'true', option.label], 'the choice is the member\'s own message, before the answer');
         assert.ok(!(await focusLost()), 'focus is not lost after choosing');
       };
       const mineText = text => page.evaluate(t => [...document.querySelectorAll('[data-mine=true][data-message-kind=text] > p')].filter(p => p.textContent.trim() === t).length, text);
@@ -303,6 +309,24 @@ const CLOSE = { id: constant('src/Swoovr.Domain/Bots/BotStructuredProvider.cs', 
           assert.equal(await page.locator('[data-mine=false]').count(), bots, 'and no bot reply'); pass();
           assert.equal(await page.locator(`[data-bot-card="${waitingCard}"]`).getAttribute('data-bot-card-open'), 'true', 'the request\'s card stays open'); pass();
           if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-follow-up-1280.png` });
+          if (PHOTOS) {
+            // D556: a photo while the request is open joins it for the team; the bot is quiet and the sender sees its state only.
+            const canvas = await browser.newPage();
+            const jpeg = await synthetic(canvas, { kind: 'gradient', type: 'image/jpeg', width: 640, height: 480, seed: 77, label: 'SWOOVR TEAM PHOTO' });
+            await canvas.close();
+            const sentPhoto = await upload(`${api}/api/conversations/${chat.id}/photos`, jpeg, { token });
+            assert.equal(sentPhoto.status, 202, 'the photo is sent (accepted, pending its screening)'); pass();
+            const media = sentPhoto.body.photo?.id ?? (await sql(`SELECT media_id FROM messages WHERE id='${sentPhoto.body.id}'`));
+            assert.equal(await sql(`SELECT purpose FROM media_items WHERE id='${media}'`), 'handoff-photo', 'it takes the team route'); pass();
+            assert.equal(await sql(`SELECT count(*) FROM bot_handoff_messages hm JOIN bot_handoffs h ON h.id = hm.handoff_id WHERE h.conversation_id='${chat.id}' AND h.status='Pending' AND hm.media_id='${media}'`), '1', 'it joined the request'); pass();
+            assert.equal(sentPhoto.body.photo ?? null, null, 'no image link for the sender'); pass();
+            const photoTurn = () => sql(`SELECT t.outcome FROM bot_turns t WHERE t.trigger_message_id='${sentPhoto.body.id}' AND t.status='Done'`);
+            for (const end = Date.now() + 30000; !(await photoTurn()); await sleep(250)) if (Date.now() > end) throw new Error('Timed out: the photo turn');
+            assert.equal(await photoTurn(), 'to-team'); pass();
+            await page.locator(`[data-photo-state^="team-"]`).last().waitFor({ timeout: 30000 }); pass();
+            assert.equal(await page.locator('[data-mine=false]').count(), bots, 'and still no bot reply'); pass();
+            if (output) await page.screenshot({ path: `${output}/bot-chat-handoff-photo-1280.png` });
+          }
         } else {
           // D541 (issue 893): more unknown text gets one line, not the waiting card again; the card stays open. Nothing is added.
           const cards = await cardCount(), waitingCard = await newest().getAttribute('data-bot-card');

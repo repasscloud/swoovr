@@ -17,7 +17,7 @@
     var member = h.MemberName ?? "Member";
     DateOnly? day = null;
     <section class="handoff-chat" aria-labelledby="handoff-heading" data-handoff-detail="@h.Id" data-handoff-revision="@h.Revision"
-             data-handoff-messages="@thread.Count" data-handoff-live="@(open ? "true" : "false")" data-handoff-locked="@(open ? "false" : "true")">
+             data-handoff-messages="@thread.Count" data-handoff-photos="@BotHandoffStamp.PhotoStates(thread.Where(t => t.PhotoId is not null).Select(t => t.PhotoState))" data-handoff-live="@(open ? "true" : "false")" data-handoff-locked="@(open ? "false" : "true")">
         <header class="handoff-chat-head">
             <span class="handoff-avatar" aria-hidden="true">@BotHandoffText.Initial(h.MemberName)</span>
             <div class="handoff-chat-who">
@@ -74,6 +74,22 @@
                             @if (line.Team) { <span class="handoff-who" aria-hidden="true">Swoovr team</span> }
                             else if (index == 0) { <span class="handoff-who" aria-hidden="true">Question</span> }
                             @if (index == 0) { <p class="handoff-text" data-handoff-question>@line.Text</p> }
+                            else if (line.PhotoId is { } photo)
+                            {
+                                @* D556 (Issue 893, Q224.1 A): a member's photo; opening it is a recorded sensitive view. A blocked one never opens. *@
+                                <div class="handoff-photo" data-handoff-photo="@line.PhotoState">
+                                    <p class="handoff-text">Photo: @BotHandoffText.PhotoState(line.PhotoState)</p>
+                                    @if (photoLink is not null && photoShown == photo) { <img src="/media/@photoLink" alt="Photo the member sent" width="320" data-handoff-photo-image /> }
+                                    else if (line.PhotoState is "ready" or "flagged")
+                                    {
+                                        <form method="post" @formname="@($"handoff-photo-{photo:N}")" @onsubmit="PhotoAsync" data-handoff-photo-form>
+                                            <AntiforgeryToken />
+                                            <input type="hidden" name="photo" value="@photo" />
+                                            <button type="submit" class="ui-button-secondary" data-op="handoff-photo-open">Open photo</button>
+                                        </form>
+                                    }
+                                </div>
+                            }
                             else { <p class="handoff-text">@line.Text</p> }
                             @if (line.Links is { Count: > 0 } quick)
                             {
@@ -142,10 +158,22 @@ else
     private string BackTab => detail?.Handoff.Status is "resolved" or "cancelled" ? detail.Handoff.Status : "open";
     private string Title => detail is { } d ? $"Request from {d.Handoff.MemberName ?? "a member"}" : "Bot conversation";
 
-    private sealed record Line(Guid? Id, bool Team, string Text, DateTimeOffset At, IReadOnlyList<string>? Links = null);
+    private sealed record Line(Guid? Id, bool Team, string Text, DateTimeOffset At, IReadOnlyList<string>? Links = null, Guid? PhotoId = null, string? PhotoState = null);
     // The question first, then the request's thread (the member's follow-ups and the team's replies) in order.
     private static IEnumerable<Line> Lines(BotHandoffDetail d) =>
-        new[] { new Line(null, false, d.Question ?? "", d.Handoff.CreatedAt) }.Concat((d.Thread ?? []).Select(t => new Line(t.Id, t.FromTeam, t.Text, t.SentAt, t.Links)));
+        new[] { new Line(null, false, d.Question ?? "", d.Handoff.CreatedAt) }.Concat((d.Thread ?? []).Select(t => new Line(t.Id, t.FromTeam, t.Text, t.SentAt, t.Links, t.PhotoId, t.PhotoState)));
+
+    // D556 (Issue 893): the photo opened on this request (one short-lived link at a time).
+    private string? photoLink;
+    private Guid? photoShown;
+    private async Task PhotoAsync()
+    {
+        if (!Guid.TryParse(Field("photo"), out var photo)) return;
+        var result = await Admin.BotHandoffPhotoAsync(Id, photo);
+        (photoLink, photoShown) = (result.Value?.Link.Split('/').Last(), result.Ok ? photo : null);
+        Done(result.Ok, result.Status, result.Code, "Your view is recorded.");
+        await LoadAsync();
+    }
 
     // D555 (Issue 893): the links offered for this request (loaded only while the caller can reply).
     private IReadOnlyList<string> linkKeys = [];

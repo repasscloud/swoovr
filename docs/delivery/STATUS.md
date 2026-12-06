@@ -1,5 +1,15 @@
 # Current Swoovr delivery status
 
+## Member photos in bot requests — 6 December 2026
+
+D556 (#893 item 6, Q224.1 A, Q224.2 A): while a bot request the team holds is open, a photo the member sends in that bot chat goes to the team.
+- **Route.** Photos take the report-image route: quarantine, malware check, screening, then a private `handoff/` place. They are never shown on any member link, and the sender sees their state only.
+- **Staff.** The Admin request page shows each photo's state and an **Open photo** button. Opening one is a recorded sensitive view (MFA, recent sign-in).
+- **Blocked photos.** A blocked photo is withheld and opens a Serious Safety Incident (case and hold) on the sender, marked as from a bot request.
+- **Limits and retention.** 10 a day. Photos are deleted with the request 90 days after it closes, unless held.
+- **Switch.** `Bots:Handoff:Photos:Enabled` is on locally and in UAT. Production needs notice 0.27 in force.
+- **Migration.** `BotHandoffPhotos` (additive).
+
 ## Staff quick links in bot requests — 6 December 2026
 
 D555 (#893 item 5, Q224.3 A): staff replying in a bot request can add up to three links to Swoovr pages (a new support request, one of the member's own support requests, the safety, help and policy pages). They're stored as keys (migration `StaffQuickLinks`, additive) and shown to the member as buttons under the Swoovr team reply; a typed URL stays plain text, and staff still can't send files, photos or locations.

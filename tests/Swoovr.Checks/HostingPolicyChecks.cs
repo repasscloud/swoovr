@@ -80,6 +80,11 @@ static class HostingPolicyChecks
          Expect(With("0.25, 2 December 2026").SequenceEqual(["notice-required:Bots:Handoff:Conversation:Enabled"]),"not with notice 0.25 (only the question)");
          Expect(With("0.26, 9 December 2026").Length==0&&With("0.26, 11 December 2026").Contains("notice-required:Bots:Handoff:Conversation:Enabled"),"with 0.26 in force, not before");
          Expect(With("0.25, 2 December 2026","Uat").Length==0,"UAT before the notice");}
+        // D556 (#893, Q224.1 A): photos in a bot request only with notice 0.27 (D553), which says so, in force; local and UAT run them (D321).
+        {string[] With(string notice,string env="Production"){var c=Api();c["Bots:Handoff:Enabled"]="true";c["Bots:Handoff:Conversation:Enabled"]="true";c["Bots:Handoff:Photos:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
+         Expect(With("0.26, 3 December 2026").SequenceEqual(["notice-required:Bots:Handoff:Photos:Enabled"]),"bot request photos: not with notice 0.26");
+         Expect(With("0.27, 9 December 2026").Length==0&&With("0.27, 11 December 2026").Contains("notice-required:Bots:Handoff:Photos:Enabled"),"bot request photos: with 0.27 in force, not before");
+         Expect(With("0.25, 2 December 2026","Uat").Length==0,"bot request photos: UAT before the notice");}
         // D539 (issue 818, Q222): social links only with the notice revision that describes them (0.26 by default) in force; local and UAT run them.
         {string[] With(string notice,string env="Production"){var c=Api();c["Profiles:SocialLinks:Enabled"]="true";return HostingPolicy.Validate(HostKind.Api,env,c,true,notice,new(2026,12,10)).ToArray();}
          Expect(With("0.25, 2 December 2026").SequenceEqual(["notice-required:Profiles:SocialLinks:Enabled"]),"social links not with notice 0.25");

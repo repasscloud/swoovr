@@ -43,6 +43,9 @@ static class BotHandoffChecks
         Check("D527 the fixed lines are clean messages", new[] { BotCopy.HandoffConversationConsent, BotCopy.HandoffMediaNotShared, BotCopy.HandoffTextNotShared, BotCopy.HandoffConversationPrompt }
             .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")));
         Check("D527 the stamp (no text) isn't a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/stamp", 200) is null);
+        Check("D555 reading a request's quick links is logged on its own, not as a second view of the request",
+            StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/links", 200) is ("bot-handoff-links", var linksId, "view") && linksId == id.ToString()
+            && StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}", 200) is ("bot-handoff", _, "view"));
         Check("D527 a release is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/release", 200) is ("bot-handoff", _, "change"));
         // D555 (#893, Q224.3 A): staff quick links come from a fixed list of Swoovr pages, at most three, never a URL.
         Check("D555 fixed pages and a support case are known", StaffQuickLinks.Fixed.All(StaffQuickLinks.Known) && StaffQuickLinks.Known(StaffQuickLinks.Case(42)));
@@ -60,6 +63,26 @@ static class BotHandoffChecks
             .All(k => Swoovr.Client.StaffLinkText.Path(k) is { } path && path.StartsWith('/') && !path.StartsWith("//") && Swoovr.Client.StaffLinkText.Label(k) is { Length: > 0 }));
         Check("D555 the member route for a case is that case", Swoovr.Client.StaffLinkText.Path("support-case:31") == "/me/support/31" && Swoovr.Client.StaffLinkText.Path("https://example.com") is null);
         Check("D555 the links list is a sensitive view", StaffAccessPolicy.Classify("GET", $"/api/admin/bot-handoffs/{id}/links", 200) is not null);
+        // D556 (#893, Q224.1 A): member photos in a bot request.
+        Check("D556 the purpose fits media_items.purpose (16)", HandoffPhotoPolicy.Purpose.Length <= 16);
+        Check("D556 the limits are the owner's: 10 a day, 3 a message", HandoffPhotoPolicy.PerDay == 10 && HandoffPhotoPolicy.MaxPerMessage == 3 && HandoffPhotoPolicy.MaxPerMessage >= 1);
+        MediaItem Photo(MediaStatus status, string? key, DateTimeOffset? removed = null) => new() { Id = Guid.NewGuid(), Status = status, ObjectKey = key, RemovedAt = removed, ScreenedAt = now, Purpose = HandoffPhotoPolicy.Purpose };
+        Check("D556 staff states", HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Pending, "quarantine/x")) == "checking" && HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Passed, "handoff/x")) == "ready"
+            && HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Uncertain, "handoff/x")) == "flagged" && HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Blocked, "evidence/x")) == "withheld"
+            && HandoffPhotoPolicy.StaffState(Photo(MediaStatus.Passed, "handoff/x", now)) == "removed" && HandoffPhotoPolicy.StaffState(null) == "removed");
+        Check("D556 only a screened, kept photo opens; never a blocked or sealed one", HandoffPhotoPolicy.Openable(Photo(MediaStatus.Passed, "handoff/x")) && HandoffPhotoPolicy.Openable(Photo(MediaStatus.Uncertain, "handoff/x"))
+            && !HandoffPhotoPolicy.Openable(Photo(MediaStatus.Blocked, "evidence/x")) && !HandoffPhotoPolicy.Openable(Photo(MediaStatus.Pending, "quarantine/x"))
+            && !HandoffPhotoPolicy.Openable(Photo(MediaStatus.Passed, "evidence/x")) && !HandoffPhotoPolicy.Openable(Photo(MediaStatus.Passed, "handoff/x", now)));
+        Check("D556 the sender's states never tell a blocked photo from a refused one", HandoffPhotoPolicy.MemberState(MediaStatus.Blocked) == HandoffPhotoPolicy.MemberState(MediaStatus.Rejected)
+            && HandoffPhotoPolicy.MemberState(MediaStatus.Uncertain) == HandoffPhotoPolicy.MemberState(MediaStatus.Passed) && HandoffPhotoPolicy.MemberState(MediaStatus.Pending) == "team-checking"
+            && Swoovr.Client.PhotoText.ChatState("team-sent").Length > 0 && Swoovr.Client.PhotoText.ChatState("team-checking").Length > 0);
+        Check("D556 the photo lines are clean messages", new[] { BotCopy.HandoffConversationConsentPhotos, BotCopy.HandoffPlacesNotShared, BotCopy.HandoffPhotoNotShared }
+            .All(t => MessagingPolicy.CleanText(t) == t && !t.Contains("AI")) && BotCopy.HandoffConversationConsentPhotos.Contains("photos"));
+        Check("PR 926 the stamp's photo value is the states in order, nothing else", Swoovr.Contracts.BotHandoffStamp.PhotoStates(["ready", "checking", "withheld"]) == "ready,checking,withheld"
+            && Swoovr.Contracts.BotHandoffStamp.PhotoStates([]) == "" && new Swoovr.Contracts.BotHandoffStamp("open", 3, 2).Photos == "");
+        Check("PR 926 a handoff media link reads back as its own variant", MediaPolicy.ReadLink(Enumerable.Repeat((byte)7, 32).ToArray(),
+            MediaPolicy.Link(Enumerable.Repeat((byte)7, 32).ToArray(), id, "handoff", DateTimeOffset.UtcNow.AddMinutes(5)), DateTimeOffset.UtcNow) is ({ } linkMedia, "handoff") && linkMedia == id);
+        Check("D556 opening a photo is a sensitive change", StaffAccessPolicy.Classify("POST", $"/api/admin/bot-handoffs/{id}/photos/{Guid.NewGuid()}/view", 200) is ("bot-handoff", _, "change"));
         Console.WriteLine($"PASS: bot handoffs ({count} checks).");
     }
 }

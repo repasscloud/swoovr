@@ -46,6 +46,12 @@ public sealed class BotHandoff
     /// (switch off, or before the change), which keep the question-only behaviour for their whole life.
     /// </summary>
     public bool SharesFollowUps { get; set; }
+    /// <summary>
+    /// D556 (#893, Q224.1 A): the consent accepted also said photos go to the team (<c>BotCopy.HandoffConversationConsentPhotos</c>),
+    /// so photos sent while it is open are passed on (with <c>Bots:Handoff:Photos:Enabled</c> still on). False for every other
+    /// request, which never passes photos on.
+    /// </summary>
+    public bool SharesPhotos { get; set; }
 }
 
 /// <summary>
@@ -68,6 +74,8 @@ public sealed class BotHandoffMessage
     public DateTimeOffset SentAt { get; set; }
     /// <summary>D555 (#893): a staff reply's quick links (<see cref="StaffQuickLinks"/> keys), erased with the thread.</summary>
     public string? Links { get; set; }
+    /// <summary>D556 (#893): a member's photo sent to the team (<see cref="HandoffPhotoPolicy"/>); its text is empty. Removed with the thread.</summary>
+    public Guid? MediaId { get; set; }
 }
 
 public enum BotHandoffRefusal { None, NotFound, Closed, NotAssignee, Stale, ChatClosed, NotClaimed }
@@ -128,4 +136,51 @@ public static class BotHandoffPolicy
     /// <summary>Whether the erase is due: closed (resolved or cancelled) more than 90 days ago and still holding text.</summary>
     public static bool EraseDue(BotHandoff handoff, DateTimeOffset now) =>
         handoff.Question is not null && !Open(handoff.Status) && handoff.ClosedAt is { } closed && now - closed > QuestionRetention;
+}
+
+/// <summary>
+/// D556 (#893, Q224.1 A): photos a member sends in a bot chat while a request the team holds is open and shares follow-ups
+/// (D527). Each photo goes through the report-image route (D499): private quarantine, malware check and screening, then its own
+/// private place; it never enters the photo review queue, a profile, an album, the library or another chat, and no member link
+/// serves it (the sender sees its state only). Staff see a passed or flagged one only through the request, as a sensitive view
+/// (MFA and a recent sign-in). A blocked one follows the known-content route with its case and hold on the sender (owner,
+/// 6 December 2026). Photos go with the request's thread, 90 days after it is resolved or cancelled, unless a hold applies.
+/// </summary>
+public static class HandoffPhotoPolicy
+{
+    public const string Purpose = "handoff-photo";
+    /// <summary>CONFIRMED (Q224.1 A): photos one request message may carry. Every Swoovr chat message carries one photo, so it always holds.</summary>
+    public const int MaxPerMessage = 3;
+    /// <summary>CONFIRMED (Q224.1 A): photos a member may send to the team in a day, across all requests.</summary>
+    public const int PerDay = 10;
+    public static readonly TimeSpan Day = TimeSpan.FromDays(1);
+    /// <summary>DEFAULT: a photo uploaded for a request but never bound to it (the send failed, or the member closed the request
+    /// before it was answered) is removed by the first media sweep after this, like an unused report image (D499).</summary>
+    public static readonly TimeSpan UnboundPurgeAfter = TimeSpan.FromHours(25);
+
+    /// <summary>What the sender reads under their photo: checking, then sent to the team (passed or flagged alike), or not approved
+    /// (a blocked one reads exactly like any refusal, D203).</summary>
+    public static string MemberState(MediaStatus status) => status switch
+    {
+        MediaStatus.Pending => "team-checking",
+        MediaStatus.Passed or MediaStatus.Uncertain => "team-sent",
+        MediaStatus.Removed => "removed",
+        _ => "not-approved",
+    };
+
+    /// <summary>What staff read about a photo in the thread: checking, ready, flagged, withheld (blocked: no view) or removed.</summary>
+    public static string StaffState(MediaItem? item) => item switch
+    {
+        null => "removed",
+        { Status: MediaStatus.Blocked } => "withheld",
+        { RemovedAt: not null } => "removed",
+        { Status: MediaStatus.Pending } => "checking",
+        { Status: MediaStatus.Passed, ObjectKey: not null } => "ready",
+        { Status: MediaStatus.Uncertain, ObjectKey: not null } => "flagged",
+        _ => "removed",
+    };
+
+    /// <summary>Whether staff may open it: screened (passed or flagged), kept, and outside the sealed evidence store.</summary>
+    public static bool Openable(MediaItem item) => StaffState(item) is "ready" or "flagged" && MediaPolicy.CaseReviewable(item)
+        && item.ObjectKey is { } key && !key.StartsWith("evidence/", StringComparison.Ordinal);
 }

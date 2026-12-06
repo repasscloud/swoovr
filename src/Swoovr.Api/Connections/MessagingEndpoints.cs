@@ -472,7 +472,18 @@ public static partial class MessagingEndpoints
             return Problem(StatusCodes.Status409Conflict, ProblemCodes.PhotosOff, "This person isn't accepting photos in chat.");
         var pipeline = accounts.Services.GetRequiredService<Media.MediaPipeline>();
         if (!pipeline.Available) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
-        if (await db.MediaItems.CountAsync(i => i.AccountId == me && i.Purpose == AttachmentPolicy.Purpose && i.CreatedAt > now - AttachmentPolicy.Day, cancellationToken) >= AttachmentPolicy.PerDay)
+        // D556 (#893, Q224.1 A): a photo sent (not from an album) into a bot chat while a request that shares photos is open goes to
+        // the team, on the report-image route (D499), under its own daily limit. Decided here under the conversation lock, where it is
+        // bound to the request in the same save (BotTurns.EnqueueAsync).
+        var handoffPhoto = fromAlbum is null && Swoovr.Api.Bots.StructuredFlowProvider.PhotosEnabled(accounts.Services.GetService<IConfiguration>())
+            && await db.MemberProfiles.AnyAsync(p => p.AccountId == other && p.Bot, cancellationToken)
+            && await Swoovr.Api.Bots.BotTurns.OpenPhotoRequestAsync(db, id, me, cancellationToken) is not null;
+        if (handoffPhoto)
+        {
+            if (await db.MediaItems.CountAsync(i => i.AccountId == me && i.Purpose == HandoffPhotoPolicy.Purpose && i.CreatedAt > now - HandoffPhotoPolicy.Day, cancellationToken) >= HandoffPhotoPolicy.PerDay)
+                return Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.AttachmentLimit, $"You can send up to {HandoffPhotoPolicy.PerDay} photos a day to the Swoovr team.");
+        }
+        else if (await db.MediaItems.CountAsync(i => i.AccountId == me && i.Purpose == AttachmentPolicy.Purpose && i.CreatedAt > now - AttachmentPolicy.Day, cancellationToken) >= AttachmentPolicy.PerDay)
             return Problem(StatusCodes.Status429TooManyRequests, ProblemCodes.AttachmentLimit, $"You can send up to {AttachmentPolicy.PerDay} photos a day.");
         MediaItem? item;
         var error = MediaUploadError.None;
@@ -493,7 +504,8 @@ public static partial class MessagingEndpoints
             item = await pipeline.CopyForChatAsync(source, pick.Album, conversation.Id, now, cancellationToken);
             if (item is null) return Problem(StatusCodes.Status503ServiceUnavailable, ProblemCodes.MediaUnavailable, "Photos aren't available right now.");
         }
-        else (item, error) = await pipeline.UploadAsync(me, upload!, null, now, cancellationToken, conversation.Id, deferScreening: true);
+        else (item, error) = await pipeline.UploadAsync(me, upload!, null, now, cancellationToken, conversation.Id, deferScreening: true,
+            purpose: handoffPhoto ? HandoffPhotoPolicy.Purpose : null);
         if (error != MediaUploadError.None) return error switch
         {
             MediaUploadError.TooBig => Problem(StatusCodes.Status413PayloadTooLarge, ProblemCodes.PhotoTooBig, "Photos can be up to 10 MB."),
@@ -512,7 +524,7 @@ public static partial class MessagingEndpoints
         // The message exists from now, for the sender only; LastMessageAt moves when the recipient can see it.
         var message = new Message { Id = Guid.NewGuid(), ConversationId = id, SenderAccountId = me, Kind = MessageKind.Photo, Body = "", SentAt = now, MediaId = item!.Id };
         // D506 (#764): a message to an official bot leaves a turn for the responder, in the same save.
-        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken);
+        var botTurn = await Swoovr.Api.Bots.BotTurns.EnqueueAsync(db, message, me, other, now, cancellationToken, photo: handoffPhoto);
         db.Messages.Add(message);
         // PR 667 review: an album copy is published at once, so the explicit gate is checked again here, in the same save.
         if (fromAlbum is not null) await ExplicitChat.RefuseUnlessAllowedAsync(db, message, other, item, now, cancellationToken);
@@ -650,9 +662,11 @@ public static partial class MessagingEndpoints
             // D423: the recipient's link to an explicit photo only while they may receive it now, and never one refused at delivery.
             var shown = mine || !explicitPhoto || explicitAllowed && message.ExplicitRefusedAt is null;
             // PR 606/607 review: the recipient's link to an explicit photo is its own variant, checked again when it's served.
-            if (shown && media.Status == MediaStatus.Passed && media.RemovedAt is null && links?.For(media.Id, mine || !explicitPhoto ? "member" : "explicit", now) is { } link)
+            // D556 (#893): a photo sent to the team in a bot request has no member link at all, not even for its sender (state only).
+            if (shown && media.Purpose != HandoffPhotoPolicy.Purpose && media.Status == MediaStatus.Passed && media.RemovedAt is null && links?.For(media.Id, mine || !explicitPhoto ? "member" : "explicit", now) is { } link)
                 photo = new PhotoView(media.Id, link);
-            if (mine) state = media.RemovedAt is not null ? "removed" : message.ExplicitRefusedAt is not null ? ExplicitChatPolicy.NotAccepted : MediaPolicy.MemberState(media.Status);
+            if (mine) state = media.RemovedAt is not null ? "removed" : message.ExplicitRefusedAt is not null ? ExplicitChatPolicy.NotAccepted
+                : media.Purpose == HandoffPhotoPolicy.Purpose ? HandoffPhotoPolicy.MemberState(media.Status) : MediaPolicy.MemberState(media.Status);
         }
         // Issue 544 (D455): a location's place, while the message still shows; the text is its label only.
         var place = message.Kind == MessageKind.Location && message.DeletedAt is null ? ChatLocationPolicy.Read(message.Body) : null;

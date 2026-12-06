@@ -53,6 +53,8 @@ public sealed class BotConversationState
     public Guid? HandoffId { get; set; }
     /// <summary>D527 (PR 868 review): the latest handoff offer shown here carried the follow-ups line, so accepting it shares them.</summary>
     public bool FollowUpsOffered { get; set; }
+    /// <summary>D556 (#893): the latest offer's line also said photos go to the team, so accepting it shares them.</summary>
+    public bool PhotosOffered { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public long Revision { get; set; }

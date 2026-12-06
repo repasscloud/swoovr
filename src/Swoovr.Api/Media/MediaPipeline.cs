@@ -250,16 +250,29 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // D499 (#86): a reporter's image that cleared screening, or was only flagged, moves to its own private place for staff
         // working the case. It never enters the photo review queue, a profile, an album or a chat, and no member link serves
         // it. A known-content match is blocked like any other upload (below).
-        if (item.Purpose == ReportEvidencePolicy.Purpose && decision.Verdict is ScreeningVerdict.Passed or ScreeningVerdict.Uncertain)
+        // D556 (#893): a member's photo sent to the team in a bot request takes the same route, to its own private place for staff
+        // holding the request.
+        if (item.Purpose is ReportEvidencePolicy.Purpose or HandoffPhotoPolicy.Purpose && decision.Verdict is ScreeningVerdict.Passed or ScreeningVerdict.Uncertain)
         {
             var quarantined = item.ObjectKey!;
             var flagged = decision.Verdict == ScreeningVerdict.Uncertain;
-            await Store!.PutAsync(MediaKeys.ReportEvidence(item.Id), data, item.ContentType, cancellationToken);
+            var key = item.Purpose == HandoffPhotoPolicy.Purpose ? MediaKeys.HandoffPhoto(item.Id) : MediaKeys.ReportEvidence(item.Id);
+            await Store!.PutAsync(key, data, item.ContentType, cancellationToken);
             (item.Status, item.ObjectKey, item.ScreenedAt, item.KnownContentChecked, item.NextScreenAt, item.LastScreenError)
-                = (flagged ? MediaStatus.Uncertain : MediaStatus.Passed, MediaKeys.ReportEvidence(item.Id), now, decision.KnownContentChecked, null, null);
-            Audit.Record(db, now, null, "system", flagged ? "media.uncertain" : "media.passed", "media", item.Id.ToString(), "report-evidence");
+                = (flagged ? MediaStatus.Uncertain : MediaStatus.Passed, key, now, decision.KnownContentChecked, null, null);
+            Audit.Record(db, now, null, "system", flagged ? "media.uncertain" : "media.passed", "media", item.Id.ToString(), item.Purpose);
             await SaveModerationAsync(item, true, false, false, now, cancellationToken);
             if (quarantined != item.ObjectKey) await DeleteSupersededCopyAsync(quarantined, cancellationToken);
+            // D556: the sender's chat shows the photo's new state (never the image).
+            if (item.Purpose == HandoffPhotoPolicy.Purpose) await AttachmentChangedAsync(item, now, cancellationToken);
+            // PR 926 review: a photo for the team that no request names (a Close request was waiting, or the member closed it first)
+            // was left pending for this screening; now it has cleared, it is removed (the sweep deletes the object).
+            if (item.Purpose == HandoffPhotoPolicy.Purpose && !await db.BotHandoffMessages.AnyAsync(x => x.MediaId == item.Id, cancellationToken))
+            {
+                item.RemovedAt ??= now;
+                Audit.Record(db, now, null, "retention", "media.removed", "media", item.Id.ToString(), "handoff-photo-unbound");
+                await db.SaveChangesAsync(cancellationToken);
+            }
             return;
         }
         switch (decision.Verdict)
@@ -372,8 +385,8 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         await db.Entry(item).ReloadAsync(cancellationToken);
         if (db.Entry(item).State == EntityState.Detached || item.RemovedAt is not null || item.ObjectKey is null || item.ObjectKey.StartsWith("evidence/", StringComparison.Ordinal)
             || item.Status != (reviewer is null ? MediaStatus.Pending : MediaStatus.Uncertain)
-            // D499: a report image is never published; screening alone decides it (ScreenAsync).
-            || item.Purpose == ReportEvidencePolicy.Purpose) return false;
+            // D499: a report image is never published; screening alone decides it (ScreenAsync). D556: nor a photo sent to the team.
+            || item.Purpose is ReportEvidencePolicy.Purpose or HandoffPhotoPolicy.Purpose) return false;
         return await PassCoreAsync(item, reviewer, now, cancellationToken,review:review);
     }
 
@@ -549,7 +562,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
     /// <summary>A chat photo's state changed: the sender's chat shows it, and once it passed the recipient sees it (#41).</summary>
     private async Task AttachmentChangedAsync(MediaItem item, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        if (item.Purpose != AttachmentPolicy.Purpose) return;
+        if (item.Purpose is not (AttachmentPolicy.Purpose or HandoffPhotoPolicy.Purpose)) return;
         try { await Connections.MessagingEndpoints.AttachmentChangedAsync(services, item, now, cancellationToken); }
         catch (Exception error) when (error is DbUpdateException or InvalidOperationException)
         {
@@ -600,6 +613,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         var evidence = services.GetRequiredService<Evidence.EvidencePreservation>();
         if (await evidence.TryHeldAccountsAsync(cancellationToken) is null) return null;
         await ExpireReportEvidenceAsync(now, cancellationToken, onlyAccount);
+        await ExpireUnboundHandoffPhotosAsync(now, cancellationToken, onlyAccount);
         var (deleted, kept) = (0, 0);
         foreach (var item in await db.MediaItems.Where(i => i.ObjectKey != null && (onlyAccount == null || i.AccountId == onlyAccount)
                      && (deferredOnly ? i.RemovedAt != null && (i.Status == MediaStatus.Pending || i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain)
@@ -648,6 +662,27 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && i.Status != MediaStatus.Blocked)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
         foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "report-evidence-expired");
+        await db.SaveChangesAsync(cancellationToken);
+        return count;
+    }
+
+    /// <summary>
+    /// D556 (#893): a photo uploaded for a bot request that no request thread names (the send failed, or the member closed the
+    /// request before it was answered), past <see cref="HandoffPhotoPolicy.UnboundPurgeAfter"/>, is marked removed; the sweep then
+    /// deletes it under the usual hold rules. A blocked one is left to its known-content route. Photos the thread names go with the
+    /// thread (<c>BotHandoffRetention</c>).
+    /// </summary>
+    public async Task<int> ExpireUnboundHandoffPhotosAsync(DateTimeOffset now, CancellationToken cancellationToken, Guid? onlyAccount = null)
+    {
+        var unused = now - HandoffPhotoPolicy.UnboundPurgeAfter;
+        // PR 926 review: only screened ones (a pending one awaits its known-content screening, which removes it if still unnamed).
+        var ids = await db.MediaItems.Where(i => i.Purpose == HandoffPhotoPolicy.Purpose && i.RemovedAt == null && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain) && i.CreatedAt < unused
+                && (onlyAccount == null || i.AccountId == onlyAccount) && !db.BotHandoffMessages.Any(m => m.MediaId == i.Id))
+            .Select(i => i.Id).Take(500).ToListAsync(cancellationToken);
+        if (ids.Count == 0) return 0;
+        var count = await db.MediaItems.Where(i => ids.Contains(i.Id) && i.RemovedAt == null && (i.Status == MediaStatus.Passed || i.Status == MediaStatus.Uncertain))
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.RemovedAt, now), cancellationToken);
+        foreach (var id in ids) Audit.Record(db, now, null, "retention", "media.removed", "media", id.ToString(), "handoff-photo-unbound");
         await db.SaveChangesAsync(cancellationToken);
         return count;
     }
@@ -748,7 +783,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
 
     /// <summary>The bytes of a photo the member may export (never a refused one: those read the same as each other).</summary>
     public async Task<byte[]?> ExportBytesAsync(MediaItem item, CancellationToken cancellationToken) =>
-        Store is null || item.ObjectKey is null || item.Purpose is PhotoVerificationPolicy.Purpose or ReportEvidencePolicy.Purpose || item.Status is MediaStatus.Blocked or MediaStatus.Rejected || item.ObjectKey.StartsWith("evidence/")
+        Store is null || item.ObjectKey is null || item.Purpose is PhotoVerificationPolicy.Purpose or ReportEvidencePolicy.Purpose or HandoffPhotoPolicy.Purpose || item.Status is MediaStatus.Blocked or MediaStatus.Rejected || item.ObjectKey.StartsWith("evidence/")
             ? null : await Store.GetAsync(item.ObjectKey, cancellationToken);
 
     /// <summary>Bytes for a signed link: a passed photo (member link) or an uncertain one (review link); never anything else.</summary>
@@ -761,6 +796,10 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
         // D499 (#86): a reporter's image is only ever served to staff working its case, on a case link; never on a member,
         // shared-album, explicit, own-preview or any other link, so neither the reporter nor the reported member can load it.
         if (item.Purpose == ReportEvidencePolicy.Purpose && variant != "case") return null;
+        // D556 (#893): a photo sent to the team in a bot request likewise, only to staff working the request. PR 926 review: on
+        // its own handoff link (checked against that request at delivery, MfaEvidenceAccess), and that link serves nothing else,
+        // so it never opens ordinary case evidence.
+        if ((item.Purpose == HandoffPhotoPolicy.Purpose) != (variant == "handoff")) return null;
         // D525 (Q208): a voice clip only on a voice link (approved, for members who may see it), its owner's own link, or a
         // staff review, case or appeal link; never on a photo link. No photo is ever served on a voice link.
         if (item.Purpose == VoiceIntroPolicy.Purpose ? variant is not ("voice" or "voice-own" or "review" or "case" or "appeal") : variant is "voice" or "voice-own") return null;
@@ -771,7 +810,7 @@ public sealed partial class MediaPipeline(IServiceProvider services, IPhotoProce
             "verification" => item is { RemovedAt: null, Status: MediaStatus.Uncertain or MediaStatus.Passed or MediaStatus.Rejected } && item.ObjectKey?.StartsWith("verification/") == true,
             "member" => item is { Status: MediaStatus.Passed, RemovedAt: null },
             "inspection" => MediaPolicy.ProfileInspectable(item),
-            "case" => MediaPolicy.CaseReviewable(item),
+            "case" or "handoff" => MediaPolicy.CaseReviewable(item),
             "appeal" => item is { Status: MediaStatus.Rejected, RemovedAt: null, RejectedRetainUntil: not null } && item.RejectedRetainUntil > DateTimeOffset.UtcNow,
             // #231: the owner's own rejected photo while it can be appealed (the link is only issued to the owner).
             "own" => MediaPolicy.OwnerPreview(item, DateTimeOffset.UtcNow),

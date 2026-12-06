@@ -207,6 +207,9 @@ public static class StaffAccessPolicy
             "media" => ("media", Id(3), false),
             // D527 (#860): a request's stamp (status, revision, message count; no text) is what the open page polls, so it isn't a view.
             "bot-handoffs" when parts.Length == 5 && parts[4] == "stamp" => null,
+            // D555 (#893): the quick links offered on a request (fixed pages and the member's support case numbers, no text) are
+            // logged on their own, so the page's one read of the request stays one view of it (D527).
+            "bot-handoffs" when parts.Length == 5 && parts[4] == "links" => ("bot-handoff-links", Id(3), false),
             // D510 (#768): a handed-off bot question (member-written text, shared with consent). D527: with its thread.
             "bot-handoffs" => ("bot-handoff", Id(3), false),
             // D543 (issue 839): counts only (no member, no text), so not a view.

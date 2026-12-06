@@ -2,7 +2,7 @@
 // - The thread is scrolled to its newest message when the page opens (also after an enhanced navigation or form post) and
 //   whenever new messages come in.
 // - While the request is open and the page is visible, it asks for the request's stamp (status, revision and message count,
-//   never text) every few seconds. New messages: the page is fetched again (a normal read, logged like any) and only the
+//   never text; PR 926 review: and its photos' states) every few seconds. New messages: the page is fetched again (a normal read, logged like any) and only the
 //   thread is swapped in, so a reply being typed is kept. Someone else changed it (claimed, released, resolved, or the member
 //   closed it): the page reloads, unless a reply is being typed, when it says so.
 // - Enter sends the reply (Shift+Enter for a new line), as in the member's chat.
@@ -37,13 +37,15 @@
         else say(detail, 'Someone else changed this request. Copy your reply, then reload the page.');
         return;
       }
-      if (String(stamp.messages) === detail.dataset.handoffMessages) return;
+      // PR 926 review: a photo that finished screening (no new message) is brought in the same way.
+      if (String(stamp.messages) === detail.dataset.handoffMessages && (stamp.photos ?? '') === (detail.dataset.handoffPhotos ?? '')) return;
       const html = await (await fetch(location.href, { cache: 'no-store', credentials: 'same-origin' })).text();
       const fresh = new DOMParser().parseFromString(html, 'text/html').querySelector(`[data-handoff-detail="${id}"]`);
       const thread = fresh?.querySelector('[data-handoff-thread]'), old = detail.querySelector('[data-handoff-thread]');
       if (!thread || !old || fresh.dataset.handoffRevision !== detail.dataset.handoffRevision) return;
       old.replaceWith(document.importNode(thread, true));
       detail.dataset.handoffMessages = fresh.dataset.handoffMessages;
+      detail.dataset.handoffPhotos = fresh.dataset.handoffPhotos ?? '';
       bottom();
     } catch { /* the next tick tries again */ } finally { busy = false; }
   };

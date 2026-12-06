@@ -53,6 +53,11 @@ public sealed partial class MediaPipeline
             }
             // Whom the case and hold are about: the uploader, or for a report image the member the report names (never the reporter).
             var target = source?.SubjectAccountId ?? item.AccountId;
+            // D556 (#893, owner 6 December 2026): a photo a member sent to the Swoovr team in a bot request stays on the sender (the
+            // uploader) as a Serious Safety Incident; the case and hold say it came from a bot request, and staff get no view of it.
+            Guid? botRequest = item.Purpose == HandoffPhotoPolicy.Purpose
+                ? await db.BotHandoffMessages.AsNoTracking().Where(m => m.MediaId == item.Id).Select(m => (Guid?)m.HandoffId).SingleOrDefaultAsync(cancellationToken)
+                : null;
             try
             {
                 PausePreservation("blocked-save");
@@ -72,6 +77,10 @@ public sealed partial class MediaPipeline
                     if (source is not null)
                         Audit.Record(db, now, null, "system", "media.known-content-source", "moderation-case", @case.Id.ToString(),
                             $"media:{item.Id:N};report:{source.Id:N};reporter:{source.ReporterAccountId:N}");
+                    // D556: the bot request it was sent in (ids only; the request may not be bound if the send was refused).
+                    if (item.Purpose == HandoffPhotoPolicy.Purpose)
+                        Audit.Record(db, now, null, "system", "media.known-content-source", "moderation-case", @case.Id.ToString(),
+                            botRequest is { } request ? $"media:{item.Id:N};bot-handoff:{request:N}" : $"media:{item.Id:N};bot-handoff:unbound");
                     await db.SaveChangesAsync(cancellationToken);
                 }
                 var captured = false;
@@ -101,7 +110,9 @@ public sealed partial class MediaPipeline
                         if (hold is null)
                         {
                             hold = await Evidence.LegalHoldEndpoints.PlaceAsync(db, evidence, AccountRole.Unknown, null,
-                                source is null ? $"Known-content match on an uploaded photo, case {@case.Id}" : $"Known-content match on an image attached to a report, case {@case.Id}",
+                                source is not null ? $"Known-content match on an image attached to a report, case {@case.Id}"
+                                    : item.Purpose == HandoffPhotoPolicy.Purpose ? $"Known-content match on a photo sent to the Swoovr team in a bot request, case {@case.Id}"
+                                    : $"Known-content match on an uploaded photo, case {@case.Id}",
                                 [target], [], null, null, null,
                                 "Release only after legal review of the reporting and preservation obligations.", @case.Id, "media-screening", now, cancellationToken, deferCapture: true, sourceMediaId: item.Id);
                             PausePreservation("hold-create");

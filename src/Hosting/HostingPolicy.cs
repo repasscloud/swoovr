@@ -110,6 +110,10 @@ public static class HostingPolicy
         // Local and UAT run it as D321 does.
         if(Flag("Bots:Handoff:Conversation:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffConversation(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
             errors.Add("notice-required:Bots:Handoff:Conversation:Enabled");
+        // D556 (#893, Q224.1/224.2 A): photos in an open bot request reach staff only once notice 0.27 (in force from 6 December
+        // 2026, D553), which says so, is in force. Local and UAT run it as D321 does.
+        if(Flag("Bots:Handoff:Photos:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversBotHandoffPhotos(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
+            errors.Add("notice-required:Bots:Handoff:Photos:Enabled");
         // D517 (Q212 A, #758): report images only once the notice revision that mentions them (0.27, from 6 December 2026, D553) is in force. Local and UAT
         // run them as D321 does.
         if(Flag("Reports:Attachments:Enabled")&&!uat&&!Swoovr.Contracts.PrivacyNoticeVersion.CoversReportImages(notice??Swoovr.Contracts.PrivacyNoticeVersion.Current,today??DateOnly.FromDateTime(DateTime.UtcNow)))
