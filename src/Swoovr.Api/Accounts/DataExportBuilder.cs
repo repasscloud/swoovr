@@ -191,6 +191,11 @@ public static class DataExportBuilder
                 .Select(r => new { reason = PhotoReverificationPolicy.Reasons.GetValueOrDefault(r.ReasonCode), r.RequestedAt, r.DueAt,
                     state = r.State.ToString().ToLowerInvariant(), r.ClosedAt, appeal = r.AppealText, r.AppealedAt, appealOutcome = r.AppealStatus?.ToString().ToLowerInvariant() }).ToList(),
             afterMeetupNotifications = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id).Select(n => (bool?)n.MeetupFeedback).SingleOrDefaultAsync(cancellationToken) ?? true,
+            // Issue 841 (D554): the quiet-hours zone choice (the device's last reported zone and when) and each mode's push and email switches.
+            notificationTimeZone = await db.NotificationSettings.AsNoTracking().Where(n => n.AccountId == id)
+                .Select(n => new { followsDevice = n.ZoneFollowsDevice, fixedZone = n.TimeZone, deviceZone = n.DeviceTimeZone, deviceZoneReportedAt = n.DeviceTimeZoneAt }).SingleOrDefaultAsync(cancellationToken),
+            notificationModeChannels = await db.NotificationModeMutes.AsNoTracking().Where(m => m.AccountId == id).OrderBy(m => m.ModeId)
+                .Select(m => new { mode = m.ModeId, push = m.Push, email = m.Email }).ToListAsync(cancellationToken),
             modes, filters, filterPresets, trips, requests, blocks, favourites, conversations = chats, albumRequests, albumShares, botQuestions, reportsYouMade = reports, notices, sanctions, appeals, meetingSafety,
             policyNoticeReceipts=await (from recipient in db.Set<PolicyNoticeRecipient>() join publication in db.Set<PolicyNoticePublication>() on recipient.PublicationId equals publication.Id where recipient.AccountId==id select new{publication.Version,recipient.Status,recipient.CreatedAt,recipient.CompletedAt,publication.PurgeAfter}).ToListAsync(cancellationToken),
             // D348, #278: that a Near me position is stored and until when; never the position itself.

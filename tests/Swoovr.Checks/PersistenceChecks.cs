@@ -165,6 +165,8 @@ static class PersistenceChecks
             await ReportEvidencePersistenceChecks.Run(options, Check);
             await ImpersonationReportPersistenceChecks.Run(options, Check);
             await CaseSignOffPersistenceChecks.Run(options, Check);
+            // Issue 841 (D554): the notification zones and per-mode channels migration keeps members' choices.
+            await NotificationChannelPersistenceChecks.Run(options, Check);
             await ProfileLayoutPersistenceChecks.Run(options, Check);
             await UncoveredRoutePersistenceChecks.Run(options, Check);
             await AlbumRequestPersistenceChecks.Run(options, Check);

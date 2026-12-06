@@ -67,6 +67,11 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     for (const path of ['/api/me/notifications', '/api/me/notification-settings', '/api/me/devices'])
     { assert.equal((await call(sup, path)).status, 403, path); pass(); }
     let r = await call(tokens.ana, '/api/me/notification-settings');
+    // Issue 841 (D554): every mode has push and email on, quiet hours follow the device, and with no report the fixed zone applies.
+    { const { modeChannels, zoneFollowsDevice, deviceTimeZone, effectiveTimeZone, ...older } = r.body;
+      assert.ok(modeChannels.length >= 4 && modeChannels.every(c => c.push && c.email) && modeChannels.some(c => c.mode === 'dating')); pass();
+      assert.deepEqual([zoneFollowsDevice, deviceTimeZone, effectiveTimeZone], [true, null, 'Australia/Adelaide']); pass();
+      r = { ...r, body: older }; }
     assert.deepEqual(r.body, { messages: true, requests: true, connections: true, travel: true, push: true, email: true, privatePreviews: true,
       quietFrom: null, quietUntil: null, timeZone: 'Australia/Adelaide', mutedModes: [], chatPhotos: true, devices: 0, unansweredLimit: 0,
       profileReminders: true, meetupFeedback: true, inactivityReminders: true, inactivityRemindersOffered: process.env.SWOOVR_OWNED_INACTIVITY !== '0' }); pass(); // D380: the limit is Off by default; D542/D543: review reminders and after-meet-up questions on by default
@@ -87,12 +92,47 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
 
     // ---- Settings validation and tampered bodies.
     for (const bad of [{ quietFrom: '22:00' }, { quietUntil: '07:00' }, { quietFrom: '25:00', quietUntil: '07:00' }, { quietFrom: '9pm', quietUntil: '07:00' },
-      { timeZone: 'Mars/Base' }, { timeZone: 'x'.repeat(65) }, { mutedModes: ['nonsense'] }, { mutedModes: ['dating', 'dating'] }])
+      { timeZone: 'Mars/Base' }, { timeZone: 'x'.repeat(65) }, { mutedModes: ['nonsense'] }, { mutedModes: ['dating', 'dating'] },
+      { modeChannels: [{ mode: 'nonsense', push: true, email: true }] },
+      { modeChannels: [{ mode: 'dating', push: false, email: true }, { mode: 'dating', push: true, email: true }] }])
     { assert.deepEqual(code(await settings('ana', bad)), [400, 'invalid-settings'], JSON.stringify(bad)); pass(); }
+    // PR 924 review (D554): a Windows id (accepted before D554) is saved as its IANA zone, never refused.
+    r = await settings('ana', { timeZone: 'AUS Central Standard Time' });
+    assert.deepEqual([r.status, r.body.timeZone], [200, 'Australia/Darwin']); pass();
+    assert.equal((await settings('ana', { timeZone: 'Australia/Adelaide' })).body.timeZone, 'Australia/Adelaide'); pass();
     assert.equal((await settings('ana', { push: 'yes' })).status, 400); pass();
     r = await settings('ana', { accountId: ids.bob, email: true, mutedModes: [] });
     assert.equal(r.status, 200); pass();
     assert.equal(await sql(`SELECT count(*) FROM notification_settings WHERE account_id = '${ids.bob}'`), '0'); pass(); // only the caller's own row
+
+    // ---- Issue 841 (D554): the device's time zone, a fixed override, and per-mode channels (older clients' mutedModes still work).
+    { const zone = (who, timeZone) => call(who, '/api/me/device-time-zone', { method: 'PUT', body: { timeZone } });
+      assert.equal((await zone(null, 'Europe/London')).status, 401); pass();
+      assert.equal((await zone(sup, 'Europe/London')).status, 403); pass();
+      for (const bad of ['Mars/Base', '', 'x'.repeat(65)]) { assert.deepEqual(code(await zone(tokens.ana, bad)), [400, 'invalid-settings'], bad); pass(); }
+      // PR 924 review: a device reporting a Windows id is stored as its IANA zone.
+      assert.equal((await zone(tokens.ana, 'AUS Central Standard Time')).status, 204); pass();
+      assert.equal((await call(tokens.ana, '/api/me/notification-settings')).body.deviceTimeZone, 'Australia/Darwin'); pass();
+      assert.equal((await zone(tokens.ana, 'Europe/London')).status, 204); pass();
+      r = await call(tokens.ana, '/api/me/notification-settings');
+      assert.deepEqual([r.body.deviceTimeZone, r.body.effectiveTimeZone], ['Europe/London', 'Europe/London']); pass();
+      r = await settings('ana', { zoneFollowsDevice: false, timeZone: 'Asia/Kolkata' });
+      assert.deepEqual([r.body.zoneFollowsDevice, r.body.effectiveTimeZone], [false, 'Asia/Kolkata'], 'a fixed zone overrides the device'); pass();
+      r = await settings('ana', { timeZone: 'Australia/Adelaide' });
+      assert.equal(r.body.zoneFollowsDevice, false, 'omitted keeps the choice'); pass();
+      r = await settings('ana', { zoneFollowsDevice: true, timeZone: 'Australia/Adelaide' });
+      assert.equal(r.body.effectiveTimeZone, 'Europe/London'); pass();
+      r = await settings('ana', { modeChannels: [{ mode: 'dating', push: false, email: true }, { mode: 'friends', push: true, email: false }] });
+      const ch = Object.fromEntries(r.body.modeChannels.map(c => [c.mode, [c.push, c.email]]));
+      assert.deepEqual([ch.dating, ch.friends, ch.business, r.body.mutedModes], [[false, true], [true, false], [true, true], []]); pass();
+      // An older client sends mutedModes only: business is muted, the partial dating and friends rows stay.
+      r = await settings('ana', { mutedModes: ['business'] });
+      const older = Object.fromEntries(r.body.modeChannels.map(c => [c.mode, [c.push, c.email]]));
+      assert.deepEqual([older.dating, older.friends, older.business, r.body.mutedModes], [[false, true], [true, false], [false, false], ['business']]); pass();
+      r = await settings('ana', { modeChannels: [] });
+      assert.ok(r.body.modeChannels.every(c => c.push && c.email) && r.body.mutedModes.length === 0); pass();
+      // Deleted with the account's settings and included in the export (checked by the export suites); bob's row is untouched.
+      assert.equal(await sql(`SELECT count(*) FROM notification_mode_mutes WHERE account_id = '${ids.bob}'`), '0'); pass(); }
 
     // ---- #415 (D390, PR 434 review): chat settings save on their own; neither save puts back the other's older values.
     const chatSettings = (who, body) => call(tokens[who], '/api/me/chat-settings', { method: 'PUT', body });
@@ -439,7 +479,11 @@ const pushBox = id => `push-${id.replace(/-/g, '')}@simulated.swoovr.invalid`;
     }
     if (process.env.SWOOVR_SCREENSHOTS) await page.screenshot({ path: `${process.env.SWOOVR_SCREENSHOTS}/notification-settings-835.png`, fullPage: true });
     await page.$eval('[data-setting="email"]', el => el.click());
-    await page.$eval('[data-mute="business"]', el => el.click());
+    // Issue 841 (D554): business push and email both off is a muted mode; the zone follows this browser by default.
+    await page.$eval('[data-mode-push="business"]', el => el.click());
+    await page.$eval('[data-mode-email="business"]', el => el.click());
+    assert.equal(await page.locator('[data-setting="zone-follows-device"]').isChecked(), true); pass();
+    assert.ok(await page.locator('[data-effective-zone]').count() === 1); pass();
     await page.fill('[data-setting="quiet-from"]', '22:00'); await page.fill('[data-setting="quiet-until"]', '07:00');
     await page.$eval('[data-save-settings]', el => el.click());
     await page.waitForSelector('[data-settings-status="saved"]');

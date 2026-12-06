@@ -662,6 +662,10 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .rd-set { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--border); cursor: pointer; }
 .rd-set:first-of-type { border-top: 0; }
 .rd-set > span { display: grid; gap: 2px; min-width: 0; }
+/* Issue 841 (D554): a mode's push and email switches side by side; they wrap under the label on narrow screens. */
+.rd-mode-channels { cursor: default; flex-wrap: wrap; }
+.rd-mode-channels > .rd-channels { display: flex; gap: 16px; }
+.rd-mode-channels > .rd-channels > label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .rd-tag { display: inline-flex; align-items: center; min-height: 20px; padding: 0 8px; border: 1px solid var(--text); border-radius: 999px; font: 700 .625rem/1 var(--font); letter-spacing: .06em; text-transform: uppercase; }
 
 /* Age from/to on one line. */

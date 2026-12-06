@@ -1,5 +1,9 @@
 # Current Swoovr delivery status
 
+## Notification time zones and per-mode channels — 6 December 2026
+
+D554 (#841, owner decisions of 6 December 2026, superseding the #49 deferral): quiet hours follow the device's time zone (the web reports it; `PUT /api/me/device-time-zone`), with a fixed zone the member can choose instead. Each mode has its own push and email switch; existing muted modes stay muted (migration `NotificationZonesAndChannels`, additive). A chat shared across modes notifies once per channel if any of its modes allows it, and global switches always win. The essential-security allowlist for in-app kinds is empty; codes, verification, password resets and D135's account-notice email go by their own paths. API and web are done. The Flutter contract is in PUSH-NOTIFICATIONS.md, and physical-device acceptance is still an owner gate.
+
 ## Place cover photos — 3 December 2026
 
 D532 (#828, epic #820): a place can have one cover photo. Support and Admin upload a photo they're authorised to use (with optional credit and description), replace it or remove it on the place page; it's checked by the media pipeline (ClamAV, re-encoding, screening, photo review as **Place cover**) and stored in R2, and the current cover stays until a new one passes. A Google Maps preview now lists up to 10 photos as lazy thumbnails (opaque, caller-bound tokens; proxied no-store; nothing stored), selectable with **No photo** on Add a place and on the place page. Keeping a Google photo needs `Places__Photos__GoogleRehostAllowed=true` (default `false`: refused with a clear message). Members see the cover and its credit on the place card. Migration `PlacePhotos`.

@@ -100,15 +100,31 @@
                         <span class="field-help">to</span>
                         <div class="field rd-fill"><label for="quiet-until">Until</label><input id="quiet-until" type="time" @bind="form.QuietUntil" data-setting="quiet-until" /></div>
                     </div>
-                    <div class="field"><label for="time-zone">Time zone</label><input id="time-zone" maxlength="64" @bind="form.TimeZone" data-setting="time-zone" /></div>
+                    @* Issue 841 (D554): quiet hours follow this device's time zone unless the member fixes one. *@
+                    <label class="rd-set"><span>@NotificationText.FollowDeviceLabel<span class="field-help">@NotificationText.FixedZoneHelp</span></span><input type="checkbox" class="ph-switch" @bind="form.FollowDevice" data-setting="zone-follows-device" /></label>
+                    @if (form.FollowDevice)
+                    {
+                        <p class="field-help" data-effective-zone="@settings.EffectiveTimeZone">@NotificationText.ZoneNow(settings.EffectiveTimeZone ?? settings.TimeZone)</p>
+                    }
+                    else
+                    {
+                        <div class="field"><label for="time-zone">Time zone</label><input id="time-zone" maxlength="64" @bind="form.TimeZone" data-setting="time-zone" /></div>
+                    }
                 </section>
-                <section class="rd-card rd-compact" aria-labelledby="muted-heading">
-                                        <div><h2 id="muted-heading">Muted modes</h2><p class="field-help">@NotificationText.MutedHelp</p></div>
-                    @* Issue 473: the same on/off switches as the other cards; on = that mode is muted. *@
+                <section class="rd-card rd-compact" aria-labelledby="modes-heading">
+                                        <div><h2 id="modes-heading">By mode</h2><p class="field-help">@NotificationText.ModesHelp</p></div>
+                    @* Issue 841 (D554): each mode has its own push and email switch (both on by default; both off is the old "muted"). *@
                     <div>
                         @foreach (var m in modes)
                         {
-                            <label class="rd-set"><span>@m.Label</span><input type="checkbox" class="ph-switch" checked="@form.Muted.Contains(m.Id)" @onchange="e => Mute(m.Id, e)" data-mute="@m.Id" /></label>
+                            var c = Channel(m.Id);
+                            <div class="rd-set rd-mode-channels" role="group" aria-label="@m.Label" data-mode-channels="@m.Id">
+                                <span>@m.Label</span>
+                                <span class="rd-channels">
+                                    <label><span>Push</span><input type="checkbox" class="ph-switch" checked="@c.Push" @onchange="e => SetChannel(m.Id, push: e.Value is true)" aria-label="@($"{m.Label} push")" data-mode-push="@m.Id" /></label>
+                                    <label><span>Email</span><input type="checkbox" class="ph-switch" checked="@c.Email" @onchange="e => SetChannel(m.Id, email: e.Value is true)" aria-label="@($"{m.Label} email")" data-mode-email="@m.Id" /></label>
+                                </span>
+                            </div>
                         }
                     </div>
                 </section>
@@ -153,7 +169,8 @@
         public TimeOnly? QuietFrom { get; set; }
         public TimeOnly? QuietUntil { get; set; }
         public string TimeZone { get; set; } = "";
-        public List<string> Muted { get; set; } = [];
+        public bool FollowDevice { get; set; } = true;
+        public Dictionary<string, ModeChannelsView> Channels { get; set; } = [];
     }
 
     private bool onlineStatus;
@@ -177,7 +194,10 @@
         form.ProfileReminders = s.ProfileReminders;
         form.MeetupFeedback = s.MeetupFeedback;
         form.InactivityReminders = s.InactivityReminders;
-        (form.QuietFrom, form.QuietUntil, form.TimeZone, form.Muted) = (Parse(s.QuietFrom), Parse(s.QuietUntil), s.TimeZone, [.. s.MutedModes]);
+        (form.QuietFrom, form.QuietUntil, form.TimeZone, form.FollowDevice) = (Parse(s.QuietFrom), Parse(s.QuietUntil), s.TimeZone, s.ZoneFollowsDevice);
+        // D554: an API without per-mode channels (older) still lists MutedModes: both off there.
+        form.Channels = s.ModeChannels is { } list ? list.ToDictionary(c => c.Mode)
+            : s.MutedModes.ToDictionary(m => m, m => new ModeChannelsView(m, false, false));
     }
 
     private static string KindIcon(string kind) => kind switch
@@ -198,19 +218,22 @@
     private static TimeOnly? Parse(string? time) => TimeOnly.TryParse(time, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : null;
     private static string? Text(TimeOnly? time) => time?.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
-    private void Mute(string mode, ChangeEventArgs e)
+    private ModeChannelsView Channel(string mode) => form.Channels.TryGetValue(mode, out var c) ? c : new(mode, true, true);
+
+    private void SetChannel(string mode, bool? push = null, bool? email = null)
     {
-        if (e.Value is true) { if (!form.Muted.Contains(mode)) form.Muted.Add(mode); }
-        else form.Muted.Remove(mode);
+        var c = Channel(mode);
+        form.Channels[mode] = c with { Push = push ?? c.Push, Email = email ?? c.Email };
     }
 
     private async Task SaveAsync()
     {
         busy = true;
         var result = await Members.SaveNotificationSettingsAsync(new(form.Messages, form.Requests, form.Connections, form.Travel, form.Push, form.Email,
-            form.PrivatePreviews, Text(form.QuietFrom), Text(form.QuietUntil), form.TimeZone, [.. form.Muted], ChatPhotos: null, UnansweredLimit: null,
+            form.PrivatePreviews, Text(form.QuietFrom), Text(form.QuietUntil), form.TimeZone, null, ChatPhotos: null, UnansweredLimit: null,
             ProfileReminders: form.ProfileReminders, MeetupFeedback: form.MeetupFeedback,
-            InactivityReminders: settings?.InactivityRemindersOffered == true ? form.InactivityReminders : null));
+            InactivityReminders: settings?.InactivityRemindersOffered == true ? form.InactivityReminders : null,
+            ModeChannels: [.. NotificationText.ChannelsToSave(form.Channels, modes.Select(m => m.Id))], ZoneFollowsDevice: form.FollowDevice));
         busy = false;
         if (result.Value is { } s) { Show(s); (status, message) = ("saved", "Saved."); }
         else (status, message) = (result.Code ?? "failed", result.Code == ProblemCodes.InvalidSettings

@@ -109,11 +109,14 @@ public static class NotificationEndpoints
             var (db, account, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
             var from = Time(update.QuietFrom);
             var until = Time(update.QuietUntil);
-            var zone = update.TimeZone ?? NotificationPolicy.DefaultTimeZone;
+            // D554: stored as IANA; a Windows id kept from before D554 is saved as its IANA zone (PR 924 review).
+            var zone = NotificationPolicy.IanaId(update.TimeZone ?? NotificationPolicy.DefaultTimeZone) ?? update.TimeZone ?? NotificationPolicy.DefaultTimeZone;
             var modes = await db.ConnectionModes.Select(m => m.Id).ToListAsync(cancellationToken);
             var muted = update.MutedModes ?? [];
+            var channels = update.ModeChannels;
             if (from.Invalid || until.Invalid || from.Value is null != until.Value is null || NotificationPolicy.Zone(zone) is null
-                || muted.Distinct().Count() != muted.Count || muted.Any(m => !modes.Contains(m)))
+                || muted.Distinct().Count() != muted.Count || muted.Any(m => !modes.Contains(m))
+                || channels is not null && (channels.Any(c => c is null || !modes.Contains(c.Mode)) || channels.Select(c => c.Mode).Distinct().Count() != channels.Count))
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidSettings, "Check the quiet hours (both times, as HH:mm), the time zone and the modes.");
             // #300 (D380): 0 is Off, otherwise 3, 5 or 10; omitted keeps the current choice.
             if (!MessagingPolicy.TryChooseUnansweredLimit(null, update.UnansweredLimit, out _))
@@ -135,13 +138,42 @@ public static class NotificationEndpoints
             MessagingPolicy.TryChooseUnansweredLimit(settings.UnansweredLimit, update.UnansweredLimit, out var limit);
             settings.UnansweredLimit = limit;
             (settings.QuietFrom, settings.QuietUntil, settings.TimeZone, settings.UpdatedAt) = (from.Value, until.Value, zone, now);
-            await db.NotificationModeMutes.Where(m => m.AccountId == account).ExecuteDeleteAsync(cancellationToken);
-            db.NotificationModeMutes.AddRange(muted.Select(m => new NotificationModeMute { AccountId = account, ModeId = m }));
+            settings.ZoneFollowsDevice = update.ZoneFollowsDevice ?? settings.ZoneFollowsDevice; // D554: omitted keeps the choice
+            // D554: per-mode channels. Sent: they replace everything. Not sent (an older client): MutedModes mutes the listed modes,
+            // unmutes fully muted ones it leaves out, and keeps a mode with only one channel off.
+            var before = await db.NotificationModeMutes.Where(m => m.AccountId == account).ToListAsync(cancellationToken);
+            var rows = channels is not null
+                ? channels.Where(c => !c.Push || !c.Email).Select(c => new NotificationModeMute { AccountId = account, ModeId = c.Mode, Push = c.Push, Email = c.Email })
+                : muted.Select(m => new NotificationModeMute { AccountId = account, ModeId = m })
+                    .Concat(before.Where(b => (b.Push || b.Email) && !muted.Contains(b.ModeId)).Select(b => new NotificationModeMute { AccountId = account, ModeId = b.ModeId, Push = b.Push, Email = b.Email }));
+            var next = rows.ToList();
+            db.NotificationModeMutes.RemoveRange(before);
+            await db.SaveChangesAsync(cancellationToken);
+            db.NotificationModeMutes.AddRange(next);
             Audit.Record(db, now, account, "account", "notifications.settings", "account", account.ToString());
             await db.SaveChangesAsync(cancellationToken);
             // #300 (D380): a looser limit takes effect at once in chats already open on the other members' screens.
             await MessagingEndpoints.PushReleasedAsync(hub, await MessagingEndpoints.ReleasedByAsync(db, account, limitBefore, limit, cancellationToken), cancellationToken);
             return Results.Ok(await SettingsViewAsync(db, account, cancellationToken, configuration));
+        });
+
+        // Issue 841 (D554): a signed-in device says which IANA zone it is in. The latest report wins whichever device sent it;
+        // quiet hours use it while the member follows the device. No location is sent or kept, only the zone id.
+        me.MapPut("/device-time-zone", async (DeviceTimeZoneReport report, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var (current, denied) = await MemberAsync(user, accounts, cancellationToken);
+            if (denied is not null) return denied;
+            if (NotificationPolicy.Zone(report.TimeZone) is null)
+                return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidSettings, "Send an IANA time zone such as Australia/Adelaide.");
+            var (db, account, now) = (accounts.Db!, current!.Account!.Id, clock.GetUtcNow());
+            var settings = await db.NotificationSettings.SingleOrDefaultAsync(s => s.AccountId == account, cancellationToken);
+            if (settings is null) db.NotificationSettings.Add(settings = new NotificationSettings { AccountId = account, UpdatedAt = now });
+            // The same zone within a day needs no write (every page load reports it).
+            var reported = NotificationPolicy.IanaId(report.TimeZone)!;
+            if (settings.DeviceTimeZone == reported && settings.DeviceTimeZoneAt > now - TimeSpan.FromDays(1)) return Results.NoContent();
+            (settings.DeviceTimeZone, settings.DeviceTimeZoneAt) = (reported, now);
+            await db.SaveChangesAsync(cancellationToken);
+            return Results.NoContent();
         });
 
         // #415 (D390): the chat settings on their own, so saving them never touches (or restores) any other notification setting.
@@ -241,11 +273,16 @@ public static class NotificationEndpoints
     public static async Task<NotificationSettingsView> SettingsViewAsync(SwoovrDbContext db, Guid account, CancellationToken cancellationToken, IConfiguration? configuration = null)
     {
         var s = await Notifier.SettingsAsync(db, account, cancellationToken);
-        var muted = await db.NotificationModeMutes.Where(m => m.AccountId == account).OrderBy(m => m.ModeId).Select(m => m.ModeId).ToListAsync(cancellationToken);
+        var off = await db.NotificationModeMutes.Where(m => m.AccountId == account).ToDictionaryAsync(m => m.ModeId, cancellationToken);
+        var muted = off.Values.Where(m => !m.Push && !m.Email).Select(m => m.ModeId).Order(StringComparer.Ordinal).ToList();
+        // D554: every mode with its own push and email switch (a mode without a row has both on).
+        var channels = (await db.ConnectionModes.OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(cancellationToken))
+            .Select(m => off.TryGetValue(m, out var row) ? new ModeChannelsView(m, row.Push, row.Email) : new ModeChannelsView(m, true, true)).ToList();
         var devices = await db.PushDevices.CountAsync(d => d.AccountId == account && d.InvalidatedAt == null, cancellationToken);
         return new(s.Messages, s.Requests, s.Connections, s.Travel, s.Push, s.Email, s.PrivatePreviews, s.QuietFrom?.ToString("HH:mm", CultureInfo.InvariantCulture),
             s.QuietUntil?.ToString("HH:mm", CultureInfo.InvariantCulture), s.TimeZone, muted, s.ChatPhotos, devices, s.UnansweredLimit ?? 0,
-            s.ProfileReminders, s.MeetupFeedback, s.InactivityReminders, configuration?.GetValue<bool>(InactivityPolicy.Switch) == true);
+            s.ProfileReminders, s.MeetupFeedback, s.InactivityReminders, configuration?.GetValue<bool>(InactivityPolicy.Switch) == true,
+            channels, s.ZoneFollowsDevice, s.DeviceTimeZone, NotificationPolicy.EffectiveZone(s).Id);
     }
 
     /// <summary>The centre as the member may see it now: worded here, from ids, with the rules applied again.</summary>

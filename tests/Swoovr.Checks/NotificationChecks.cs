@@ -14,7 +14,8 @@ static class NotificationChecks
         var checks = 0;
         void Expect(bool condition, string what) { if (!condition) throw new Exception("Notification check failed: " + what); checks++; }
         NotificationFacts Facts(NotificationKind kind = NotificationKind.Request, bool active = true, bool barred = false, bool actor = true, bool allowed = true,
-            bool on = true, bool muted = false, bool quiet = false, bool push = true, bool email = true, bool online = false) => new(kind, active, barred, actor, allowed, on, muted, quiet, push, email, online);
+            bool on = true, bool muted = false, bool quiet = false, bool push = true, bool email = true, bool online = false, bool? modeEmailOff = null) =>
+            new(kind, active, barred, actor, allowed, on, muted, quiet, push, email, online, modeEmailOff ?? muted);
         var send = NotificationPolicy.Send;
 
         // Who may cause or receive one.
@@ -123,6 +124,63 @@ static class NotificationChecks
             Expect(NotificationText.KindLabel("profileReminder") == "Your profile", "it files under Your profile");
         }
 
+        // Issue 841 (D554): per-mode channels, the device's time zone, IANA ids and essential security.
+        {
+            var pushOnly = NotificationPolicy.Decide(Facts(muted: true, modeEmailOff: false));
+            Expect(pushOnly == new NotificationDecision(true, NotificationPolicy.Off, send), "a mode's push off leaves its email on");
+            var emailOnly = NotificationPolicy.Decide(Facts(muted: false, modeEmailOff: true));
+            Expect(emailOnly == new NotificationDecision(true, send, NotificationPolicy.Off), "a mode's email off leaves its push on");
+            Expect(NotificationPolicy.Decide(Facts(push: false, muted: false)).Push == NotificationPolicy.Off, "the global push switch wins over a mode that allows push");
+            Expect(NotificationPolicy.Decide(Facts(email: false, modeEmailOff: false)).Email == NotificationPolicy.Off, "the global email switch wins too");
+            Expect(NotificationPolicy.Decide(Facts(quiet: true, muted: false)).Push == NotificationPolicy.Quiet, "quiet hours still hold (no replay: recorded, never resent)");
+            // A chat in two modes: a channel is off only when every mode connecting the pair has it off; the member hears once.
+            var prefs = new Dictionary<string, (bool Push, bool Email)> { ["dating"] = (false, true), ["friends"] = (true, false) };
+            string[] both = ["dating", "friends"];
+            Expect(!NotificationPolicy.ChannelOff(both, m => !prefs[m].Push) && !NotificationPolicy.ChannelOff(both, m => !prefs[m].Email), "any mode allowing a channel is enough");
+            Expect(NotificationPolicy.ChannelOff(["dating"], m => !prefs[m].Push) && !NotificationPolicy.ChannelOff([], _ => true), "one mode decides alone; no mode is never off");
+            // Zones: the device's while following it, else the fixed one; invalid and Windows ids are refused.
+            var follow = new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), TimeZone = "Australia/Adelaide", DeviceTimeZone = "Europe/London" };
+            Expect(NotificationPolicy.EffectiveZone(follow).Id == "Europe/London", "quiet hours follow the device");
+            Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata", ZoneFollowsDevice = false, DeviceTimeZone = "Europe/London" }).Id == "Asia/Kolkata", "a fixed zone overrides the device");
+            Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata" }).Id == "Asia/Kolkata", "no device report yet: the fixed zone");
+            Expect(NotificationPolicy.EffectiveZone(new NotificationSettings { TimeZone = "Asia/Kolkata", DeviceTimeZone = "Mars/Base" }).Id == "Asia/Kolkata", "an invalid device zone falls back");
+            Expect(NotificationPolicy.Zone("Australia/Adelaide") is not null && NotificationPolicy.Zone("Mars/Base") is null && NotificationPolicy.Zone(new string('x', 65)) is null, "IANA ids; unknown or overlong refused");
+            // PR 924 review: a Windows id stored as a fixed zone before D554 resolves to its IANA zone and is saved as IANA.
+            Expect(NotificationPolicy.IanaId("AUS Central Standard Time") == "Australia/Darwin" && NotificationPolicy.IanaId("Eastern Standard Time") == "America/New_York", "a Windows id becomes its IANA zone");
+            var legacy = new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), TimeZone = "Eastern Standard Time", ZoneFollowsDevice = false };
+            Expect(NotificationPolicy.EffectiveZone(legacy).Id == "America/New_York", "a legacy Windows fixed zone keeps its quiet hours (no silent Adelaide fallback)");
+            // 23:30 in London is quiet; the same instant in Adelaide (09:00) isn't.
+            var instant = new DateTimeOffset(2026, 12, 6, 23, 30, 0, TimeSpan.Zero);
+            Expect(NotificationPolicy.InQuietHours(follow, instant) && !NotificationPolicy.InQuietHours(new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), TimeZone = "Australia/Adelaide", ZoneFollowsDevice = false, DeviceTimeZone = "Europe/London" }, instant), "travel: the device's zone decides");
+            // Non-hour offsets: Adelaide is UTC+10:30 in December, Kathmandu UTC+5:45.
+            var kathmandu = new NotificationSettings { QuietFrom = T(22), QuietUntil = T(7), DeviceTimeZone = "Asia/Kathmandu" };
+            Expect(NotificationPolicy.InQuietHours(kathmandu, new DateTimeOffset(2026, 12, 6, 16, 15, 0, TimeSpan.Zero)) && !NotificationPolicy.InQuietHours(kathmandu, new DateTimeOffset(2026, 12, 6, 16, 14, 0, TimeSpan.Zero)),
+                "Kathmandu (+5:45): quiet from 22:00 local exactly");
+            // DST: Adelaide moves 02:00 → 03:00 on 4 October 2026 (the gap) and 03:00 → 02:00 on 5 April 2026 (the overlap).
+            var adelaide = new NotificationSettings { QuietFrom = T(2, 30), QuietUntil = T(3), DeviceTimeZone = "Australia/Adelaide" };
+            Expect(!NotificationPolicy.InQuietHours(adelaide, new DateTimeOffset(2026, 10, 3, 16, 29, 0, TimeSpan.Zero)) && !NotificationPolicy.InQuietHours(adelaide, new DateTimeOffset(2026, 10, 3, 16, 30, 0, TimeSpan.Zero)), "a window inside the spring-forward gap never starts (01:59 then 03:00)");
+            Expect(NotificationPolicy.InQuietHours(adelaide, new DateTimeOffset(2026, 4, 4, 16, 0, 0, TimeSpan.Zero)) && NotificationPolicy.InQuietHours(adelaide, new DateTimeOffset(2026, 4, 4, 17, 0, 0, TimeSpan.Zero)),
+                "in the autumn overlap 02:30 happens twice and both are quiet");
+            // Midnight-crossing quiet hours in the device zone.
+            var night = new NotificationSettings { QuietFrom = T(23), QuietUntil = T(1), DeviceTimeZone = "Australia/Adelaide" };
+            Expect(NotificationPolicy.InQuietHours(night, new DateTimeOffset(2026, 12, 6, 13, 0, 0, TimeSpan.Zero)) && !NotificationPolicy.InQuietHours(night, new DateTimeOffset(2026, 12, 6, 14, 30, 0, TimeSpan.Zero)),
+                "23:00–01:00 crosses midnight in the device zone");
+            // Essential security: no in-app kind, so account notices, reminders and announcements follow the member's settings.
+            Expect(NotificationPolicy.EssentialSecurityKinds.Count == 0 && Enum.GetValues<NotificationKind>().All(k => !NotificationPolicy.EssentialSecurity(k)), "no in-app kind is essential security");
+            Expect(new NotificationSettings().ZoneFollowsDevice, "new members follow their device");
+            // PR 924 review: saving keeps channels for modes not shown (unavailable, or the mode list failed to load).
+            var loaded = new Dictionary<string, ModeChannelsView> { ["dating"] = new("dating", false, true), ["business"] = new("business", false, false) };
+            var saved = NotificationText.ChannelsToSave(loaded, ["dating", "friends"]).ToDictionary(c => c.Mode);
+            Expect(saved.Count == 3 && saved["business"] == new ModeChannelsView("business", false, false) && saved["dating"] == loaded["dating"] && saved["friends"] == new ModeChannelsView("friends", true, true),
+                "an unavailable mode's stored opt-out is sent back, shown modes default on");
+            Expect(NotificationText.ChannelsToSave(loaded, []).Count == 2, "a failed mode list never becomes an empty replacement");
+            // PR 924 review: a device that really is on UTC reports it; WebAssembly's UTC fallback alone does not.
+            Expect(NotificationText.DeviceZone("UTC", "UTC", true) == "UTC" && NotificationText.DeviceZone("Etc/UTC", "UTC", true) == "Etc/UTC", "the browser's own UTC is reported");
+            Expect(NotificationPolicy.Zone("UTC") is not null && NotificationPolicy.Zone("Etc/UTC") is not null, "the server accepts UTC as an IANA zone");
+            Expect(NotificationText.DeviceZone(null, "UTC", true) is null && NotificationText.DeviceZone(" ", "UTC", true) is null, "only .NET's UTC fallback reports nothing");
+            Expect(NotificationText.DeviceZone(null, "Europe/London", true) == "Europe/London" && NotificationText.DeviceZone(null, "Europe/London", false) is null, "without the browser, a real IANA local zone is used");
+            Expect(NotificationText.DeviceZone("Australia/Adelaide", "UTC", true) == "Australia/Adelaide", "the browser wins over .NET's fallback");
+        }
         Console.WriteLine($"PASS: notification rules ({checks} checks).");
     }
 }
