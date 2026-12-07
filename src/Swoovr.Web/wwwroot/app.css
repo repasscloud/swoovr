@@ -1125,8 +1125,9 @@ body:has(.public-layout) { padding-bottom: 0; }
 .social-name { display: inline-flex; align-items: center; gap: 8px; }
 .social-modes { display: grid; gap: 8px; }
 .social-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.social-mode select { width: auto; min-width: 0; max-width: 100%; }
-.social-url { overflow-wrap: anywhere; }
+/* Issue 931: "who can see it" uses the compact styled select (.mf-sel) beside its mode chip, sized to its longest option. */
+.social-visibility { max-width: 100%; }
+.social-visibility select { width: auto; max-width: 100%; }
 .social-disclosure { max-width: 72ch; }
 .social-row .rd-actions .button { width: auto; }
 /* D500 (#573): the member's optional profile accent, a band above their header in the accent of a personal scheme
