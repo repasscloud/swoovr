@@ -130,6 +130,8 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       await page.goto(web + '/me/profile#social-links'); await page.waitForSelector('[data-social-links=ready]', { timeout: 20000 });
       assert.equal(await page.getAttribute('[data-social-platform=instagram]', 'data-social-status'), 'approved'); pass();
       assert.ok((await page.textContent('[data-social-disclosure]')).includes("doesn't prove you own the account")); pass();
+      // Issue 930 (D558): every row carries its Font Awesome mark: a filled path in its own viewBox.
+      assert.deepEqual(await page.locator('[data-social-platform] [data-social-icon]').evaluateAll(es => es.filter(e => !(e.getAttribute('fill') === 'currentColor' && /^0 0 \d+ 512$/.test(e.getAttribute('viewBox')) && (e.querySelector('path')?.getAttribute('d') ?? '').length > 100)).map(e => e.dataset.socialIcon)), [], 'Font Awesome marks'); pass();
       await page.click('[data-social-toggle=tiktok]'); await page.waitForSelector('[data-social-value=tiktok]');
       assert.deepEqual(await page.evaluate(audit), [], 'editor accessibility ' + width); pass();
       if (output) await page.locator('#social-links').screenshot({ path: `${output}/social-editor-${width}.png` });

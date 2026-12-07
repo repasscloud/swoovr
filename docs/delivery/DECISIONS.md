@@ -3401,3 +3401,11 @@ This is #893 item 6; item 5 (staff quick links) is D555.
 - **Enabling it later** is one pull request: move the file back to `.github/workflows/clamav-image.yml`, remove the leading `# ` from its workflow lines and add it to `ENABLED_WORKFLOWS` (`scripts/check_design.py`). Steps: `UAT-OPERATIONS-SOP.md`, "Switching UAT to the Swoovr ClamAV image".
 - **Unchanged:** D550 (the image, its checks and what the workflow does), the AGENTS.md rule that workflows stay commented until enabled by name, and `check_design.py` (it still checks every file in `.github/workflows`).
 - **DEFAULT:** any other workflow the owner wants kept but disabled is parked the same way, next to what it builds, rather than left commented in `.github/workflows`.
+
+### D558 — Font Awesome brand marks for social links (#930, 7 December 2026)
+
+**CONFIRMED (owner, #930):** the social link marks in the profile header and the Social links editor are Font Awesome icons, accented in the colour each platform uses.
+
+- **Built:** `SocialIcon.razor` inlines Font Awesome Free 7.3.1. The brand icons cover Instagram, Facebook, YouTube, LinkedIn, GitHub, TikTok, Snapchat, Threads, Bluesky and X (`x-twitter`), and the solid `globe` covers both websites. Each path is copied unchanged in its own viewBox, filled with `currentColor`. There's no npm package, CDN or web font. The component comment carries the CC BY 4.0 attribution (© Fonticons, Inc.). This replaces D539's own outline glyphs (Lucide marks and neutral stand-ins), which an implementation comment had described as "no proprietary artwork". D539's matrix, review and visibility rules are unchanged.
+- **DEFAULT (colours, unchanged from D539):** Instagram, Facebook, YouTube, LinkedIn and Bluesky keep their `--social-*` platform colours, in light and dark, each at least 3:1 on every scheme's surface (`check_design.py`). TikTok, Threads, X and GitHub use black or white marks, so they take the text colour. Snapchat's yellow doesn't reach 3:1 on light surfaces, so it takes the text colour too. **OPEN for the owner:** if "the colour used by the program" means the member's own scheme accent rather than each platform's colour, that's a one-rule CSS change.
+- **Evidence:** the `social-links` owned browser suite checks that every row's mark is a filled Font Awesome path, and saves screenshots of the header and the editor.
