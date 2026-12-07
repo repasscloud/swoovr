@@ -1,6 +1,6 @@
 # Swoovr ClamAV image supply-chain record (D395, D550, #230)
 
-Evidence for Swoovr's own scanner image, built from [`containers/clamav/Dockerfile`](../../../../containers/clamav/Dockerfile). It replaces the Debian-based `clamav/clamav@sha256:c21aa18c…` ([its record](../clamav-c21aa18cc0a3/README.md)). GitHub Actions minutes are off, so this evidence comes from a **local arm64 build** (4 December 2026). The publishing workflow (`.github/workflows/clamav-image.yml`, commented out until the owner enables it) builds amd64 and arm64, scans them again and attaches its own SBOM and provenance. Add that run's files next to these when the image is published.
+Evidence for Swoovr's own scanner image, built from [`containers/clamav/Dockerfile`](../../../../containers/clamav/Dockerfile). It replaces the Debian-based `clamav/clamav@sha256:c21aa18c…` ([its record](../clamav-c21aa18cc0a3/README.md)). GitHub Actions minutes are off, so this evidence comes from a **local arm64 build** (4 December 2026). The publishing workflow (commented out and parked at `containers/clamav/clamav-image.workflow.yml` until the owner enables it, D557) builds amd64 and arm64, scans them again and attaches its own SBOM and provenance. Add that run's files next to these when the image is published.
 
 | Item | Value |
 | --- | --- |
