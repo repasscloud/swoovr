@@ -3297,3 +3297,29 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **Why:** notice 0.26 says Photo Verified "lasts 12 months, and ends sooner if you change a verified profile photo". Staff can now ask a member to verify again (after a photo or impersonation report, or their own judgement); after 14 days with neither a new check nor an appeal, the badge ends. A record of the request, any appeal and the outcome is kept for 24 months after it closes. No new biometric processing. The age band other members now see ("Verified 1 to 3 months ago") replaces the date they saw before, and staff review of outdated or misleading photos is ordinary moderation, so neither needs a change on its own.
 - **229.1** **A (recommended):** add to the Photo Verified paragraph, after "ends sooner if you change a verified profile photo": "We may also ask you to verify again, for example after a report about your photos or a possible impersonation. We tell you privately and give you 14 days to verify again the same way, or to appeal once. If you do neither, your Photo Verified badge ends. Nothing else about your account changes, and other members aren't told why. We keep a record of the request, any appeal and the outcome for 24 months after it closes. Other members see roughly how long ago your badge was awarded (for example, "Verified 1 to 3 months ago"), never the date, and Photo Verified is never a safety guarantee." **B:** other wording.
 - **229.2** **A (recommended):** in 0.27, with Q217's and Q226–Q228's sentences, in force with the next release after legal approval. **B:** a later revision.
+
+### Q230 — #930 social mark accent: platform colour or scheme accent?
+
+- Issue: [#936](https://github.com/repasscloud/swoovr/issues/936) (for #930, PR #934, D558). Status: **OPEN**. Built on A as a DEFAULT; B is a one-rule CSS change.
+- **230.1** **A (recommended, built):** each platform's own colour where it reaches 3:1 on every scheme's surface (D539 tokens), otherwise the text colour. **B:** every mark in the member's scheme accent.
+
+### Q231 — Voice introductions: transcription hosting and clip length (#898)
+
+- Issue: [#937](https://github.com/repasscloud/swoovr/issues/937) (blocks #898; D525). Status: **OPEN**. Nothing built.
+- **231.1** Where speech-to-text runs. **A (recommended):** self-hosted open-source model on Swoovr's server (needs a model-licence check). **B:** a hosted provider (needs a supplier assessment and a regional-processing check). **C:** no transcription for now.
+- **231.2** **A (recommended):** keep 30 s / 2 MB (D525). **B:** 60 s.
+- **231.3** Privacy Notice sentence: drafted after 231.1; the production switch stays off until it's in force.
+
+### Q232 — Profile video introduction: limits and screening (#899)
+
+- Issue: [#938](https://github.com/repasscloud/swoovr/issues/938) (blocks #899). Status: **OPEN**. Nothing built.
+- **232.1** **A (recommended):** up to 30 s and 20 MB, at most 720p. **B:** up to 60 s and 50 MB.
+- **232.2** **A (recommended):** sampled frames go through the existing image-screening pipeline, and staff review every clip (as D525). **B:** staff review only.
+- **232.3** Privacy Notice sentence: drafted after 232.1–232.2.
+
+### Q233 — Places v2 partner portal: claim approval, evidence and retention (#827)
+
+- Issue: [#939](https://github.com/repasscloud/swoovr/issues/939) (blocks #827). Status: **OPEN**. Nothing built.
+- **233.1** **A (recommended):** an Admin approves, a second Admin decides competing claims, and nothing is automatic. **B:** Support or higher.
+- **233.2** **A (recommended):** a business registration number, plus an email at the business's own domain or a document. **B:** a document only.
+- **233.3** **A (recommended):** evidence is kept for 24 months after the decision, or after ownership ends, whichever is later. **B:** another period.

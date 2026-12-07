@@ -24,7 +24,7 @@
 | PRs awaiting Codex | 0 |
 | PRs with unresolved findings | 0 |
 | Blocked issues | 81 (classified below) |
-| New owner questions | 0 (Q230 unused) |
+| New owner questions | 4: Q230–Q233 (#936–#939) |
 
 Nothing was merged, deployed, enabled or reconfigured.
 
@@ -57,6 +57,7 @@ None.
    - **A (built; recommended):** each platform's own colour where it reaches 3:1 against the background: Instagram, Facebook, YouTube, LinkedIn and Bluesky. The others use the text colour: the black-and-white marks, and Snapchat's yellow, which can't reach 3:1.
    - **B:** every mark in the member's scheme accent.
    - Unblocks: closing #930 as you meant it. B is a one-rule CSS change.
+   - **Q230, [#936](https://github.com/repasscloud/swoovr/issues/936).**
 2. **Actions `startup_failure`:** `auto-request-review.yml` has created 0 jobs on every PR since 3 December 00:47Z, and the file hasn't changed. Check Settings › Actions (policy) and Billing (spending limit).
    - Unblocks: automatic rpc-bot review requests.
 3. **#595: close?** The website half (swoovrcom-web#1) was merged on 6 December, and the SOP exists. Set `SITE_BANNER_API_URL` (or `siteBanner.apiBaseUrl`) to the production API, then close.
@@ -65,8 +66,10 @@ None.
    - Where would speech-to-text be hosted?
    - What length and size limits for video, and how is it screened?
    - What's the Privacy Notice wording?
-   - Unblocks: the M8 profile-media follow-ups. Each gets a Q number when you want them started.
+   - Unblocks: the M8 profile-media follow-ups.
+   - **Q231, [#937](https://github.com/repasscloud/swoovr/issues/937)** (voice); **Q232, [#938](https://github.com/repasscloud/swoovr/issues/938)** (video). Options and recommendations are in each issue. Registered after Codex's review of this report.
 6. **#827 (Places v2 partner portal):** the claim approval workflow and evidence retention need defining before it can be built.
+   - **Q233, [#939](https://github.com/repasscloud/swoovr/issues/939).**
 7. **Billing #788:** when should #789 (the audit) start? Deferred tonight by your answer.
 
 ## Testing and validation
@@ -110,8 +113,8 @@ None: no migrations, configuration, environment variables, feature flags, depend
 | #83, #88, #89, #92 | External | Hosting, hosted Keycloak/Entra, live Didit, production backups |
 | #85, #298, #396, #230 | External | Arachnid credentials, model licences, GHCR publish |
 | #119, #172 | Deferred (owner) | Governance (D304) |
-| #898, #899 | Decision required | Item 5 |
-| #827 | Clarification required | Item 6 |
+| #898, #899 | Decision required | Q231 (#937) and Q232 (#938) |
+| #827 | Clarification required | Q233 (#939) |
 | #127, #215, #284 | Deferred | Flutter |
 | #788–#811, #259, #56, #52 | Deferred | Billing (owner, 7 December) |
 | #611–#626 | Deferred | Compatibility (epic #44) |
