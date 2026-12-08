@@ -3300,7 +3300,7 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 
 ### Q230 — #930 social mark accent: platform colour or scheme accent?
 
-- Issue: [#936](https://github.com/repasscloud/swoovr/issues/936) (for #930, PR #934, D558). Status: **OPEN**. Built on A as a DEFAULT; B is a one-rule CSS change.
+- Issue: [#936](https://github.com/repasscloud/swoovr/issues/936) (for #930, PR #934, D558). Status: **ANSWERED** (owner, 8 December 2026): 230.1 A, each platform's own colour scheme. Already built (D558); nothing changes.
 - **230.1** **A (recommended, built):** each platform's own colour where it reaches 3:1 on every scheme's surface (D539 tokens), otherwise the text colour. **B:** every mark in the member's scheme accent.
 
 ### Q231 — Voice introductions: transcription hosting and clip length (#898)
