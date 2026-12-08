@@ -42,7 +42,7 @@
                             <label for="@($"social-value-{platform.Id}")">@(platform.Kind == "website" ? "Website address" : $"{platform.Label} username or profile link")</label>
                             <input id="@($"social-value-{platform.Id}")" maxlength="400" autocomplete="off" spellcheck="false" inputmode="url" placeholder="@SocialLinkText.Placeholder(platform)"
                                    @bind="value" data-social-value="@platform.Id" />
-                            @if (link is not null) { <p class="field-help" data-social-current>Saved as <span class="social-url">@link.Url</span>. Changing it needs a new review.</p> }
+                            @if (link is not null) { <p class="field-help" data-social-current>Changes undergo a review.</p> }
                         </div>
                         <fieldset class="rd-group social-modes"><legend>Show in</legend>
                             @foreach (var mode in AllModes.Where(m => platform.Modes.Contains(m.Id)))
@@ -53,10 +53,10 @@
                                     <label class="rd-chip"><input type="checkbox" checked="@on" disabled="@(!usable && !on)" @onchange="e => ToggleMode(mode.Id, e.Value is true)" data-social-mode-on="@mode.Id" />@mode.Label</label>
                                     @if (on)
                                     {
-                                        <label class="visually-hidden" for="@($"social-vis-{platform.Id}-{mode.Id}")">Who can see it in @mode.Label</label>
+                                        <span class="mf-sel social-visibility"><label class="visually-hidden" for="@($"social-vis-{platform.Id}-{mode.Id}")">Who can see it in @mode.Label</label>
                                         <select id="@($"social-vis-{platform.Id}-{mode.Id}")" @bind="chosen[mode.Id]" data-social-visibility="@mode.Id">
                                             @foreach (var v in SocialLinkText.Visibilities) { <option value="@v">@SocialLinkText.Visibility(v)</option> }
-                                        </select>
+                                        </select></span>
                                     }
                                 </div>
                             }
@@ -64,7 +64,7 @@
                         </fieldset>
                         <div class="rd-actions">
                             <p role="status" aria-live="polite" class="field-help rd-status" data-social-result="@resultCode">@message</p>
-                            @if (link is not null) { <button type="button" class="link-button button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button> }
+                            @if (link is not null) { <button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button> }
                             <button type="button" class="button" disabled="@(busy || string.IsNullOrWhiteSpace(value))" @onclick="() => SaveAsync(platform.Id)" data-social-save="@platform.Id">Save</button>
                         </div>
                     }
@@ -72,7 +72,7 @@
                     {
                         <div class="rd-actions">
                             <p role="status" aria-live="polite" class="field-help rd-status" data-social-result="@resultCode">@message</p>
-                            <button type="button" class="link-button button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button>
+                            <button type="button" class="button button-secondary button-destructive" disabled="@busy" @onclick="() => RemoveAsync(platform.Id)" data-social-remove="@platform.Id">Remove</button>
                         </div>
                     }
                     @if (open && link is { CanAppeal: true } && !platform.Disabled)

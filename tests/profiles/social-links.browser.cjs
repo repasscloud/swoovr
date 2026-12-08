@@ -133,6 +133,14 @@ const plus = days => { const d = new Date(todayIn('Australia/Adelaide') + 'T00:0
       await page.click('[data-social-toggle=tiktok]'); await page.waitForSelector('[data-social-value=tiktok]');
       assert.deepEqual(await page.evaluate(audit), [], 'editor accessibility ' + width); pass();
       if (output) await page.locator('#social-links').screenshot({ path: `${output}/social-editor-${width}.png` });
+      // Issue 931: a saved link shows one short review line (no "Saved as" address), a styled "who can see it" select and a
+      // real Remove button.
+      await page.click('[data-social-toggle=instagram]'); await page.waitForSelector('[data-social-value=instagram]');
+      assert.equal((await page.textContent('[data-social-platform=instagram] [data-social-current]')).trim(), 'Changes undergo a review.'); pass();
+      assert.ok(await page.locator('[data-social-platform=instagram] [data-social-visibility=friends]').evaluate(s => s.parentElement.classList.contains('mf-sel') && getComputedStyle(s).appearance === 'none'), 'styled select'); pass();
+      assert.ok(await page.locator('[data-social-remove=instagram]').evaluate(b => b.tagName === 'BUTTON' && b.classList.contains('button') && !b.classList.contains('link-button')), 'Remove is a button'); pass();
+      assert.deepEqual(await page.evaluate(audit), [], 'saved-link editor accessibility ' + width); pass();
+      if (output) await page.locator('[data-social-platform=instagram]').screenshot({ path: `${output}/social-editor-saved-${width}.png` });
       await context.close();
     }
 
