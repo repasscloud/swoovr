@@ -1,9 +1,12 @@
 # D550 (#230, D395): build, scan, attest and publish Swoovr's ClamAV image (containers/clamav) to GHCR.
 #
-# DISABLED. Every line is a comment (AGENTS.md: workflows stay commented until the owner enables them by name in
-# ENABLED_WORKFLOWS in scripts/check_design.py). To enable it, the owner removes the leading "# " from the lines below and
-# adds '.github/workflows/clamav-image.yml' to ENABLED_WORKFLOWS (check_design.py then also checks every action is pinned
-# to a full commit SHA, as here).
+# DISABLED and PARKED here, outside .github/workflows (D557, 7 December 2026): GitHub can't parse a workflow file that is
+# all comments, so while it sat in .github/workflows every push and pull request logged a failed "workflow file issue" run.
+# Every line is still a comment (AGENTS.md: workflows stay commented until the owner enables them by name in
+# ENABLED_WORKFLOWS in scripts/check_design.py). To enable it, the owner, in one pull request: moves this file back to
+# .github/workflows/clamav-image.yml, removes the leading "# " from the lines below, and adds
+# '.github/workflows/clamav-image.yml' to ENABLED_WORKFLOWS (check_design.py then also checks every action is pinned to a
+# full commit SHA, as here).
 #
 # What it does, on a manual run only (Actions -> "ClamAV image" -> Run workflow):
 #   1. builds linux/amd64 (UAT) and linux/arm64 (local Macs) from containers/clamav/Dockerfile, with BuildKit's SBOM and
