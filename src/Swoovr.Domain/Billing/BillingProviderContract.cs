@@ -78,7 +78,24 @@ public enum ProviderAnswer { Unknown, NeverHappened, Done }
 public sealed record ProviderFinding(ProviderAnswer Answer, string? Reference = null);
 
 /// <summary>A provider's current view of a subscription, read when events disagree or arrive out of order (B098).</summary>
-public sealed record ProviderSubscription(string Id, string CustomerId, string State, bool Renews, DateTimeOffset? PaidThrough);
+public sealed record ProviderSubscription(string Id, string CustomerId, string State, BillingState Billing, bool Renews, DateTimeOffset StartedAt, DateTimeOffset? EndedAt,
+    string PriceId, PlanPrice? Plan, IReadOnlyList<ProviderInvoicePayment> Payments)
+{
+    /// <summary>The latest end among the periods whose invoices are paid. Null when none is.</summary>
+    public DateTimeOffset? PaidThrough { get; init; }
+}
+
+/// <summary>Money received for an invoice. The reference is the id refunds and disputes name.</summary>
+public sealed record ProviderInvoicePayment(string Reference, Money Amount, Money Tax, Money Discount, DateTimeOffset PaidAt);
+
+/// <summary>One payment, with everything that has gone back since. Amounts are positive.</summary>
+public sealed record ProviderPayment(string Reference, string CustomerId, Settlement? Settlement, IReadOnlyList<ProviderRefund> Refunds, IReadOnlyList<ProviderDispute> Disputes);
+public sealed record ProviderRefund(string Reference, Money Amount, DateTimeOffset At);
+/// <summary>A dispute that took the money. Returned is true once it was won.</summary>
+public sealed record ProviderDispute(string Reference, Money Amount, DateTimeOffset At, bool Returned);
+
+/// <summary>What an event is about: a subscription, a payment, or neither when it isn't one of ours to handle.</summary>
+public sealed record ProviderSubject(string? SubscriptionId = null, string? PaymentReference = null);
 
 /// <summary>
 /// The provider refused, for certain: nothing changed there. The code is the provider's short reason, never its message.
@@ -103,4 +120,7 @@ public interface IBillingProvider
     /// <summary>Finds out whether an earlier command with this key took effect.</summary>
     Task<ProviderFinding> FindAsync(BillingCommand command, string key, CancellationToken cancellationToken);
     Task<ProviderSubscription?> SubscriptionAsync(string id, CancellationToken cancellationToken);
+    Task<ProviderPayment?> PaymentAsync(string reference, CancellationToken cancellationToken);
+    /// <summary>Finds what an event's object belongs to by asking the provider, never from the event's own text.</summary>
+    Task<ProviderSubject> SubjectAsync(string eventType, string objectId, CancellationToken cancellationToken);
 }

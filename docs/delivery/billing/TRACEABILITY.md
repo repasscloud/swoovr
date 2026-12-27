@@ -4,16 +4,16 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 15 |
-| Partial | Something reusable exists, but not the decision itself | 29 |
-| Not built | Nothing exists | 81 |
+| Built | Already true in the code | 20 |
+| Partial | Something reusable exists, but not the decision itself | 27 |
+| Not built | Nothing exists | 78 |
 | Conflict | Current code, data or published wording disagrees | 3 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
 
 | ID | Decision | Issues | State | Note | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| B001 | Failed subscription payments | #794 | Not built |  | — |
+| B001 | Failed subscription payments | #794 | Partial | Seven days of grace after a failed renewal (D571); member messages follow (#800) | `PaidAccessPersistenceChecks` |
 | B002 | Account suspension | #799 | Partial | Suspended accounts are refused except on listed routes; billing must be added | — |
 | B003 | Permanent account ban | #798, #799, #807 | Not built |  | — |
 | B004 | Voluntary account deletion | #799, #807 | Conflict | Answered (D562); D343 promises automatic refunds | — |
@@ -22,7 +22,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B007 | Founding member upgrades | #795, #796 | Not built | Answered: Q236 (D562) | — |
 | B008 | Subscription price increases | #794, #806 | Not built |  | — |
 | B009 | Refund permissions | #797, #798 | Not built | Answered: Q237 (D562) | — |
-| B010 | Payment disputes and chargebacks | #798 | Not built |  | — |
+| B010 | Payment disputes and chargebacks | #798 | Partial | A dispute ends the paid plan and the renewal, not the account (D571); no review case yet | `PaidAccessPersistenceChecks` |
 | B011 | Billing country determination | #791 | Not built |  | — |
 | B012 | Changing billing country | #791 | Not built |  | — |
 | B013 | Regional pricing abuse | #791 | Not built |  | — |
@@ -108,15 +108,15 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B093 | Financial transaction records | #790, #805 | Built | Append-only ledger, enforced by the database (D564) | — |
 | B094 | Stripe customer creation | #790, #792 | Built | One customer per member, made safely (D565), in Stripe with the account id only (D570) | `StripeChecks`, `BillingOperationPersistenceChecks` |
 | B095 | Financial operation idempotency | #790, #793 | Built | Saved operations with one key and checked retries (D565) | — |
-| B096 | Webhook authentication | #790, #793 | Partial | Only verified events are accepted (D566); Stripe signature check not built | — |
-| B097 | Webhook processing | #790, #793 | Partial | Inbox with duplicates, retries and a failed list (D566); no public address | — |
-| B098 | Out-of-order webhook events | #790, #793 | Partial | Events carry no state, so handlers read the provider (D566); Stripe not built | — |
+| B096 | Webhook authentication | #790, #793 | Built | Only verified events are accepted (D566), with Stripe's signature check (D571) | `PaidAccessPersistenceChecks`, `BillingJobPersistenceChecks` |
+| B097 | Webhook processing | #790, #793 | Built | Inbox with duplicates, retries and a failed list (D566), public address and worker (D571) | `PaidAccessPersistenceChecks` |
+| B098 | Out-of-order webhook events | #790, #793 | Built | Handlers read Stripe's current state under the account lock (D566, D571) | `PaidAccessPersistenceChecks` |
 | B099 | Background job infrastructure | #790, #793 | Built | PostgreSQL jobs with leases (D566); worker starts with #793 | — |
 | B100 | Transactional outbox | #790, #793 | Built | Follow-up jobs saved with their change (D566) | — |
-| B101 | Subscription state model | #790, #794 | Partial | Subscription record with separate states (D564); provider mapping not built | — |
-| B102 | Entitlement enforcement | #795, #801 | Partial | Highest valid tier is decided on the server; paid rows, states and disputes are missing | — |
+| B101 | Subscription state model | #790, #794 | Built | Provider state, our state, renewal, paid-through and plan kept apart (D564, D571) | `PaidAccessPersistenceChecks` |
+| B102 | Entitlement enforcement | #795, #801 | Partial | Paid plans join the entitlement service (D571); feature checks follow (#801) | `PaidAccessPersistenceChecks` |
 | B103 | Entitlement caching | #795, #801 | Not built |  | — |
-| B104 | Provider outages | #793, #805 | Not built |  | — |
+| B104 | Provider outages | #793, #805 | Built | Paid plans survive an outage; missed changes are read again (D571) | `PaidAccessPersistenceChecks` |
 | B105 | Concurrent membership operations | #790 | Built | One unfinished operation per account, enforced by lock and index (D565) | — |
 | B106 | Subscription scheduling | #794 | Not built |  | — |
 | B107 | Deferred paid membership after a complimentary grant | #794 | Not built |  | — |

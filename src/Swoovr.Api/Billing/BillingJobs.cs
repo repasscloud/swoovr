@@ -23,8 +23,8 @@ public sealed class BillingJobException(string code) : Exception("Billing job no
 /// <summary>
 /// Issue 790 (D566; B099, B100): runs billing jobs from PostgreSQL. A worker takes a job on a lease, runs it with no database
 /// transaction open, and records the result only while it still holds the lease. If it stops, the lease ends and another
-/// worker takes over. After ten attempts a job waits on the failed list for a person. Nothing registers a worker yet; the
-/// first real events do (#793).
+/// worker takes over. After ten attempts a job waits on the failed list for a person. <see cref="BillingWorker"/>
+/// runs it while billing is on.
 /// </summary>
 public sealed class BillingJobRunner(SwoovrDbContext db, IEnumerable<IBillingJobHandler> handlers, TimeProvider clock, ILogger<BillingJobRunner> log)
 {

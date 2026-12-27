@@ -38,8 +38,9 @@ static class BillingRecordPersistenceChecks
 
         // A database from before this change, with a member and a plan.
         await Db(db => db.GetService<IMigrator>().MigrateAsync(Before));
-        await Add(new Account { Id = member, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = member.ToString(), Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now },
-            new Entitlement { Id = grant, AccountId = member, Tier = PlanTier.Plus, Source = EntitlementSource.AdminGrant, StartsAt = now, EndsAt = now.AddDays(30), Reason = "Fictional grant", CreatedAt = now });
+        await Add(new Account { Id = member, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = member.ToString(), Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
+        // In plain SQL, because today's model has columns that this older schema doesn't.
+        await Db(async db => await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO entitlements (id, account_id, tier, source, starts_at, ends_at, reason, created_at) VALUES ({grant}, {member}, 'Plus', 'AdminGrant', {now}, {now.AddDays(30)}, 'Fictional grant', {now})"));
         await Db(db => db.Database.MigrateAsync());
         await Db(async db => check("D564 upgrading keeps existing members and plans", await db.Accounts.AnyAsync(a => a.Id == member) && await db.Entitlements.AnyAsync(e => e.Id == grant && e.Tier == PlanTier.Plus)));
         await Db(db => db.GetService<IMigrator>().MigrateAsync(Before));

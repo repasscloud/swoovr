@@ -38,5 +38,14 @@ sealed class FakeBillingProvider(BillingEnvironment environment = BillingEnviron
             : Applied.TryGetValue(key, out var reference) ? new(ProviderAnswer.Done, reference) : new(ProviderAnswer.NeverHappened));
     }
 
-    public Task<ProviderSubscription?> SubscriptionAsync(string id, CancellationToken cancellationToken) => Task.FromResult<ProviderSubscription?>(null);
+    /// <summary>What the provider would say now; a check changes these and then sends an event or not.</summary>
+    public ConcurrentDictionary<string, ProviderSubscription> Subscriptions { get; } = new();
+    public ConcurrentDictionary<string, ProviderPayment> Payments { get; } = new();
+    public ConcurrentDictionary<string, ProviderSubject> Subjects { get; } = new();
+    /// <summary>Runs before a subscription is read, for example to fail or to change it meanwhile.</summary>
+    public Func<Task>? Reading { get; set; }
+
+    public async Task<ProviderSubscription?> SubscriptionAsync(string id, CancellationToken cancellationToken) { if (Reading is not null) await Reading(); return Subscriptions.GetValueOrDefault(id); }
+    public Task<ProviderPayment?> PaymentAsync(string reference, CancellationToken cancellationToken) => Task.FromResult(Payments.GetValueOrDefault(reference));
+    public Task<ProviderSubject> SubjectAsync(string eventType, string objectId, CancellationToken cancellationToken) => Task.FromResult(Subjects.GetValueOrDefault(objectId) ?? new ProviderSubject());
 }

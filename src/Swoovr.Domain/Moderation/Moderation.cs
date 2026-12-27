@@ -462,6 +462,8 @@ public sealed class Entitlement
     public string? Note { get; set; }
     /// <summary>D323: the set reason code recorded when a grant is revoked.</summary>
     public string? RevokedReason { get; set; }
+    /// <summary>D571: the paid subscription this plan comes from; one row each. Only BillingSync writes it.</summary>
+    public Guid? BillingSubscriptionId { get; set; }
 }
 
 /// <summary>

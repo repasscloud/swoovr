@@ -33,7 +33,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<Founders>();
 // D147, D169: Didit and the members realm's deletion client, from configuration only (locally .local/docker.env).
 builder.Services.AddSwoovrProviders(builder.Configuration);
-Swoovr.Api.Billing.BillingSetup.AddSwoovrBilling(builder.Services, builder.Configuration);
+Swoovr.Api.Billing.BillingSetup.AddSwoovrBilling(builder.Services, builder.Configuration, worker: persistence);
 // D201, D203: photo storage (R2), screening (image-moderation-api) and the quarantine pipeline.
 Swoovr.Api.Media.MediaSetup.AddSwoovrMedia(builder.Services, builder.Configuration, builder.Environment, persistence);
 // D336 (#221): malware scanning (ClamAV) and quarantine for support attachments.
@@ -199,6 +199,7 @@ Swoovr.Api.Moderation.ModerationEndpoints.Map(app);
 if(persistence){Swoovr.Api.Policies.PolicyEndpoints.Map(app);Swoovr.Api.Moderation.ContentRemovalEndpoints.Map(app);Swoovr.Api.Moderation.TextHarmEndpoints.Map(app);Swoovr.Api.Moderation.ModerationTransparencyEndpoints.Map(app);}
 Swoovr.Api.Moderation.StandingEndpoints.Map(app);
 Swoovr.Api.Ticketing.TicketingWebhookEndpoints.Map(app);
+if(persistence)Swoovr.Api.Billing.BillingWebhookEndpoints.Map(app);
 Swoovr.Api.Ticketing.TicketingEndpoints.Map(app);
 if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);
