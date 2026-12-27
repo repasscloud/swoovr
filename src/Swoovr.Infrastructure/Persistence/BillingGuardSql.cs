@@ -20,5 +20,13 @@ public static class BillingGuardSql
         END $$;
         """;
 
+    public const string OperationsBeforeDown = """
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM billing_operations) THEN
+                RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'Billing operations exist: recover forward instead of rolling back';
+            END IF;
+        END $$;
+        """;
+
     public const string AfterDown = "DROP FUNCTION swoovr_billing_append_only();";
 }

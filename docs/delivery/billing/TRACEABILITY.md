@@ -4,9 +4,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 5 |
-| Partial | Something reusable exists, but not the decision itself | 27 |
-| Not built | Nothing exists | 92 |
+| Built | Already true in the code | 7 |
+| Partial | Something reusable exists, but not the decision itself | 29 |
+| Not built | Nothing exists | 88 |
 | Conflict | Current code, data or published wording disagrees | 4 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
@@ -103,11 +103,11 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B088 | Financial incident controls | #803, #806 | Not built |  | — |
 | B089 | Billing communications history | #802 | Not built |  | — |
 | B090 | Application architecture | #790 | Not built |  | — |
-| B091 | Payment provider abstraction | #790 | Not built |  | — |
+| B091 | Payment provider abstraction | #790 | Partial | Provider contract with capabilities (D565); Stripe not built | — |
 | B092 | Billing data storage | #790 | Built | Three billing tables in PostgreSQL (D564) | — |
 | B093 | Financial transaction records | #790, #805 | Built | Append-only ledger, enforced by the database (D564) | — |
-| B094 | Stripe customer creation | #790, #792 | Not built |  | — |
-| B095 | Financial operation idempotency | #790, #793 | Not built |  | — |
+| B094 | Stripe customer creation | #790, #792 | Partial | One customer per member, made safely (D565); Stripe not built | — |
+| B095 | Financial operation idempotency | #790, #793 | Built | Saved operations with one key and checked retries (D565) | — |
 | B096 | Webhook authentication | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
 | B097 | Webhook processing | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
 | B098 | Out-of-order webhook events | #790, #793 | Not built |  | — |
@@ -117,7 +117,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B102 | Entitlement enforcement | #795, #801 | Partial | Highest valid tier is decided on the server; paid rows, states and disputes are missing | — |
 | B103 | Entitlement caching | #795, #801 | Not built |  | — |
 | B104 | Provider outages | #793, #805 | Not built |  | — |
-| B105 | Concurrent membership operations | #790 | Partial | `AccountLifecycleLease` serialises account changes; grants do not take it | — |
+| B105 | Concurrent membership operations | #790 | Built | One unfinished operation per account, enforced by lock and index (D565) | — |
 | B106 | Subscription scheduling | #794 | Not built |  | — |
 | B107 | Deferred paid membership after a complimentary grant | #794 | Not built |  | — |
 | B108 | Cancellation and refund orchestration | #798 | Not built |  | — |
@@ -136,7 +136,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B121 | Existing functionality preservation | #789 | Process | Applies to every billing PR | — |
 | B122 | Database migrations | #790 | Process | Applies to every billing PR | — |
 | B123 | Stripe account approval | #792, #807 | Not built | Answered: Q239 (D562); the owner asks Stripe | — |
-| B124 | Local development | #790, #808 | Not built |  | — |
+| B124 | Local development | #790, #808 | Partial | Predictable fake provider for tests (D565); Stripe test mode not set up | — |
 | B125 | UAT financial environment | #792, #808 | Not built |  | — |
 | B126 | Initial billing market | #791, #809 | Not built |  | — |
 | B127 | Production billing activation | #792, #806, #809 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |

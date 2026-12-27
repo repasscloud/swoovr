@@ -3474,3 +3474,12 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** no foreign key to `accounts`. A deleted account's row is removed after two years (D170), which would otherwise fail or remove financial history. The rows hold ids, amounts and dates: no names, emails, card details or free text.
 - **DEFAULT:** Swoovr's own subscription states are Incomplete, Active, PastDue and Ended, kept beside the provider's own word. A subscription row never grants a plan; features still ask the entitlement service (D151), which paid plans join in #795.
 - **DEFAULT:** the migration only adds tables. Rolling it back is refused once any billing record exists; recovery is a forward fix.
+
+### D565 — Billing provider contract and safe operations (#790 part 2, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026):** a pull request that has a clean `@codex review` and green checks is merged into `dev` by the builder, who then starts the next one. Findings are validated, fixed, resolved and reviewed again until clean. This covers merges into `dev`; releases to `main` and deployments still wait for the owner.
+- **Built (B091, B095, B105; B094 and B124 in part):** `IBillingProvider`, `billing_operations` and `BillingOperations`. Nothing registers them, so no host can reach a provider. There is still no Stripe package or key.
+- **DEFAULT (builder):** each operation is saved, marked as sent, and only then sent, with one key made from its id. After a lost answer or a crash the provider is asked what happened; it is sent again only when the provider is certain that nothing happened. Only a clear refusal is final.
+- **DEFAULT:** one unfinished operation per account, provider and environment, held by the existing account lock and by a unique index. No database transaction is open during a provider call. The account lock is held during the call, as support tickets already do.
+- **DEFAULT:** the commands are create customer, turn renewal on or off, end a subscription, and refund. Checkout is added in #792, once Stripe's own rules are verified. Ending a subscription never refunds (B108).
+- **DEFAULT:** a stored operation holds provider ids and amounts only. The fake provider is in the test project, so no host can be configured to use it.
