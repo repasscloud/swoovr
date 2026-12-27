@@ -225,7 +225,7 @@ These come from `brand-colours.json` and are never changed by a user's scheme.
 | ID verified badge | `#00AAA0` | Teal tick. "Government ID and age were checked". |
 | Founding member | `#D4AF37` | Gold bird. |
 | Swoovr staff | `#E0115F` | Ruby bird. Staff never also show founding. |
-| Swoovr guide (bot) | `#C0C0C0` | Silver bird. Bots are always marked. |
+| Official Swoovr Bot | `#C0C0C0` | Silver bird. Bots are always marked. |
 | Success | `#1E7A46` / `#5FD08F` | Light / dark. Always with an icon or label. |
 | Warning | `#8A5300` / `#F5B84A` | Light / dark. |
 | Error | `#C0262D` / `#FF7A7F` | Light / dark. |

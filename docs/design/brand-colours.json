@@ -26,7 +26,7 @@
     "idVerified": { "hex": "#00AAA0", "label": "ID verified", "shape": "teal tick" },
     "founding": { "hex": "#D4AF37", "label": "Founding member", "shape": "gold bird" },
     "staff": { "hex": "#E0115F", "label": "Swoovr staff", "shape": "ruby bird" },
-    "bot": { "hex": "#C0C0C0", "label": "Swoovr guide (bot)", "shape": "silver bird" }
+    "bot": { "hex": "#C0C0C0", "label": "Official Swoovr Bot", "shape": "silver bird" }
   },
   "semantic": {
     "note": "Status colours keep their meaning in every scheme. Always pair with an icon or label.",

@@ -363,7 +363,7 @@ export const BRAND = {
     },
     "bot": {
       "hex": "#C0C0C0",
-      "label": "Swoovr guide (bot)",
+      "label": "Official Swoovr Bot",
       "shape": "silver bird"
     }
   },

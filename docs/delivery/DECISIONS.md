@@ -2466,7 +2466,7 @@ Builds [#665](https://github.com/repasscloud/swoovr/issues/665): the owner could
   - The photo routes work only for bot profiles without sign-in. A member an Admin marked as a bot keeps managing their own photos (409 `bot-signs-in`).
   - An approved bot photo becomes the main photo in every mode and retires the previous one.
   - Profile versions include the bot details, so a reported headline or bio can still be recovered after an edit.
-  - `docs/design/` still says "Swoovr guide (bot)" until the marketing source is updated (#783).
+  - `docs/design/` said "Swoovr guide (bot)" until the marketing source was updated and copied back on 27 December 2026 (#783). `AppParityChecks` now requires every badge label, the bot's included, to match `brand-colours.json`.
 
 ### D506 — How a bot answers: turns, providers and the kill switch (#764, 1 December 2026)
 
