@@ -81,6 +81,7 @@ public sealed class BillingOperations(SwoovrDbContext db, IBillingProvider provi
             Payload = command.Payload(), Fingerprint = command.Fingerprint(), State = BillingOperationState.Pending, CreatedAt = now, UpdatedAt = now,
         };
         db.BillingOperations.Add(operation);
+        BillingJobRunner.Add(db, SettleOperationHandler.Name, operationId, "settle:" + operationId.ToString("N"), now + SettleOperationHandler.Delay, now);
         await db.SaveChangesAsync(cancellationToken);
         return await ContinueAsync(operation, command, cancellationToken);
     }

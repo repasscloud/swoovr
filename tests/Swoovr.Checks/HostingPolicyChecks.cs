@@ -155,6 +155,11 @@ static class HostingPolicyChecks
         foreach(var key in new[]{"Email:Provider","Sms:Provider"})
         {var c=Api();c[key]="mailpit";c["Mailpit:Host"]="mailpit";Expect(Errors(c).Length==0,"UAT may use the Mailpit sink: "+key);Expect(Errors(c,env:"Production").Contains("uat-only:"+key),"Production refuses the Mailpit sink: "+key);Expect(Errors(c,env:"Production",serving:false).Contains("uat-only:"+key),"one-shot Production commands refuse it too: "+key);c.Remove("Mailpit:Host");Expect(Errors(c).Contains("required:Mailpit:Host"),"sink host required: "+key);}
         {var c=Api();c["Sms:Provider"]="simulated";Expect(Errors(c).Contains("development-only:Sms:Provider"),"UAT still refuses the development simulated sender");}
+        // D566 (#790): billing can't be switched on anywhere hosted, and a stand-in provider is never accepted.
+        foreach(var env in new[]{"Uat","Production","Staging"})foreach(var host in Enum.GetValues<HostKind>())foreach(var serving in new[]{true,false})
+        {var c=Api();c["Billing:Enabled"]="true";Expect(Errors(c,host,env,serving).Contains("not-approved:Billing:Enabled"),"billing switched on is refused");
+         c=Api();c["Billing:Provider"]="fake";Expect(Errors(c,host,env,serving).Contains("unknown:Billing:Provider"),"a stand-in billing provider is refused");}
+        {var c=Api();c["Billing:Enabled"]="false";c["Billing:Provider"]="stripe";Expect(Errors(c).Length==0,"billing named and switched off is fine");}
         Console.WriteLine($"PASS hosted configuration policy: {count} pure checks; no provider/network/hosted readiness claim.");
     }
 }

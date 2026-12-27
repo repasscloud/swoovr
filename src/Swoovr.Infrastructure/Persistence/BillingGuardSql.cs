@@ -28,5 +28,13 @@ public static class BillingGuardSql
         END $$;
         """;
 
+    public const string JobsBeforeDown = """
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM billing_events) OR EXISTS (SELECT FROM billing_jobs) THEN
+                RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'Billing events or jobs exist: recover forward instead of rolling back';
+            END IF;
+        END $$;
+        """;
+
     public const string AfterDown = "DROP FUNCTION swoovr_billing_append_only();";
 }

@@ -32,6 +32,9 @@ public static class HostingPolicy
         var uat=string.Equals(environment,"Uat",StringComparison.OrdinalIgnoreCase);
         foreach(var key in new[]{"Email:Provider","Sms:Provider"})if(Read(key)=="mailpit"&&!uat)errors.Add("uat-only:"+key);
         if(Read("Email:Provider")=="smtp"&&!Has("Email:Smtp:Username"))errors.Add("development-only:Email:Provider");
+        // D566 (issue 790): paid billing isn't approved (B127, B130), so no hosted app starts with it switched on. Stripe is the only provider.
+        if(Flag("Billing:Enabled"))errors.Add("not-approved:Billing:Enabled");
+        if(Has("Billing:Provider")&&Read("Billing:Provider")!="stripe")errors.Add("unknown:Billing:Provider");
         if(!serving)return errors.Distinct(StringComparer.Ordinal).ToArray();
         Url("Hosting:PublicOrigin");
         if(Uri.TryCreate(Read("Hosting:PublicOrigin"),UriKind.Absolute,out var origin)&&(origin.AbsolutePath!="/"||origin.Query.Length>0||origin.Fragment.Length>0))errors.Add("public-origin-required");
