@@ -142,7 +142,7 @@ public sealed record AccountAdminSummary(Guid Id, string Realm, string Status, s
     bool CanRequestIdVerification, bool Bot, bool Employee, bool Founder, string? HomeMarket, DateTimeOffset? HomeMarketMovedAt, string Plan,
     IReadOnlyList<SanctionView> Sanctions, IReadOnlyList<EntitlementView> Entitlements, int OpenCases, bool DateOfBirthVerified = false,
     HomeCityCheckAdminView? HomeCityCheck = null, string DobCheck = "none",
-    DateTimeOffset? IdentityOnFileSince = null, string? IdentityIssuingCountry = null,int? Age=null);
+    DateTimeOffset? IdentityOnFileSince = null, string? IdentityIssuingCountry = null,int? Age=null, DateTimeOffset? FoundingPlusEndsAt = null);
 
 public sealed record StaffAgeAssurance(Guid AccountId,int? Age,bool DateOfBirthPresent,bool DateOfBirthVerified,string AgeAssurance);
 public sealed record StaffDateOfBirth(DateOnly? DateOfBirth,bool Verified);

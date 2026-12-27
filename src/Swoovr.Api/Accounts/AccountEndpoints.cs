@@ -206,7 +206,7 @@ public static class AccountEndpoints
         {
             var place = await db.FounderPlaces.SingleAsync(p => p.Place == token!.Place, cancellationToken);
             // Restoring keeps the original start, so it never restarts the free Plus period (D65).
-            (profile.FoundingMember, profile.FounderPlace, profile.FoundingSince) = (true, place.Place, place.GrantedAt);
+            FoundingPlus.Restore(profile, place);
             Audit.Record(db, now, account.Id, "account", "founder.restored", "founder-token", token!.Id.ToString(), $"place:{place.Place}");
             try { await db.SaveChangesAsync(cancellationToken); }
             catch (DbUpdateException)

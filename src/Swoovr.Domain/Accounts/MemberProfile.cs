@@ -64,6 +64,8 @@ public sealed class MemberProfile
     public DateTimeOffset? FounderEligibleAt { get; set; }
     /// <summary>D130: when the founding benefits start, kept apart from the allocation time (<see cref="FoundingSince"/>).</summary>
     public DateTimeOffset? FounderEntitlementFrom { get; set; }
+    /// <summary>D562 (issue 944): when the free founding Plus ends (FoundingPlus). Null for a founder from before D562 who hasn't had the 7-day notice yet.</summary>
+    public DateTimeOffset? FoundingPlusEndsAt { get; set; }
     /// <summary>Backend only, never a badge and never implies ID verified (D58).</summary>
     public bool AdminVerified { get; set; }
     public DateTimeOffset? AdminVerifiedAt { get; set; }

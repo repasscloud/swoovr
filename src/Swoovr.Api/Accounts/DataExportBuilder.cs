@@ -145,7 +145,7 @@ public static class DataExportBuilder
                 // Issue 830 (D544): the recent-activity switches and the one stored day.
                 profile.ShowRecentActivity, profile.ActivityFilters, profile.ActiveOn, homeCity = home is null ? null : $"{home.Name}, {home.CountryName}",
                 profile.DateOfBirth, profile.DateOfBirthVerified, profile.AgeStatus, profile.IdStatus, profile.IdCheckedAt, profile.PhotoStatus,
-                profile.FoundingMember, profile.FounderPlace, profile.FoundingSince,
+                profile.FoundingMember, profile.FounderPlace, profile.FoundingSince, foundingPlusEndsAt = FoundingPlus.ShownEnd(profile, now),
                 // Issue 389 (D382).
                 profile.PictureText, profile.OnboardingCompletedAt,
                 // Issue 566.
