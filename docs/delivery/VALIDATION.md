@@ -2467,3 +2467,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - The operation tests were written first and seen failing against a stub that called the provider without saving, then passed: 34 PostgreSQL checks with a fake provider, plus 20 command rule cases. They cover a lost answer, a request that never arrived, a crash during the call, a caller who leaves, a clear refusal, six simultaneous copies, and an open transaction during the call.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2601 cases).
 - **Gaps:** no real provider was contacted, so how Stripe looks up an earlier request is unproven until #792. Photo-screening tests skipped locally (GitHub runs them).
+
+## Billing inbox, outbox and jobs (#790 part 3, D566) — 28 December 2026
+
+- Tests written first and seen failing against stubs, then passing: 34 PostgreSQL checks. They cover unsigned, wrongly signed and wrong-environment events, six simultaneous deliveries, a rolled-back change, retries and the failed list, four workers sharing twelve jobs, a stopped worker, a lost lease, and operations that settle themselves. The hosting rules gained 49 checks.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2635 cases).
+- **Gaps:** the signature check was tested with a made-up signer, not Stripe's. No worker runs in any host yet. Photo-screening tests skipped locally (GitHub runs them).

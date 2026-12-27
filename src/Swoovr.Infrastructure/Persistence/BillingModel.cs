@@ -60,6 +60,28 @@ internal static class BillingModel
             operation.HasIndex(o => new { o.AccountId, o.Provider, o.Environment }).IsUnique().HasFilter("state IN ('Pending', 'Sent', 'Uncertain')").HasDatabaseName("ix_billing_operations_open");
             operation.HasIndex(o => new { o.AccountId, o.CreatedAt }).HasDatabaseName("ix_billing_operations_account");
         });
+        model.Entity<BillingEvent>(received =>
+        {
+            received.ToTable("billing_events", t => t.HasCheckConstraint("ck_billing_events_ids", "btrim(event_id) <> '' AND btrim(type) <> '' AND btrim(object_id) <> ''"));
+            received.Property(e => e.EventId).HasMaxLength(FinancialEntry.ReferenceMax);
+            received.Property(e => e.Type).HasMaxLength(128);
+            received.Property(e => e.ObjectId).HasMaxLength(FinancialEntry.ReferenceMax);
+            received.HasIndex(e => new { e.Provider, e.Environment, e.EventId }).IsUnique().HasDatabaseName("ix_billing_events_provider");
+        });
+        model.Entity<BillingJob>(job =>
+        {
+            job.ToTable("billing_jobs", t =>
+            {
+                t.HasCheckConstraint("ck_billing_jobs_ids", "btrim(kind) <> '' AND btrim(dedupe_key) <> '' AND attempts >= 0");
+                t.HasCheckConstraint("ck_billing_jobs_state", "(lease_id IS NULL) = (leased_until IS NULL) AND num_nonnulls(lease_id, completed_at, failed_at) <= 1 AND (failed_at IS NULL OR failure_code IS NOT NULL)");
+            });
+            job.Property(j => j.Kind).HasMaxLength(BillingJob.KindMax);
+            job.Property(j => j.DedupeKey).HasMaxLength(BillingJob.DedupeMax);
+            job.Property(j => j.FailureCode).HasMaxLength(BillingJob.CodeMax);
+            job.HasIndex(j => j.DedupeKey).IsUnique().HasDatabaseName("ix_billing_jobs_dedupe");
+            job.HasIndex(j => j.DueAt).HasFilter("completed_at IS NULL AND failed_at IS NULL").HasDatabaseName("ix_billing_jobs_due");
+            job.HasIndex(j => j.FailedAt).HasFilter("failed_at IS NOT NULL").HasDatabaseName("ix_billing_jobs_failed");
+        });
         model.Entity<FinancialEntry>(entry =>
         {
             entry.ToTable("billing_entries", t =>

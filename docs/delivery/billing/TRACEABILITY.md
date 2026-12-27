@@ -4,9 +4,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 7 |
+| Built | Already true in the code | 10 |
 | Partial | Something reusable exists, but not the decision itself | 29 |
-| Not built | Nothing exists | 88 |
+| Not built | Nothing exists | 85 |
 | Conflict | Current code, data or published wording disagrees | 4 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
@@ -102,17 +102,17 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B087 | Payment method visibility | #797, #803 | Not built |  | — |
 | B088 | Financial incident controls | #803, #806 | Not built |  | — |
 | B089 | Billing communications history | #802 | Not built |  | — |
-| B090 | Application architecture | #790 | Not built |  | — |
+| B090 | Application architecture | #790 | Built | Isolated `Billing` folders in the existing projects (D564–D566) | — |
 | B091 | Payment provider abstraction | #790 | Partial | Provider contract with capabilities (D565); Stripe not built | — |
 | B092 | Billing data storage | #790 | Built | Three billing tables in PostgreSQL (D564) | — |
 | B093 | Financial transaction records | #790, #805 | Built | Append-only ledger, enforced by the database (D564) | — |
 | B094 | Stripe customer creation | #790, #792 | Partial | One customer per member, made safely (D565); Stripe not built | — |
 | B095 | Financial operation idempotency | #790, #793 | Built | Saved operations with one key and checked retries (D565) | — |
-| B096 | Webhook authentication | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
-| B097 | Webhook processing | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
-| B098 | Out-of-order webhook events | #790, #793 | Not built |  | — |
-| B099 | Background job infrastructure | #790, #793 | Partial | PostgreSQL-backed workers in use; no billing jobs | — |
-| B100 | Transactional outbox | #790, #793 | Not built |  | — |
+| B096 | Webhook authentication | #790, #793 | Partial | Only verified events are accepted (D566); Stripe signature check not built | — |
+| B097 | Webhook processing | #790, #793 | Partial | Inbox with duplicates, retries and a failed list (D566); no public address | — |
+| B098 | Out-of-order webhook events | #790, #793 | Partial | Events carry no state, so handlers read the provider (D566); Stripe not built | — |
+| B099 | Background job infrastructure | #790, #793 | Built | PostgreSQL jobs with leases (D566); worker starts with #793 | — |
+| B100 | Transactional outbox | #790, #793 | Built | Follow-up jobs saved with their change (D566) | — |
 | B101 | Subscription state model | #790, #794 | Partial | Subscription record with separate states (D564); provider mapping not built | — |
 | B102 | Entitlement enforcement | #795, #801 | Partial | Highest valid tier is decided on the server; paid rows, states and disputes are missing | — |
 | B103 | Entitlement caching | #795, #801 | Not built |  | — |
@@ -124,7 +124,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B109 | Stripe monetary amounts | #790 | Built | Minor units with currency, decimal arithmetic (D564) | — |
 | B110 | Pricing catalogue validation | #791 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
 | B111 | Pricing import and publication | #791 | Not built |  | — |
-| B112 | Secrets and credentials | #790 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
+| B112 | Secrets and credentials | #790 | Partial | Hosted apps refuse billing until approved (D566); no Stripe keys | — |
 | B113 | Environment isolation | #790 | Partial | Records separated by environment (D564); no keys or webhook endpoints yet | — |
 | B114 | Payment data and PCI scope | #792 | Not built |  | — |
 | B115 | Financial data retention | #799, #807 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |

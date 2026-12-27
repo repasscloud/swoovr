@@ -3483,3 +3483,14 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** one unfinished operation per account, provider and environment, held by the existing account lock and by a unique index. No database transaction is open during a provider call. The account lock is held during the call, as support tickets already do.
 - **DEFAULT:** the commands are create customer, turn renewal on or off, end a subscription, and refund. Checkout is added in #792, once Stripe's own rules are verified. Ending a subscription never refunds (B108).
 - **DEFAULT:** a stored operation holds provider ids and amounts only. The fake provider is in the test project, so no host can be configured to use it.
+
+### D566 — Billing event inbox, outbox and jobs (#790 part 3, 28 December 2026)
+
+- **Built (B099, B100; B096–B098 and B112 in part):** `billing_events`, `billing_jobs`, `BillingInbox` and `BillingJobRunner`. There is no public webhook address and no running worker: both join with the first real events (#793).
+- **DEFAULT (builder):** only an event whose signature was checked, from the same environment, is kept, once. Its type, id and the provider object's id are stored, never the payload. Whoever handles it reads the provider's current state, so arrival order never matters.
+- **DEFAULT:** one table serves as outbox and job queue. A job is saved in the same transaction as the change it follows. Jobs hold ids only.
+- **DEFAULT:** a worker holds a job for five minutes on a lease, with no database transaction open. If it stops, another worker takes over, so a job may run twice and its handler must allow that. Retries wait 30 seconds, doubling to six hours at most. After ten attempts the job waits on a failed list for a person, who can send it round again.
+- **DEFAULT:** every billing operation is saved with a job, due two minutes later, that settles it if it was interrupted or got no clear answer.
+- **DEFAULT:** no hosted app starts with `Billing:Enabled` on, or with a `Billing:Provider` other than `stripe`. The refusal is removed only when the owner approves billing (B127, B130).
+- **OPEN, for later issues:** how long finished events and jobs are kept (#805, #807), and the staff page for the failed list (#803).
+- **#790 is complete with this part.** Next in the audit's order are the price catalogue (#791) and billing permissions (#797); neither needs Stripe's answer.
