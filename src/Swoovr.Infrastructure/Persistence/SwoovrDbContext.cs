@@ -121,6 +121,8 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<BillingEvent> BillingEvents => Set<BillingEvent>();
     public DbSet<BillingJob> BillingJobs => Set<BillingJob>();
     public DbSet<FinancialEntry> FinancialEntries => Set<FinancialEntry>();
+    public DbSet<RefundRequest> RefundRequests => Set<RefundRequest>();
+    public DbSet<BillingAuditEntry> BillingAudit => Set<BillingAuditEntry>();
     public DbSet<ProfileOption> ProfileOptions => Set<ProfileOption>();
     public DbSet<MemberIdentity> MemberIdentities => Set<MemberIdentity>();
     /// <summary>Issue 448 (D457): optional profile details, one row per member and detail, published per mode.</summary>

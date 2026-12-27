@@ -36,5 +36,21 @@ public static class BillingGuardSql
         END $$;
         """;
 
+    /// <summary>D568 (B074): the financial audit is written once, by the same rule as the ledger.</summary>
+    public const string AuditUp = """
+        CREATE TRIGGER billing_audit_no_change BEFORE UPDATE OR DELETE ON billing_audit
+            FOR EACH ROW EXECUTE FUNCTION swoovr_billing_append_only();
+        CREATE TRIGGER billing_audit_no_truncate BEFORE TRUNCATE ON billing_audit
+            FOR EACH STATEMENT EXECUTE FUNCTION swoovr_billing_append_only();
+        """;
+
+    public const string AuditBeforeDown = """
+        DO $$ BEGIN
+            IF EXISTS (SELECT FROM billing_refund_requests) OR EXISTS (SELECT FROM billing_audit) THEN
+                RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'Refund requests or audit entries exist: recover forward instead of rolling back';
+            END IF;
+        END $$;
+        """;
+
     public const string AfterDown = "DROP FUNCTION swoovr_billing_append_only();";
 }

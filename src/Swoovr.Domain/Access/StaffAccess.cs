@@ -188,6 +188,8 @@ public static class StaffAccessPolicy
             "holds" => ("holds", Id(3), parts.Length > 4 && parts[4] == "exports"),
             "evidence-exports" => ("evidence-export", null, true),
             "disclosures" => ("disclosures", null, false),
+            // D568 (#797): refund requests, their decisions (refused ones too) and the financial audit.
+            "billing" => ("billing", Id(4), false),
             "law-enforcement" => ("le-case", Id(4), parts.Length > 3 && parts[3] == "audit-export"),
             "banned-identifiers" => ("banned-identifiers", Id(3), false),
             "cases" => ("moderation-case", Id(3), false),

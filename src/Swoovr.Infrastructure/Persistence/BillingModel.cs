@@ -82,6 +82,42 @@ internal static class BillingModel
             job.HasIndex(j => j.DueAt).HasFilter("completed_at IS NULL AND failed_at IS NULL").HasDatabaseName("ix_billing_jobs_due");
             job.HasIndex(j => j.FailedAt).HasFilter("failed_at IS NOT NULL").HasDatabaseName("ix_billing_jobs_failed");
         });
+        model.Entity<RefundRequest>(request =>
+        {
+            request.ToTable("billing_refund_requests", t =>
+            {
+                t.HasCheckConstraint("ck_billing_refund_requests_amount", "amount_minor > 0 AND currency ~ '^[A-Z]{3}$' AND case_number ~ '^[0-9]{1,18}$' AND btrim(reason) <> ''");
+                t.HasCheckConstraint("ck_billing_refund_requests_rate", "(aud_minor IS NULL) = (aud_rate IS NULL) AND (aud_minor IS NULL) = (rate_source = 'Unknown') AND (aud_minor IS NOT NULL OR approval_needed)");
+                // B070: what the application decides, the database also insists on: an approved larger refund names someone
+                // else, or is marked as the owner's exception.
+                t.HasCheckConstraint("ck_billing_refund_requests_decision", "(decided_by IS NULL) = (decided_at IS NULL) AND (state <> 'AwaitingApproval' OR (approval_needed AND decided_by IS NULL)) AND (state NOT IN ('Rejected', 'Withdrawn') OR decided_by IS NOT NULL) AND (state <> 'Approved' OR (decided_by IS NOT NULL) = approval_needed)");
+                t.HasCheckConstraint("ck_billing_refund_requests_separate", "state NOT IN ('Approved', 'Rejected') OR decided_by IS NULL OR (decided_by = requested_by) = sole_approver");
+            });
+            request.Property(r => r.Currency).HasMaxLength(3);
+            request.Property(r => r.Reason).HasMaxLength(BillingAuditEntry.ReasonMax);
+            request.Property(r => r.CaseNumber).HasMaxLength(RefundPolicy.CaseMax);
+            request.Property(r => r.AudRate).HasPrecision(24, 12);
+            request.Property(r => r.Revision).IsRowVersion().HasColumnName("xmin");
+            request.HasOne<FinancialEntry>().WithMany().HasForeignKey(r => new { r.PaymentEntryId, r.CustomerId }).HasPrincipalKey(e => new { e.Id, e.CustomerId })
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_billing_refund_requests_payment");
+            request.HasIndex(r => new { r.PaymentEntryId, r.CustomerId }).HasDatabaseName("ix_billing_refund_requests_payment");
+            request.HasIndex(r => new { r.AccountId, r.RequestedAt }).HasDatabaseName("ix_billing_refund_requests_account");
+            request.HasIndex(r => new { r.State, r.RequestedAt }).HasDatabaseName("ix_billing_refund_requests_state");
+        });
+        model.Entity<BillingAuditEntry>(audit =>
+        {
+            audit.ToTable("billing_audit", t => t.HasCheckConstraint("ck_billing_audit_entry", "btrim(action) <> '' AND btrim(reason) <> '' AND btrim(after) <> '' AND (amount_minor IS NULL) = (currency IS NULL)"));
+            audit.Property(a => a.Action).HasMaxLength(BillingAuditEntry.ActionMax);
+            audit.Property(a => a.Reason).HasMaxLength(BillingAuditEntry.ReasonMax);
+            audit.Property(a => a.CaseNumber).HasMaxLength(RefundPolicy.CaseMax);
+            audit.Property(a => a.Before).HasMaxLength(BillingAuditEntry.StateMax);
+            audit.Property(a => a.After).HasMaxLength(BillingAuditEntry.StateMax);
+            audit.Property(a => a.Currency).HasMaxLength(3);
+            audit.Property(a => a.ProviderReference).HasMaxLength(FinancialEntry.ReferenceMax);
+            audit.HasOne<RefundRequest>().WithMany().HasForeignKey(a => a.RefundRequestId).OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_billing_audit_request");
+            audit.HasIndex(a => a.RefundRequestId).HasDatabaseName("ix_billing_audit_request");
+            audit.HasIndex(a => new { a.AccountId, a.Id }).HasDatabaseName("ix_billing_audit_account");
+        });
         model.Entity<FinancialEntry>(entry =>
         {
             entry.ToTable("billing_entries", t =>

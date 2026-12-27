@@ -151,6 +151,7 @@ ContactHistoryEndpoints.Map(app);
 RegistryAdminEndpoints.Map(app);
 StaffAccessEndpoints.Map(app);
 StaffAccountEndpoints.Map(app);
+if(persistence)Swoovr.Api.Billing.BillingStaffEndpoints.Map(app);
 MfaEndpoints.Map(app);
 Swoovr.Api.Security.SecurityEndpoints.Map(app);
 Swoovr.Api.Evidence.LegalHoldEndpoints.Map(app);

@@ -2480,3 +2480,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - The first migration limited the column to 32 characters, too short for all eight permissions. It was found before commit and is now covered by a check.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2650 cases). The first `scripts` run read an issue number in a page comment as a colour; the comment was reworded.
 - **Gaps:** the staff page's new form was not opened in a browser. Photo-screening tests skipped locally (GitHub runs them).
+
+## Refund approvals and the financial audit (#797 part 2, D568) — 28 December 2026
+
+- New rule cases (`RefundPolicyChecks`) cover the AUD 100 edge, several refunds adding up, conversion and rounding, an unknown rate, and who may approve. New PostgreSQL checks (`RefundRequestPersistenceChecks`) go through the staff routes: missing permissions, an old sign-in, repeated forms, splitting over two payments, the 30-day window, self-approval, the owner's exception, conflicts, dashboard refunds, disputes, four requests at once, three decisions at once, and an audit the database refuses to change, remove or empty.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
+- **Gaps:** nothing sends a refund yet (#798), there is no page (#803), the catalogue rate isn't connected (#791), and the support case isn't looked up in the helpdesk. Photo-screening tests skipped locally (GitHub runs them).
