@@ -3542,6 +3542,6 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** each subscription has one plan row (`entitlements`, source Paid), tied to it by the database. It ends when the paid period ends. While the subscription renews, it keeps the plan seven days longer (B001), which also covers the time a renewal takes. The highest valid plan counts, beside grants and founding Plus (D151).
 - **CONFIRMED (B010), in part:** a dispute takes the paid plan away and turns renewal off, once; the account isn't restricted. Winning it gives the plan back, not the renewal. **Not built:** the billing review case for staff.
 - **DEFAULT:** payments, refunds and disputes are entered in the ledger once each, wherever they were made. A refund alone doesn't end a plan (#798 decides that).
-- **DEFAULT (B104):** a subscription whose period is over, or that wasn't read for a day, is read again without an event. During an outage, plans already paid for stay.
+- **DEFAULT (B104):** a subscription whose period is over, or that wasn't read for a day, is read again without an event, with the refunds and disputes of its payments (PR 961 review). During an outage, plans already paid for stay.
 - **DEFAULT:** a second current subscription or a price that isn't ours changes nothing and waits on the failed list for staff. A customer in the same Stripe account that isn't ours is ignored.
 - **Not included:** Stripe's fees in the ledger (#805), a refund that fails after it succeeded (#798), plan changes (#794), member messages (#800), and a page for the failed list (#803).

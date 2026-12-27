@@ -14,7 +14,8 @@ public sealed class BillingSync(SwoovrDbContext db, IBillingProvider provider, B
 {
     public const string Disputed = "payment-disputed", Ended = "subscription-ended";
 
-    public async Task SubscriptionAsync(string providerId, CancellationToken cancellationToken)
+    /// <param name="missed">Also reads the refunds and disputes of payments already recorded, in case their own event was missed (B104).</param>
+    public async Task SubscriptionAsync(string providerId, CancellationToken cancellationToken, bool missed = false)
     {
         // Another customer in the same Stripe account isn't ours to touch.
         if (await provider.SubscriptionAsync(providerId, cancellationToken) is not { } seen || await CustomerAsync(seen.CustomerId, cancellationToken) is not { } customer) return;
@@ -37,10 +38,10 @@ public sealed class BillingSync(SwoovrDbContext db, IBillingProvider provider, B
             (row.ProviderState, row.State, row.Renews, row.PaidThrough, row.UpdatedAt) = (current.State, current.Billing, current.Renews, current.PaidThrough, now);
             foreach (var paid in current.Payments)
             {
-                if (await EntryAsync(FinancialEntryKind.Payment, paid.Reference, cancellationToken) is not null) continue;
+                var entry = await EntryAsync(FinancialEntryKind.Payment, paid.Reference, cancellationToken);
+                if (entry is not null && !missed) continue;
                 var payment = await provider.PaymentAsync(paid.Reference, cancellationToken) ?? throw new BillingJobException("payment-not-found");
-                var entry = FinancialEntry.Payment(customer, row, paid.Amount, paid.Tax, paid.Discount, paid.Reference, paid.PaidAt, now, payment.Settlement);
-                db.FinancialEntries.Add(entry);
+                if (entry is null) db.FinancialEntries.Add(entry = FinancialEntry.Payment(customer, row, paid.Amount, paid.Tax, paid.Discount, paid.Reference, paid.PaidAt, now, payment.Settlement));
                 await RecordReturnsAsync(entry, payment, now, cancellationToken);
             }
             await db.SaveChangesAsync(cancellationToken);
@@ -154,7 +155,7 @@ public sealed class SyncSubscriptionHandler(SwoovrDbContext db, BillingSync sync
     public string Kind => Name;
 
     public async Task HandleAsync(BillingJob job, CancellationToken cancellationToken) =>
-        await sync.SubscriptionAsync(await db.BillingSubscriptions.Where(s => s.Id == job.SubjectId).Select(s => s.ProviderSubscriptionId).SingleAsync(cancellationToken), cancellationToken);
+        await sync.SubscriptionAsync(await db.BillingSubscriptions.Where(s => s.Id == job.SubjectId).Select(s => s.ProviderSubscriptionId).SingleAsync(cancellationToken), cancellationToken, missed: true);
 
     /// <summary>Adds a job for each current subscription whose paid period is over, or that wasn't read for a day. One each six hours at most.</summary>
     public static async Task<int> AddDueAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken cancellationToken)

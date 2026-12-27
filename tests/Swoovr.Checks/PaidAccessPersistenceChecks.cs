@@ -173,6 +173,18 @@ static class PaidAccessPersistenceChecks
         await Db(async db => { Check("a renewal without an event is looked for", await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default) >= 1); Check("once", await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default) == 0); });
         await Work(); Check("and found", await Tier(gus, clock.Now.AddDays(20)) == PlanTier.Plus);
 
+        // Refunds and disputes whose own events never came (PR 961 review).
+        var (hal, halCustomer) = await Member(); var halSub = Bought(halCustomer, plus);
+        await Send("customer.subscription.created", halSub); await Work();
+        var halPayment = provider.Subscriptions[halSub].Payments[0].Reference;
+        async Task Later() { clock.Now = clock.Now.AddHours(25); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default)); await Work(); }
+        provider.Payments[halPayment] = provider.Payments[halPayment] with { Refunds = [new("re_missed", new(1_00, "AUD"), clock.Now)], Disputes = [new("dp_missed", new(6_99, "AUD"), clock.Now, false)] };
+        await Later();
+        Check("a missed refund and dispute are found, and the plan is taken away", await Tier(hal) == PlanTier.Free && await Count<FinancialEntry>(e => e.AccountId == hal && e.Kind == FinancialEntryKind.Refund && e.AmountMinor == -1_00) == 1 && await Count<BillingOperation>(o => o.AccountId == hal && o.Kind == SetRenewal.Name && o.State == BillingOperationState.Applied) == 1);
+        provider.Payments[halPayment] = provider.Payments[halPayment] with { Disputes = [new("dp_missed", new(6_99, "AUD"), clock.Now, true)] };
+        await Later(); Check("a missed win gives the plan back", await Tier(hal) == PlanTier.Plus);
+        await Later(); Check("reading again enters nothing twice", await Count<FinancialEntry>(e => e.AccountId == hal) == 4);
+
         // Beside a grant, and after the account is deleted.
         await Db(async db => { db.Entitlements.Add(new Entitlement { Id = Guid.NewGuid(), AccountId = gus, Tier = PlanTier.Premium, Source = EntitlementSource.AdminGrant, StartsAt = clock.Now, EndsAt = clock.Now.AddDays(5), Reason = "Fictional grant", CreatedAt = clock.Now }); await db.SaveChangesAsync(); });
         Check("the higher of a grant and a paid plan counts", await Tier(gus) == PlanTier.Premium && await Tier(gus, clock.Now.AddDays(6)) == PlanTier.Plus);
