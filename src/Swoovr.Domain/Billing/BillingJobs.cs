@@ -29,6 +29,8 @@ public interface IBillingEventVerifier
 {
     BillingProvider Provider { get; }
     BillingEnvironment Environment { get; }
+    /// <summary>The kinds of event that change something here. Others are answered and dropped.</summary>
+    IReadOnlySet<string> Handled { get; }
     VerifiedBillingEvent? Verify(ReadOnlyMemory<byte> body, string? signature, DateTimeOffset now);
 }
 

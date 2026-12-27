@@ -19,10 +19,10 @@ public sealed class StripeCatalogue(IStripeClient client)
     {
         if (known.TryGetValue(plan.Key, out var id)) return id;
         var price = await FindAsync(plan, cancellationToken);
-        return price is not null && Matches(price, plan) ? known.GetOrAdd(plan.Key, price.Id) : null;
+        return price is { Active: true } && Matches(price, plan) ? known.GetOrAdd(plan.Key, price.Id) : null;
     }
 
-    /// <summary>The approved plan behind a Stripe price, or null for a price that isn't ours.</summary>
+    /// <summary>The approved plan behind a Stripe price, or null for a price that isn't ours. One no longer sold still counts for its subscribers.</summary>
     public static PlanPrice? Plan(Price? price) => price?.LookupKey is { } key && PlanPrices.All.SingleOrDefault(p => p.Key == key) is { } plan && Matches(price, plan) ? plan : null;
 
     /// <summary>Makes what is missing and changes nothing that exists. Returns one line for each price; throws when one differs.</summary>
@@ -48,7 +48,7 @@ public sealed class StripeCatalogue(IStripeClient client)
                 // Australian prices are shown and charged with any tax included.
                 TaxBehavior = "inclusive", Recurring = new() { Interval = Every(plan.Interval) },
             }, new RequestOptions { IdempotencyKey = "swoovr-price-" + plan.Key }, cancellationToken);
-            if (!Matches(price, plan)) throw new InvalidOperationException($"{plan.Key} exists in Stripe but differs from the approved price. Nothing was changed.");
+            if (!price.Active || !Matches(price, plan)) throw new InvalidOperationException($"{plan.Key} exists in Stripe but differs from the approved price. Nothing was changed.");
             lines.Add($"{plan.Key}: {plan.Price.Currency} {plan.Price.Amount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} ({(made ? "made" : "already there")})");
         }
         return lines;
@@ -57,7 +57,7 @@ public sealed class StripeCatalogue(IStripeClient client)
     private async Task<Price?> FindAsync(PlanPrice plan, CancellationToken cancellationToken) =>
         (await new PriceService(client).ListAsync(new PriceListOptions { LookupKeys = [plan.Key], Limit = 1 }, cancellationToken: cancellationToken)).Data.FirstOrDefault();
 
-    private static bool Matches(Price price, PlanPrice plan) => price.Active && price.ProductId == Product(plan.Tier) && price.UnitAmount == plan.Price.Minor
+    private static bool Matches(Price price, PlanPrice plan) => price.ProductId == Product(plan.Tier) && price.UnitAmount == plan.Price.Minor
         && string.Equals(price.Currency, plan.Price.Currency, StringComparison.OrdinalIgnoreCase) && price.Recurring is { IntervalCount: 1, UsageType: "licensed" } recurring && recurring.Interval == Every(plan.Interval)
         // A fixed amount for each period: not by use, in tiers or in packages.
         && price.BillingScheme == "per_unit" && price.TransformQuantity is null;

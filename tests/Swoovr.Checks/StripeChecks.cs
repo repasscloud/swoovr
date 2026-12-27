@@ -100,8 +100,25 @@ static class StripeChecks
         Expect(await Asked(new SetRenewal("sub_1", false), "active", true) == ProviderAnswer.Done && await Asked(new SetRenewal("sub_1", false), "active", false) == ProviderAnswer.NeverHappened
             && await Asked(new SetRenewal("sub_1", true), "canceled", false) == ProviderAnswer.NeverHappened, "renewal is read from the subscription");
         Expect(await Asked(new EndSubscription("sub_1"), "canceled", false) == ProviderAnswer.Done && await Asked(new EndSubscription("sub_1"), "active", false) == ProviderAnswer.NeverHappened, "and so is its end");
-        Expect(await Stripe((_, _) => (HttpStatusCode.OK, Sub("active", false))).Provider.SubscriptionAsync("sub_1", default) is { CustomerId: "cus_1", State: "active", Renews: true, PaidThrough: { } until } && until == DateTimeOffset.FromUnixTimeSeconds(1800000000), "an active subscription is paid to the end of its period");
-        Expect(await Stripe((_, _) => (HttpStatusCode.OK, Sub("past_due", false))).Provider.SubscriptionAsync("sub_1", default) is { PaidThrough: null }, "one with a failed renewal isn't");
+        // Paid invoices are the only proof of payment.
+        const string price = """{"id":"price_1","object":"price","active":false,"product":"swoovr_plus","currency":"aud","unit_amount":799,"billing_scheme":"per_unit","lookup_key":"swoovr_plus_monthly_aud_v1","recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}""";
+        string Full(string status) => """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"STATUS","cancel_at_period_end":false,"start_date":1700000000,"items":{"object":"list","data":[{"id":"si_1","object":"subscription_item","current_period_end":1900000000,"price":PRICE}]}}""".Replace("STATUS", status).Replace("PRICE", price);
+        const string invoices = """{"object":"list","has_more":false,"data":[{"id":"in_1","object":"invoice","currency":"aud","amount_paid":799,"total_taxes":[{"amount":73}],"total_discount_amounts":[{"amount":100}],"created":1700000000,"lines":{"object":"list","data":[{"id":"il_1","object":"line_item","period":{"start":1700000000,"end":1800000000},"parent":{"type":"subscription_item_details","subscription_item_details":{"subscription_item":"si_1"}}}]},"payments":{"object":"list","data":[{"id":"inpay_1","object":"invoice_payment","status":"paid","amount_paid":799,"created":1700000000,"status_transitions":{"paid_at":1700000005},"payment":{"type":"payment_intent","payment_intent":"pi_1"}}]}}]}""";
+        async Task<ProviderSubscription> Read(string status, string paid) => (await Stripe((r, _) => (HttpStatusCode.OK, r.RequestUri!.AbsolutePath == "/v1/invoices" ? paid : Full(status))).Provider.SubscriptionAsync("sub_1", default))!;
+        var active = await Read("active", invoices);
+        Expect(active is { CustomerId: "cus_1", State: "active", Billing: BillingState.Active, Renews: true, PriceId: "price_1" } && active.Plan == PlanPrices.All[0] && active.PaidThrough == DateTimeOffset.FromUnixTimeSeconds(1800000000), "a plan, paid to the end of its last paid invoice; a price no longer sold still counts");
+        Expect(active.Payments.Single() == new ProviderInvoicePayment("pi_1", new(7_99, "AUD"), new(73, "AUD"), new(1_00, "AUD"), DateTimeOffset.FromUnixTimeSeconds(1700000005)), "its payment, tax and discount");
+        const string none = """{"object":"list","has_more":false,"data":[]}""";
+        Expect(await Read("active", none) is { PaidThrough: null, Payments.Count: 0 }, "without a paid invoice nothing is paid, whatever the subscription says");
+        foreach (var (word, state) in new[] { ("incomplete", BillingState.Incomplete), ("incomplete_expired", BillingState.Ended), ("past_due", BillingState.PastDue), ("unpaid", BillingState.PastDue), ("paused", BillingState.PastDue), ("something_new", BillingState.PastDue), ("canceled", BillingState.Ended) })
+            Expect((await Read(word, none)).Billing == state, $"'{word}' is {state}");
+        Expect(PaidAccess.EndsAt(BillingState.Incomplete, true, DateTimeOffset.UnixEpoch, null) is null && PaidAccess.EndsAt(BillingState.Active, true, null, null) is null && PaidAccess.EndsAt(BillingState.PastDue, true, DateTimeOffset.UnixEpoch, null) == DateTimeOffset.UnixEpoch.AddDays(7)
+            && PaidAccess.EndsAt(BillingState.Active, false, DateTimeOffset.UnixEpoch, null) == DateTimeOffset.UnixEpoch && PaidAccess.EndsAt(BillingState.Ended, false, DateTimeOffset.UnixEpoch.AddDays(9), DateTimeOffset.UnixEpoch.AddDays(2)) == DateTimeOffset.UnixEpoch.AddDays(2), "how long a payment gives the plan");
+        const string intent = """{"id":"pi_1","object":"payment_intent","customer":"cus_1","latest_charge":{"id":"ch_1","object":"charge","amount_refunded":300,"disputed":true,"balance_transaction":{"id":"txn_1","object":"balance_transaction","amount":799,"currency":"aud"}}}""";
+        const string back = """{"object":"list","has_more":false,"data":[{"id":"re_1","object":"refund","amount":300,"currency":"aud","status":"succeeded","created":1700000000},{"id":"re_2","object":"refund","amount":100,"currency":"aud","status":"failed","created":1700000000}]}""";
+        const string disputes = """{"object":"list","has_more":false,"data":[{"id":"dp_1","object":"dispute","amount":799,"currency":"aud","status":"won","created":1700000000},{"id":"dp_2","object":"dispute","amount":799,"currency":"aud","status":"warning_needs_response","created":1700000000}]}""";
+        var paidBack = (await Stripe((r, _) => (HttpStatusCode.OK, r.RequestUri!.AbsolutePath switch { "/v1/refunds" => back, "/v1/disputes" => disputes, _ => intent })).Provider.PaymentAsync("pi_1", default))!;
+        Expect(paidBack.Settlement == new Settlement(new(7_99, "AUD"), 1m) && paidBack.Refunds.Single().Reference == "re_1" && paidBack.Disputes.Single() is { Reference: "dp_1", Returned: true }, "money that really went back: no failed refund, no mere inquiry");
         Expect(await Stripe((_, _) => (HttpStatusCode.NotFound, Error("invalid_request_error", "resource_missing"))).Provider.SubscriptionAsync("sub_1", default) is null, "an unknown subscription");
 
         // The catalogue.
@@ -143,7 +160,7 @@ static class StripeChecks
             await new PaymentMethodService(client).AttachAsync("pm_card_visa", new PaymentMethodAttachOptions { Customer = customer });
             var method = (await new CustomerPaymentMethodService(client).ListAsync(customer)).Data[0].Id;
             var subscription = await new SubscriptionService(client).CreateAsync(new SubscriptionCreateOptions { Customer = customer, DefaultPaymentMethod = method, Items = [new() { Price = await catalogue.PriceAsync(PlanPrices.All[0], default) }], Expand = ["latest_invoice.payments"] });
-            Expect(await provider.SubscriptionAsync(subscription.Id, default) is { State: "active", Renews: true, PaidThrough: not null } s && s.CustomerId == customer, "an active subscription");
+            Expect(await provider.SubscriptionAsync(subscription.Id, default) is { Billing: BillingState.Active, Renews: true } s && s.CustomerId == customer && s.Plan == PlanPrices.All[0] && s.PaidThrough > DateTimeOffset.UtcNow.AddDays(27) && s.Payments.Single().Amount == PlanPrices.All[0].Price, "an active subscription, paid for a month");
             var off = Key(); await provider.ExecuteAsync(new SetRenewal(subscription.Id, false), off, default);
             Expect(await provider.SubscriptionAsync(subscription.Id, default) is { State: "active", Renews: false } && (await provider.FindAsync(new SetRenewal(subscription.Id, false), off, default)).Answer == ProviderAnswer.Done, "renewal off, still active");
             await provider.ExecuteAsync(new SetRenewal(subscription.Id, true), Key(), default);
@@ -151,10 +168,11 @@ static class StripeChecks
             var intent = subscription.LatestInvoice.Payments.Data[0].Payment.PaymentIntentId;
             var part = Key(); var refund = await provider.ExecuteAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default);
             Expect((await provider.FindAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default)).Reference == refund && await provider.ExecuteAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default) == refund, "a part refund is made once and found");
+            Expect(await provider.PaymentAsync(intent, default) is { Settlement: { } settled } back && back.CustomerId == customer && settled.Amount.Currency == "AUD" && back.Refunds.Single().Reference == refund && back.Disputes.Count == 0, "its settlement and refund are read back");
             var refused = false; try { await provider.ExecuteAsync(new RefundPayment(intent, 7_99, "AUD", false), Key(), default); } catch (BillingRefusedException) { refused = true; }
             Expect(refused, "more than is left is refused");
             var end = Key(); await provider.ExecuteAsync(new EndSubscription(subscription.Id), end, default);
-            Expect((await provider.FindAsync(new EndSubscription(subscription.Id), end, default)).Answer == ProviderAnswer.Done && await provider.SubscriptionAsync(subscription.Id, default) is { State: "canceled", Renews: false, PaidThrough: null }, "ended");
+            Expect((await provider.FindAsync(new EndSubscription(subscription.Id), end, default)).Answer == ProviderAnswer.Done && await provider.SubscriptionAsync(subscription.Id, default) is { Billing: BillingState.Ended, Renews: false, EndedAt: not null }, "ended");
         }
         finally { await new CustomerService(client).DeleteAsync(customer); }
         Console.WriteLine($"PASS: Stripe test mode ({checks}).");

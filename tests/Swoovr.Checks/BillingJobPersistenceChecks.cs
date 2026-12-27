@@ -172,6 +172,7 @@ static class BillingJobPersistenceChecks
         private static readonly byte[] Secret = Encoding.UTF8.GetBytes("fictional-test-only");
         public BillingProvider Provider => BillingProvider.Stripe;
         public BillingEnvironment Environment => BillingEnvironment.Test;
+        public IReadOnlySet<string> Handled { get; } = new HashSet<string> { "invoice.paid", "customer.subscription.updated", "customer.subscription.deleted" };
         public static string Sign(byte[] body) => Convert.ToHexString(HMACSHA256.HashData(Secret, body));
         public VerifiedBillingEvent? Verify(ReadOnlyMemory<byte> body, string? signature, DateTimeOffset now)
         {

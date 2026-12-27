@@ -3533,3 +3533,15 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** a refusal is final only when Stripe clearly refuses the request. A wrong key, a rate limit, a clash or a Stripe fault leaves the operation open, to be settled later.
 - **DEFAULT:** each plan is one Stripe product with a fixed id, and each price has our own key with a version. `billing catalogue` makes what is missing and changes nothing. A price that differs from the approved amount (D63) is refused, not charged. Prices include tax; Stripe Tax stays off until the tax setup (#807).
 - Other currencies come with #791. Settings and commands: [local launcher](LOCAL-DOCKER-LAUNCHER.md).
+
+### D571 — Signed events and paid plans (#793 and #795, part 1, 28 December 2026)
+
+- **CONFIRMED (B096–B098, B101, B102):** only a payment that Stripe confirms gives a plan; the browser's return page never does. Events are checked, stored once, answered at once and handled by a worker.
+- **Built:** `POST /api/webhooks/stripe` (only while billing is on), Stripe's signature check over the exact bytes with a five-minute limit, `BillingSync` and `BillingWorker`. No hosted app can switch billing on (D566).
+- **DEFAULT (builder):** an event only says what to look at. The worker reads the subscription and its **paid invoices** from Stripe while it holds the member's account lock, so late, repeated and out-of-order events end with the newest state. A subscription that Stripe calls active but has no paid invoice gives nothing.
+- **DEFAULT:** each subscription has one plan row (`entitlements`, source Paid), tied to it by the database. It ends when the paid period ends. While the subscription renews, it keeps the plan seven days longer (B001), which also covers the time a renewal takes. The highest valid plan counts, beside grants and founding Plus (D151).
+- **CONFIRMED (B010), in part:** a dispute takes the paid plan away and turns renewal off, once; the account isn't restricted. Winning it gives the plan back, not the renewal. **Not built:** the billing review case for staff.
+- **DEFAULT:** payments, refunds and disputes are entered in the ledger once each, wherever they were made. A refund alone doesn't end a plan (#798 decides that).
+- **DEFAULT (B104):** a subscription whose period is over, or that wasn't read for a day, is read again without an event, with the refunds and disputes of its payments (PR 961 review). During an outage, plans already paid for stay.
+- **DEFAULT:** a second current subscription or a price that isn't ours changes nothing and waits on the failed list for staff. A customer in the same Stripe account that isn't ours is ignored.
+- **Not included:** Stripe's fees in the ledger (#805), a refund that fails after it succeeded (#798), plan changes (#794), member messages (#800), and a page for the failed list (#803).

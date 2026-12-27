@@ -65,11 +65,73 @@ public sealed class StripeBillingProvider(IStripeClient client, BillingEnvironme
     public async Task<ProviderSubscription?> SubscriptionAsync(string id, CancellationToken cancellationToken)
     {
         if (await ReadAsync(id, cancellationToken) is not { } s) return null;
-        // The period's end is paid for only while Stripe calls the subscription active; when a renewal failed it isn't.
-        var end = s.Status == SubscriptionStatuses.Active ? s.Items?.Data.Select(i => (DateTime?)i.CurrentPeriodEnd).Max() : null;
-        return new(s.Id, s.CustomerId, s.Status, !s.CancelAtPeriodEnd && s.CancelAt is null && s.Status != SubscriptionStatuses.Canceled,
-            end is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null);
+        var price = s.Items?.Data.Count == 1 ? s.Items.Data[0].Price : null;
+        var payments = new List<ProviderInvoicePayment>(); DateTimeOffset? through = null;
+        // Paid invoices are the only proof of payment; the subscription's own period moves on before a renewal is paid.
+        await foreach (var invoice in new InvoiceService(client).ListAutoPagingAsync(new InvoiceListOptions { Subscription = id, Status = "paid", Limit = 100, Expand = ["data.payments"] }, cancellationToken: cancellationToken))
+        {
+            foreach (var line in invoice.Lines.Data.Where(l => l.Parent?.SubscriptionItemDetails is not null && l.Period is not null))
+                if (through is null || Utc(line.Period.End) > through) through = Utc(line.Period.End);
+            var paid = invoice.Payments?.Data.Where(p => p.Status == "paid" && p.Payment?.PaymentIntentId is not null && p.AmountPaid > 0).ToList() ?? [];
+            foreach (var payment in paid)
+            {
+                var currency = invoice.Currency.ToUpperInvariant();
+                // Tax and discount belong to the invoice; they are recorded with its first payment.
+                var first = payment == paid[0];
+                payments.Add(new(payment.Payment.PaymentIntentId, new(payment.AmountPaid ?? 0, currency), new(first ? Math.Min(invoice.TotalTaxes?.Sum(t => t.Amount) ?? 0, payment.AmountPaid ?? 0) : 0, currency),
+                    new(first ? invoice.TotalDiscountAmounts?.Sum(d => d.Amount) ?? 0 : 0, currency), Utc(payment.StatusTransitions?.PaidAt ?? payment.Created)));
+            }
+        }
+        return new(s.Id, s.CustomerId, s.Status, State(s.Status), !s.CancelAtPeriodEnd && s.CancelAt is null && s.Status != SubscriptionStatuses.Canceled,
+            Utc(s.StartDate), s.EndedAt is { } ended ? Utc(ended) : null, price?.Id ?? "unknown", StripeCatalogue.Plan(price), payments) { PaidThrough = through };
     }
+
+    public async Task<ProviderPayment?> PaymentAsync(string reference, CancellationToken cancellationToken)
+    {
+        PaymentIntent intent;
+        try { intent = await new PaymentIntentService(client).GetAsync(reference, new PaymentIntentGetOptions { Expand = ["latest_charge.balance_transaction"] }, cancellationToken: cancellationToken); }
+        catch (StripeException error) when (error.HttpStatusCode == HttpStatusCode.NotFound) { return null; }
+        var refunds = new List<ProviderRefund>(); var disputes = new List<ProviderDispute>();
+        if (intent.LatestCharge is { AmountRefunded: > 0 })
+            await foreach (var refund in new RefundService(client).ListAutoPagingAsync(new RefundListOptions { PaymentIntent = reference, Limit = 100 }, cancellationToken: cancellationToken))
+                if (refund.Status == "succeeded") refunds.Add(new(refund.Id, new(refund.Amount, refund.Currency.ToUpperInvariant()), Utc(refund.Created)));
+        if (intent.LatestCharge is { Disputed: true })
+            await foreach (var dispute in new DisputeService(client).ListAutoPagingAsync(new DisputeListOptions { PaymentIntent = reference, Limit = 100 }, cancellationToken: cancellationToken))
+                // An inquiry ("warning_...") or one stopped before it began takes no money.
+                if (!dispute.Status.StartsWith("warning_", StringComparison.Ordinal) && dispute.Status != "prevented")
+                    disputes.Add(new(dispute.Id, new(dispute.Amount, dispute.Currency.ToUpperInvariant()), Utc(dispute.Created), dispute.Status == "won"));
+        var settled = intent.LatestCharge?.BalanceTransaction; var into = settled?.Currency?.ToUpperInvariant();
+        return new(intent.Id, intent.CustomerId, settled is not null && BillingCurrencies.Known(into) ? new(new(settled.Amount, into!), settled.ExchangeRate ?? 1m) : null, refunds, disputes);
+    }
+
+    public async Task<ProviderSubject> SubjectAsync(string eventType, string objectId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return eventType switch
+            {
+                _ when eventType.StartsWith("customer.subscription.", StringComparison.Ordinal) => new(SubscriptionId: objectId),
+                _ when eventType.StartsWith("checkout.session.", StringComparison.Ordinal) => new((await new Stripe.Checkout.SessionService(client).GetAsync(objectId, cancellationToken: cancellationToken)).SubscriptionId),
+                _ when eventType.StartsWith("invoice.", StringComparison.Ordinal) => new((await new InvoiceService(client).GetAsync(objectId, cancellationToken: cancellationToken)).Parent?.SubscriptionDetails?.SubscriptionId),
+                _ when eventType.StartsWith("charge.dispute.", StringComparison.Ordinal) => new(PaymentReference: (await new DisputeService(client).GetAsync(objectId, cancellationToken: cancellationToken)).PaymentIntentId),
+                _ when eventType.StartsWith("refund.", StringComparison.Ordinal) => new(PaymentReference: (await new RefundService(client).GetAsync(objectId, cancellationToken: cancellationToken)).PaymentIntentId),
+                "charge.refunded" => new(PaymentReference: (await new ChargeService(client).GetAsync(objectId, cancellationToken: cancellationToken)).PaymentIntentId),
+                _ => new(),
+            };
+        }
+        catch (StripeException error) when (error.HttpStatusCode == HttpStatusCode.NotFound) { return new(); }
+    }
+
+    /// <summary>Stripe's words in ours. "Unpaid" and "paused" keep nothing beyond what was paid, like a failed renewal; an unknown word is treated the same.</summary>
+    private static BillingState State(string status) => status switch
+    {
+        SubscriptionStatuses.Incomplete => BillingState.Incomplete,
+        SubscriptionStatuses.Active or SubscriptionStatuses.Trialing => BillingState.Active,
+        SubscriptionStatuses.Canceled or SubscriptionStatuses.IncompleteExpired => BillingState.Ended,
+        _ => BillingState.PastDue,
+    };
+
+    private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     private async Task<Subscription?> ReadAsync(string id, CancellationToken cancellationToken)
     {

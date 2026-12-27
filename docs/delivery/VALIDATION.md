@@ -2499,3 +2499,10 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Against Stripe's test side** (`dotnet Swoovr.Checks.dll --stripe-test-mode`, the owner's restricted test key, 28 December 2026): PASS, 14 checks. The test products and prices were made; one customer without a name or email was made once and found again; a paid subscription, renewal off and on, a part refund made once, a refund over the remainder refused, and an immediate end. The test customer was removed afterwards. This run is not part of `check.sh` or GitHub, which have no key.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
 - **Gaps:** no member can reach it yet. The webhook and checkout follow (#793, #792). Photo-screening tests skipped locally (GitHub runs them).
+
+## Signed events and paid plans (#793 and #795, part 1, D571) — 28 December 2026
+
+- New PostgreSQL checks (`PaidAccessPersistenceChecks`) send events, signed the way Stripe signs them, through the real address, inbox and worker: unsigned, forged, altered, old, live and oversized ones refused; a repeat kept once; no plan without a paid invoice; an ending that arrives before the "created"; three workers and a change while one reads; a renewal paid, failed and given up; a second subscription; an unknown price; refunds; a dispute lost and won; an outage; a missed event; a grant beside a paid plan; and a deleted account.
+- `StripeChecks` covers how Stripe's answers are read, offline. The run against Stripe's test side (`--stripe-test-mode`) now also reads a real paid invoice, its settlement and refund: PASS, 15 checks.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
+- **Gaps:** events sent by Stripe itself are tested with the checkout page (#792). Photo-screening tests skipped locally (GitHub runs them).

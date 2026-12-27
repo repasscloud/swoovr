@@ -3561,6 +3561,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
+                    b.Property<Guid?>("BillingSubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("billing_subscription_id");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -3616,12 +3620,18 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.HasKey("Id")
                         .HasName("pk_entitlements");
 
+                    b.HasIndex("BillingSubscriptionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_entitlements_billing_subscription_id");
+
                     b.HasIndex("AccountId", "RevokedAt")
                         .HasDatabaseName("ix_entitlements_account_id_revoked_at");
 
                     b.ToTable("entitlements", t =>
                         {
                             t.HasCheckConstraint("ck_entitlements_dates", "ends_at IS NULL OR ends_at > starts_at");
+
+                            t.HasCheckConstraint("ck_entitlements_paid", "(source = 'Paid') = (billing_subscription_id IS NOT NULL) AND (source <> 'Paid' OR ends_at IS NOT NULL)");
                         });
                 });
 

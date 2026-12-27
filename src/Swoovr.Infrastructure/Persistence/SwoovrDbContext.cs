@@ -1495,7 +1495,10 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             entitlement.Property(e => e.Note).HasMaxLength(500);
             entitlement.Property(e => e.RevokedReason).HasMaxLength(48);
             entitlement.HasIndex(e => new { e.AccountId, e.RevokedAt });
+            entitlement.HasIndex(e => e.BillingSubscriptionId).IsUnique();
             entitlement.ToTable(t => t.HasCheckConstraint("ck_entitlements_dates", "ends_at IS NULL OR ends_at > starts_at"));
+            // D571: a paid plan always has its subscription and an end, and nothing else has one.
+            entitlement.ToTable(t => t.HasCheckConstraint("ck_entitlements_paid", "(source = 'Paid') = (billing_subscription_id IS NOT NULL) AND (source <> 'Paid' OR ends_at IS NOT NULL)"));
         });
         // D138: gender and orientation option lists are data with stable ids.
         model.Entity<ProfileOption>(option =>

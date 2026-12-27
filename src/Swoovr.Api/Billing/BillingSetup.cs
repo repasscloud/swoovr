@@ -11,7 +11,8 @@ public static class BillingSetup
 
     public static bool Enabled(IConfiguration configuration) => configuration.GetValue("Billing:Enabled", false);
 
-    public static IServiceCollection AddSwoovrBilling(this IServiceCollection services, IConfiguration configuration)
+    /// <param name="worker">True only in the serving host with a database, so a command never runs jobs.</param>
+    public static IServiceCollection AddSwoovrBilling(this IServiceCollection services, IConfiguration configuration, bool worker = false)
     {
         if (!Enabled(configuration)) return services;
         if (configuration["Billing:Provider"] is { Length: > 0 } provider && provider != "stripe") throw new InvalidOperationException("Billing:Provider must be stripe.");
@@ -22,6 +23,17 @@ public static class BillingSetup
         services.AddSingleton<StripeCatalogue>();
         services.AddSingleton<IBillingProvider>(p => new StripeBillingProvider(p.GetRequiredService<IStripeClient>(), settings.Environment));
         services.AddScoped<BillingOperations>();
+        services.AddScoped<BillingSync>();
+        services.AddScoped<IBillingJobHandler, SettleOperationHandler>();
+        services.AddScoped<IBillingJobHandler, BillingEventHandler>();
+        services.AddScoped<IBillingJobHandler, SyncSubscriptionHandler>();
+        services.AddScoped<BillingJobRunner>();
+        if (settings.WebhookSecret is { } secret)
+        {
+            services.AddSingleton<IBillingEventVerifier>(new StripeEventVerifier(secret, settings.Environment));
+            services.AddScoped<BillingInbox>();
+        }
+        if (worker && configuration.GetValue("Billing:Worker", true)) services.AddHostedService<BillingWorker>();
         return services;
     }
 }
