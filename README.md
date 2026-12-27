@@ -48,7 +48,7 @@ Start API: `dotnet run --project src/Swoovr.Api --no-launch-profile --urls http:
 Start web separately: `ASPNETCORE_ENVIRONMENT=Development dotnet run --project src/Swoovr.Web --no-launch-profile --urls http://localhost:5081`.
 API: `/health/live` and `/api/status`; web: `/`. Swoovr REST contracts use `Swoovr-Version: 2026-10-28` on stable paths (D211/D222); see [API versioning](docs/architecture/API-VERSIONING.md). Signed-in pages need the local stack and Keycloak; see [local development](docs/delivery/LOCAL-DEVELOPMENT.md).
 
-The GitHub Actions template in `.github/workflow-templates/` is fully commented out by owner request and kept outside the active workflow directory. Keep checks local until explicitly re-enabled. Open feature PRs to `main`; review before merging.
+The GitHub Actions template in `.github/workflow-templates/` is fully commented out by owner request and kept outside the active workflow directory. Keep checks local until explicitly re-enabled. Start feature branches from `dev` and open their PRs to `dev`; review before merging. `main` is for releases (D559).
 
 Phase 1 is in progress, starting from the [account access policy slice](docs/delivery/PHASE-1-ACCESS-POLICY.md); the API now validates Keycloak tokens and protects member routes locally (see [current status](docs/delivery/STATUS.md)).
 

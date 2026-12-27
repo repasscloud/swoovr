@@ -21,7 +21,7 @@ Q10 was answered by the owner on 16 October 2026 (D14). Configured Keycloak sess
 | D03 | CONFIRMED, owner | Partner/admin/support dedicated email/password or magic link; optional MFA | Backend-enforced login matrix; separate support role |
 | D04 | CONFIRMED, owner | Other users Apple/Google/email; extra options uncertain | Member links DEFAULT proposal; no extra social providers |
 | D05 | CONFIRMED direction, owner | MAUI, Blazor, API, Contracts, Client, Domain, Infrastructure | Seven projects plus tests |
-| D06 | CONFIRMED, owner | Local testing, Actions commented out, PR to main | No hosted workflow execution |
+| D06 | CONFIRMED, owner; PR target superseded by D559 | Local testing, Actions commented out, PR to main | No hosted workflow execution |
 | D07 | PARTLY SUPERSEDED by D30 | Original brand-neutral namespace default replaced by Swoovr; .NET 10, SSR shell and separate local solution retained | D30 confirms product/code naming; mobile tooling remains isolated |
 | D08 | PARTLY SUPERSEDED by D12 | Invitation provisioning remains DEFAULT; separate staff/member account assumption withdrawn | Q10 defines dedicated-email access; no email-based classification |
 | D09 | DEFAULT, implementation | Electric violet + System; member email links; 10-minute link expiry | Provider and phase review can amend defaults |
@@ -3409,3 +3409,14 @@ This is #893 item 6; item 5 (staff quick links) is D555.
 - **Built:** `SocialIcon.razor` inlines Font Awesome Free 7.3.1. The brand icons cover Instagram, Facebook, YouTube, LinkedIn, GitHub, TikTok, Snapchat, Threads, Bluesky and X (`x-twitter`), and the solid `globe` covers both websites. Each path is copied unchanged in its own viewBox, filled with `currentColor`. There's no npm package, CDN or web font. The component comment carries the CC BY 4.0 attribution (© Fonticons, Inc.). This replaces D539's own outline glyphs (Lucide marks and neutral stand-ins), which an implementation comment had described as "no proprietary artwork". D539's matrix, review and visibility rules are unchanged.
 - **CONFIRMED (colours, owner, 8 December 2026, Q230 #936: "use the colour scheme of each platform"; unchanged from D539):** Instagram, Facebook, YouTube, LinkedIn and Bluesky keep their `--social-*` platform colours, in light and dark, each at least 3:1 on every scheme's surface (`check_design.py`). TikTok, Threads, X and GitHub use black or white marks, so they take the text colour. Snapchat's yellow doesn't reach 3:1 on light surfaces, so it takes the text colour too. The member's scheme accent is not used for these marks.
 - **Evidence:** the `social-links` owned browser suite checks that every row's mark is a filled Font Awesome path, and saves screenshots of the header and the editor.
+
+### D559 — Work from `dev`; `main` is for releases (27 December 2026)
+
+**CONFIRMED (owner, 27 December 2026):** clear out the old branches and worktrees so only `main` is left, then create `dev` and work from it. This supersedes D06's "PR to main".
+
+- **Daily work:** feature branches start from `dev` and their PRs target `dev`. Each branch is deleted once merged.
+- **Releases:** merge `dev` into `main` by PR with a merge commit, run `./scripts/update-release.sh X.Y.Z` on `main` (D383), then merge `main` back into `dev` so it has the version commit. The script and the UAT deploy workflow accept only `main`, so neither changes.
+- **GitHub settings:** `main` stays the default branch, so `Closes #N` closes an issue when the work reaches `main`, not `dev`. "Automatically delete head branches" stays off, because it could delete `dev` after a release PR.
+- **Archived:** the non-binding billing prototypes for #788 are kept at the tag `archive/billing-ui-guidelines-788`, outside `main`.
+
+Reversible: point feature PRs back at `main` and delete `dev`.

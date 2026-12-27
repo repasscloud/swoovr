@@ -2,8 +2,8 @@
 
 Read README, the relevant product/design specifications and delivery documents before editing. Preserve CONFIRMED requirements; label DEFAULT and OPEN decisions. Use the confirmed public name `Swoovr`, `Swoovr` for .NET namespaces/projects and `swoovr` for lowercase technical identifiers (owner, 22 October 2026). See docs/architecture/NAMING.md.
 
-- Use a descriptive branch name (e.g. `fix/login-validation` or `feature/user-settings`) and open PRs targeting 
-  `main`; do not merge or deploy unless explicitly requested.
+- Use a descriptive branch name (e.g. `fix/login-validation` or `feature/user-settings`) started from `dev`, and open PRs targeting
+  `dev`; delete the branch once merged. `main` takes only release PRs from `dev` and the release script's version commit (D559). Do not merge or deploy unless explicitly requested.
 - Keep GitHub Actions files fully commented until the owner re-enables minutes, except those the owner enabled by name in `ENABLED_WORKFLOWS` (`scripts/check_design.py`; today `locked-closed-issues.yml`, `auto-request-review.yml`, and `deploy-uat.yml` + `uat-maintenance.yml` (D362, 12 November 2026), and `close-completed-milestones.yml` (17 November 2026)). Run `./scripts/check.sh` before committing; record actual evidence and gaps.
 - Respect the project dependency rules in docs/architecture/README.md. Do not add extra projects by habit.
 - Keycloak is the authentication backend (owner correction, 16 October 2026). Do not invent endpoints or claim configured integration. Venue partner/admin/support must never use social sign-in; MFA is optional. An account may have direct and linked social credentials; do not infer an exclusive account type from email. Privileged access requires verified email and a fresh direct email/password or approved email-link session; linked Apple/Google identities are allowed. Validate server-side session evidence before enabling access.
