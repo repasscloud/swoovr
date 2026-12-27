@@ -59,10 +59,6 @@ public sealed record CurrentAccount(
     public bool Allows(AccountRole area) => new AccountAccessPolicy(LocalPasswordStaff).Allows(SessionFor(area), area)
         && (area != AccountRole.Member || BetaAccessPolicy.Allows(Beta));
 
-    /// <summary>#797 (D567): the Billing area plus every permission asked for. <see cref="BillingPermission.None"/> asks to read only.</summary>
-    public bool AllowsBilling(BillingPermission needed) => Allows(AccountRole.Billing)
-        && (Roles.FirstOrDefault(r => r.Role == AccountRole.Billing)?.BillingPermissions ?? BillingPermission.None).HasFlag(needed);
-
     /// <summary>The session evidence limit (<see cref="SessionEvidenceOptions.MaxAge"/>); the resolver sets the configured one.</summary>
     public TimeSpan SessionMaxAge { get; init; } = TimeSpan.FromHours(12);
 
@@ -243,8 +239,7 @@ public sealed class AccountResolver(IServiceProvider services, KeycloakOptions k
             RegisteredNamesService.SuggestFromTrustedClaims(account,user);
             await Db.SaveChangesAsync(cancellationToken);
         }
-        // Untracked, so resolving again after taking a lock sees a changed Billing permission, not the copy read before it (D567).
-        var roles = await Db.RoleGrants.AsNoTracking().Where(r => r.AccountId == account.Id).ToListAsync(cancellationToken);
+        var roles = await Db.RoleGrants.Where(r => r.AccountId == account.Id).ToListAsync(cancellationToken);
         var beta = await BetaAsync(account, facts, email, now, cancellationToken);
         return new(facts, result, email, account, roles, profile, beta) { LocalPasswordStaff = LocalPasswordStaff, EmailChangeProblem = emailChangeProblem, SessionMaxAge = evidence.MaxAge };
     }

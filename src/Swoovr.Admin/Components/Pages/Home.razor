@@ -8,7 +8,7 @@
 @if(!root && Configuration.GetValue("Mfa:RecoveryCodesEnabled",false)) { <p><a href="/sign-in?securityAction=CONFIGURE_RECOVERY_AUTHN_CODES" data-enhance-nav="false">Generate your recovery codes</a></p> }
 <p>Confirm through your identity provider. Staff MFA remains required.</p>
 </details>
-@if (homeOnly)
+@if (businessOnly)
 {
     <p data-business-home>You’re signed in to your staff workspace.</p>
 }
@@ -114,7 +114,7 @@ else
 }
 }
 @code {
-    private bool homeOnly;
+    private bool businessOnly;
     private int open, urgent, appeals, status;
     private int? dobReviews, photoVerified, nameReviews, botHandoffs;
     private string? refused;
@@ -134,8 +134,8 @@ else
         photoVerified = workspace?.PhotoVerifiedWaiting;
         nameReviews = workspace?.NameReviewsWaiting;
         botHandoffs = workspace?.BotHandoffsWaiting;
-        homeOnly = workspace?.HomeOnly == true;
-        if (homeOnly) return;
+        businessOnly = workspace is { Business: true, MemberOperations: false, Legal: false, Administration: false };
+        if (businessOnly) return;
         // Issue 223: refused (no ticket role, or the helpdesk unavailable) simply doesn't show.
         // A slow helpdesk never blocks the rest of the overview.
         try { tickets = (await Admin.TicketOverviewAsync()).Value; }

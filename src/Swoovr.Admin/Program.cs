@@ -133,7 +133,7 @@ app.Use(async (context, next) =>
         && !System.IO.Path.HasExtension(path.Value))
     {
         var workspace = await context.RequestServices.GetRequiredService<Swoovr.Client.AdminClient>().WorkspaceAsync(context.RequestAborted);
-        if (!workspace.Ok || workspace.Value is { HomeOnly: true })
+        if (!workspace.Ok || workspace.Value is { Business: true, MemberOperations: false, Administration: false, Legal: false })
         {
             context.Response.StatusCode = workspace.Ok ? 403 : workspace.Status;
             context.Response.Headers.CacheControl = "no-store";

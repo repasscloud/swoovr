@@ -29,7 +29,6 @@ public static class AdminEndpoints
             var administration = current.Allows(AccountRole.Admin);
             var support = current.Allows(AccountRole.Support);
             var legal = current.Allows(AccountRole.Legal);
-            var billing = current.AllowsBilling(BillingPermission.None);
             // Issue 440: the waiting date of birth reviews, for the navigation and overview of those who may open the queue.
             var dobReviews = administration ? await accounts.Db!.DobReviews.CountAsync(r => r.ResolvedAt == null, token) : (int?)null;
             var escalations = administration ? await EscalationEndpoints.VisibleTo(accounts.Db!, current.Account.Id).CountAsync(e => e.ResolvedAt == null, token) : (int?)null;
@@ -44,9 +43,9 @@ public static class AdminEndpoints
                 ? await SocialLinkEndpoints.CountsAsync(accounts.Db!, current.Account.Id, SocialLinkEndpoints.ReviewDays(configuration), clock.GetUtcNow(), token) : null;
             // Issue 839 (D543): "something felt off" answers waiting for Trust & Safety (Meet-up feedback), a count only.
             var meetupFeedback = administration || support ? await Connections.MeetupFeedbackEndpoints.WaitingAsync(accounts.Db!, current.Account.Id, token) : (int?)null;
-            return business || administration || support || legal || billing
+            return business || administration || support || legal
                 ? Results.Ok(new StaffWorkspace(business, administration || support, administration, legal, current.IsRootAdmin, current.Account.Id, dobReviews, escalations,
-                    photoVerified, nameReviews, botHandoffs, socialLinks, meetupFeedback, billing)) : Results.Forbid();
+                    photoVerified, nameReviews, botHandoffs, socialLinks, meetupFeedback)) : Results.Forbid();
         });
 
         admin.MapPost("/invitations", async (InvitationRequest request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -56,8 +55,8 @@ public static class AdminEndpoints
             if (!Enum.TryParse<AccountRole>(request.Role, ignoreCase: true, out var role) || !Enum.IsDefined(role)
                 || !InvitationPolicy.IsValidRequest(role, request.Email, request.VenueId))
                 return Problem(StatusCodes.Status400BadRequest, ProblemCodes.InvalidRequest, "Invitation needs an email, an invitable role and a venue only for venue partners.");
-            // D189: only the root admin appoints a security / legal officer, so no admin can give themselves evidence access. D567: the same for Billing.
-            if (StaffManagementPolicy.RootOnly(role) && !current!.IsRootAdmin) return Results.Forbid();
+            // D189: only the root admin appoints a security / legal officer, so no admin can give themselves evidence access.
+            if (role == AccountRole.Legal && !current!.IsRootAdmin) return Results.Forbid();
             var now = clock.GetUtcNow();
             var invitation = new Invitation
             {

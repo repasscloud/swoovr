@@ -45,7 +45,7 @@ static class AccessPolicyChecks
         Check("revoked venue membership denied", false, partner with { VenueIds = none }, AccountRole.VenuePartner, venueA);
         Check("member account cannot enter venue area", false, member with { Realm = AccountRealm.Venues, Method = SignInMethod.EmailPassword }, AccountRole.VenuePartner, venueA);
 
-        foreach (var role in new[] { AccountRole.Admin, AccountRole.Support, AccountRole.Legal, AccountRole.TrustSafety, AccountRole.Billing })
+        foreach (var role in new[] { AccountRole.Admin, AccountRole.Support, AccountRole.Legal, AccountRole.TrustSafety })
         {
             var staff = new AccessSession(role, AccountRealm.Staff, SignInMethod.CorporateSso, true, true, true, true, false, none);
             Check($"{role} Entra SSO", true, staff, role);
@@ -97,10 +97,6 @@ static class AccessPolicyChecks
         Check("root admin with a legal grant", true, root with { Role = AccountRole.Legal }, AccountRole.Legal);
         Check("root admin legal without OTP denied", false, root with { Role = AccountRole.Legal, MultiFactor = false }, AccountRole.Legal);
         Check("root admin without a legal grant denied", false, root, AccountRole.Legal);
-        // D567: the same for a granted `billing` role, and nothing without the grant.
-        Check("root admin with a billing grant", true, root with { Role = AccountRole.Billing }, AccountRole.Billing);
-        Check("root admin billing without OTP denied", false, root with { Role = AccountRole.Billing, MultiFactor = false }, AccountRole.Billing);
-        Check("root admin without a billing grant denied", false, root, AccountRole.Billing);
         Check("legal is staff-realm only", false, root with { Role = AccountRole.Legal, Realm = AccountRealm.Members }, AccountRole.Legal);
         Check("unknown role denied", false, member with { Role = (AccountRole)999 }, (AccountRole)999);
         Console.WriteLine($"PASS: {count} account access policy cases (application facts only; no provider authentication).");

@@ -155,7 +155,7 @@ Things to know:
 
 - The role belongs to the **staff** account (Microsoft sign-in on `admin-uat`). A **member** account in the member app (`uat.swoovr.app`) is a separate account and never gets staff roles, even with the same email address.
 - If your staff account is **linked to your own member test account**, Swoovr treats that as a conflict of interest (D197). Moderation actions against that member are refused ("A conflict of interest keeps you away from this member's records."). Reports and cases about other test accounts work normally, so test with a second member account.
-- **Without Entra** (fallback only), on the server: `./bin/swoovr job api-command staff-role grant <subject> trust-safety` (also `support`, `admin`, `business`; Billing has its own command, `billing grant <subject> [permissions]`, D567; `revoke` takes the role away). `<subject>` is the person's staff-realm Keycloak user ID, and they must have signed in once first. A role granted this way is a **Swoovr** grant: Entra never removes it, so take it away again in Admin or with `revoke`. Day to day, use Entra.
+- **Without Entra** (fallback only), on the server: `./bin/swoovr job api-command staff-role grant <subject> trust-safety` (also `support`, `admin`, `business`; `revoke` takes the role away). `<subject>` is the person's staff-realm Keycloak user ID, and they must have signed in once first. A role granted this way is a **Swoovr** grant: Entra never removes it, so take it away again in Admin or with `revoke`. Day to day, use Entra.
 
 ## 6. Email
 

@@ -72,7 +72,6 @@ public static class StaffAccountEndpoints
         staff.MapPut("/{id:guid}", UpdateAsync);
         staff.MapPost("/{id:guid}/security", SecurityAsync);
         staff.MapPost("/{id:guid}/ts-leader", LeaderAsync);
-        staff.MapPost("/{id:guid}/billing-permissions", BillingPermissionsAsync);
     }
 
     public static async Task<(CurrentAccount? Actor, IResult? Denied)> AuthorizeAsync(ClaimsPrincipal user, AccountResolver resolver, bool mutation, CancellationToken ct)
@@ -98,14 +97,14 @@ public static class StaffAccountEndpoints
         var (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
         if (!Valid(request.FirstName, request.LastName, request.Email, request.Phone, request.Reason, request.Confirm) || !Roles(request.Roles, out var roles) || roles.Count == 0)
             return Invalid();
-        if (roles.Any(StaffManagementPolicy.RootOnly) && !actor!.IsRootAdmin) return Results.Forbid();
+        if (roles.Contains(AccountRole.Legal) && !actor!.IsRootAdmin) return Results.Forbid();
         if (!identity.Configured) return ProviderUnavailable();
         var db = resolver.Db!; var email = EmailAddress.Normalise(request.Email)!; var id = Guid.NewGuid();
         await using var authority = await AccountLifecycleLease.AcquireManyAsync(db, [actor!.Account!.Id, id], ct);
         // Serialize same-address creation without assuming email proves an existing user's identity.
         await using var registration = await AccountLifecycleLease.AcquireRegistrationAsync(db, keycloak.Issuer(keycloak.StaffRealm), email, ct);
         (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
-        if (roles.Any(StaffManagementPolicy.RootOnly) && !actor!.IsRootAdmin) return Results.Forbid();
+        if (roles.Contains(AccountRole.Legal) && !actor!.IsRootAdmin) return Results.Forbid();
         if (await db.Accounts.AnyAsync(a => a.Realm == AccountRealm.Staff && a.Email == email, ct)) return Problem(409, ProblemCodes.RecordChanged, "A staff account already uses that verified address.");
         var update = new IdentityAccountUpdate(request.FirstName.Trim(), request.LastName.Trim(), email, request.Phone?.Trim(), false);
         var subject = await identity.CreateAccountAsync(update, ct);
@@ -223,37 +222,6 @@ public static class StaffAccountEndpoints
         return Results.Ok(Summary(target, grants));
     }
 
-    /// <summary>
-    /// #797 (D567; B068): the root admin sets what a Billing staff member may do. The permissions are part of the role grant, so
-    /// removing the role removes them, and giving it again starts from reading only. They are read on every request, so a
-    /// change applies at once.
-    /// </summary>
-    public static async Task<IResult> BillingPermissionsAsync(Guid id, StaffBillingChange request, ClaimsPrincipal user, AccountResolver resolver, TimeProvider clock, CancellationToken ct)
-    {
-        var (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
-        if (!actor!.IsRootAdmin) return Results.Forbid();
-        if (!request.Confirm || !ValidReason(request.Reason) || BillingAccess.Parse(request.Permissions) is not { } permissions) return Invalid();
-        var db = resolver.Db!;
-        await using var authority = await AccountLifecycleLease.AcquireManyAsync(db, [actor.Account!.Id, id], ct);
-        (actor, denied) = await AuthorizeAsync(user, resolver, true, ct); if (denied is not null) return denied;
-        var target = await db.Accounts.SingleOrDefaultAsync(a => a.Id == id, ct);
-        if (target is null) return Results.NotFound(); await db.Entry(target).ReloadAsync(ct);
-        var grants = await db.RoleGrants.Where(g => g.AccountId == id).ToListAsync(ct);
-        var roles = grants.Select(g => g.Role).ToList();
-        if (!StaffManagementPolicy.CanManage(actor!.Account!.Id, actor.IsRootAdmin, target, roles, roles)) return Results.Forbid();
-        if (request.ExpectedRevision != target.StaffRevision) return Changed();
-        if (grants.SingleOrDefault(g => g.Role == AccountRole.Billing) is not { } billing) return Problem(400, ProblemCodes.InvalidRequest, "Give the Billing role first.");
-        var before = billing.BillingPermissions ?? BillingPermission.None;
-        if (before != permissions)
-        {
-            billing.BillingPermissions = permissions; target.StaffRevision++;
-            Audit.Record(db, clock.GetUtcNow(), actor.Account.Id, "account", "staff.billing-permissions", "account", id.ToString(),
-                $"{Reason(request.Reason)};{string.Join(',', BillingAccess.Wire(before))}>{string.Join(',', BillingAccess.Wire(permissions))}");
-            await db.SaveChangesAsync(ct);
-        }
-        return Results.Ok(Summary(target, grants));
-    }
-
     public static async Task<IResult> SecurityAsync(Guid id, StaffSecurityAction request, ClaimsPrincipal user, AccountResolver resolver, IStaffIdentityAdmin identity,
         TimeProvider clock, Ticketing.TicketingStaffSignal helpdesk, CancellationToken ct)
     {
@@ -295,7 +263,6 @@ public static class StaffAccountEndpoints
     public static StaffAccountSummary Summary(Account a, IReadOnlyCollection<RoleGrant> grants) => Summary(a, grants.Select(g => g.Role)) with
     {
         EntraRoles = grants.Where(g => g.FromEntra && StaffManagementPolicy.InternalRole(g.Role)).Select(g => Wire(g.Role)).Order().ToArray(),
-        BillingPermissions = grants.FirstOrDefault(g => g.Role == AccountRole.Billing) is { } billing ? BillingAccess.Wire(billing.BillingPermissions ?? BillingPermission.None) : null,
     };
     private static async Task<IResult> DetailAsync(Guid id, CurrentAccount actor, AccountResolver resolver, IStaffIdentityAdmin identity, CancellationToken ct)
     {
@@ -322,7 +289,7 @@ public static class StaffAccountEndpoints
     public static bool Roles(IReadOnlyList<string>? values, out List<AccountRole> roles)
     {
         roles = [];
-        if (values is null || values.Count > 6) return false;
+        if (values is null || values.Count > 5) return false;
         foreach (var value in values) { if (!Enum.TryParse<AccountRole>(value, true, out var role) || !StaffManagementPolicy.InternalRole(role)) return false; roles.Add(role); }
         return StaffManagementPolicy.ValidRoles(roles);
     }
