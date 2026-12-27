@@ -1,0 +1,163 @@
+# Billing decision traceability
+
+One row for each approved billing decision (B001–B147). Full wording: [decision register](package/BILLING-DECISIONS.md). Minimum tests: [acceptance tests](package/BILLING-ACCEPTANCE-TESTS.md), row AT-*nnn* for B*nnn*. State is as found in the code on 27 December 2026 by the [audit](AUDIT-2026-12-27.md). Each billing PR updates the rows it changes and adds its PR and test names to **Evidence**.
+
+| State | Meaning | Rows |
+| --- | --- | ---: |
+| Built | Already true in the code | 2 |
+| Partial | Something reusable exists, but not the decision itself | 26 |
+| Not built | Nothing exists | 90 |
+| Conflict | Current code, data or published wording disagrees | 5 |
+| Question | Needs an owner answer first | 5 |
+| Process | A way of working or an approval gate, not a feature | 9 |
+| Deferred | Waits for the Flutter apps | 10 |
+
+| ID | Decision | Issues | State | Note | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| B001 | Failed subscription payments | #794 | Not built |  | — |
+| B002 | Account suspension | #799 | Partial | Suspended accounts are refused except on listed routes; billing must be added | — |
+| B003 | Permanent account ban | #798, #799, #807 | Not built |  | — |
+| B004 | Voluntary account deletion | #799, #807 | Conflict | Q235: D343 promises automatic refunds | — |
+| B005 | Discount stacking | #795, #796 | Not built |  | — |
+| B006 | Founding membership billing frequency | #795, #796 | Question | Q236 | — |
+| B007 | Founding member upgrades | #795, #796 | Question | Q236 | — |
+| B008 | Subscription price increases | #794, #806 | Not built |  | — |
+| B009 | Refund permissions | #797, #798 | Question | Q237 | — |
+| B010 | Payment disputes and chargebacks | #798 | Not built |  | — |
+| B011 | Billing country determination | #791 | Not built |  | — |
+| B012 | Changing billing country | #791 | Not built |  | — |
+| B013 | Regional pricing abuse | #791 | Not built |  | — |
+| B014 | Countries sharing a currency | #791 | Partial | The catalogue holds one price per currency, not per country or provider | — |
+| B015 | Tax-inclusive pricing | #791, #807 | Not built |  | — |
+| B016 | Tax calculation and compliance | #791, #807 | Not built |  | — |
+| B017 | Exchange-rate provider | #791 | Not built |  | — |
+| B018 | Exchange-rate calculation window | #791 | Not built |  | — |
+| B019 | Regional affordability | #791 | Conflict | Q240: 29 currencies carry an affordability discount | — |
+| B020 | Minimum viable subscription price | #791 | Not built |  | — |
+| B021 | Pricing review frequency | #791 | Not built |  | — |
+| B022 | Price publication | #791, #806 | Not built |  | — |
+| B023 | Unsupported local currency | #791 | Not built |  | — |
+| B024 | Market activation | #791, #806 | Not built |  | — |
+| B025 | Regional pricing overrides | #791 | Partial | The catalogue holds one price per currency, not per country or provider | — |
+| B026 | Mobile implementation scope | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B027 | Mobile subscription pricing | #792, #810, #811 | Not built |  | — |
+| B028 | Cross-platform membership | #795, #810, #811 | Not built |  | — |
+| B029 | Duplicate recurring subscriptions | #792, #794, #810, #811 | Not built |  | — |
+| B030 | Changing payment providers | #794, #810, #811 | Not built |  | — |
+| B031 | Mobile subscription management | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B032 | Mobile refund requests | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B033 | Purchase restoration | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B034 | Purchase ownership and account linking | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B035 | Family sharing | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B036 | Mobile promotional discounts | #796, #810, #811 | Not built |  | — |
+| B037 | Founding member discounts on mobile | #796, #810, #811 | Not built |  | — |
+| B038 | Internal Swoovr coupons on mobile | #795, #810, #811 | Not built |  | — |
+| B039 | Mobile grace periods | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B040 | Pending and unverified purchases | #792, #810, #811 | Not built |  | — |
+| B041 | Mobile upgrades and downgrades | #794, #810, #811 | Not built |  | — |
+| B042 | Mobile billing country | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B043 | Provider catalogue synchronisation | #810, #811 | Deferred | Flutter in-app purchases | — |
+| B044 | Membership comparison page | #800 | Not built |  | — |
+| B045 | Membership management navigation | #800 | Not built |  | — |
+| B046 | Annual versus monthly default | #800 | Not built |  | — |
+| B047 | Upgrade prompts | #800 | Not built |  | — |
+| B048 | Checkout presentation | #792, #800 | Not built |  | — |
+| B049 | Checkout disclosures | #792, #800 | Not built |  | — |
+| B050 | Purchase confirmation | #800, #802 | Partial | Email delivery exists; no billing messages | — |
+| B051 | Upcoming monthly renewals | #802 | Not built |  | — |
+| B052 | Upcoming annual renewals | #802 | Not built |  | — |
+| B053 | Complimentary entitlement expiry | #802 | Not built |  | — |
+| B054 | Founding discount expiry | #802 | Not built |  | — |
+| B055 | Failed payment notifications | #802 | Not built |  | — |
+| B056 | Cancellation confirmation | #800, #802 | Not built |  | — |
+| B057 | Scheduled membership changes | #794, #800 | Not built |  | — |
+| B058 | Cancellation feedback | #800 | Not built |  | — |
+| B059 | Retention offers | #800 | Not built |  | — |
+| B060 | Refund visibility | #798, #802 | Not built |  | — |
+| B061 | Billing history | #800 | Not built |  | — |
+| B062 | Features after membership expiry | #801 | Partial | Saved filters and distances are kept after a downgrade; other paid features are not built | — |
+| B063 | Paid feature settings after downgrade | #801 | Partial | Saved filters and distances are kept after a downgrade; other paid features are not built | — |
+| B064 | Transactional notification preferences | #800, #802 | Partial | Notification preferences exist (D554); no billing kinds | — |
+| B065 | Cross-device membership updates | #800, #801 | Not built |  | — |
+| B066 | Billing administration navigation | #803 | Not built |  | — |
+| B067 | Member account billing tab | #803 | Partial | Admin has a Membership tab for grants; no financial actions | — |
+| B068 | Billing staff roles | #797 | Not built |  | — |
+| B069 | Sensitive financial actions | #797 | Partial | Recent sign-in and MFA rules exist for staff actions | — |
+| B070 | Refund approval threshold | #797, #798 | Question | Q237 | — |
+| B071 | Refund threshold conversion | #797, #798 | Not built |  | — |
+| B072 | Refund calculation interface | #797, #798, #803 | Not built |  | — |
+| B073 | Support ticket association | #797, #798 | Partial | Zammad billing group and FinancialRecord retention exist; no refund link | — |
+| B074 | Financial action audit history | #797, #798 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
+| B075 | Financial dashboard | #803, #804 | Not built |  | — |
+| B076 | Revenue reporting currency | #804 | Not built |  | — |
+| B077 | Monthly recurring revenue calculation | #804 | Not built |  | — |
+| B078 | Financial reporting periods | #804 | Not built |  | — |
+| B079 | Accounting exports | #804 | Not built |  | — |
+| B080 | Payment reconciliation | #805 | Not built |  | — |
+| B081 | Stripe payout visibility | #805 | Not built |  | — |
+| B082 | Subscription search and filtering | #803 | Not built |  | — |
+| B083 | Complimentary membership reporting | #804 | Partial | Grants record source, tier and dates; no report | — |
+| B084 | Promotion campaign reporting | #796, #804 | Not built |  | — |
+| B085 | Bulk subscription operations | #806 | Not built |  | — |
+| B086 | Manual payment records | #806 | Partial | Grants are the only staff route; no way to mark a plan as paid | — |
+| B087 | Payment method visibility | #797, #803 | Not built |  | — |
+| B088 | Financial incident controls | #803, #806 | Not built |  | — |
+| B089 | Billing communications history | #802 | Not built |  | — |
+| B090 | Application architecture | #790 | Not built |  | — |
+| B091 | Payment provider abstraction | #790 | Not built |  | — |
+| B092 | Billing data storage | #790 | Partial | PostgreSQL and EF migrations in use; no billing tables | — |
+| B093 | Financial transaction records | #790, #805 | Not built |  | — |
+| B094 | Stripe customer creation | #790, #792 | Not built |  | — |
+| B095 | Financial operation idempotency | #790, #793 | Not built |  | — |
+| B096 | Webhook authentication | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
+| B097 | Webhook processing | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
+| B098 | Out-of-order webhook events | #790, #793 | Not built |  | — |
+| B099 | Background job infrastructure | #790, #793 | Partial | PostgreSQL-backed workers in use; no billing jobs | — |
+| B100 | Transactional outbox | #790, #793 | Not built |  | — |
+| B101 | Subscription state model | #790, #794 | Not built |  | — |
+| B102 | Entitlement enforcement | #795, #801 | Partial | Highest valid tier is decided on the server; paid rows, states and disputes are missing | — |
+| B103 | Entitlement caching | #795, #801 | Not built |  | — |
+| B104 | Provider outages | #793, #805 | Not built |  | — |
+| B105 | Concurrent membership operations | #790 | Partial | `AccountLifecycleLease` serialises account changes; grants do not take it | — |
+| B106 | Subscription scheduling | #794 | Not built |  | — |
+| B107 | Deferred paid membership after a complimentary grant | #794 | Not built |  | — |
+| B108 | Cancellation and refund orchestration | #798 | Not built |  | — |
+| B109 | Stripe monetary amounts | #790 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
+| B110 | Pricing catalogue validation | #791 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
+| B111 | Pricing import and publication | #791 | Not built |  | — |
+| B112 | Secrets and credentials | #790 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
+| B113 | Environment isolation | #790 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
+| B114 | Payment data and PCI scope | #792 | Not built |  | — |
+| B115 | Financial data retention | #799, #807 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
+| B116 | Account deletion orchestration | #799 | Partial | 30-day deletion exists; no cancellation step | — |
+| B117 | API and authorisation boundaries | #790, #797 | Partial | Member and Admin APIs are separate; no billing permission | — |
+| B118 | Operational observability | #793, #805 | Not built |  | — |
+| B119 | Provider API versioning | #793 | Not built |  | — |
+| B120 | Implementation sequencing | #790 | Process | Applies to every billing PR | — |
+| B121 | Existing functionality preservation | #789 | Process | Applies to every billing PR | — |
+| B122 | Database migrations | #790 | Process | Applies to every billing PR | — |
+| B123 | Stripe account approval | #792, #807 | Question | Q239 | — |
+| B124 | Local development | #790, #808 | Not built |  | — |
+| B125 | UAT financial environment | #792, #808 | Not built |  | — |
+| B126 | Initial billing market | #791, #809 | Not built |  | — |
+| B127 | Production billing activation | #792, #806, #809 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
+| B128 | Founding membership migration | #789, #795 | Conflict | Q234: founders get Plus with no end date | — |
+| B129 | Existing complimentary grants | #789, #795 | Built | Grants are preserved; the new compatibility rules are still to add | — |
+| B130 | Membership availability during beta | #809 | Built | No checkout exists; grants and founding benefits work | — |
+| B131 | Automated test coverage | #808 | Not built |  | — |
+| B132 | Financial calculation testing | #808 | Not built |  | — |
+| B133 | Subscription lifecycle testing | #794, #808 | Not built |  | — |
+| B134 | Financial failure testing | #793, #798, #808 | Not built |  | — |
+| B135 | Entitlement compatibility testing | #795, #808 | Not built |  | — |
+| B136 | Security and permission testing | #797, #808 | Not built |  | — |
+| B137 | Member UI acceptance testing | #800, #808 | Not built |  | — |
+| B138 | Admin UI acceptance testing | #808 | Not built |  | — |
+| B139 | Tax and consumer compliance | #799, #807 | Process | Legal and accounting review (#807) | — |
+| B140 | Terms and privacy documentation | #799, #807 | Partial | Terms section 7 and the deletion page cover paid plans in part | — |
+| B141 | Controlled live payment testing | #809 | Process | Owner approval gates | — |
+| B142 | Progressive production rollout | #809 | Process | Owner approval gates | — |
+| B143 | Rollback and incident recovery | #806, #809 | Not built |  | — |
+| B144 | Release evidence | #789, #808, #809 | Process | This table; test and PR columns are filled as work lands | — |
+| B145 | Pull request review | #789, #808, #809 | Process | Applies to every billing PR | — |
+| B146 | Production go-live authority | #809 | Process | Owner approval gates | — |
+| B147 | Mobile production readiness | #810, #811 | Deferred | Flutter in-app purchases | — |

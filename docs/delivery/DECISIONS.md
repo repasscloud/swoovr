@@ -3433,3 +3433,13 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **Unchanged:** a `vX.Y.Z` tag on `main` deploys to UAT only. **OPEN:** how to choose between UAT and PROD.
 - **Packages:** ASP.NET Core packages move to 10.0.16, and `Microsoft.Bcl.Cryptography` is pinned at 10.0.16, for GHSA-rqwp-67g9-2w53 and GHSA-jhxf-6qff-p2jg. The NuGet audit was failing the gate.
 - **Test clock:** the database checks take the time from `PgClock` (microseconds, as PostgreSQL stores it). Linux clocks are finer, so equality checks that pass on macOS failed on the first hosted run.
+
+### D561 — The billing decision register is canonical (#789, 27 December 2026)
+
+**CONFIRMED (owner, 1 December 2026, epic #788):** the 147 approved billing decisions and the foundational rules. They are now readable in the repository at [`billing/package/BILLING-DECISIONS.md`](billing/package/BILLING-DECISIONS.md), copied unchanged from the owner's zip. Cite them as B001–B147; D-numbers stay the repository's own.
+
+- **Audit:** [`billing/AUDIT-2026-12-27.md`](billing/AUDIT-2026-12-27.md). **Traceability:** [`billing/TRACEABILITY.md`](billing/TRACEABILITY.md), updated by every billing PR (B144).
+- **Unchanged:** D63 (tiers, prices, founding benefits), D65, D130 and D151 (one entitlement service).
+- **OPEN:** Q234 (founding dates; the code gives founders Plus with no end), Q235 (B004 against D343 and #259), Q236 (discount details), Q237 (refund approval), Q238 (what Premium includes), Q239 (Stripe approval and excluded markets), Q240 (B019 against the imported catalogue). Until Q235 is answered, D343's published text stands.
+- **DEFAULT (builder):** the other package documents are guidance, not decisions. Where they differ from the register, the register wins.
+- No code, price, published term or Stripe setting changed. Paid checkout stays off (B127, B130).

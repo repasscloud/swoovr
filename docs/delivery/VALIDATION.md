@@ -2443,3 +2443,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - **Review request:** the first `pull_request` run of `auto-request-review.yml` succeeded.
 - **Tests added:** workflow triggers, permissions, section coverage and guard logic (`tests/deploy/test_checks_workflow.py`); the release script's merge into `dev`: fast-forward, real merge and conflict (`tests/release/test_update_release.py`, temporary repositories).
 - **Gaps:** no real release has used the new merge-back step, and the guard has not run on a real PR into `main`.
+
+## Billing audit (#789, D561) — 27 December 2026
+
+- Documents only. The price catalogue was checked by script: 45 currencies, 180 prices equal to their Stripe amounts, annual savings 16.4% to 17.0%, 29 currencies with a multiplier below 1. All 147 decisions have an owner issue and an acceptance row.
+- `./scripts/check.sh` (`scripts`, `images`, `dotnet`): exit 0. PostgreSQL persistence and photo screening were skipped locally (no database, no venv); the Checks workflow runs both on the PR.
+- **Gaps:** no full JSON Schema validation (no validator installed), no UAT data read, no contact with Stripe.
