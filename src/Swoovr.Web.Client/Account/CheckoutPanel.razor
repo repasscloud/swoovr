@@ -1,0 +1,101 @@
+@* D572 (issue 792; B048, B049, B107): choose a plan, see exactly what is charged and when, then pay in Stripe's form. *@
+@inject MemberClient Members
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+<div class="settings-page-head" data-checkout-panel="@(loaded ? "ready" : "loading")">
+    <p><a href="/account/membership" data-enhance-nav="false">Back to Membership &amp; billing</a></p>
+    <h1>Choose your plan</h1>
+</div>
+@if (!loaded) { <p role="status">Loading…</p> }
+else if (billing is null) { <section class="settings-card"><p role="status">Payments aren't available right now. Try again later.</p></section> }
+else if (!billing.CanBuy) { <section class="settings-card"><p role="status" data-checkout-blocked>@(billing.Subscription is null ? "Payments aren't available right now. Try again later." : "You already have a paid plan. You can manage it on Membership & billing.")</p></section> }
+else
+{
+    <section class="settings-card" aria-labelledby="choose-title" hidden="@paying">
+        <div class="settings-card-head"><h2 id="choose-title">Plan</h2></div>
+        <div class="settings-form">
+            <fieldset class="checkout-choices">
+                <legend class="visually-hidden">Plan</legend>
+                @foreach (var one in Tiers)
+                {
+                    <label class="settings-check"><input type="radio" name="tier" value="@one" checked="@(tier == one)" @onchange="() => Choose(one, interval)" /><span><strong>@BillingText.Plan(one)</strong><br />@BillingText.Includes(one)</span></label>
+                }
+            </fieldset>
+            <fieldset class="checkout-choices">
+                <legend>How often you pay</legend>
+                @foreach (var one in Intervals)
+                {
+                    <label class="settings-check"><input type="radio" name="interval" value="@one" checked="@(interval == one)" @onchange="() => Choose(tier, one)" /><span>@(one == "year" ? "Yearly" : "Monthly"): @BillingText.Price(Offer(tier, one))@if (one == "year") { <span class="settings-tag">@BillingText.Saving(Offer(tier, "month"), Offer(tier, "year"))</span> }</span></label>
+                }
+            </fieldset>
+        </div>
+    </section>
+    <section class="settings-card" aria-labelledby="summary-title" data-checkout-summary>
+        <div class="settings-card-head"><h2 id="summary-title">Your order</h2></div>
+        <div class="settings-row"><div class="settings-row-text"><p class="settings-row-label">Plan</p><p class="settings-row-value">@BillingText.Plan(tier), paid @(interval == "year" ? "yearly" : "monthly")</p></div></div>
+        <div class="settings-row"><div class="settings-row-text"><p class="settings-row-label">Due today</p><p class="settings-row-value" data-due-today>@BillingText.Money(Chosen.Currency, Chosen.AmountMinor)</p><p class="settings-row-help">The full amount, in Australian dollars.</p></div></div>
+        <div class="settings-row"><div class="settings-row-text"><p class="settings-row-label">Renews</p><p class="settings-row-value">@BillingText.Price(Chosen), next on @BillingText.Next(interval, DateTime.Now)</p><p class="settings-row-help">It renews automatically until you cancel. Cancel any time on Membership &amp; billing: you keep your plan until the end of the time you paid for.</p></div></div>
+        @if (!paying)
+        {
+            @if (NeedsAgreement)
+            {
+                <label class="settings-check"><input type="checkbox" @bind="agreed" data-beside /><span>My complimentary @BillingText.Plan(plan!.Tier)@(plan.EndsAt is { } ends ? $" runs until {ends:d MMMM yyyy}" : " is still running"). I want to pay for @BillingText.Plan(tier) from today anyway.</span></label>
+            }
+            @if (AlreadyFree) { <p class="settings-status" role="status" data-checkout-free>You already have @BillingText.Plan(plan!.Tier) for free@(plan.EndsAt is { } until ? $" until {until:d MMMM yyyy}" : ""). You can buy it when that ends.</p> }
+            else
+            {
+                <p class="settings-row-help">By continuing you agree to the <a href="/terms">Terms of Use</a>. Payment is handled by Stripe; Swoovr never sees your card number.</p>
+                <div class="settings-actions"><button type="button" class="button" disabled="@(busy || NeedsAgreement && !agreed)" @onclick="PayAsync" data-checkout-pay>Continue to payment</button></div>
+            }
+        }
+        else { <div class="settings-actions"><button type="button" class="button button-secondary" @onclick="ChangeAsync" data-checkout-change>Change plan</button></div> }
+        <p class="settings-status" role="status" aria-live="polite" data-checkout-message>@message</p>
+    </section>
+}
+@* Stripe owns what is inside; nothing of ours is ever drawn there. *@
+<div class="checkout-form" @ref="form" data-checkout-form></div>
+@code {
+    private static readonly string[] Tiers = ["plus", "premium"], Intervals = ["month", "year"];
+    private MemberBillingView? billing;
+    private PlanView? plan;
+    private ElementReference form;
+    private bool loaded, busy, paying, agreed;
+    private string tier = "plus", interval = "month";
+    private string? message;
+
+    [SupplyParameterFromQuery(Name = "plan")] private string? AskedPlan { get; set; }
+
+    private PlanOffer Chosen => Offer(tier, interval);
+    private PlanOffer Offer(string t, string i) => billing!.Plans.First(p => p.Tier == t && p.Interval == i);
+    private static int Rank(string t) => t switch { "premium" => 2, "plus" => 1, _ => 0 };
+    private bool AlreadyFree => plan is { Complimentary: true } p && Rank(p.Tier) >= Rank(tier);
+    private bool NeedsAgreement => plan is { Complimentary: true } p && Rank(p.Tier) < Rank(tier);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AskedPlan == "premium") tier = "premium";
+        try { billing = (await Members.BillingAsync()).Value; plan = (await Members.PlanAsync()).Value; }
+        catch (HttpRequestException) { }
+        loaded = true;
+    }
+
+    private void Choose(string t, string i) => (tier, interval, agreed, message) = (t, i, false, null);
+
+    private async Task PayAsync()
+    {
+        (busy, message) = (true, "Opening the payment form…");
+        try
+        {
+            var started = await Members.StartCheckoutAsync(new(tier, interval, NeedsAgreement && agreed));
+            if (started.Value is not { } checkout) { message = BillingText.Problem(started.Code); return; }
+            if (await JS.InvokeAsync<string>("swoovrCheckout.show", form, checkout.PublishableKey, checkout.ClientSecret) != "ready") { message = BillingText.Problem(null); return; }
+            (paying, message) = (true, null);
+        }
+        catch (HttpRequestException) { message = BillingText.Problem(null); }
+        finally { busy = false; }
+    }
+
+    private async Task ChangeAsync() { await CloseAsync(); paying = false; }
+    private async Task CloseAsync() { try { await JS.InvokeVoidAsync("swoovrCheckout.close"); } catch (JSException) { } catch (JSDisconnectedException) { } }
+    public async ValueTask DisposeAsync() { if (paying) await CloseAsync(); }
+}

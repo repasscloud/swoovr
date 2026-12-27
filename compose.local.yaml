@@ -115,6 +115,8 @@ services:
       Billing__Stripe__SecretKey: ${SWOOVR_STRIPE_SECRET_KEY:-}
       Billing__Stripe__PublishableKey: ${SWOOVR_STRIPE_PUBLISHABLE_KEY:-}
       Billing__Stripe__WebhookSecret: ${SWOOVR_STRIPE_WEBHOOK_SECRET:-}
+      # D572 (issue 792): where Stripe sends a member back to.
+      Billing__ReturnOrigin: http://localhost:5081/
       # D523 (issue 821): Google Maps place previews for staff. Off unless enabled and keyed in .local/docker.env.
       GoogleMaps__Enabled: ${SWOOVR_GOOGLE_MAPS_ENABLED:-false}
       GoogleMaps__ApiKey: ${SWOOVR_GOOGLE_MAPS_API_KEY:-}
@@ -189,6 +191,8 @@ services:
       Keycloak__Authority: http://localhost:8180/realms/swoovr-members-dev
       Keycloak__ClientSecret: ${SWOOVR_MEMBERS_WEB_SECRET}
       Api__BaseUrl: http://127.0.0.1:5080/
+      # D572 (issue 792): lets the checkout page show Stripe's form; the same switch as the API's.
+      Billing__Enabled: ${SWOOVR_BILLING_ENABLED:-false}
     volumes:
       - web-keys:/home/app/.aspnet/DataProtection-Keys
   admin:

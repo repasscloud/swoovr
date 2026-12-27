@@ -7,7 +7,7 @@
 //   via: <file>          another runner file drives it (named here).
 //   runner: true         it is itself a runner that starts its own hosts.
 //   standalone: true     run it on its own with `node <path>` against the local platform (TESTING.md says how).
-// Flags: needsExternal names a service beyond the managed local platform ('zammad', 'image-processing', 'r2');
+// Flags: needsExternal names a service beyond the managed local platform ('zammad', 'image-processing', 'r2', 'stripe');
 // slow: true marks a suite that takes minutes by design.
 // `node --test tests/auth/owned-runner.test.cjs` (run by scripts/check.sh) fails when a suite isn't registered here.
 const fs = require('node:fs'), path = require('node:path');
@@ -102,6 +102,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'auth-intake-public', path: 'tests/auth/intake-public.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-intake-theme', path: 'tests/auth/intake-theme.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-mobile-client', path: 'tests/auth/mobile-client.browser.cjs', standalone: true }),
+  Object.freeze({ name: 'checkout', path: 'tests/accounts/checkout.browser.cjs', standalone: true, needsExternal: 'stripe', slow: true }),
   Object.freeze({ name: 'auth-root-admin', path: 'tests/auth/root-admin.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-sign-ins', path: 'tests/auth/sign-ins.browser.cjs', standalone: true, slow: true }),
   Object.freeze({ name: 'connections-lifecycle-privacy', path: 'tests/connections/lifecycle-privacy.browser.cjs', standalone: true }),
@@ -194,7 +195,7 @@ function problems(root = path.resolve(__dirname, '..')) {
     if (!s.owned && !s.meeting && !s.adminScenario && !s.via && !s.runner && !s.standalone) out.push(`no way to run: ${s.path}`);
     if (s.via && !fs.existsSync(path.join(root, s.via))) out.push(`runner missing for ${s.path}: ${s.via}`);
     if (s.meeting) { if (positions.has(s.meeting)) out.push(`duplicate meeting position: ${s.meeting}`); positions.add(s.meeting); }
-    if (s.needsExternal && !['zammad', 'image-processing', 'r2'].includes(s.needsExternal)) out.push(`unknown external service for ${s.path}: ${s.needsExternal}`);
+    if (s.needsExternal && !['zammad', 'image-processing', 'r2', 'stripe'].includes(s.needsExternal)) out.push(`unknown external service for ${s.path}: ${s.needsExternal}`);
   }
   for (let n = 1; n <= positions.size; n++) if (!positions.has(n)) out.push(`meeting positions skip ${n}`);
   for (const file of browserFiles(root)) if (!paths.has(file)) out.push(`not registered in tests/browser-suites.cjs: ${file}`);

@@ -2506,3 +2506,12 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - `StripeChecks` covers how Stripe's answers are read, offline. The run against Stripe's test side (`--stripe-test-mode`) now also reads a real paid invoice, its settlement and refund: PASS, 15 checks.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
 - **Gaps:** events sent by Stripe itself are tested with the checkout page (#792). Photo-screening tests skipped locally (GitHub runs them).
+
+## Buying and managing a plan (#792, part 2, D572) — 28 December 2026
+
+- New PostgreSQL checks (`CheckoutPersistenceChecks`) cover the member routes: who can buy, the server's own price and return address, one open checkout, a late payment recorded instead of sold twice, another member's checkout, complimentary plans, the portal, and an account being deleted.
+- `--stripe-test-mode` against Stripe's test side: PASS, 36 checks. All four plans bought and renewed on test clocks, two cancelled, two declined renewals, a declined first payment and a dispute.
+- `tests/accounts/checkout.browser.cjs` on the local platform, in Chrome with Stripe's own form, page and events: PASS, 29 checks. All four plans bought with a test card; a declined card; a second subscription refused; Stripe's signed events accepted and a forged one refused; the payment entered once; cancelled on Stripe's page and kept to the end of the paid time; only the checkout page may load Stripe; phone width.
+- Photos page on the same platform (D569): 8 albums on Premium, the ninth refused, and all 8 kept after going down to 4.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
+- **Gaps:** Admin's billing permissions form (#797) hasn't been opened in a browser: the local platform can't manage staff sign-ins, so Admin hides staff editing there. AU BECS Direct Debit is offered by Stripe's form and wasn't paid with. The browser journey needs Stripe, so it doesn't run in the usual checks. Photo-screening tests skipped locally (GitHub runs them).

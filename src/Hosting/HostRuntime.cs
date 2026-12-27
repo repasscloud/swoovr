@@ -24,6 +24,7 @@ public static class HostRuntime
         builder.Services.AddHttpClient("swoovr-readiness",http=>http.Timeout=TimeSpan.FromSeconds(3))
             .ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler{AllowAutoRedirect=false}).RemoveAllLoggers();
     }
+    public const string CheckoutPath="/account/membership/checkout";
     public static void Use(WebApplication app,HostKind host)
     {
         if(!app.Environment.IsDevelopment())app.UseForwardedHeaders();
@@ -53,6 +54,13 @@ public static class HostRuntime
                     .Replace("script-src 'self'","script-src 'self' https://www.googletagmanager.com",StringComparison.Ordinal)
                     .Replace("img-src 'self'","img-src 'self' https://*.google-analytics.com https://www.googletagmanager.com",StringComparison.Ordinal)
                     .Replace("connect-src 'self'","connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com",StringComparison.Ordinal);
+            // D572 (issue 792): the checkout page alone may show Stripe's form, and only while payments are on.
+            if(host==HostKind.Web&&context.Request.Path.Equals(CheckoutPath,StringComparison.OrdinalIgnoreCase)&&app.Configuration.GetValue("Billing:Enabled",false))
+                responsePolicy=responsePolicy
+                    .Replace("script-src 'self'","script-src 'self' https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com",StringComparison.Ordinal)
+                    .Replace("img-src 'self'","img-src 'self' https://*.stripe.com",StringComparison.Ordinal)
+                    .Replace("connect-src 'self'","connect-src 'self' https://api.stripe.com https://checkout.stripe.com",StringComparison.Ordinal)
+                    +"; frame-src https://js.stripe.com https://*.js.stripe.com https://checkout.stripe.com https://hooks.stripe.com";
             context.Response.Headers.ContentSecurityPolicy=responsePolicy;
             context.Response.Headers.XContentTypeOptions="nosniff";
             context.Response.Headers["Referrer-Policy"]="strict-origin-when-cross-origin";

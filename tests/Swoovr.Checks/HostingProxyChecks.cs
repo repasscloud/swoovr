@@ -33,6 +33,13 @@ static class HostingProxyChecks
         forwarded.Request.Headers["X-Forwarded-For"]="192.0.2.99, 127.0.0.1";forwarded.Request.Headers["X-Forwarded-Proto"]="https, https";
         await pipeline(forwarded);if(address!="127.0.0.1")throw new Exception("Phone budget reparsed a leftover untrusted chain.");count++;
         if(!forwarded.Response.Headers.ContentSecurityPolicy.ToString().Contains("form-action 'self' https://auth-uat.swoovr.app;",StringComparison.Ordinal))throw new Exception("Configured Keycloak logout origin is missing from CSP.");count++;
+        // D572 (issue 792): only the checkout page may use Stripe, and only while payments are on.
+        async Task<string> Policy(string path){var context=new DefaultHttpContext{RequestServices=app.Services};context.Request.Path=path;await pipeline(context);return context.Response.Headers.ContentSecurityPolicy.ToString();}
+        if((await Policy(HostRuntime.CheckoutPath)).Contains("stripe",StringComparison.Ordinal))throw new Exception("Stripe is allowed while payments are off.");count++;
+        app.Configuration["Billing:Enabled"]="true";
+        var checkout=await Policy(HostRuntime.CheckoutPath);
+        if(!checkout.Contains("script-src 'self' https://js.stripe.com",StringComparison.Ordinal)||!checkout.Contains("frame-src https://js.stripe.com",StringComparison.Ordinal))throw new Exception("The checkout page can't show Stripe's form.");count++;
+        foreach(var path in new[]{"/","/account/membership","/account/membership/checkout/other"})if((await Policy(path)).Contains("stripe",StringComparison.Ordinal))throw new Exception("Stripe is allowed outside the checkout page.");count++;
         Console.WriteLine($"PASS trusted-proxy middleware: {count} in-process request checks; no real ingress/network claim.");
     }
 }

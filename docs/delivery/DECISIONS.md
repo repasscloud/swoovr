@@ -3545,3 +3545,16 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT (B104):** a subscription whose period is over, or that wasn't read for a day, is read again without an event, with the refunds and disputes of its payments (PR 961 review). During an outage, plans already paid for stay.
 - **DEFAULT:** a second current subscription or a price that isn't ours changes nothing and waits on the failed list for staff. A customer in the same Stripe account that isn't ours is ignored.
 - **Not included:** Stripe's fees in the ledger (#805), a refund that fails after it succeeded (#798), plan changes (#794), member messages (#800), and a page for the failed list (#803).
+
+### D572 — Buying and managing a plan (#792, part 2, 28 December 2026)
+
+- **CONFIRMED (B048, B029, B114; D63):** a page of our own, `/account/membership/checkout`, with an order summary and Stripe's embedded form. A second subscription is blocked. Card details never reach Swoovr.
+- **Built:** `/api/me/billing` (view, checkout, check, portal), `StripeCheckout`, the checkout page and a Payments card on Membership & billing. All of it is absent while billing is off, and no hosted app can switch it on (D566).
+- **DEFAULT (builder):** the server chooses the price, customer and return address (`Billing:ReturnOrigin`). Coming back from Stripe gives nothing by itself: the server asks Stripe again (D571).
+- **DEFAULT:** one open checkout for each member; a new one closes the last. Before opening one, Stripe's own list is checked too, so a payment whose event is late is recorded instead of sold twice.
+- **DEFAULT (B107):** a member can't buy the plan they already have for free, or a lower one. For a higher one they must first tick that they want to pay from today. Paid plans that start when a complimentary one ends aren't built (#794).
+- **DEFAULT:** a plan that renews shows when it renews, not an end date; a cancelled one shows its last day.
+- **DEFAULT:** Stripe's page (the customer portal) handles cards, invoices and cancelling at the end of the paid time, with settings of our own, not the account's default. No plan changes there (#794). A suspended member can use it, but can't buy.
+- **CONFIRMED (B004, B116), in part:** while an account is being deleted, and after, its renewal is turned off and tried again until Stripe shows it. **Not built:** the warning about paid time on the deletion page.
+- **DEFAULT:** only the checkout page may load anything from Stripe, and Stripe's script is loaded only when the member goes on to pay. Stripe can show its own test label inside its form while test keys are used; it isn't ours to remove.
+- **Not included:** live payments (Q239), other currencies (#791), discounts (#796), tax lines (#807), confirmation emails (#800), and billing history of our own (#803).

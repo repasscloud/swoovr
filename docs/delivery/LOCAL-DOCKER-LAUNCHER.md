@@ -163,6 +163,18 @@ Optional Stripe **test** settings (D570) are `SWOOVR_STRIPE_SECRET_KEY` (a restr
 `rk_test_` key), `SWOOVR_STRIPE_PUBLISHABLE_KEY` and `SWOOVR_STRIPE_WEBHOOK_SECRET`.
 Billing stays off until `SWOOVR_BILLING_ENABLED` is `true`. A live key stops the API.
 Make the test products and prices once with the API command `billing catalogue`.
+
+To buy a plan locally (D572):
+
+1. Put the settings above in `.local/platform/docker.env`. For the webhook secret, run
+   `stripe listen --print-secret` with the same test key.
+2. Run `./scripts/local-platform.sh up --reuse`, then once
+   `docker exec swoovr-platform-api-1 dotnet Swoovr.Api.dll billing catalogue`.
+3. Keep `stripe listen --all-snapshot --forward-to localhost:5080/api/webhooks/stripe` running, so later
+   changes such as a renewal arrive at once. Without it they are found within a day.
+4. Sign in as a member and open **Membership & billing → See plans**. Pay with Stripe's test
+   card `4242 4242 4242 4242`, any future date and any CVC; `4000 0000 0000 0002` is declined.
+
 Without them ID verification remains unavailable. See the
 [provider walkthrough](LOCAL-PLATFORM-WALKTHROUGH.md#7-provider-dependent-features-and-background-work).
 Social providers, real SMS/email/push, actual ID completion, native iOS/Android,

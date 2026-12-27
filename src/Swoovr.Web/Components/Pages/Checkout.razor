@@ -1,0 +1,7 @@
+@page "/account/membership/checkout"
+@* D572 (issue 792; B048): the only page that may load anything from Stripe (HostRuntime). Open it with a full page load, because
+   the browser keeps the policy of the page it loaded first. *@
+<PageTitle>Choose your plan — Swoovr</PageTitle>
+<SettingsShell Current="membership">
+    <CheckoutPanel @rendermode="new InteractiveWebAssemblyRenderMode(prerender: false)" />
+</SettingsShell>

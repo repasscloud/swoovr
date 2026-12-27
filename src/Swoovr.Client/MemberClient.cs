@@ -146,6 +146,16 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<PlanView>> PlanAsync(CancellationToken cancellationToken = default) =>
         SendAsync<PlanView>(new HttpRequestMessage(HttpMethod.Get, "api/me/plan"), cancellationToken);
 
+    /// <summary>D572 (#792): what can be bought and what the member pays for; 404 where payments are off.</summary>
+    public Task<ApiResult<MemberBillingView>> BillingAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<MemberBillingView>(new HttpRequestMessage(HttpMethod.Get, "api/me/billing"), cancellationToken);
+    public Task<ApiResult<CheckoutStarted>> StartCheckoutAsync(CheckoutRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<CheckoutStarted>(new HttpRequestMessage(HttpMethod.Post, "api/me/billing/checkout") { Content = JsonContent.Create(request) }, cancellationToken);
+    public Task<ApiResult<CheckoutResult>> CheckCheckoutAsync(string id, CancellationToken cancellationToken = default) =>
+        SendAsync<CheckoutResult>(new HttpRequestMessage(HttpMethod.Post, "api/me/billing/checkout/" + Uri.EscapeDataString(id)), cancellationToken);
+    public Task<ApiResult<BillingPortalLink>> BillingPortalAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<BillingPortalLink>(new HttpRequestMessage(HttpMethod.Post, "api/me/billing/portal"), cancellationToken);
+
     /// <summary>Gender and orientation option lists (D138).</summary>
     /// <summary>Issue 389 (D382): the first-sign-in profile steps.</summary>
     public Task<ApiResult<OnboardingView>> OnboardingAsync(CancellationToken token = default) =>

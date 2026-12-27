@@ -4,9 +4,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 20 |
-| Partial | Something reusable exists, but not the decision itself | 27 |
-| Not built | Nothing exists | 78 |
+| Built | Already true in the code | 23 |
+| Partial | Something reusable exists, but not the decision itself | 30 |
+| Not built | Nothing exists | 72 |
 | Conflict | Current code, data or published wording disagrees | 3 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
@@ -16,7 +16,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B001 | Failed subscription payments | #794 | Partial | Seven days of grace after a failed renewal (D571); member messages follow (#800) | `PaidAccessPersistenceChecks` |
 | B002 | Account suspension | #799 | Partial | Suspended accounts are refused except on listed routes; billing must be added | — |
 | B003 | Permanent account ban | #798, #799, #807 | Not built |  | — |
-| B004 | Voluntary account deletion | #799, #807 | Conflict | Answered (D562); D343 promises automatic refunds | — |
+| B004 | Voluntary account deletion | #799, #807 | Conflict | Answered (D562); D343 promises automatic refunds. Deleting an account now turns renewal off (D572); no warning about paid time yet | `CheckoutPersistenceChecks` |
 | B005 | Discount stacking | #795, #796 | Not built |  | — |
 | B006 | Founding membership billing frequency | #795, #796 | Not built | Answered: Q236 (D562) | — |
 | B007 | Founding member upgrades | #795, #796 | Not built | Answered: Q236 (D562) | — |
@@ -41,7 +41,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B026 | Mobile implementation scope | #810, #811 | Deferred | Flutter in-app purchases | — |
 | B027 | Mobile subscription pricing | #792, #810, #811 | Not built |  | — |
 | B028 | Cross-platform membership | #795, #810, #811 | Not built |  | — |
-| B029 | Duplicate recurring subscriptions | #792, #794, #810, #811 | Not built |  | — |
+| B029 | Duplicate recurring subscriptions | #792, #794, #810, #811 | Partial | A second subscription is blocked and the first shown, on Stripe (D572); other providers come later | `CheckoutPersistenceChecks` |
 | B030 | Changing payment providers | #794, #810, #811 | Not built |  | — |
 | B031 | Mobile subscription management | #810, #811 | Deferred | Flutter in-app purchases | — |
 | B032 | Mobile refund requests | #810, #811 | Deferred | Flutter in-app purchases | — |
@@ -52,7 +52,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B037 | Founding member discounts on mobile | #796, #810, #811 | Not built |  | — |
 | B038 | Internal Swoovr coupons on mobile | #795, #810, #811 | Not built |  | — |
 | B039 | Mobile grace periods | #810, #811 | Deferred | Flutter in-app purchases | — |
-| B040 | Pending and unverified purchases | #792, #810, #811 | Not built |  | — |
+| B040 | Pending and unverified purchases | #792, #810, #811 | Built | A finished checkout waits until the payment is confirmed (D571, D572) | `CheckoutPersistenceChecks` |
 | B041 | Mobile upgrades and downgrades | #794, #810, #811 | Not built |  | — |
 | B042 | Mobile billing country | #810, #811 | Deferred | Flutter in-app purchases | — |
 | B043 | Provider catalogue synchronisation | #810, #811 | Deferred | Flutter in-app purchases | — |
@@ -60,9 +60,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B045 | Membership management navigation | #800 | Not built |  | — |
 | B046 | Annual versus monthly default | #800 | Not built |  | — |
 | B047 | Upgrade prompts | #800 | Not built |  | — |
-| B048 | Checkout presentation | #792, #800 | Not built |  | — |
-| B049 | Checkout disclosures | #792, #800 | Not built |  | — |
-| B050 | Purchase confirmation | #800, #802 | Partial | Email delivery exists; no billing messages | — |
+| B048 | Checkout presentation | #792, #800 | Built | Own page with order summary and Stripe's embedded form (D572) | `CheckoutPersistenceChecks`, `HostingProxyChecks` |
+| B049 | Checkout disclosures | #792, #800 | Partial | Plan, currency, due today, renewal amount and date, cancelling and terms (D572); tax and discounts follow (#807, #796) | `CheckoutPersistenceChecks` |
+| B050 | Purchase confirmation | #800, #802 | Partial | Confirmation in the app and invoices at Stripe (D572); email follows (#800) | `CheckoutPersistenceChecks` |
 | B051 | Upcoming monthly renewals | #802 | Not built |  | — |
 | B052 | Upcoming annual renewals | #802 | Not built |  | — |
 | B053 | Complimentary entitlement expiry | #802 | Partial | Founding Plus notices 7 days and 1 day before (D563); admin grants have none | — |
@@ -119,16 +119,16 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B104 | Provider outages | #793, #805 | Built | Paid plans survive an outage; missed changes are read again (D571) | `PaidAccessPersistenceChecks` |
 | B105 | Concurrent membership operations | #790 | Built | One unfinished operation per account, enforced by lock and index (D565) | — |
 | B106 | Subscription scheduling | #794 | Not built |  | — |
-| B107 | Deferred paid membership after a complimentary grant | #794 | Not built |  | — |
+| B107 | Deferred paid membership after a complimentary grant | #794 | Partial | No charge beside an equal complimentary plan, clear agreement for a higher one (D572); later starts follow (#794) | `CheckoutPersistenceChecks` |
 | B108 | Cancellation and refund orchestration | #798 | Not built |  | — |
 | B109 | Stripe monetary amounts | #790 | Built | Minor units with currency, decimal arithmetic (D564) | — |
 | B110 | Pricing catalogue validation | #791 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
 | B111 | Pricing import and publication | #791 | Not built |  | — |
 | B112 | Secrets and credentials | #790 | Partial | Test keys from the environment only, never printed; hosted apps refuse billing (D566, D570). Rotation and hosted secrets follow | `StripeChecks` |
 | B113 | Environment isolation | #790 | Partial | Records separated by environment (D564); only test keys accepted (D570); webhook endpoints follow | `StripeChecks` |
-| B114 | Payment data and PCI scope | #792 | Not built |  | — |
+| B114 | Payment data and PCI scope | #792 | Built | Card details stay in Stripe's form (D572); the formal review is before launch | `CheckoutPersistenceChecks`, `HostingProxyChecks` |
 | B115 | Financial data retention | #799, #807 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
-| B116 | Account deletion orchestration | #799 | Partial | 30-day deletion exists; no cancellation step | — |
+| B116 | Account deletion orchestration | #799 | Partial | Renewal is turned off and retried when an account is deleted (D572); no hold on final deletion yet | `CheckoutPersistenceChecks` |
 | B117 | API and authorisation boundaries | #790, #797 | Partial | Separate APIs; billing permissions enforced on the server (D567) and used by the refund request routes (D568) | `BillingAccessChecks`, `RefundRequestPersistenceChecks` |
 | B118 | Operational observability | #793, #805 | Not built |  | — |
 | B119 | Provider API versioning | #793 | Not built |  | — |

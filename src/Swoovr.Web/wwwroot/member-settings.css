@@ -848,3 +848,10 @@ form.ph-appeal-form { grid-column: 1 / -1; max-width: none; margin: 4px 0 0; }
 .voice-actions .button { width: auto; }
 .voice-modes { display: flex; flex-wrap: wrap; gap: 12px 20px; border: 0; padding: 0; margin: 0; }
 .voice-modes legend { font-weight: 600; margin-bottom: 6px; }
+/* D572 (issue 792): the plan choice and Stripe's form on the checkout page. */
+.checkout-choices { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.checkout-choices legend { padding: 0; margin-bottom: 8px; font: 600 .9375rem/1.4 var(--font); }
+.checkout-choices .settings-check { min-height: 44px; align-items: center; }
+.checkout-choices .settings-check input { flex: none; min-width: 0; min-height: 0; width: 20px; height: 20px; margin: 0; padding: 0; }
+.checkout-choices .settings-tag { white-space: nowrap; }
+.checkout-form:not(:empty) { border-radius: 18px; overflow: hidden; background: #fff; }

@@ -47,7 +47,7 @@ public sealed class BillingSync(SwoovrDbContext db, IBillingProvider provider, B
             await db.SaveChangesAsync(cancellationToken);
             await AccessAsync(row, current, now, cancellationToken);
         }
-        await StopDisputedRenewalAsync(customer.AccountId, cancellationToken);
+        await StopRenewalAsync(customer.AccountId, cancellationToken);
     }
 
     /// <summary>A refund or dispute, wherever it was made. The subscription is read again afterwards, so access is decided in one place only.</summary>
@@ -109,18 +109,24 @@ public sealed class BillingSync(SwoovrDbContext db, IBillingProvider provider, B
     private IQueryable<FinancialEntry> OpenDisputes(Guid account) => db.FinancialEntries.Where(d => d.AccountId == account && d.Provider == provider.Provider && d.Environment == provider.Environment && d.Kind == FinancialEntryKind.Dispute
         && db.FinancialEntries.Where(w => w.OriginalEntryId == d.Id && w.Kind == FinancialEntryKind.DisputeReversal).Sum(w => w.AmountMinor) + d.AmountMinor < 0);
 
-    /// <summary>B010: a disputed subscription doesn't renew. The dispute's own id is the operation's, so it is asked for once.</summary>
-    private async Task StopDisputedRenewalAsync(Guid account, CancellationToken cancellationToken)
+    /// <summary>
+    /// B010: a disputed subscription doesn't renew; the dispute's own id is the operation's, so it is asked for once. B004, B116 (D572):
+    /// nor does one whose account is being deleted or is gone. That is asked again until Stripe shows it.
+    /// </summary>
+    private async Task StopRenewalAsync(Guid account, CancellationToken cancellationToken)
     {
         var renewing = await (from d in OpenDisputes(account)
                               join p in db.FinancialEntries on d.OriginalEntryId equals p.Id
                               join s in db.BillingSubscriptions on p.SubscriptionId equals s.Id
                               where s.Renews && s.State != BillingState.Ended
-                              select new { Dispute = d.Id, s.ProviderSubscriptionId }).AsNoTracking().ToListAsync(cancellationToken);
+                              select new { Operation = d.Id, s.ProviderSubscriptionId }).AsNoTracking().ToListAsync(cancellationToken);
+        if (renewing.Count == 0)
+            renewing = (await db.BillingSubscriptions.AsNoTracking().Where(s => s.AccountId == account && s.Renews && s.State != BillingState.Ended && db.Accounts.Any(a => a.Id == account && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted)))
+                .Select(s => s.ProviderSubscriptionId).ToListAsync(cancellationToken)).Select(id => new { Operation = Guid.NewGuid(), ProviderSubscriptionId = id }).ToList();
         db.ChangeTracker.Clear();
         foreach (var item in renewing)
         {
-            try { if ((await operations.RunAsync(item.Dispute, account, new SetRenewal(item.ProviderSubscriptionId, false), cancellationToken)).Open) throw new BillingJobException("renewal-not-stopped"); }
+            try { if ((await operations.RunAsync(item.Operation, account, new SetRenewal(item.ProviderSubscriptionId, false), cancellationToken)).Open) throw new BillingJobException("renewal-not-stopped"); }
             catch (BillingBusyException) { throw new BillingJobException("account-busy"); }
         }
     }
@@ -157,11 +163,15 @@ public sealed class SyncSubscriptionHandler(SwoovrDbContext db, BillingSync sync
     public async Task HandleAsync(BillingJob job, CancellationToken cancellationToken) =>
         await sync.SubscriptionAsync(await db.BillingSubscriptions.Where(s => s.Id == job.SubjectId).Select(s => s.ProviderSubscriptionId).SingleAsync(cancellationToken), cancellationToken, missed: true);
 
-    /// <summary>Adds a job for each current subscription whose paid period is over, or that wasn't read for a day. One each six hours at most.</summary>
+    /// <summary>
+    /// Adds a job for each current subscription whose paid period is over, that wasn't read for a day, or that still renews for an
+    /// account being deleted. One each six hours at most.
+    /// </summary>
     public static async Task<int> AddDueAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken cancellationToken)
     {
         DateTimeOffset recent = now - Every, day = now - TimeSpan.FromDays(1);
-        var due = await db.BillingSubscriptions.AsNoTracking().Where(s => (s.State == BillingState.Active || s.State == BillingState.PastDue) && s.UpdatedAt < recent && (s.PaidThrough < now || s.UpdatedAt < day))
+        var due = await db.BillingSubscriptions.AsNoTracking().Where(s => (s.State == BillingState.Active || s.State == BillingState.PastDue)
+                && (s.UpdatedAt < recent && (s.PaidThrough < now || s.UpdatedAt < day) || s.Renews && db.Accounts.Any(a => a.Id == s.AccountId && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted))))
             .OrderBy(s => s.UpdatedAt).Select(s => s.Id).Take(200).ToListAsync(cancellationToken);
         var added = 0;
         foreach (var id in due)
