@@ -3433,3 +3433,25 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **Unchanged:** a `vX.Y.Z` tag on `main` deploys to UAT only. **OPEN:** how to choose between UAT and PROD.
 - **Packages:** ASP.NET Core packages move to 10.0.16, and `Microsoft.Bcl.Cryptography` is pinned at 10.0.16, for GHSA-rqwp-67g9-2w53 and GHSA-jhxf-6qff-p2jg. The NuGet audit was failing the gate.
 - **Test clock:** the database checks take the time from `PgClock` (microseconds, as PostgreSQL stores it). Linux clocks are finer, so equality checks that pass on macOS failed on the first hosted run.
+
+### D561 — The billing decision register is canonical (#789, 27 December 2026)
+
+**CONFIRMED (owner, 1 December 2026, epic #788):** the 147 approved billing decisions and the foundational rules. They are now readable in the repository at [`billing/package/BILLING-DECISIONS.md`](billing/package/BILLING-DECISIONS.md), copied unchanged from the owner's zip. Cite them as B001–B147; D-numbers stay the repository's own.
+
+- **Audit:** [`billing/AUDIT-2026-12-27.md`](billing/AUDIT-2026-12-27.md). **Traceability:** [`billing/TRACEABILITY.md`](billing/TRACEABILITY.md), updated by every billing PR (B144).
+- **Unchanged:** D63 (tiers, prices, founding benefits), D65, D130 and D151 (one entitlement service).
+- **Questions raised:** Q234–Q240, all answered the same day (D562). D343's published text stands until its replacement is approved.
+- **DEFAULT (builder):** the other package documents are guidance, not decisions. Where they differ from the register, the register wins.
+- No code, price, published term or Stripe setting changed. Paid checkout stays off (B127, B130).
+
+### D562 — Answers to the billing audit questions (Q234–Q240, 27 December 2026)
+
+**CONFIRMED (owner, 27 December 2026, "all A").**
+
+- **Q234.** Free Plus ends three calendar months after the recorded start, with notice 7 days and 1 day before; a founder already past three months gets the 7-day notice first. The 12-month discount window starts when free Plus ends or when paid checkout opens in the founder's market, whichever is later (this amends B128 and D63's fixed window for founders who could not yet buy).
+- **Q235.** B004 applies: support handles refunds, and the D343 text is replaced through the legal approval process before checkout opens. Renewal is turned off when deletion is requested; a member who cancels the deletion can turn it back on.
+- **Q236.** The whole annual invoice is discounted when its date is inside the window. Half prices round in the member's favour: AUD 4.00 off a month or 40.00 off a year.
+- **Q237.** All refunds to one member in a rolling 30 days count towards AUD 100. While no second approver exists, the owner may approve alone, recorded as a sole-approver exception.
+- **Q238.** Billing opens with Plus only, listing only features that exist. Premium follows when its own features are built.
+- **Q239.** The owner asks Stripe now, before #792, and describes the explicit-media feature fully. INR, THB, AED and MYR stay in the catalogue; web sales are blocked in India, Thailand, the United Arab Emirates and Malaysia.
+- **Q240.** The 29 currencies are imported as drafts that cannot be published; each market is recalculated at a multiplier of 1.00 before it opens.

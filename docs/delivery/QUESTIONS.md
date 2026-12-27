@@ -3323,3 +3323,57 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - **233.1** **A (recommended):** an Admin approves, a second Admin decides competing claims, and nothing is automatic. **B:** Support or higher.
 - **233.2** **A (recommended):** a business registration number, plus an email at the business's own domain or a document. **B:** a document only.
 - **233.3** **A (recommended):** evidence is kept for 24 months after the decision, or after ownership ends, whichever is later. **B:** another period.
+
+### Q234 — Founding benefits: when free Plus and the discount window end
+
+- Issue: [#944](https://github.com/repasscloud/swoovr/issues/944) (affects #795, #796). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- Founders currently get Plus with no end date. D63, Q29 and B128 say three months, then 50% off Plus for 12 months. Paid checkout is closed during beta (B130), so with fixed dates part or all of a founder's discount window could pass before they can buy anything.
+- **234.1** Free Plus. **A (recommended):** end it three calendar months after the recorded start, as approved, with notice 7 days and 1 day before (B053). Founders already past three months get the 7-day notice first. **B:** keep Plus free for founders until paid checkout opens, then end it.
+- **234.2** Discount window. **A (recommended):** the 12 months start when free Plus ends or when paid checkout opens in the founder's market, whichever is later. This amends B128 for founders who could not yet buy. **B:** keep the fixed dates in B128, even if the window passes before checkout opens.
+- **Answer (owner, 27 December 2026): A.** Free Plus ends three calendar months after the recorded start, with notice 7 days and 1 day before; a founder already past three months gets the 7-day notice first. The 12-month discount window starts when free Plus ends or when paid checkout opens in the founder's market, whichever is later (this amends B128 and D63's fixed window for founders who could not yet buy).
+
+### Q235 — Deleting an account with a paid subscription: refunds and timing
+
+- Issue: [#945](https://github.com/repasscloud/swoovr/issues/945) (affects #799, #807; reconciles #259). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- The deletion page (D343) promises an automatic prorated refund for annual and quarterly plans. The later decision B004 cancels future billing and leaves refunds to support. Quarterly is no longer offered. No one has bought a plan, so nobody is relying on the current text yet.
+- **235.1** Refund rule. **A (recommended):** follow B004 and replace the D343 text through the legal approval process before checkout opens. **B:** keep the D343 promise for annual plans and automate it.
+- **235.2** Timing. **A (recommended):** turn renewal off when deletion is requested. If the member cancels the deletion within 30 days, they can turn renewal back on themselves. **B:** turn renewal off only at final deletion, so a renewal could be charged during the 30 days.
+- **Answer (owner, 27 December 2026): A.** B004 applies: support handles refunds, and the D343 text is replaced through the legal approval process before checkout opens. Renewal is turned off when deletion is requested; a member who cancels the deletion can turn it back on.
+
+### Q236 — Founding discount: annual plans and rounding
+
+- Issue: [#946](https://github.com/repasscloud/swoovr/issues/946) (affects #794, #796). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- B006 and B007 set the discount but not two details that change what a founder pays.
+- **236.1** Annual plan bought inside the 12-month window. **A (recommended):** the whole annual invoice is discounted if its date is inside the window. **B:** discount only the part of the year inside the window.
+- **236.2** Half of 7.99 and 79.99 is not a whole cent. **A (recommended):** round in the member's favour. Plus is AUD 3.99 a month or 39.99 a year; Premium is 10.99 or 109.99 (the same AUD 4.00 or 40.00 off). **B:** round up. Plus is AUD 4.00 or 40.00; Premium is 11.00 or 110.00.
+- **Answer (owner, 27 December 2026): A.** The whole annual invoice is discounted when its date is inside the window. Half prices round in the member's favour: AUD 4.00 off a month or 40.00 off a year.
+
+### Q237 — Refund approvals: how the AUD 100 limit adds up, and who approves
+
+- Issue: [#947](https://github.com/repasscloud/swoovr/issues/947) (affects #797, #798). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- B070 needs independent approval above AUD 100, including "cumulative amounts", but does not say over what period. It also cannot work while only one person holds billing permission.
+- **237.1** What counts towards AUD 100. **A (recommended):** all refunds to one member in a rolling 30 days. **B:** all refunds against one payment.
+- **237.2** When no second approver exists. **A (recommended):** the owner may approve alone, recorded as a sole-approver exception, as D522 does for staff cases. **B:** refunds over the limit wait until a second approver exists.
+- **Answer (owner, 27 December 2026): A.** All refunds to one member in a rolling 30 days count towards AUD 100. While no second approver exists, the owner may approve alone, recorded as a sole-approver exception.
+
+### Q238 — What Premium includes when billing opens
+
+- Issue: [#948](https://github.com/repasscloud/swoovr/issues/948) (affects #788, #800, #801). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- In the code today Premium differs from Plus only in photos per mode (24 instead of 16). Detailed compatibility insights and extra profile customisation, the two Premium-only features in Q08, are not built. Some Plus features are not built either: incognito browsing, extended travel discovery, advanced visibility controls and the detailed compatibility breakdown.
+- **238.1** Launch offer. **A (recommended):** open with Plus only, listing only features that exist. Add Premium when its own features are built. **B:** build the missing Plus and Premium features before opening billing. **C:** sell both now, listing only what exists.
+- **Answer (owner, 27 December 2026): A.** Billing opens with Plus only, listing only features that exist. Premium follows when its own features are built.
+
+### Q239 — Ask Stripe for approval now, and which markets to exclude
+
+- Issue: [#949](https://github.com/repasscloud/swoovr/issues/949) (affects #792, #807, #791). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- Stripe's [restricted businesses page](https://stripe.com/legal/restricted-businesses) (Australian edition, updated 22 September 2026, read 27 December 2026) lists "Online dating and matchmaking services" as restricted, which means extra due diligence before Stripe confirms support. It prohibits "Pornography and other mature audience content". Swoovr lets ID Verified members share explicit media (D338). The page also prohibits dating services in India and Thailand and matchmaking in the United Arab Emirates and Malaysia; the price catalogue has all four currencies.
+- **239.1** When to ask Stripe. **A (recommended):** the owner asks now, before the Stripe work (#792), and describes the explicit-media feature fully. A refusal would change the provider. **B:** ask before go-live, as B123 requires at the latest.
+- **239.2** INR, THB, AED and MYR prices. **A (recommended):** keep them in the catalogue but block web sales in those four countries. **B:** remove them from the catalogue.
+- **Answer (owner, 27 December 2026): A.** The owner asks Stripe now, before #792, and describes the explicit-media feature fully. INR, THB, AED and MYR stay in the catalogue; web sales are blocked in India, Thailand, the United Arab Emirates and Malaysia.
+
+### Q240 — Price catalogue: remove the affordability discounts
+
+- Issue: [#950](https://github.com/repasscloud/swoovr/issues/950) (affects #791). Status: **ANSWERED** (D562). From the [billing audit](billing/AUDIT-2026-12-27.md).
+- B019 says exchange rates only, with no affordability discount. In the imported catalogue 29 of 45 currencies still use a multiplier below 1 (from 0.40 to 0.95). AUD is not affected, so this does not block an Australian launch.
+- **240.1** The 29 currencies. **A (recommended):** import them as drafts that cannot be published, and recalculate each market at 1.00 before it opens. **B:** approve the current lower prices as overrides under B025, with a reason for each.
+- **Answer (owner, 27 December 2026): A.** The 29 currencies are imported as drafts that cannot be published; each market is recalculated at a multiplier of 1.00 before it opens.

@@ -22,3 +22,5 @@ Checked 1 December 2026: every `stripeAmounts` value equals price × factor, and
 ## OPEN before use
 
 Tax treatment, how Stripe prices/products map to internal offers (see [commerce §6](../05-VENUES-VOUCHERS-AND-COMMERCE.md#6-entitlements-and-subscriptions)), how the member's currency is chosen, and how founding-member discounts (D63) apply.
+
+See the [billing audit](../../delivery/billing/AUDIT-2026-12-27.md) (27 December 2026): 29 currencies still carry an affordability multiplier below 1, which B019 rules out (Q240: they stay unpublished drafts until recalculated, D562).
