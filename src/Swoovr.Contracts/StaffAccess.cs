@@ -32,5 +32,9 @@ public sealed record StaffRevokeResult(int RolesRemoved, int GrantsRevoked, bool
 /// (#889) counts the social links needing a person, per view, for Support and Admin.</summary>
 public sealed record StaffWorkspace(bool Business, bool MemberOperations, bool Administration, bool Legal, bool Root, Guid? AccountId = null, int? DobReviewsWaiting = null, int? EscalationsWaiting = null,
     int? PhotoVerifiedWaiting = null, int? NameReviewsWaiting = null, int? BotHandoffsWaiting = null, StaffSocialLinkCounts? SocialLinks = null,
-    int? MeetupFeedbackWaiting = null);
+    int? MeetupFeedbackWaiting = null, bool Billing = false)
+{
+    /// <summary>#797: Business and Billing on their own open no member, moderation, legal or staff page.</summary>
+    public bool HomeOnly => (Business || Billing) && !MemberOperations && !Administration && !Legal;
+}
 // Issue 839 (D543): MeetupFeedbackWaiting counts "something felt off" answers waiting for Trust & Safety that this member may see.
