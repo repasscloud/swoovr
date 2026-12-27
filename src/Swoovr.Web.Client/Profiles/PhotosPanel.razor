@@ -1,5 +1,5 @@
 @* Issue 231 redesign (mockup docs/ui-gallery/issue-231-photos-mockup.html). D293: one shared library; every mode's gallery and
-   main are explicit choices. Private albums (4 × 10) live under the library; adult photos are approved for albums only. *@
+   main are explicit choices. Private albums (4 or 8 × 10, by plan) live under the library; adult photos are approved for albums only. *@
 @inject MemberClient Members
 @inject NavigationManager Navigation
 <div class="ph-page" data-photos-panel="@(loaded ? "ready" : "loading")">
@@ -66,6 +66,7 @@
         <section class="card ph-card" aria-labelledby="albums-title" data-albums="@Albums.Count">
             <div class="ph-subhead"><h2 id="albums-title">Private albums</h2><span class="ph-count">@Albums.Count of @photos.MaxAlbums</span></div>
             <p class="field-help">@PhotoText.AlbumsIntro</p>
+            @if (Albums.Count > photos.MaxAlbums) { <p class="field-help" data-albums-over>@PhotoText.AlbumsOver(photos.MaxAlbums)</p> }
             @if (!photos.IdVerified) { <p class="field-help" data-albums-need-id><strong>@PhotoText.AlbumsNeedId</strong> <a href="/me/verification">Verify your ID</a> to add adult photos.</p> }
             <ul class="ph-albums">
                 @foreach (var album in Albums)

@@ -657,7 +657,7 @@ public sealed partial class MemberClient(HttpClient transport)
     public Task<ApiResult<MyPhotosView>> PlaceModePhotosAsync(string mode, IReadOnlyList<Guid> ids, Guid? mainMediaId, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Put, "api/me/photos/placement") { Content = JsonContent.Create(new PhotoPlacementUpdate(mode, ids, mainMediaId)) }, cancellationToken);
 
-    /// <summary>#231: private albums (4 per member, 10 photos each).</summary>
+    /// <summary>#231: private albums (8 for Premium, otherwise 4; 10 photos each).</summary>
     public Task<ApiResult<MyPhotosView>> CreateAlbumAsync(string name, IReadOnlyList<string> modes, CancellationToken cancellationToken = default) =>
         SendAsync<MyPhotosView>(new HttpRequestMessage(HttpMethod.Post, "api/me/photos/albums") { Content = JsonContent.Create(new PhotoAlbumCreate(name, modes)) }, cancellationToken);
 

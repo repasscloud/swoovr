@@ -10,7 +10,7 @@ namespace Swoovr.Api.Media;
 
 /// <summary>
 /// #231 (owner, 6–7 November 2026): private albums and "Receive explicit media".
-/// Four albums for every plan, ten photos each. Album photos are library photos; an adult photo approved for albums only
+/// Eight albums for Premium and four for the other plans (D569), ten photos each. Album photos are library photos; an adult photo approved for albums only
 /// lives in the album it was uploaded into and can only be deleted. Sharing an album in chat is a later slice: this only
 /// stores which modes an album may be shared in.
 /// </summary>
@@ -20,24 +20,7 @@ public static class PhotoAlbumEndpoints
     {
         var api = app.MapGroup("/api").RequireAuthorization();
 
-        api.MapPost("/me/photos/albums", async (PhotoAlbumCreate request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
-        {
-            var (current, denied) = await MemberAsync(user, accounts, token);
-            if (denied is not null) return denied;
-            var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
-            if (PhotoAlbumPolicy.Name(request.Name) is not { } name) return InvalidName();
-            var modes = await ModesAsync(db, request.Modes, token);
-            if (modes is null) return InvalidModes();
-            await using var lease = await AccountLifecycleLease.AcquireMediaAsync(db, me, token);
-            if (await db.PhotoAlbums.CountAsync(a => a.AccountId == me, token) >= PhotoAlbumPolicy.MaxAlbums)
-                return Problem(StatusCodes.Status409Conflict, ProblemCodes.AlbumLimit, $"You can have up to {PhotoAlbumPolicy.MaxAlbums} albums.");
-            var album = new PhotoAlbum { Id = Guid.NewGuid(), AccountId = me, Name = name, CreatedAt = now, UpdatedAt = now };
-            db.PhotoAlbums.Add(album);
-            db.PhotoAlbumModes.AddRange(modes.Select(m => new PhotoAlbumMode { AlbumId = album.Id, ModeId = m }));
-            Audit.Record(db, now, me, "account", "album.created", "album", album.Id.ToString(), $"modes:{modes.Count}");
-            await db.SaveChangesAsync(token);
-            return Results.Ok(await MediaEndpoints.OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, token));
-        });
+        api.MapPost("/me/photos/albums", CreateAsync);
 
         api.MapPut("/me/photos/albums/{id:guid}", async (Guid id, PhotoAlbumUpdate request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token) =>
         {
@@ -131,6 +114,26 @@ public static class PhotoAlbumEndpoints
             await db.SaveChangesAsync(token);
             return Results.Ok(await SettingsAsync(db, profile, token));
         });
+    }
+
+    public static async Task<IResult> CreateAsync(PhotoAlbumCreate request, ClaimsPrincipal user, AccountResolver accounts, TimeProvider clock, CancellationToken token)
+    {
+        var (current, denied) = await MemberAsync(user, accounts, token);
+        if (denied is not null) return denied;
+        var (db, me, now) = (accounts.Db!, current!.Profile!.AccountId, clock.GetUtcNow());
+        if (PhotoAlbumPolicy.Name(request.Name) is not { } name) return InvalidName();
+        var modes = await ModesAsync(db, request.Modes, token);
+        if (modes is null) return InvalidModes();
+        await using var lease = await AccountLifecycleLease.AcquireMediaAsync(db, me, token);
+        var max = PhotoAlbumPolicy.MaxAlbums(await Moderation.Entitlements.TierAsync(db, current.Profile, now, token));
+        if (await db.PhotoAlbums.CountAsync(a => a.AccountId == me, token) >= max)
+            return Problem(StatusCodes.Status409Conflict, ProblemCodes.AlbumLimit, $"Your plan has up to {max} albums.");
+        var album = new PhotoAlbum { Id = Guid.NewGuid(), AccountId = me, Name = name, CreatedAt = now, UpdatedAt = now };
+        db.PhotoAlbums.Add(album);
+        db.PhotoAlbumModes.AddRange(modes.Select(m => new PhotoAlbumMode { AlbumId = album.Id, ModeId = m }));
+        Audit.Record(db, now, me, "account", "album.created", "album", album.Id.ToString(), $"modes:{modes.Count}");
+        await db.SaveChangesAsync(token);
+        return Results.Ok(await MediaEndpoints.OwnAsync(db, accounts.Services.GetRequiredService<MediaLinks>(), me, now, token));
     }
 
     /// <summary>Every available mode, on only where stored on and the member is ID Verified now.</summary>

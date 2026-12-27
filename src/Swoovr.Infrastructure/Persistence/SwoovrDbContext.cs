@@ -503,7 +503,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             placement.HasOne<MediaItem>().WithMany().HasForeignKey(p => p.MediaId).OnDelete(DeleteBehavior.Cascade);
             placement.HasIndex(p => p.MediaId);
         });
-        // #231: private albums (4 per member, 10 photos each) and the per-mode "Receive explicit media" choice.
+        // #231: private albums (8 for Premium, otherwise 4; 10 photos each) and the per-mode "Receive explicit media" choice.
         model.Entity<PhotoAlbum>(album =>
         {
             album.Property(a => a.Name).HasMaxLength(PhotoAlbumPolicy.NameMax);

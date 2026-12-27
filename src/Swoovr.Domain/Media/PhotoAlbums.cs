@@ -1,8 +1,7 @@
 namespace Swoovr.Domain;
 
 /// <summary>
-/// #231 (owner, 6–7 November 2026): a member's private album. Every member has up to <see cref="PhotoAlbumPolicy.MaxAlbums"/>,
-/// whatever the plan. Album photos are library photos (they use library spots); an adult photo approved for albums only
+/// #231 (owner, 6–7 November 2026): a member's private album. The plan sets how many (<see cref="PhotoAlbumPolicy.MaxAlbums"/>). Album photos are library photos (they use library spots); an adult photo approved for albums only
 /// (<see cref="MediaItem.AlbumOnly"/>) lives in the one album it was uploaded into.
 /// </summary>
 public sealed class PhotoAlbum
@@ -43,8 +42,11 @@ public sealed class ExplicitMediaPreference
 
 public static class PhotoAlbumPolicy
 {
-    /// <summary>CONFIRMED (owner, 6 November 2026): four albums for every plan.</summary>
-    public const int MaxAlbums = 4;
+    /// <summary>
+    /// CONFIRMED (owner, 28 December 2026, D569; amends D338): eight albums for Premium, four for Free and Plus. It limits only
+    /// making new ones: after a downgrade every album stays, private as before.
+    /// </summary>
+    public static int MaxAlbums(PlanTier tier) => tier == PlanTier.Premium ? 8 : 4;
     /// <summary>CONFIRMED (#231): up to ten photos per album.</summary>
     public const int MaxPhotos = 10;
     public const int NameMax = 40;
