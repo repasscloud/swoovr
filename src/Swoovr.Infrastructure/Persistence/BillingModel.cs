@@ -41,6 +41,25 @@ internal static class BillingModel
             // One current subscription at a time. Unfinished checkouts and ended ones don't count.
             subscription.HasIndex(s => s.CustomerId).IsUnique().HasFilter("state IN ('Active', 'PastDue')").HasDatabaseName("ix_billing_subscriptions_current");
         });
+        model.Entity<BillingOperation>(operation =>
+        {
+            operation.ToTable("billing_operations", t =>
+            {
+                t.HasCheckConstraint("ck_billing_operations_command", "btrim(kind) <> '' AND btrim(payload) <> '' AND fingerprint ~ '^[0-9a-f]{64}$' AND attempts >= 0");
+                t.HasCheckConstraint("ck_billing_operations_result", "(state IN ('Applied', 'Rejected')) = (completed_at IS NOT NULL) AND (state = 'Applied') = (provider_reference IS NOT NULL) AND (state = 'Rejected') = (failure_code IS NOT NULL)");
+            });
+            operation.Property(o => o.Kind).HasMaxLength(32);
+            operation.Property(o => o.Payload).HasMaxLength(BillingOperation.PayloadMax);
+            operation.Property(o => o.Fingerprint).HasMaxLength(64);
+            operation.Property(o => o.ProviderReference).HasMaxLength(FinancialEntry.ReferenceMax);
+            operation.Property(o => o.FailureCode).HasMaxLength(BillingOperation.CodeMax);
+            operation.Property(o => o.Revision).IsRowVersion().HasColumnName("xmin");
+            operation.Ignore(o => o.Key);
+            operation.Ignore(o => o.Open);
+            // B105: one unfinished operation per account, whatever the application believes.
+            operation.HasIndex(o => new { o.AccountId, o.Provider, o.Environment }).IsUnique().HasFilter("state IN ('Pending', 'Sent', 'Uncertain')").HasDatabaseName("ix_billing_operations_open");
+            operation.HasIndex(o => new { o.AccountId, o.CreatedAt }).HasDatabaseName("ix_billing_operations_account");
+        });
         model.Entity<FinancialEntry>(entry =>
         {
             entry.ToTable("billing_entries", t =>

@@ -117,6 +117,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<Entitlement> Entitlements => Set<Entitlement>();
     public DbSet<BillingCustomer> BillingCustomers => Set<BillingCustomer>();
     public DbSet<BillingSubscription> BillingSubscriptions => Set<BillingSubscription>();
+    public DbSet<BillingOperation> BillingOperations => Set<BillingOperation>();
     public DbSet<FinancialEntry> FinancialEntries => Set<FinancialEntry>();
     public DbSet<ProfileOption> ProfileOptions => Set<ProfileOption>();
     public DbSet<MemberIdentity> MemberIdentities => Set<MemberIdentity>();
