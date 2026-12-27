@@ -59,7 +59,7 @@ static class ImpersonationReportPersistenceChecks
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
         var keys = scope.ServiceProvider.GetRequiredService<EvidenceKeys>();
         var retention = scope.ServiceProvider.GetRequiredService<SafetyRetention>();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var token = CancellationToken.None;
 
         // The reasons, as data.

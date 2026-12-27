@@ -12,7 +12,7 @@ static class CountsSignalChecks
         void Check(bool value, string label) { if (!value) throw new Exception("Counts signal: " + label); count++; }
         var options = new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql("Host=counts-signal.invalid").Options;
         Guid ada = Guid.NewGuid(), bea = Guid.NewGuid(), cal = Guid.NewGuid();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
 
         using (var db = new SwoovrDbContext(options))
             Check(CountsSignalInterceptor.Affected(db).Count == 0, "a save with nothing tracked signals no one");

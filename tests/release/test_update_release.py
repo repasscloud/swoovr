@@ -333,6 +333,45 @@ class UpdateRelease(unittest.TestCase):
         self.assertIn("it is released", out)
         self.assertEqual((self.origin_main(), self.origin_tags()), (main, tags))
 
+    # dev branch (D560) -----------------------------------------------------------------------------------------------
+    def push_dev(self, name, content):
+        other = self.tmp / "dev-clone"
+        self.git(self.tmp, "clone", "-q", str(self.origin), str(other)); self.configure(other)
+        self.git(other, "checkout", "-q", "-b", "dev")
+        if name:
+            (other / name).write_text(content); self.git(other, "add", "."); self.git(other, "commit", "-qm", "dev work")
+        self.git(other, "push", "-q", "origin", "dev")
+        return self.git(self.origin, "rev-parse", "dev")
+
+    def test_unmoved_dev_is_fast_forwarded_to_the_release(self):
+        self.push_dev(None, None)
+        status, out = self.release("1.1.0")
+        self.assertEqual(status, 0, out)
+        self.assertEqual(self.git(self.origin, "rev-parse", "dev"), self.assert_released("1.1.0"))
+        self.assertRegex(out, r"(?m)^Merging main back into dev\.\.\. +PASS$")
+        self.assertNotIn("WARN", out)
+
+    def test_moved_dev_gets_a_merge_and_a_warning(self):
+        dev = self.push_dev("next.txt", "next")
+        status, out = self.release("1.1.0")
+        self.assertEqual(status, 0, out)
+        self.assertIn("WARN: dev has 1 commit(s) that are not on main", out)
+        commit = self.assert_released("1.1.0")
+        self.assertEqual(self.git(self.origin, "log", "-1", "--format=%P", "dev").split(), [dev, commit])
+        self.assertEqual(self.git(self.origin, "show", "dev:next.txt"), "next")
+        self.assertEqual(self.git(self.origin, "diff", "--name-only", "main", "dev"), "next.txt")
+        self.assertEqual(self.git(self.work, "status", "--porcelain"), "")
+        self.assertEqual(self.git(self.work, "symbolic-ref", "--short", "HEAD"), "main")
+
+    def test_dev_conflict_is_reported_but_the_release_succeeds(self):
+        dev = self.push_dev("Directory.Build.props", PROPS.format("7", "7", "7"))
+        status, out = self.release("1.1.0")
+        self.assertEqual(status, 0, out)
+        self.assert_released("1.1.0")
+        self.assertIn("main conflicts with dev", out)
+        self.assertIn("Remember: dev does not have v1.1.0 yet", out)
+        self.assertEqual(self.git(self.origin, "rev-parse", "dev"), dev, "dev is never forced")
+
     def test_missing_workflow_run_is_a_failure(self):
         status, out = self.release("1.1.0", MOCK_GH_NO_RUN="1")
         self.assertNotEqual(status, 0, out)

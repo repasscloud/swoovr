@@ -59,7 +59,7 @@ static class VoiceIntroPersistenceChecks
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
         var links = scope.ServiceProvider.GetRequiredService<MediaLinks>();
         var pipeline = new MediaPipeline(scope.ServiceProvider, new PhotoProcessor(), new NoImages(), new MediaSettings(true, null, true), new MediaQueue(), NullLogger<MediaPipeline>.Instance);
-        var now = DateTimeOffset.UtcNow; var token = CancellationToken.None;
+        var now = PgClock.UtcNow; var token = CancellationToken.None;
 
         Guid member = Guid.NewGuid(), staff = Guid.NewGuid(), other = Guid.NewGuid();
         db.Accounts.Add(new Account { Id = member, Issuer = "https://issuer.example.test/realms/members", Subject = "voice-" + member, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
@@ -130,10 +130,10 @@ static class VoiceIntroPersistenceChecks
             await pipeline.ReconsiderAsync(current, other, "Fictional independent reconsideration", now, token)
             && await db.MediaItems.AsNoTracking().AnyAsync(i => i.Id == second.Id && i.Status == MediaStatus.Passed, token) && (await Friends()).Contains(second.Id.ToString()));
         await db.VoiceIntroModes.Where(m => m.AccountId == member).ExecuteDeleteAsync(token);
-        await ProfilePrivacy.CaptureAsync(db, member, DateTimeOffset.UtcNow, ProfileChangeOrigin.Member, token);
+        await ProfilePrivacy.CaptureAsync(db, member, PgClock.UtcNow, ProfileChangeOrigin.Member, token);
         check("PR 870 choosing no mode takes it out of the version", !(await Friends()).Contains(second.Id.ToString()));
         db.VoiceIntroModes.Add(new VoiceIntroMode { AccountId = member, ModeId = "friends" }); await db.SaveChangesAsync(token);
-        await ProfilePrivacy.CaptureAsync(db, member, DateTimeOffset.UtcNow, ProfileChangeOrigin.Member, token);
+        await ProfilePrivacy.CaptureAsync(db, member, PgClock.UtcNow, ProfileChangeOrigin.Member, token);
         check("PR 870 choosing Friends again puts it back", (await Friends()).Contains(second.Id.ToString()));
         // With the switch off nobody hears it, so a capture made then doesn't claim it was shown.
         await using (var offProvider = Provider(settings.Where(s => s.Key != VoiceIntroEndpoints.Switch).ToDictionary(), audio))
@@ -141,7 +141,7 @@ static class VoiceIntroPersistenceChecks
         {
             var offDb = offScope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
             check("PR 870 the switch is read from the context's application services", VoiceIntroEndpoints.Enabled(db) && !VoiceIntroEndpoints.Enabled(offDb));
-            await ProfilePrivacy.CaptureAsync(offDb, member, DateTimeOffset.UtcNow, ProfileChangeOrigin.Member, token);
+            await ProfilePrivacy.CaptureAsync(offDb, member, PgClock.UtcNow, ProfileChangeOrigin.Member, token);
         }
         check("PR 870 a capture with the switch off records no voice introduction", !(await Friends()).Contains(second.Id.ToString()));
 

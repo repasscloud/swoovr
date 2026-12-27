@@ -81,7 +81,7 @@ The summary shows lines such as `root-account=invite-sent` or `initial-admin=gra
 
 ## 3. Deploying a new version
 
-Run `./scripts/update-release.sh X.Y.Z` from a clean `main` (D383). It commits `updating to vX.Y.Z` (the version in `Directory.Build.props` and the Keycloak theme) to `main`, tags that commit, pushes the tag, which starts the deploy, and watches the run. It fails non-zero if the run fails. Re-running after an interruption resumes; a published tag is never moved. See [VERSIONING.md](VERSIONING.md#releasing).
+Merge a `dev` → `main` PR first (merge commit, D559), then run `./scripts/update-release.sh X.Y.Z` from a clean, up-to-date `main` (D383). It commits `updating to vX.Y.Z` (the version in `Directory.Build.props` and the Keycloak theme) to `main`, tags that commit, pushes the tag, which starts the deploy, and watches the run. It also merges `main` back into `dev` (D560). It fails non-zero if the run fails. Re-running after an interruption resumes; a published tag is never moved. See [VERSIONING.md](VERSIONING.md#releasing).
 
 **Upgrade or refresh.** The repository variable `DEPLOYMENT_MODE` decides, when the run starts:
 
@@ -710,7 +710,7 @@ You should see each switch with the value from the table. If the second command 
 
 | I want to… | Do |
 | --- | --- |
-| Deploy a normal release | `./scripts/update-release.sh X.Y.Z` from a clean `main` (section 3) |
+| Deploy a normal release | Merge `dev` into `main` by PR, then `./scripts/update-release.sh X.Y.Z` from a clean `main` (section 3) |
 | Wipe and rebuild UAT | Follow the [UAT refresh SOP](UAT-REFRESH-SOP.md) from top to bottom |
 | Resend the root admin's set-up email | Maintenance `admin-invite` **from the tag** (section 2) |
 | Give the root admin role | Maintenance `admin-finalize` **from the tag** after the account signed in once |

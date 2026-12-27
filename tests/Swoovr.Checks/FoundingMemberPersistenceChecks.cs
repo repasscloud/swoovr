@@ -27,7 +27,7 @@ static class FoundingMemberPersistenceChecks
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
         var founders = scope.ServiceProvider.GetRequiredService<Founders>();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var (admin, member, unverified, bot, staffOnly, conflicted) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Account Staff(Guid id) => new() { Id = id, Issuer = "https://issuer.example.test/realms/staff", Subject = "fictional-" + id, Realm = AccountRealm.Staff, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         Account Member(Guid id, string name) => new() { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-" + id, Email = $"fictional.{name}@example.test",

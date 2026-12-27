@@ -67,7 +67,7 @@ static class PersistenceChecks
                     VALUES({legacyPhoto},{legacyEmail},'Passed',''::bytea,''::bytea,'image/jpeg',300,300,100,now(),1,false);
                     INSERT INTO media_placements(account_id,scope,position,media_id) VALUES({legacyEmail},'main',0,{legacyPhoto}),({legacyEmail},'friends',0,{legacyPhoto})
                     """);
-                var beforeUpgrade = DateTimeOffset.UtcNow;
+                var beforeUpgrade = PgClock.UtcNow;
                 await db.Database.MigrateAsync();
             await AdviceAcknowledgementPersistenceChecks.Run(db, Check);
                 Check("Q118 legacy mode migration adds no alias and preserves visibility/about", await db.MemberModes.AnyAsync(m => m.AccountId == legacyEmail && m.ModeId == "friends"
@@ -77,7 +77,7 @@ static class PersistenceChecks
                 Check("D298 legacy media receives no invented rejection retention clock", await db.MediaItems.AnyAsync(i => i.Id == legacyPhoto && i.RejectedRetainUntil == null));
                 db.MediaItems.Remove(await db.MediaItems.SingleAsync(i => i.Id == legacyPhoto)); await db.SaveChangesAsync();
                 var acceptedAt = await db.Accounts.Where(a=>a.Id==legacyEmail).Select(a=>a.EmailAcceptedAt).SingleAsync();
-                Check("legacy accepted email gets conservative migration watermark",acceptedAt>=beforeUpgrade && acceptedAt<=DateTimeOffset.UtcNow.AddSeconds(5));
+                Check("legacy accepted email gets conservative migration watermark",acceptedAt>=beforeUpgrade && acceptedAt<=PgClock.UtcNow.AddSeconds(5));
                 Check("legacy null email gets no invented acceptance clock",await db.Accounts.Where(a=>a.Id==legacyEmpty).Select(a=>a.EmailAcceptedAt).SingleAsync() is null);
                 await db.Database.MigrateAsync();
                 Check("repeat migration cannot advance accepted email clock",await db.Accounts.Where(a=>a.Id==legacyEmail).Select(a=>a.EmailAcceptedAt).SingleAsync()==acceptedAt);

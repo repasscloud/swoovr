@@ -47,7 +47,7 @@ static class EmailRetirementPersistenceChecks
         var keys=new ContactHistoryKeys(config,founders);
         var bans=new BannedIdentifierKeys(config,new Development(),founders);
         var commands=new EmailRetirementCommands(keys);var fake=new Provider();
-        var now=DateTimeOffset.UtcNow;var owner=Guid.NewGuid();var actor=Guid.NewGuid();var caseId=Guid.NewGuid();var subject=Guid.NewGuid();
+        var now=PgClock.UtcNow;var owner=Guid.NewGuid();var actor=Guid.NewGuid();var caseId=Guid.NewGuid();var subject=Guid.NewGuid();
         await using var db=new SwoovrDbContext(options);
         await db.Database.ExecuteSqlRawAsync("UPDATE registration_availability SET beta_enabled=false,public_enabled=true,revision=revision+1 WHERE id=1");
         var account=new Account{Id=owner,Issuer=Provider.Issuer,Subject=subject.ToString(),Realm=AccountRealm.Members,Status=AccountStatus.Active,
@@ -261,7 +261,7 @@ static class EmailRetirementPersistenceChecks
             await using var replica=new SwoovrDbContext(options);
             using var dependencies=new ServiceCollection().AddSingleton(replica).AddSingleton<IHostEnvironment>(new Development()).AddSingleton<IConfiguration>(config).AddLogging().BuildServiceProvider();
             var evidence=new EvidencePreservation(dependencies,new EvidenceKeys(config,founders),keys);
-            var result=await new RegistryDisposal(replica,evidence).RunAsync(DateTimeOffset.UtcNow,CancellationToken.None);
+            var result=await new RegistryDisposal(replica,evidence).RunAsync(PgClock.UtcNow,CancellationToken.None);
             check("command retention sweep has known preservation authority",!result.FailedClosed);
         }
         await db.Database.ExecuteSqlRawAsync("""

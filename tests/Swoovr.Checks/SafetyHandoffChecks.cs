@@ -35,7 +35,7 @@ static class SafetyHandoffChecks
             _ = Task.Run(LoopAsync);
         }
         private string Ticket(string operation) => JsonSerializer.Serialize(new { id = TicketId, number = "41001", title = SafetyHandoffPolicy.Title, customer_id = 77, group_id = 5,
-            owner_id = 1, state_id = 1, priority_id = 2, updated_at = DateTimeOffset.UtcNow, swoovr_operation = operation, swoovr_source = "system" });
+            owner_id = 1, state_id = 1, priority_id = 2, updated_at = PgClock.UtcNow, swoovr_operation = operation, swoovr_source = "system" });
         private async Task LoopAsync()
         {
             while (!stop.IsCancellationRequested)
@@ -73,7 +73,7 @@ static class SafetyHandoffChecks
 
         await using var db = new SwoovrDbContext(options);
         await db.Database.MigrateAsync();
-        var now = DateTimeOffset.UtcNow; var subject = Guid.NewGuid(); var reporter = Guid.NewGuid();
+        var now = PgClock.UtcNow; var subject = Guid.NewGuid(); var reporter = Guid.NewGuid();
         Account Account(Guid id) => new() { Id = id, Issuer = "https://issuer.example.test/members", Subject = "fixture-" + id, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         db.Accounts.AddRange(Account(subject), Account(reporter));
         var category = await db.ReportCategories.Where(c => c.Serious).OrderBy(c => c.SortOrder).FirstAsync();

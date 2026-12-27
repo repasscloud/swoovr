@@ -20,7 +20,7 @@ static class StaffManagementPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string,bool> check)
     {
         await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
-        var now=DateTimeOffset.UtcNow;var actor=Guid.NewGuid();var target=Guid.NewGuid();
+        var now=PgClock.UtcNow;var actor=Guid.NewGuid();var target=Guid.NewGuid();
         var keycloak=new KeycloakOptions{BaseUrl="https://auth.example.test"};
         var issuer=keycloak.Issuer(keycloak.StaffRealm);var subject=Guid.NewGuid().ToString();
         db.Accounts.AddRange(new Account{Id=actor,Issuer=issuer,Subject=subject,Realm=AccountRealm.Staff,Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now},
@@ -34,7 +34,7 @@ static class StaffManagementPersistenceChecks
         var user=new ClaimsPrincipal(new ClaimsIdentity([new("iss",issuer),new("sub",subject),new("email_verified","true"),new("auth_time",now.AddSeconds(-20).ToUnixTimeSeconds().ToString()),new("iat",now.ToUnixTimeSeconds().ToString()),new("amr","pwd"),new("amr","otp"),new("sid","staff-check-session"),new("azp","swoovr-admin-web")],"checks"));
         var begin=await MfaEndpoints.BeginAsync(user,resolver,TimeProvider.System,config,CancellationToken.None);
         var challenge=((IValueHttpResult)begin).Value as MfaElevationChallenge ?? throw new Exception("MFA challenge missing");
-        var freshClaims=user.Claims.Where(c=>c.Type!="auth_time").Append(new Claim("auth_time",DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()));
+        var freshClaims=user.Claims.Where(c=>c.Type!="auth_time").Append(new Claim("auth_time",PgClock.UtcNow.ToUnixTimeSeconds().ToString()));
         user=new ClaimsPrincipal(new ClaimsIdentity(freshClaims,"checks"));
         var complete=await MfaEndpoints.CompleteAsync(new(challenge.Challenge),user,resolver,TimeProvider.System,config,CancellationToken.None);
         check("staff management requires separate fresh MFA elevation",Status(complete)==200);
@@ -82,7 +82,7 @@ static class StaffManagementPersistenceChecks
             if(!Fired&&command.CommandText.Contains("FROM role_grants"))
             {
                 Fired=true;await using var other=new SwoovrDbContext(options);
-                await other.Accounts.Where(a=>a.Id==actor).ExecuteUpdateAsync(u=>u.SetProperty(a=>a.SessionsRevokedAt,DateTimeOffset.UtcNow.AddSeconds(30)),ct);
+                await other.Accounts.Where(a=>a.Id==actor).ExecuteUpdateAsync(u=>u.SetProperty(a=>a.SessionsRevokedAt,PgClock.UtcNow.AddSeconds(30)),ct);
             }
             return result;
         }

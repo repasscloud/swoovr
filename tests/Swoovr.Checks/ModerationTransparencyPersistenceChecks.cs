@@ -19,7 +19,7 @@ static class ModerationTransparencyPersistenceChecks
             if(!name.StartsWith("swoovr_check_",StringComparison.Ordinal)&&!name.StartsWith("swoovr_transparency_",StringComparison.Ordinal))
                 throw new InvalidOperationException("Transparency checks require an owned disposable database.");
         }
-        var now=DateTimeOffset.UtcNow;var actor=Guid.NewGuid();var member=Guid.NewGuid();var other=Guid.NewGuid();var caseId=Guid.NewGuid();
+        var now=PgClock.UtcNow;var actor=Guid.NewGuid();var member=Guid.NewGuid();var other=Guid.NewGuid();var caseId=Guid.NewGuid();
         var au=1900000000+Random.Shared.Next(100000);var nz=au+100001;var sourceId=Guid.NewGuid();
         var configuration=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>()).Build();
         var metadata=new ModerationTransparencyMetadata("harassment","staff-review","own-initiative","none");

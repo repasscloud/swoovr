@@ -37,7 +37,7 @@ static class FilterPresetPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         const string friends = ConnectionModeIds.Friends, dating = ConnectionModeIds.Dating;
         Guid ana = Guid.NewGuid(), bob = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))

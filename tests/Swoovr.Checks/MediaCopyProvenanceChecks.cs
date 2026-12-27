@@ -23,7 +23,7 @@ static class MediaCopyProvenanceChecks
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>(); var retention = scope.ServiceProvider.GetRequiredService<SafetyRetention>();
         // Roll back the intentionally unresolved negative holds so other shared-database checks stay independent.
         await using var transaction = await db.Database.BeginTransactionAsync();
-        var now = DateTimeOffset.UtcNow; var owner = Guid.NewGuid(); var decisionId = Guid.NewGuid(); var appealId = Guid.NewGuid(); var mediaId = Guid.NewGuid();
+        var now = PgClock.UtcNow; var owner = Guid.NewGuid(); var decisionId = Guid.NewGuid(); var appealId = Guid.NewGuid(); var mediaId = Guid.NewGuid();
         db.Accounts.Add(new Account { Id = owner, Issuer = "https://issuer.example.test", Subject = owner.ToString(), Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
         var decision = new MediaDecisionRecord { Id = decisionId, MediaId = mediaId, AccountId = owner, Decision = "reject", Code = "REJECT_PRIVACY", At = now };
         var appeal = new MediaAppeal { Id = appealId, DecisionId = decisionId, MediaId = mediaId, AccountId = owner, Text = "Fictional appeal", SubmittedAt = now };

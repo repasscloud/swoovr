@@ -288,6 +288,7 @@ ENABLED_WORKFLOWS = {
     # its manual maintenance companion. Confirm at PR review before merging.
     '.github/workflows/deploy-uat.yml',
     '.github/workflows/uat-maintenance.yml',
+    '.github/workflows/checks.yml',  # owner, 27 December 2026 (D560): check.sh on pull requests into dev and main (read-only, no secrets)
     '.github/workflows/close-completed-milestones.yml',  # owner, 17 November 2026: closes milestones with no open issues, daily (built-in token only)
 }
 for path in [*(root/'.github/workflows').glob('*'), *(root/'.github/workflow-templates').glob('*')]:
@@ -311,6 +312,10 @@ assert triggers('.github/workflows/deploy-uat.yml') == ['push'], 'deploy-uat.yml
 deploy_text = (root/'.github/workflows/deploy-uat.yml').read_text()
 assert re.search(r"on:\n  push:\n    tags:\n      - 'v\*\.\*\.\*'\n", deploy_text) and 'branches' not in deploy_text.split('permissions:')[0], 'deploy-uat.yml must trigger only on vX.Y.Z tags'
 assert triggers('.github/workflows/uat-maintenance.yml') == ['workflow_dispatch'], 'uat-maintenance.yml must trigger only on workflow_dispatch'
+# D560: the PR checks run other people's code, so they never get secrets, a write token or pull_request_target.
+assert triggers('.github/workflows/checks.yml') == ['pull_request'], 'checks.yml must trigger only on pull_request'
+checks_text = (root/'.github/workflows/checks.yml').read_text()
+assert 'branches: [dev, main]' in checks_text and 'secrets.' not in checks_text and ': write' not in checks_text, 'checks.yml must cover dev and main with read-only access and no secrets'
 for name in ['.github/workflows/deploy-uat.yml', '.github/workflows/uat-maintenance.yml']:
     text = (root/name).read_text()
     assert 'StrictHostKeyChecking no' not in text and 'StrictHostKeyChecking=no' not in text and '/dev/null' not in text.split('known_hosts')[0][-200:], f'{name}: host keys must be verified'

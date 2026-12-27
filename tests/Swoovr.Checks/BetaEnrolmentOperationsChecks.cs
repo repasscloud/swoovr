@@ -26,7 +26,7 @@ static class BetaEnrolmentOperationsChecks
             var connection=new NpgsqlConnectionStringBuilder(original){Database=name,Pooling=false}.ConnectionString;
             var options=new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
             await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync("20261030161747_BetaJourneyObservations");
-            var oldId=Guid.NewGuid();var now=DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var oldId=Guid.NewGuid();var now=DateTimeOffset.FromUnixTimeMilliseconds(PgClock.UtcNow.ToUnixTimeMilliseconds());
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO beta_enrolments(id,email,created_at) VALUES({oldId},{"fictional.beta-old@example.test"},{now})");
             await db.Database.MigrateAsync();
             var old=await db.BetaEnrolments.AsNoTracking().SingleAsync(e=>e.Id==oldId);

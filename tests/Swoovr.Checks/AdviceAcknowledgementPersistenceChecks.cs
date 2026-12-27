@@ -7,7 +7,7 @@ internal static class AdviceAcknowledgementPersistenceChecks
 {
     public static async Task Run(SwoovrDbContext db,Action<string,bool> check)
     {
-        var id=Guid.NewGuid();var other=Guid.NewGuid();var now=DateTimeOffset.UtcNow;
+        var id=Guid.NewGuid();var other=Guid.NewGuid();var now=PgClock.UtcNow;
         db.Accounts.AddRange(new Account{Id=id,Issuer="fictional-advice",Subject=id.ToString(),Realm=AccountRealm.Members,Email="advice@example.test",Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now},new Account{Id=other,Issuer="fictional-advice",Subject=other.ToString(),Realm=AccountRealm.Members,Email="advice-other@example.test",Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now});await db.SaveChangesAsync();
         check("advice initially unacknowledged",await AdviceAcknowledgements.ReadAsync(db,id,default) is null);
         check("unknown advice revision refused",!await AdviceAcknowledgements.SaveAsync(db,id,"unknown",true,now,default));

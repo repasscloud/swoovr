@@ -19,7 +19,7 @@ static class FallbackKeyPersistenceChecks
         var first = Enumerable.Repeat((byte)17, 32).ToArray();
         var second = Enumerable.Repeat((byte)29, 32).ToArray();
         const string email = "fictional.legacy@example.test", phone = "+61491570156", explicitEmail = "fictional.explicit@example.test";
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var accounts = Enumerable.Range(0, 4).Select(_ => new Account { Id = Guid.NewGuid(), Issuer = "https://issuer.example.test/realms/members",
             Subject = "fictional-key-" + Guid.NewGuid(), Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now }).ToArray();
         db.Accounts.AddRange(accounts);

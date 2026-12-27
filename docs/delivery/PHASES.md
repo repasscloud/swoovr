@@ -2,7 +2,7 @@
 
 Updated 22 October 2026. [Current status](STATUS.md) distinguishes integrated slices from full phase completion. Phase 0 is complete; phases 1–3 are partial; phases 4–5 have no completed implementation.
 
-Each phase is a reviewable PR to main, with a concrete demo and recorded local evidence. No phase implies production deployment. Keep GitHub Actions fully commented. Implement the product acceptance criteria progressively rather than attempting the whole brief in the foundation PR.
+Each phase is a reviewable PR to `dev` (D559), with a concrete demo and recorded local evidence. No phase implies production deployment. Keep GitHub Actions commented except those the owner enabled by name. Implement the product acceptance criteria progressively rather than attempting the whole brief in the foundation PR.
 
 | Phase | Scope / dependencies | Exit evidence |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Each phase is a reviewable PR to main, with a concrete demo and recorded local e
 
 Phase 0 was merged into main. Phase 1 is IN PROGRESS: the [account access policy slice](PHASE-1-ACCESS-POLICY.md) delivers provider-independent Domain rules and negative checks. Live authentication, client foundations and all phase 1 exit evidence remain incomplete; phases 2 and 3 have integrated partial prototypes; phases 4 and 5 remain planned. Do not mark a phase complete from a passing build alone. A blocked external integration can use a clearly labelled simulation while independent work continues; its production gate remains open.
 
-Each PR states: problem/result, requirement IDs, changed defaults, commands/results, screenshots when UI changes, unresolved gaps and next blocking question. Re-enable hosted checks only on owner request, by moving the template from `.github/workflow-templates` to `.github/workflows`, uncommenting and reviewing it. Never spend runner minutes merely to reproduce local evidence while disabled.
+Each PR states: problem/result, requirement IDs, changed defaults, commands/results, screenshots when UI changes, unresolved gaps and next blocking question. Hosted checks run on every PR (`.github/workflows/checks.yml`, D560).
 
 The next partial Phase 1 slice adds [local Docker and Keycloak sandbox](PHASE-1-KEYCLOAK-SANDBOX.md): independently containerised server hosts, pinned isolated realm and startup/discovery checks. This does not meet the live login/session or mobile exit criteria. D15 records containerised server deployment direction without authorizing deployment.
 

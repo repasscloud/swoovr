@@ -31,7 +31,7 @@ static class ModerationTransparencyRetentionChecks
             var evidence=new EvidencePreservation(services,new EvidenceKeys(config,founders),new ContactHistoryKeys(config,founders));
             var reports=new ModerationTransparencyReports(db,new(db,TimeProvider.System),TimeProvider.System);
             var retention=new ModerationTransparencyRetention(db,evidence,reports,TimeProvider.System);
-            var now=DateTimeOffset.UtcNow;var old=now.AddYears(-5);var year=old.Month>=7?old.Year+1:old.Year;
+            var now=PgClock.UtcNow;var old=now.AddYears(-5);var year=old.Month>=7?old.Year+1:old.Year;
             var member=Guid.NewGuid();var staff=Guid.NewGuid();
             foreach(var id in new[]{member,staff})db.Accounts.Add(new(){Id=id,Issuer="https://annual-retention.example.test",Subject=id.ToString(),Realm=id==member?AccountRealm.Members:AccountRealm.Staff,Status=AccountStatus.Active,CreatedAt=old,LastSeenAt=now});
             await db.SaveChangesAsync();

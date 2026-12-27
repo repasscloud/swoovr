@@ -16,7 +16,7 @@ static class AlbumRequestPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid asker = Guid.NewGuid(), owner = Guid.NewGuid(), stranger = Guid.NewGuid();
         await using var db = new SwoovrDbContext(options);
         foreach (var id in new[] { asker, owner, stranger })

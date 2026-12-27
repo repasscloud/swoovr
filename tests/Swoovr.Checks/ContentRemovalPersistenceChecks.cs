@@ -26,7 +26,7 @@ static class ContentRemovalPersistenceChecks
         services.AddScoped<EvidencePreservation>();services.AddScoped<ContentRemovalService>();services.AddScoped<ModerationTransparencyRecorder>();
         await using var provider=services.BuildServiceProvider();await using var scope=provider.CreateAsyncScope();
         var db=scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();var service=scope.ServiceProvider.GetRequiredService<ContentRemovalService>();
-        var now=DateTimeOffset.UtcNow.AddMonths(-14);var subject=Guid.NewGuid();var actor=Guid.NewGuid();var reporter=Guid.NewGuid();var review=Guid.NewGuid();var report=Guid.NewGuid();
+        var now=PgClock.UtcNow.AddMonths(-14);var subject=Guid.NewGuid();var actor=Guid.NewGuid();var reporter=Guid.NewGuid();var review=Guid.NewGuid();var report=Guid.NewGuid();
         Account Account(Guid id,AccountRealm realm)=>new(){Id=id,Issuer="https://issuer.example.test/"+realm,Subject="fictional-"+id,
             Realm=realm,Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now,IsRootAdmin=id==actor};
         db.Accounts.AddRange(Account(subject,AccountRealm.Members),Account(reporter,AccountRealm.Members),Account(actor,AccountRealm.Staff));
@@ -80,7 +80,7 @@ static class ContentRemovalPersistenceChecks
             await service.RemoveAsync(actor,review,restricted,now,default);
             async Task<int?> EvidenceRefusal(){try{await service.EvidenceAsync(actor,review,restricted.CommandId,default);return null;}catch(ContentRemovalRefusal error){return error.Status;}}
             check("restricted removal evidence needs the restricted-details grant",await EvidenceRefusal()==403);
-            db.AccessGrants.Add(new(){Id=Guid.NewGuid(),AccountId=actor,Capability=StaffAccessPolicy.RestrictedDetailsOpen,Purpose="Fictional restricted evidence review",GrantedAt=DateTimeOffset.UtcNow,ExpiresAt=DateTimeOffset.UtcNow.AddMinutes(60)});await db.SaveChangesAsync();
+            db.AccessGrants.Add(new(){Id=Guid.NewGuid(),AccountId=actor,Capability=StaffAccessPolicy.RestrictedDetailsOpen,Purpose="Fictional restricted evidence review",GrantedAt=PgClock.UtcNow,ExpiresAt=PgClock.UtcNow.AddMinutes(60)});await db.SaveChangesAsync();
             check("restricted removal evidence opens with the grant and records the read",(await service.EvidenceAsync(actor,review,restricted.CommandId,default)).Text==restrictedText
                 &&await db.IdentityAccesses.AnyAsync(a=>a.AccountId==subject&&a.ActorAccountId==actor&&a.ReasonCode=="restricted-details")
                 &&await db.AuditEntries.AnyAsync(e=>e.Action=="restricted-details.opened"&&e.TargetId==restricted.CommandId.ToString()));
@@ -133,14 +133,14 @@ static class ContentRemovalPersistenceChecks
         await db.Messages.Where(m=>m.Id==message).ExecuteDeleteAsync();
         check("removed source deletion cannot erase independent case evidence",(await service.EvidenceAsync(actor,review,messageCommand.CommandId,default)).Text=="Fictional reported message");
 
-        var closed=await db.ModerationCases.SingleAsync(c=>c.Id==review);closed.Status=CaseStatus.Closed;closed.ClosedAt=DateTimeOffset.UtcNow.AddMonths(-13);closed.ClosedBy=actor;await db.SaveChangesAsync();
+        var closed=await db.ModerationCases.SingleAsync(c=>c.Id==review);closed.Status=CaseStatus.Closed;closed.ClosedAt=PgClock.UtcNow.AddMonths(-13);closed.ClosedBy=actor;await db.SaveChangesAsync();
         // PR 583 review: a held meet-up message keeps its plan (place, time, state), not only its note, before any cascade deletes it.
         var meetupMessage=Guid.NewGuid();var meetup=Guid.NewGuid();
         db.Messages.Add(new(){Id=meetupMessage,ConversationId=conversation,SenderAccountId=subject,Kind=MessageKind.Meetup,Body="",SentAt=now,MeetupId=meetup});
         db.Meetups.Add(new(){Id=meetup,ConversationId=conversation,MessageId=meetupMessage,ModeId="dating",ProposerAccountId=subject,RecipientAccountId=reporter,
             Category="dinner",Venue="Fictional Held Bistro",StartsAt=now.AddDays(3),Status=MeetupStatus.Accepted,CreatedAt=now});
         await db.SaveChangesAsync();
-        var hold=new LegalHold{Id=Guid.NewGuid(),CaseId=review,Status=LegalHoldStatus.Active,PlacedAt=now,ReviewDue=DateTimeOffset.UtcNow.AddDays(30),PlacedByRole=AccountRole.Legal,Reason="Fictional content preservation",RelatedAccountIds=[subject,reporter],RetentionCaseIds=[review]};db.LegalHolds.Add(hold);await db.SaveChangesAsync();
+        var hold=new LegalHold{Id=Guid.NewGuid(),CaseId=review,Status=LegalHoldStatus.Active,PlacedAt=now,ReviewDue=PgClock.UtcNow.AddDays(30),PlacedByRole=AccountRole.Legal,Reason="Fictional content preservation",RelatedAccountIds=[subject,reporter],RetentionCaseIds=[review]};db.LegalHolds.Add(hold);await db.SaveChangesAsync();
         db.LegalHoldScopes.AddRange(new LegalHoldScope{HoldId=hold.Id,Kind=HoldScopeKind.Account,TargetId=subject},new LegalHoldScope{HoldId=hold.Id,Kind=HoldScopeKind.Account,TargetId=reporter});await db.SaveChangesAsync();
         await scope.ServiceProvider.GetRequiredService<EvidencePreservation>().CaptureAsync(hold,actor,now,default);
         var heldMeetup=await db.EvidenceItems.AsNoTracking().SingleAsync(e=>e.HoldId==hold.Id&&e.Kind=="message"&&e.RecordId==meetupMessage.ToString());
@@ -148,10 +148,10 @@ static class ContentRemovalPersistenceChecks
         check("held meet-up message evidence carries its plan",heldPlan.Contains("Fictional Held Bistro")&&heldPlan.Contains("\"category\":\"dinner\"")&&heldPlan.Contains("\"status\":\"Accepted\"")&&heldPlan.Contains(meetup.ToString()));
         check("a later hold captures independent removed evidence after the message source disappeared",await db.EvidenceItems.AnyAsync(e=>e.HoldId==hold.Id&&e.Kind=="content-removal"&&e.RecordId==messageCommand.CommandId.ToString()));
         var retention=new Swoovr.Api.Retention.SafetyRetention(db,scope.ServiceProvider.GetRequiredService<EvidencePreservation>());
-        await retention.PurgeAsync(DateTimeOffset.UtcNow,default,onlyCase:review);
+        await retention.PurgeAsync(PgClock.UtcNow,default,onlyCase:review);
         check("active hold preserves expired original content through the actual retention service",await db.Set<ContentRemoval>().AsNoTracking().AnyAsync(r=>r.Id==command.CommandId&&r.SealedSnapshot!=null));
-        hold.Status=LegalHoldStatus.Released;hold.ReleasedAt=DateTimeOffset.UtcNow.AddMonths(-13);hold.ReleasedBy=actor;hold.ReleaseReason="Fictional lawful release";hold.NoReviewRetentionConfirmedAt=hold.ReleasedAt;hold.NoReviewRetentionConfirmedBy=actor;await db.SaveChangesAsync();
-        await retention.PurgeAsync(DateTimeOffset.UtcNow,default,onlyCase:review);
+        hold.Status=LegalHoldStatus.Released;hold.ReleasedAt=PgClock.UtcNow.AddMonths(-13);hold.ReleasedBy=actor;hold.ReleaseReason="Fictional lawful release";hold.NoReviewRetentionConfirmedAt=hold.ReleasedAt;hold.NoReviewRetentionConfirmedBy=actor;await db.SaveChangesAsync();
+        await retention.PurgeAsync(PgClock.UtcNow,default,onlyCase:review);
         check("actual retention erases expired encrypted content and its fingerprint atomically",await db.Set<ContentRemoval>().AsNoTracking().AllAsync(r=>r.CaseId!=review||r.SealedSnapshot==null&&r.SnapshotHash.Length==0&&r.EvidenceDisposedAt!=null));
         // Six removals: about, the restricted detail (D473), mode about, the message, (PR 632 review) the location and (PR 785 review) the team reply.
         check("content disposal keeps minimal decision records on their later clock",await db.Set<ContentRemoval>().CountAsync(r=>r.CaseId==review)==6&&await db.ModerationCases.AnyAsync(c=>c.Id==review));

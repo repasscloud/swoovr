@@ -46,7 +46,7 @@ static class BotFlowPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         // Seeding: four flows, version 1 published; a second run changes nothing.
         await using (var db = new SwoovrDbContext(options))
         {

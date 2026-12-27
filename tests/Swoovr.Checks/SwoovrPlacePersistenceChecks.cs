@@ -28,7 +28,7 @@ static class SwoovrPlacePersistenceChecks
 
     private static SwoovrPlace Place(string name, string suburb, SwoovrPlaceStatus status = SwoovrPlaceStatus.Listed, SwoovrPlaceKind kind = SwoovrPlaceKind.Cafe)
     {
-        var now = DateTimeOffset.UtcNow; var staff = Guid.NewGuid();
+        var now = PgClock.UtcNow; var staff = Guid.NewGuid();
         return new SwoovrPlace
         {
             Id = Guid.NewGuid(), Name = name, NameKey = PlaceNames.Key(name), Kind = kind, AddressLine1 = "7 Fictional St", Suburb = suburb, SuburbKey = PlaceNames.Key(suburb),
@@ -47,7 +47,7 @@ static class SwoovrPlacePersistenceChecks
         var parkside = Place("Parkside Bar", "Norwood", kind: SwoovrPlaceKind.Bar);
         var claimed = Place("Fictional Grounds Kitchen", "Glenelg", SwoovrPlaceStatus.Claimed, SwoovrPlaceKind.Restaurant);
         // D531 (issue 826): the hook names a real organisation (foreign key); ownership itself is in PlaceOwnershipPersistenceChecks.
-        var owner = new VenueOrganisation { Id = Guid.NewGuid(), Name = "Fictional Kitchen Group", NameKey = PlaceNames.Key("Fictional Kitchen Group"), CreatedAt = DateTimeOffset.UtcNow, CreatedBy = Guid.NewGuid() };
+        var owner = new VenueOrganisation { Id = Guid.NewGuid(), Name = "Fictional Kitchen Group", NameKey = PlaceNames.Key("Fictional Kitchen Group"), CreatedAt = PgClock.UtcNow, CreatedBy = Guid.NewGuid() };
         claimed.ClaimedByVenueId = owner.Id;
         var retired = Place("Grounds Retired Café", "Adelaide", SwoovrPlaceStatus.Retired);
         var percent = Place("100% Fictional Café", "Prospect");
@@ -73,7 +73,7 @@ static class SwoovrPlacePersistenceChecks
             var bare = await db.SwoovrPlaces.AsNoTracking().SingleAsync(p => p.Id == parkside.Id);
             check("details: a place without them keeps working (all null, unknown price)", bare is { OpeningHours: null, TimeZone: null, PriceLevel: null, PhoneE164: null, DependentLocality: null }
                 && PlaceDetailsPolicy.Wire(bare.PriceLevel) == "unknown");
-            var card = SwoovrPlaceDetailsMapping.Details(bare, DateTimeOffset.UtcNow);
+            var card = SwoovrPlaceDetailsMapping.Details(bare, PgClock.UtcNow);
             check("details: the card of a place without them hides them", card is { Hours: null, TimeZone: null, Today: null, PriceLevel: "unknown", PhoneParts: null });
             var stored = db.Database.SqlQueryRaw<string>("SELECT jsonb_typeof(opening_hours) AS \"Value\" FROM swoovr_places WHERE id = {0}", grounds.Id).AsEnumerable().Single();
             var price = db.Database.SqlQueryRaw<string>("SELECT price_level AS \"Value\" FROM swoovr_places WHERE id = {0}", grounds.Id).AsEnumerable().Single();
@@ -101,7 +101,7 @@ static class SwoovrPlacePersistenceChecks
         await using (var db = new SwoovrDbContext(options))
         {
             var linked = await db.SwoovrPlaces.SingleAsync(p => p.Id == grounds.Id);
-            (linked.GooglePlaceId, linked.LastCheckedAt, linked.LastCheckOutcome) = ("ChIJFictionalGrounds", DateTimeOffset.UtcNow, PlaceCheckOutcome.Changed);
+            (linked.GooglePlaceId, linked.LastCheckedAt, linked.LastCheckOutcome) = ("ChIJFictionalGrounds", PgClock.UtcNow, PlaceCheckOutcome.Changed);
             linked.FieldSources = new() { ["name"] = PlaceFieldSource.Manual, ["address"] = PlaceFieldSource.ProviderPrefillApproved };
             await db.SaveChangesAsync();
         }

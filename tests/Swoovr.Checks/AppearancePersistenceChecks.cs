@@ -17,7 +17,7 @@ static class AppearancePersistenceChecks
             var connection=new NpgsqlConnectionStringBuilder(original){Database=name,Pooling=false}.ConnectionString;
             var options=new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
             await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
-            var now=DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var now=DateTimeOffset.FromUnixTimeMilliseconds(PgClock.UtcNow.ToUnixTimeMilliseconds());
             var member=Guid.NewGuid();db.Accounts.Add(new(){Id=member,Issuer="https://appearance.example.test/realms/members",Subject=member.ToString(),Email="fictional.appearance@example.test",Realm=AccountRealm.Members,Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now});
             db.MemberProfiles.Add(new(){AccountId=member,PublicId=Guid.NewGuid(),DateOfBirth=new(1990,1,1),AgeStatus=AgeStatus.SelfDeclaredAdult});await db.SaveChangesAsync();
             var store=new AppearanceStore(db,new Clock(now));

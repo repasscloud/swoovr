@@ -148,6 +148,6 @@ static class MeetingSafetyPersistenceChecks
         public Task<bool> SendAsync(EmailMessage message,CancellationToken token){Messages.Add(message);return Task.FromResult(Outcome=="accepted");}
         public Task<EmailOutcome> SendOutcomeAsync(EmailMessage message,CancellationToken token){Messages.Add(message);return Task.FromResult(new EmailOutcome(Outcome));}
     }
-    sealed class Clock:TimeProvider{public DateTimeOffset Now=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
+    sealed class Clock:TimeProvider{public DateTimeOffset Now=PgClock.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
     sealed class Development:IHostEnvironment{public string EnvironmentName{get;set;}="Development";public string ApplicationName{get;set;}="Swoovr.Checks";public string ContentRootPath{get;set;}=Directory.GetCurrentDirectory();public IFileProvider ContentRootFileProvider{get;set;}=new NullFileProvider();}
 }

@@ -33,7 +33,7 @@ static class DetailFilterPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, string connection, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         const string mode = ConnectionModeIds.Friends, market = "adelaide";
         var configuration = new ConfigurationBuilder().Build();
         // Public registration on, so every fixture account is a candidate without a beta enrolment.

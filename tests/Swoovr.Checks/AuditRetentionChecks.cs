@@ -18,7 +18,7 @@ static class AuditRetentionChecks
         {
             var connection=new NpgsqlConnectionStringBuilder(sourceConnection){Database=name,Pooling=false}.ConnectionString;
             await using var db=new SwoovrDbContext(new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options);await db.Database.MigrateAsync();
-            var now=DateTimeOffset.UtcNow;
+            var now=PgClock.UtcNow;
             await SensitiveAccessMiddleware.AppendAsync(db,now.AddMonths(-25),null,"view","identity",null,200,CancellationToken.None);
             await SensitiveAccessMiddleware.AppendAsync(db,now.AddMonths(-25).AddSeconds(1),null,"query","holds",null,200,CancellationToken.None);
             await SensitiveAccessMiddleware.AppendAsync(db,now,null,"view","identity",null,200,CancellationToken.None);

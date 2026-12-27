@@ -78,7 +78,7 @@ static class BotCardPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var keycloak = new KeycloakOptions { BaseUrl = "https://bot-cards.example.test" };
         Account A(bool bot) => new()
         {
@@ -118,7 +118,7 @@ static class BotCardPersistenceChecks
         async Task Say(Guid conversation, string text)
         {
             await using var db = new SwoovrDbContext(options);
-            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = ana.Id, Kind = MessageKind.Text, Body = text, SentAt = DateTimeOffset.UtcNow };
+            var message = new Message { Id = Guid.NewGuid(), ConversationId = conversation, SenderAccountId = ana.Id, Kind = MessageKind.Text, Body = text, SentAt = PgClock.UtcNow };
             db.Messages.Add(message);
             await BotTurns.EnqueueAsync(db, message, ana.Id, guide.Id, message.SentAt, default);
             await db.SaveChangesAsync();
@@ -225,11 +225,11 @@ static class BotCardPersistenceChecks
         await using (var db = new SwoovrDbContext(options))
         {
             var all = await db.BotCards.Where(c => c.ConversationId == chat).Select(c => c.MessageId).ToListAsync();
-            db.MessageHides.Add(new MessageHide { MessageId = all[0], AccountId = ana.Id, HiddenAt = DateTimeOffset.UtcNow });
+            db.MessageHides.Add(new MessageHide { MessageId = all[0], AccountId = ana.Id, HiddenAt = PgClock.UtcNow });
             await db.SaveChangesAsync();
             var visible = await BotResponder.VisibleAsync(db, ana.Id, chat, all, default);
             check("PR 784 a hidden card is never pushed again", !visible.ContainsKey(all[0]) && visible.Count == all.Count - 1);
-            db.ConversationHides.Add(new ConversationHide { ConversationId = chat, AccountId = ana.Id, HiddenAt = DateTimeOffset.UtcNow.AddMinutes(1) });
+            db.ConversationHides.Add(new ConversationHide { ConversationId = chat, AccountId = ana.Id, HiddenAt = PgClock.UtcNow.AddMinutes(1) });
             await db.SaveChangesAsync();
             check("PR 784 cards from before the chat was hidden are never pushed again", (await BotResponder.VisibleAsync(db, ana.Id, chat, all, default)).Count == 0);
             await db.ConversationHides.Where(h => h.ConversationId == chat).ExecuteDeleteAsync();

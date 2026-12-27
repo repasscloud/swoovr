@@ -34,7 +34,7 @@ static class AvailabilityPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, string connection, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         const string mode = ConnectionModeIds.Friends, market = "adelaide";
         var configuration = new ConfigurationBuilder().Build();
         await using (var sql = new NpgsqlConnection(connection))

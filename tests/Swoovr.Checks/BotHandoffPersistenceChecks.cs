@@ -66,7 +66,7 @@ static class BotHandoffPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var keycloak = new KeycloakOptions { BaseUrl = "https://bot-handoffs.example.test" };
         Account A(AccountRealm realm, bool bot = false) => new()
         {
@@ -255,7 +255,7 @@ static class BotHandoffPersistenceChecks
         check("D510 an empty reply is refused", (await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("  ", revision))).Status == HttpStatusCode.BadRequest);
         // PR 785 review: a staff reply follows the same standing rules as the bot's replies; a bot restricted from messages can't send one.
         var restriction = new Sanction { Id = Guid.NewGuid(), AccountId = guide.Id, Kind = SanctionKind.Restriction, NoMessages = true, Reason = "Fictional restriction",
-            StartsAt = DateTimeOffset.UtcNow.AddMinutes(-1), CreatedBy = staffAdmin.Id, CreatedByRole = AccountRole.Admin };
+            StartsAt = PgClock.UtcNow.AddMinutes(-1), CreatedBy = staffAdmin.Id, CreatedByRole = AccountRole.Admin };
         await using (var db = new SwoovrDbContext(options)) { db.Sanctions.Add(restriction); await db.SaveChangesAsync(); }
         var sanctioned = await Send(HttpMethod.Post, $"/api/admin/bot-handoffs/{handoff.Id}/reply", "support", new BotHandoffReply("Hello", revision));
         await using (var db = new SwoovrDbContext(options))
@@ -347,7 +347,7 @@ static class BotHandoffPersistenceChecks
         async Task<bool> Delivered(Guid media, Guid owner, string variant, string who)
         {
             await using var deliverScope = host.App.Services.CreateAsyncScope();
-            return await Swoovr.Api.Media.MfaEvidenceAccess.CheckAsync(media, owner, variant, principals[who], deliverScope.ServiceProvider.GetRequiredService<AccountResolver>(), DateTimeOffset.UtcNow, default) is null;
+            return await Swoovr.Api.Media.MfaEvidenceAccess.CheckAsync(media, owner, variant, principals[who], deliverScope.ServiceProvider.GetRequiredService<AccountResolver>(), PgClock.UtcNow, default) is null;
         }
         var reportImage = new MediaItem { Id = Guid.NewGuid(), AccountId = ana.Id, Status = MediaStatus.Passed, Purpose = ReportEvidencePolicy.Purpose, CreatedAt = now, Sha256 = [3], UploadSha256 = [3],
             ContentType = "image/jpeg", Width = 400, Height = 300, Bytes = 1, ScreenedAt = now };
@@ -356,9 +356,9 @@ static class BotHandoffPersistenceChecks
         {
             db.MediaItems.Add(reportImage);
             foreach (var actor in new[] { business.Id, legal.Id, support.Id })
-                db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = actor, Purpose = $"bot-handoff {handoff.Id:N}", At = DateTimeOffset.UtcNow });
-            db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = support2.Id, Purpose = "case-review", At = DateTimeOffset.UtcNow });
-            db.MediaReviewViews.Add(new MediaReviewView { MediaId = reportImage.Id, ActorAccountId = support.Id, Purpose = $"bot-handoff {handoff.Id:N}", At = DateTimeOffset.UtcNow });
+                db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = actor, Purpose = $"bot-handoff {handoff.Id:N}", At = PgClock.UtcNow });
+            db.MediaReviewViews.Add(new MediaReviewView { MediaId = readyPhoto.Id, ActorAccountId = support2.Id, Purpose = "case-review", At = PgClock.UtcNow });
+            db.MediaReviewViews.Add(new MediaReviewView { MediaId = reportImage.Id, ActorAccountId = support.Id, Purpose = $"bot-handoff {handoff.Id:N}", At = PgClock.UtcNow });
             await db.SaveChangesAsync();
         }
         check("PR 926 Support who opened the photo from this request can load it", await Delivered(readyPhoto.Id, ana.Id, "handoff", "support"));
@@ -487,7 +487,7 @@ static class BotHandoffPersistenceChecks
 
         // PR 785/787 review: the team reply's notification shows as the Swoovr team, and only while the member can still reach the bot.
         await using (var db = new SwoovrDbContext(options))
-            check("PR 787 the team reply shows in the centre as the Swoovr team", (await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, DateTimeOffset.UtcNow, default))
+            check("PR 787 the team reply shows in the centre as the Swoovr team", (await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, PgClock.UtcNow, default))
                 .Items.Any(i => i.Kind == "message" && i.Title.Contains(BotHandoffPolicy.TeamName)));
         // A block cancels the open handoff when the queue is read.
         await using (var db = new SwoovrDbContext(options))
@@ -496,7 +496,7 @@ static class BotHandoffPersistenceChecks
             await db.SaveChangesAsync();
         }
         await using (var db = new SwoovrDbContext(options))
-            check("PR 787 after a block the team reply leaves the centre", !(await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, DateTimeOffset.UtcNow, default))
+            check("PR 787 after a block the team reply leaves the centre", !(await Swoovr.Api.Notifications.NotificationEndpoints.CentreAsync(db, ana.Id, false, PgClock.UtcNow, default))
                 .Items.Any(i => i.Title.Contains(BotHandoffPolicy.TeamName)));
         await Send(HttpMethod.Get, "/api/admin/bot-handoffs", "support");
         check("D510 a block cancels the open handoff", (await Handoffs(chat)).Last() is { Status: BotHandoffStatus.Cancelled, CancelReason: BotHandoffPolicy.CancelClosed });
@@ -952,7 +952,7 @@ static class BotHandoffPersistenceChecks
 
     private static ClaimsPrincipal User(Account a, DateTimeOffset signedIn, string scheme, bool staff = true) => new(new ClaimsIdentity(
         new[] { new Claim("iss", a.Issuer), new Claim("sub", a.Subject), new Claim("email", a.Email!), new Claim("email_verified", "true"), new Claim("auth_time", signedIn.AddMinutes(-5).ToUnixTimeSeconds().ToString()),
-            new Claim("iat", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()), new Claim("amr", "pwd"), new Claim("azp", staff ? "swoovr-admin-web" : "swoovr-web"), new Claim("sid", "handoff-" + a.Id) }
+            new Claim("iat", PgClock.UtcNow.ToUnixTimeSeconds().ToString()), new Claim("amr", "pwd"), new Claim("azp", staff ? "swoovr-admin-web" : "swoovr-web"), new Claim("sid", "handoff-" + a.Id) }
         .Concat(staff ? [new Claim("amr", "otp")] : []), scheme));
 
     sealed class Host : IAsyncDisposable

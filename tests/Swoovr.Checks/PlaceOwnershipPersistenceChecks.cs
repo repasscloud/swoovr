@@ -35,7 +35,7 @@ static class PlaceOwnershipPersistenceChecks
 
     static SwoovrPlace Place(string name, SwoovrPlaceStatus status = SwoovrPlaceStatus.Listed)
     {
-        var now = DateTimeOffset.UtcNow; var staff = Guid.NewGuid();
+        var now = PgClock.UtcNow; var staff = Guid.NewGuid();
         return new SwoovrPlace
         {
             Id = Guid.NewGuid(), Name = name, NameKey = PlaceNames.Key(name), Kind = SwoovrPlaceKind.Cafe, AddressLine1 = "7 Fictional St", Suburb = "Adelaide",
@@ -66,7 +66,7 @@ static class PlaceOwnershipPersistenceChecks
     static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         var (adminA, adminB) = (Guid.NewGuid(), Guid.NewGuid());
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var cafes = Enumerable.Range(1, 3).Select(i => Place($"Fictional Chain Café {i}")).ToList();
         var corner = Place("Fictional Corner Bar"); var retiredPlace = Place("Fictional Retired Grill", SwoovrPlaceStatus.Retired);
         await using (var seed = new SwoovrDbContext(options)) { seed.SwoovrPlaces.AddRange([.. cafes, corner, retiredPlace]); await seed.SaveChangesAsync(); }

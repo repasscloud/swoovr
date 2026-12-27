@@ -18,7 +18,7 @@ static class ContentRemovalGuardChecks
             var connection=new NpgsqlConnectionStringBuilder(original){Database=name,Pooling=false}.ConnectionString;
             await using var db=new SwoovrDbContext(new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options);
             await db.Database.MigrateAsync();
-            var now=DateTimeOffset.UtcNow;var subject=Guid.NewGuid();var reporter=Guid.NewGuid();var staff=Guid.NewGuid();
+            var now=PgClock.UtcNow;var subject=Guid.NewGuid();var reporter=Guid.NewGuid();var staff=Guid.NewGuid();
             Account Account(Guid id,AccountRealm realm)=>new(){Id=id,Issuer="https://issuer.example.test/"+realm,Subject="fixture-"+id,
                 Realm=realm,Status=AccountStatus.Active,CreatedAt=now.AddYears(-3),LastSeenAt=now,IsRootAdmin=id==staff};
             db.Accounts.AddRange(Account(subject,AccountRealm.Members),Account(reporter,AccountRealm.Members),Account(staff,AccountRealm.Staff));

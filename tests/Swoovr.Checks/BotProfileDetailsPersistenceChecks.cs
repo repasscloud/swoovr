@@ -60,7 +60,7 @@ static class BotProfileDetailsPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, string connection, string folder, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var keycloak = new KeycloakOptions { BaseUrl = "https://bots.example.test" };
         Account A(AccountRealm realm, string? issuer = null) => new()
         {
@@ -184,7 +184,7 @@ static class BotProfileDetailsPersistenceChecks
             var pipeline = scope.ServiceProvider.GetRequiredService<MediaPipeline>();
             await using var db = new SwoovrDbContext(options);
             foreach (var id in await db.MediaItems.Where(i => i.AccountId == bot.Id && i.Status == MediaStatus.Pending && i.RemovedAt == null).Select(i => i.Id).ToListAsync())
-                await pipeline.ScreenAsync(id, DateTimeOffset.UtcNow, default);
+                await pipeline.ScreenAsync(id, PgClock.UtcNow, default);
         }
         async Task<List<MediaItem>> Kept() { await using var db = new SwoovrDbContext(options); return await db.MediaItems.Where(i => i.AccountId == bot.Id && i.RemovedAt == null && i.Status != MediaStatus.Removed).ToListAsync(); }
         async Task<List<MediaPlacement>> Placed() { await using var db = new SwoovrDbContext(options); return await db.MediaPlacements.Where(p => p.AccountId == bot.Id).ToListAsync(); }
@@ -192,7 +192,7 @@ static class BotProfileDetailsPersistenceChecks
         {
             await using var scope = host.App.Services.CreateAsyncScope();
             await using var db = new SwoovrDbContext(options);
-            return (await MediaEndpoints.PhotosAsync(db, scope.ServiceProvider.GetRequiredService<MediaLinks>(), [bot.Id], ConnectionModeIds.All, DateTimeOffset.UtcNow, default)).Main;
+            return (await MediaEndpoints.PhotosAsync(db, scope.ServiceProvider.GetRequiredService<MediaLinks>(), [bot.Id], ConnectionModeIds.All, PgClock.UtcNow, default)).Main;
         }
 
         check("bot photo: members are refused", (await Send(HttpMethod.Put, Photo(bot.Id), "member", content: Upload(jpeg))).Status == HttpStatusCode.Forbidden

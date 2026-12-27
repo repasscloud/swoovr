@@ -13,7 +13,7 @@ static class ProfileLayoutPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var ana = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {

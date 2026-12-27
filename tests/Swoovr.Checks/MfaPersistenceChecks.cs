@@ -19,7 +19,7 @@ static class MfaPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options,Action<string,bool> check)
     {
         await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
-        var now=DateTimeOffset.UtcNow;var adminId=Guid.NewGuid();var supportId=Guid.NewGuid();var memberId=Guid.NewGuid();var staffId=Guid.NewGuid();
+        var now=PgClock.UtcNow;var adminId=Guid.NewGuid();var supportId=Guid.NewGuid();var memberId=Guid.NewGuid();var staffId=Guid.NewGuid();
         var keycloak=new KeycloakOptions{BaseUrl="https://mfa.example.test"};
         Account A(Guid id,AccountRealm realm)=>new(){Id=id,Realm=realm,Issuer=keycloak.Issuer(realm==AccountRealm.Staff?keycloak.StaffRealm:keycloak.MembersRealm),Subject=Guid.NewGuid().ToString(),Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now};
         var admin=A(adminId,AccountRealm.Staff);var support=A(supportId,AccountRealm.Staff);var member=A(memberId,AccountRealm.Members);var staff=A(staffId,AccountRealm.Staff);
@@ -38,7 +38,7 @@ static class MfaPersistenceChecks
         var challenge=((IValueHttpResult)begin).Value as MfaElevationChallenge??throw new Exception("challenge missing");
         var initial=await MfaEndpoints.CompleteAsync(new(challenge.Challenge),adminUser,resolver,TimeProvider.System,config,CancellationToken.None);
         check("ordinary MFA sign-in does not complete pending elevation",Status(initial)==403);
-        adminUser=User(admin,DateTimeOffset.UtcNow);
+        adminUser=User(admin,PgClock.UtcNow);
         var complete=await MfaEndpoints.CompleteAsync(new(challenge.Challenge),adminUser,resolver,TimeProvider.System,config,CancellationToken.None);
         check("fresh same-user session completes independent elevation",Status(complete)==200);
         check("elevation challenge replay refused",Status(await MfaEndpoints.CompleteAsync(new(challenge.Challenge),adminUser,resolver,TimeProvider.System,config,CancellationToken.None))==403);
@@ -46,7 +46,7 @@ static class MfaPersistenceChecks
         // D366: a fresh MFA sign-in elevates by itself, so the receipt's session binding is checked after a 1-minute sign-in window.
         var shortSignIn=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["Mfa:ElevationMinutes"]="1"}).Build();
         check("the Verify MFA receipt outlasts the sign-in window on its own session",await MfaElevationService.HasAsync(current,adminUser,db,shortSignIn,now.AddMinutes(3),CancellationToken.None));
-        check("another device cannot reuse elevation",!await MfaElevationService.HasAsync(current,User(admin,DateTimeOffset.UtcNow,sid:"other-device"),db,shortSignIn,now.AddMinutes(3),CancellationToken.None));
+        check("another device cannot reuse elevation",!await MfaElevationService.HasAsync(current,User(admin,PgClock.UtcNow,sid:"other-device"),db,shortSignIn,now.AddMinutes(3),CancellationToken.None));
         check("expired elevation refused",!await MfaElevationService.HasAsync(current,adminUser,db,config,now.AddMinutes(61),CancellationToken.None));
         // D366 (issue 336): a sign-in that itself completed MFA counts for 60 minutes; password-only or older sign-ins do not.
         var freshUser=User(admin,now.AddMinutes(-30),sid:"fresh-sign-in");var freshCurrent=(await resolver.ResolveAsync(freshUser,CancellationToken.None))!;

@@ -4,7 +4,7 @@ Describe the user-visible or engineering result and linked requirements/decision
 
 ## Local validation
 
-Record commands and results, including `./scripts/check.sh`. Keep Actions fully commented while minutes are unavailable.
+Record commands and results, including `./scripts/check.sh`. The Checks workflow runs the same gate on this PR. Feature PRs go into `dev`; only `dev` goes into `main`, for a release (D559, D560).
 
 ## Review gaps
 

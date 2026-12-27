@@ -2435,3 +2435,11 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
     - After Approve, Reject and Escalate, Waiting drops by 3 and Escalated rises by 1. Close leaves the list, and the badge shows the new total.
   - Rendered at 1440 px (light) and compared with the owner's screenshots in issues 889 and 890: the modal sits over the list with option tiles, the badge is beside *Social links*, and the counts sit on the Reported and Escalated tabs.
 - **Gaps:** no dark theme or phone-width screenshot of the modal was taken (the styles are theme tokens, and the option tiles stack below 600 px).
+
+## Checks on pull requests into `dev` (D560, PR #942) — 27 December 2026
+
+- **Local (macOS):** `./scripts/check.sh` run as its three sections (`scripts`, `images`, `dotnet`): all exit 0. PostgreSQL persistence and photo screening were skipped (no local database running, no venv).
+- **GitHub:** the [Checks run](https://github.com/repasscloud/swoovr/actions/runs/52071026724) passed every job in about 11 minutes, with 2509 persistence cases against PostgreSQL and the photo screening tests. The first run had failed on "D542 the first visible profile stamps the update": Linux clocks are finer than PostgreSQL's microseconds. The same failure was reproduced in a local Linux container before the test clock was changed (`PgClock`).
+- **Review request:** the first `pull_request` run of `auto-request-review.yml` succeeded.
+- **Tests added:** workflow triggers, permissions, section coverage and guard logic (`tests/deploy/test_checks_workflow.py`); the release script's merge into `dev`: fast-forward, real merge and conflict (`tests/release/test_update_release.py`, temporary repositories).
+- **Gaps:** no real release has used the new merge-back step, and the guard has not run on a real PR into `main`.

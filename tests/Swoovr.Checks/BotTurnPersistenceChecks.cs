@@ -60,7 +60,7 @@ static class BotTurnPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var start = DateTimeOffset.UtcNow;
+        var start = PgClock.UtcNow;
         var clock = new Clock(start);
         var provider = new Flaky();
         var router = new BotProviderRouter([provider], new ConfigurationBuilder().Build());

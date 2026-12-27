@@ -19,7 +19,7 @@ static class RegistrationAvailabilityPersistenceChecks
             await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
             check("D295 migration starts UAT beta-only",(await RegistrationAuthority.ReadAsync(db,default))?.Policy is{BetaEnabled:true,PublicEnabled:false,Revision:0});
             const string invited="fictional.invited@example.test";
-            db.BetaEnrolments.Add(new(){Id=Guid.NewGuid(),Email=invited,CreatedAt=DateTimeOffset.UtcNow});await db.SaveChangesAsync();
+            db.BetaEnrolments.Add(new(){Id=Guid.NewGuid(),Email=invited,CreatedAt=PgClock.UtcNow});await db.SaveChangesAsync();
             check("provider admission ignores whitespace/case only",await RegistrationAuthority.InvitedAsync(db," Fictional.Invited@EXAMPLE.TEST ",default));
             foreach(var beta in new[]{false,true})foreach(var publicOpen in new[]{false,true})
             {
@@ -34,7 +34,7 @@ static class RegistrationAvailabilityPersistenceChecks
                 check("new uninvited adoption follows public availability",await Adoption("fictional.other@example.test")==publicOpen);
                 check("unverified email cannot consume beta invitation",await Adoption(null)==publicOpen);
             }
-            await db.BetaEnrolments.ExecuteUpdateAsync(set=>set.SetProperty(e=>e.RevokedAt,(DateTimeOffset?)DateTimeOffset.UtcNow));
+            await db.BetaEnrolments.ExecuteUpdateAsync(set=>set.SetProperty(e=>e.RevokedAt,(DateTimeOffset?)PgClock.UtcNow));
             check("revoked invitation cannot authorize provider creation",!await RegistrationAuthority.InvitedAsync(db,invited,default));
             await db.Database.ExecuteSqlRawAsync("DELETE FROM registration_availability");
             check("missing singleton never recreates an open default",await RegistrationAuthority.ReadAsync(db,default)is null);

@@ -17,7 +17,7 @@ static class RegisteredNamesPersistenceChecks
         {
             var options=new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(new NpgsqlConnectionStringBuilder(connection){Database=name,Pooling=false}.ConnectionString).Options;
             await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
-            var now=DateTimeOffset.UtcNow;var id=Guid.NewGuid();
+            var now=PgClock.UtcNow;var id=Guid.NewGuid();
             var account=new Account{Id=id,Issuer="https://names.example.test/realms/members",Subject=id.ToString(),Realm=AccountRealm.Members,Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now};
             var profile=new MemberProfile{AccountId=id,DisplayName="Custom public name",AgeStatus=AgeStatus.SelfDeclaredAdult,DateOfBirth=new(1990,1,1),IdStatus=VerificationStatus.Verified};
             db.Accounts.Add(account);db.MemberProfiles.Add(profile);await db.SaveChangesAsync();

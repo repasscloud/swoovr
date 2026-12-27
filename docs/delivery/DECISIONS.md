@@ -3420,3 +3420,16 @@ This is #893 item 6; item 5 (staff quick links) is D555.
 - **Archived:** the non-binding billing prototypes for #788 are kept at the tag `archive/billing-ui-guidelines-788`, outside `main`.
 
 Reversible: point feature PRs back at `main` and delete `dev`.
+
+### D560 — PR checks run on `dev`; releases sync back to it (27 December 2026)
+
+**CONFIRMED (owner, 27 December 2026):** the automation and checks run on PRs into `dev`; a `dev` → `main` PR is for a release. The owner enabled `checks.yml` by name, approved the branch rules below and kept `main` as the default branch. This completes D559, whose release script section it changes, and replaces D06's "Actions commented out" for this workflow only.
+
+- **Checks:** `.github/workflows/checks.yml` runs on every PR into `dev` or `main`, with a read-only token and no secrets. One job runs each `check.sh` section (`scripts`, `images`, `dotnet`); with no arguments `check.sh` still runs everything. PostgreSQL and the photo screening tests are included, so nothing depends on one machine's setup. The repository is public, so standard GitHub runners are free; going private would use paid minutes.
+- **Guard:** a PR into `main` from anything but this repository's `dev` fails. **Checks passed** is the one job for branch rules to require.
+- **Release script:** `update-release.sh` warns if `dev` has commits that aren't on `main`, and merges `main` back into `dev` once the tag is pushed. It never forces; a conflict prints instructions and doesn't fail the release.
+- **Review request:** `auto-request-review.yml` uses `pull_request` instead of `pull_request_target`. GitHub blocks that event by default on public repositories, and every run since 3 December 2026 had failed at startup. PRs from forks don't get the automatic request.
+- **Branch rules (after merge):** `dev` requires *Checks passed* and can't be deleted or force-pushed; repository admins can bypass, for the release script's merge. `main` can't be deleted or force-pushed.
+- **Unchanged:** a `vX.Y.Z` tag on `main` deploys to UAT only. **OPEN:** how to choose between UAT and PROD.
+- **Packages:** ASP.NET Core packages move to 10.0.16, and `Microsoft.Bcl.Cryptography` is pinned at 10.0.16, for GHSA-rqwp-67g9-2w53 and GHSA-jhxf-6qff-p2jg. The NuGet audit was failing the gate.
+- **Test clock:** the database checks take the time from `PgClock` (microseconds, as PostgreSQL stores it). Linux clocks are finer, so equality checks that pass on macOS failed on the first hosted run.
