@@ -430,7 +430,7 @@ public static class MediaEndpoints
         // #231: the owner's own not-approved photo, while it can still be appealed, through an owner-only link (never a blocked one).
         string? Preview(MediaItem i) => MediaPolicy.OwnerPreview(i, now) ? links.For(i.Id, "own", now) : null;
         return new(items.Select(i => View(i, places.Where(p => p.MediaId == i.Id && p.Scope != MediaPolicy.Main).Select(p => p.Scope).ToList(), links.For(i.Id, "member", now), Preview(i))).ToList(),
-            null, modes, MediaPolicy.ModeLimit(tier), MediaPolicy.MaxKept, mains, Wire(tier), albumViews, PhotoAlbumPolicy.MaxAlbums, PhotoAlbumPolicy.MaxPhotos,
+            null, modes, MediaPolicy.ModeLimit(tier), MediaPolicy.MaxKept, mains, Wire(tier), albumViews, PhotoAlbumPolicy.MaxAlbums(tier), PhotoAlbumPolicy.MaxPhotos,
             ExplicitMediaPolicy.Allowed(profile));
     }
 

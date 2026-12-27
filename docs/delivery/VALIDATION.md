@@ -2486,3 +2486,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - New rule cases (`RefundPolicyChecks`) cover the AUD 100 edge, several refunds adding up, conversion and rounding, an unknown rate, and who may approve. New PostgreSQL checks (`RefundRequestPersistenceChecks`) go through the staff routes: missing permissions, an old sign-in, repeated forms, splitting over two payments, the 30-day window, self-approval, the owner's exception, conflicts, dashboard refunds, disputes, four requests at once, three decisions at once, and an audit the database refuses to change, remove or empty.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
 - **Gaps:** nothing sends a refund yet (#798), there is no page (#803), the catalogue rate isn't connected (#791), and the support case isn't looked up in the helpdesk. Photo-screening tests skipped locally (GitHub runs them).
+
+## Premium private albums (D569) — 28 December 2026
+
+- New PostgreSQL checks (`PhotoAlbumLimitPersistenceChecks`) go through the member route: four for Free and Plus, eight for Premium, six requests at once making only the four left, a downgrade keeping all eight, and room again only below four. `PhotoAlbumChecks` covers the numbers and wording.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
+- **Gaps:** the Photos page was not opened in a browser with eight albums or after a downgrade. Photo-screening tests skipped locally (GitHub runs them).

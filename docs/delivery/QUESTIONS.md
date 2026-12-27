@@ -284,7 +284,7 @@ Feature rules:
 2. **Core functionality:** Free members retain access to the core Swoovr experience, including profiles, discovery, basic compatibility, messaging, verification and essential safety features.
 3. **Plus functionality:** Plus members receive expanded discovery, compatibility, privacy, visibility and album functionality.
 4. **Premium functionality:** Premium members receive all Plus features together with additional compatibility insights and profile customisation.
-5. **Private albums:** Free members may create one private photo album. Plus and Premium members may create additional albums, with exact allowances defined separately. *(Superseded by D338, owner 6 November 2026: four albums for every plan, ten photos each.)*
+5. **Private albums:** Free members may create one private photo album. Plus and Premium members may create additional albums, with exact allowances defined separately. *(Superseded by D338, owner 6 November 2026, and D569, owner 28 December 2026, eight for Premium: four albums for every plan, ten photos each.)*
 6. **Compatibility:** Basic compatibility matching is available to all members. Plus provides detailed compatibility breakdowns, while Premium provides further compatibility insights. The specific calculations and presentation differences must be defined in the compatibility specification.
 7. **Travel discovery:** Basic travel discovery is available to all members, while extended travel discovery requires Plus or Premium. Applicable privacy and location restrictions remain mandatory.
 8. **Incognito browsing:** Available to Plus and Premium members, subject to member privacy preferences and existing restrictions on interactions with incognito users.

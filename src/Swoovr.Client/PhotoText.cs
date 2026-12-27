@@ -101,6 +101,8 @@ public static class PhotoText
         : "Photos are checked before anyone can see them. No nudity or sexual content until you verify your ID. Each one uses a library spot.";
 
     public const string AlbumsIntro = "Only people you share an album with can see it, in a chat in a mode you've allowed. Up to 10 photos per album, from your library.";
+    /// <summary>D569: after a downgrade.</summary>
+    public static string AlbumsOver(int max) => $"Your plan has up to {max} albums. You keep the ones you have, and can add a new one once you're under {max}.";
     public const string AlbumsNeedId = "Adult photos need ID verification. Your albums can hold non-explicit photos now.";
     public const string ExplicitIntro = "Choose, for each profile, whether people can send you explicit photos in chat. It's off until you turn it on.";
     public const string ExplicitNeedsId = "Only ID Verified members can send or receive explicit media. Verify your ID to turn this on.";
@@ -117,7 +119,7 @@ public static class PhotoText
 
     public static string Refusal(string? code) => code switch
     {
-        "album-limit" => "You can have up to 4 albums.",
+        "album-limit" => "You have as many albums as your plan allows.",
         "album-full" => "An album holds up to 10 photos.",
         "unknown-album" => "That album isn't available any more.",
         "invalid-album" => "Give the album a name of up to 40 characters, and choose modes from the list.",

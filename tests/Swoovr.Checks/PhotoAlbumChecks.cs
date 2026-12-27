@@ -2,8 +2,8 @@ using Swoovr.Client;
 using Swoovr.Domain;
 
 /// <summary>
-/// #231 (owner, 6–7 November 2026; supersedes D178): private albums and explicit media. Four albums for every plan, ten
-/// photos each; only approved, non-album-only library photos can be added; adult photos approved for albums only can't be
+/// #231 (owner, 6–7 November 2026; supersedes D178): private albums and explicit media. Eight albums for Premium, four for
+/// the others (D569), ten photos each; only approved, non-album-only library photos can be added; adult photos approved for albums only can't be
 /// removed (only deleted); approval for albums only needs an album upload from an ID Verified owner; explicit media needs
 /// ID Verified status; the owner's preview of a refused photo never covers blocked material.
 /// </summary>
@@ -15,7 +15,8 @@ static class PhotoAlbumChecks
         void Expect(bool condition, string what) { if (!condition) throw new Exception("Photo album check failed: " + what); checks++; }
         var now = DateTimeOffset.UtcNow;
 
-        Expect(PhotoAlbumPolicy.MaxAlbums == 4 && PhotoAlbumPolicy.MaxPhotos == 10, "four albums of ten photos for every plan");
+        Expect(PhotoAlbumPolicy.MaxAlbums(PlanTier.Premium) == 8 && PhotoAlbumPolicy.MaxAlbums(PlanTier.Plus) == 4 && PhotoAlbumPolicy.MaxAlbums(PlanTier.Free) == 4 && PhotoAlbumPolicy.MaxPhotos == 10, "eight albums for Premium, four for the others, ten photos each (D569)");
+        Expect(PhotoText.AlbumsOver(4).Contains("up to 4 albums") && !PhotoText.Refusal("album-limit").Any(char.IsDigit), "the wording follows the plan");
         Expect(PhotoAlbumPolicy.Name("  Weekend away ") == "Weekend away", "names are trimmed");
         Expect(PhotoAlbumPolicy.Name("") is null && PhotoAlbumPolicy.Name("   ") is null && PhotoAlbumPolicy.Name(null) is null, "a name is required");
         Expect(PhotoAlbumPolicy.Name(new string('a', 41)) is null && PhotoAlbumPolicy.Name(new string('a', 40)) is not null, "names are at most 40 characters");
