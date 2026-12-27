@@ -6,9 +6,8 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | --- | --- | ---: |
 | Built | Already true in the code | 2 |
 | Partial | Something reusable exists, but not the decision itself | 26 |
-| Not built | Nothing exists | 90 |
+| Not built | Nothing exists | 95 |
 | Conflict | Current code, data or published wording disagrees | 5 |
-| Question | Needs an owner answer first | 5 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
 
@@ -17,12 +16,12 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B001 | Failed subscription payments | #794 | Not built |  | — |
 | B002 | Account suspension | #799 | Partial | Suspended accounts are refused except on listed routes; billing must be added | — |
 | B003 | Permanent account ban | #798, #799, #807 | Not built |  | — |
-| B004 | Voluntary account deletion | #799, #807 | Conflict | Q235: D343 promises automatic refunds | — |
+| B004 | Voluntary account deletion | #799, #807 | Conflict | Answered (D562); D343 promises automatic refunds | — |
 | B005 | Discount stacking | #795, #796 | Not built |  | — |
-| B006 | Founding membership billing frequency | #795, #796 | Question | Q236 | — |
-| B007 | Founding member upgrades | #795, #796 | Question | Q236 | — |
+| B006 | Founding membership billing frequency | #795, #796 | Not built | Answered: Q236 (D562) | — |
+| B007 | Founding member upgrades | #795, #796 | Not built | Answered: Q236 (D562) | — |
 | B008 | Subscription price increases | #794, #806 | Not built |  | — |
-| B009 | Refund permissions | #797, #798 | Question | Q237 | — |
+| B009 | Refund permissions | #797, #798 | Not built | Answered: Q237 (D562) | — |
 | B010 | Payment disputes and chargebacks | #798 | Not built |  | — |
 | B011 | Billing country determination | #791 | Not built |  | — |
 | B012 | Changing billing country | #791 | Not built |  | — |
@@ -32,7 +31,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B016 | Tax calculation and compliance | #791, #807 | Not built |  | — |
 | B017 | Exchange-rate provider | #791 | Not built |  | — |
 | B018 | Exchange-rate calculation window | #791 | Not built |  | — |
-| B019 | Regional affordability | #791 | Conflict | Q240: 29 currencies carry an affordability discount | — |
+| B019 | Regional affordability | #791 | Conflict | Answered (D562); 29 currencies carry an affordability discount | — |
 | B020 | Minimum viable subscription price | #791 | Not built |  | — |
 | B021 | Pricing review frequency | #791 | Not built |  | — |
 | B022 | Price publication | #791, #806 | Not built |  | — |
@@ -83,7 +82,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B067 | Member account billing tab | #803 | Partial | Admin has a Membership tab for grants; no financial actions | — |
 | B068 | Billing staff roles | #797 | Not built |  | — |
 | B069 | Sensitive financial actions | #797 | Partial | Recent sign-in and MFA rules exist for staff actions | — |
-| B070 | Refund approval threshold | #797, #798 | Question | Q237 | — |
+| B070 | Refund approval threshold | #797, #798 | Not built | Answered: Q237 (D562) | — |
 | B071 | Refund threshold conversion | #797, #798 | Not built |  | — |
 | B072 | Refund calculation interface | #797, #798, #803 | Not built |  | — |
 | B073 | Support ticket association | #797, #798 | Partial | Zammad billing group and FinancialRecord retention exist; no refund link | — |
@@ -136,12 +135,12 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B120 | Implementation sequencing | #790 | Process | Applies to every billing PR | — |
 | B121 | Existing functionality preservation | #789 | Process | Applies to every billing PR | — |
 | B122 | Database migrations | #790 | Process | Applies to every billing PR | — |
-| B123 | Stripe account approval | #792, #807 | Question | Q239 | — |
+| B123 | Stripe account approval | #792, #807 | Not built | Answered: Q239 (D562); the owner asks Stripe | — |
 | B124 | Local development | #790, #808 | Not built |  | — |
 | B125 | UAT financial environment | #792, #808 | Not built |  | — |
 | B126 | Initial billing market | #791, #809 | Not built |  | — |
 | B127 | Production billing activation | #792, #806, #809 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
-| B128 | Founding membership migration | #789, #795 | Conflict | Q234: founders get Plus with no end date | — |
+| B128 | Founding membership migration | #789, #795 | Conflict | Answered (D562); founders get Plus with no end date | — |
 | B129 | Existing complimentary grants | #789, #795 | Built | Grants are preserved; the new compatibility rules are still to add | — |
 | B130 | Membership availability during beta | #809 | Built | No checkout exists; grants and founding benefits work | — |
 | B131 | Automated test coverage | #808 | Not built |  | — |
