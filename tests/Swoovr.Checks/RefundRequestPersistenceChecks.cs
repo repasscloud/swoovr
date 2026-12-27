@@ -196,6 +196,19 @@ static class RefundRequestPersistenceChecks
         var audited = (IReadOnlyList<BillingAuditView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.AuditAsync(null, null, User(reader), r, CancellationToken.None))).Value!;
         Check("hidden rows don't use up the page", listed.Count > 0 && audited.Count > 0 && listed.All(v => v.AccountId != crowd.AccountId) && audited.All(v => v.AccountId != crowd.AccountId));
 
+        // The clerk may see them: 100 made at one moment and the older ones, over several pages, each exactly once.
+        var pages = new List<Guid>(); Guid? after = null;
+        while (true)
+        {
+            var next = (IReadOnlyList<RefundRequestView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.ListAsync(null, null, after, User(clerk), r, CancellationToken.None))).Value!;
+            pages.AddRange(next.Select(v => v.Id)); if (next.Count < BillingStaffEndpoints.PageSize) break;
+            // The first page ends in the middle of the crowd.
+            after = next[pages.Count == next.Count ? 49 : ^1].Id; if (pages.Count == next.Count) pages.RemoveRange(50, pages.Count - 50);
+        }
+        await Db(async db => Check("pages neither skip nor repeat a request", pages.Count == pages.Distinct().Count() && pages.Count == await db.RefundRequests.CountAsync()));
+        Check("an unknown or hidden place to start from is refused", Status(await Call(r => BillingStaffEndpoints.ListAsync(null, null, Guid.NewGuid(), User(clerk), r, CancellationToken.None))) == 400
+            && Status(await Call(r => BillingStaffEndpoints.ListAsync(null, null, pages[0], User(reader), r, CancellationToken.None))) == 400);
+
         // At the same moment.
         var shared = await Pay(160_00);
         var racing = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Ask(clerk, shared, 40_00)));

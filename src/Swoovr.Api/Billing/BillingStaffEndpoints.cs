@@ -43,7 +43,8 @@ public static class BillingStaffEndpoints
         return await MfaElevationService.HasAsync(current, user, resolver.Db, config, now, ct) ? (current, null) : (null, MfaElevationService.Required());
     }
 
-    public static async Task<IResult> ListAsync(string? state, Guid? account, long? before, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
+    /// <summary>Newest first. For the next page, <paramref name="before"/> is the last request of this one, so requests made at the same moment are never skipped.</summary>
+    public static async Task<IResult> ListAsync(string? state, Guid? account, Guid? before, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
     {
         var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct); if (denied is not null) return denied;
         // Members this person must be kept away from (D197) are left out before the page is cut.
@@ -61,8 +62,9 @@ public static class BillingStaffEndpoints
         }
         if (before is { } earlier)
         {
-            if (earlier is < 0 or > 253402300799999) return Invalid();
-            var until = DateTimeOffset.FromUnixTimeMilliseconds(earlier); rows = rows.Where(r => r.RequestedAt < until);
+            var last = await resolver.Db!.RefundRequests.AsNoTracking().Where(r => r.Id == earlier && !hidden.Contains(r.AccountId)).Select(r => (DateTimeOffset?)r.RequestedAt).SingleOrDefaultAsync(ct);
+            if (last is not { } at) return Invalid();
+            rows = rows.Where(r => r.RequestedAt < at || r.RequestedAt == at && r.Id.CompareTo(earlier) > 0);
         }
         var page = await rows.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.Id).Take(PageSize).ToListAsync(ct);
         return Results.Ok(page.Select(View).ToList());
