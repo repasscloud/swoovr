@@ -38,11 +38,11 @@ Separate things that are **not** the product version:
 
 ## Releasing
 
-First merge a `dev` → `main` PR with a **merge commit** (D559), then run `git switch main && git pull --ff-only`.
+First merge a `dev` → `main` PR with a **merge commit** (D559).
 
-Then one command, from a clean `main`: `./scripts/update-release.sh X.Y.Z`. In order, it:
+Then one command, from any branch with a clean working tree: `./scripts/update-release.sh X.Y.Z`. In order, it:
 
-1. **Synchronises.** It refuses another branch, a dirty tree, unpushed commits or a concurrent run, fetches `origin/main`
+1. **Synchronises.** It switches to `main` and stays there. It refuses a dirty tree, unpushed commits or a concurrent run, fetches `origin/main`
    and tags, and fast-forwards (never resets or force-pushes). It warns if `dev` has commits that aren't on `main`. If that brought a new release script, it restarts with it.
 2. **Validates** X.Y.Z: well formed, newer than the committed version and newer than every local or remote `vX.Y.Z` tag.
 3. **Updates** `Directory.Build.props` and the Keycloak theme's `swoovrVersion` (`release_version.py set`). Nothing

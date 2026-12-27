@@ -248,16 +248,35 @@ class UpdateRelease(unittest.TestCase):
         self.assertIn("v1.2.0 already exists", out)
         self.assert_nothing_published(main, tags)
 
-    def test_dirty_tree_and_wrong_branch_are_refused(self):
+    def test_dirty_tree_is_refused_on_any_branch(self):
         main, tags = self.origin_main(), self.origin_tags()
         (self.work / "stray.txt").write_text("x")
         status, out = self.release("1.1.0")
         self.assertNotEqual(status, 0); self.assertIn("not clean", out)
-        (self.work / "stray.txt").unlink()
         self.git(self.work, "checkout", "-q", "-b", "feature")
         status, out = self.release("1.1.0")
-        self.assertNotEqual(status, 0); self.assertIn("check out main", out)
+        self.assertNotEqual(status, 0); self.assertIn("not clean", out)
+        self.assertEqual(self.git(self.work, "symbolic-ref", "--short", "HEAD"), "feature", "not switched")
+        self.assertTrue((self.work / "stray.txt").exists())
         self.assert_nothing_published(main, tags)
+
+    def test_run_from_dev_switches_to_an_updated_main(self):
+        # Local main is behind origin, and dev has its own unreleased commit and newer release tooling.
+        other = self.tmp / "other"
+        self.git(self.tmp, "clone", "-q", str(self.origin), str(other)); self.configure(other)
+        (other / "feature.txt").write_text("new"); self.git(other, "add", "."); self.git(other, "commit", "-qm", "feature")
+        self.git(other, "push", "-q", "origin", "main")
+        feature = self.origin_main()
+        self.git(self.work, "checkout", "-q", "-b", "dev")
+        script = self.work / "scripts/update-release.sh"
+        script.write_text(script.read_text() + "# newer on dev\n")
+        self.git(self.work, "commit", "-qam", "dev work"); self.git(self.work, "push", "-q", "origin", "dev")
+        status, out = self.release("1.1.0")
+        self.assertEqual(status, 0, out)
+        self.assertIn("restarting with the new version", out, "main's own release tooling does the release")
+        commit = self.assert_released("1.1.0")
+        self.assertEqual(self.git(self.origin, "rev-parse", f"{commit}~1"), feature, "released from the latest main, not dev")
+        self.assertEqual(self.git(self.work, "symbolic-ref", "--short", "HEAD"), "main")
 
     def test_outdated_main_is_fast_forwarded_first(self):
         other = self.tmp / "other"

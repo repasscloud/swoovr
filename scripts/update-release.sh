@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Swoovr release (D320, D383): ./scripts/update-release.sh X.Y.Z
 #
-#  1. Synchronise: on main, clean tree, fetch origin/main + tags, fast-forward (never reset or force).
+#  1. Synchronise: clean tree, switch to main from any branch, fetch origin/main + tags, fast-forward (never reset or force).
 #  2. Validate:    X.Y.Z well formed and newer than the committed version and every local/remote vX.Y.Z tag.
 #  3. Update:      Directory.Build.props + Keycloak theme (scripts/release_version.py set).
 #  4. Check:       every version file holds X.Y.Z, release tooling reads it, release tests, ./scripts/check.sh.
@@ -48,13 +48,15 @@ main() {
 
     # ---- 1. Synchronise with GitHub -------------------------------------------------------------------------------
     stage "Synchronising main"
-    [[ "$(git symbolic-ref --short -q HEAD || true)" == main ]] || fail "check out main first (current: $(git symbolic-ref --short -q HEAD || echo 'detached HEAD'))"
     [[ -z "$(git status --porcelain)" ]] || fail "the working tree is not clean; commit, stash or remove your changes first"
     LOCK="$(git rev-parse --git-common-dir)/swoovr-release.lock"
     mkdir "$LOCK" 2> /dev/null || { LOCK=""; fail "another release is running in this repository (if it is not, remove $(git rev-parse --git-common-dir)/swoovr-release.lock)"; }
+    BEFORE="$(git rev-parse HEAD)"      # before the switch: if main has other release tooling, step 1 restarts with it
+    if [[ "$(git symbolic-ref --short -q HEAD || true)" != main ]]; then
+        git switch --quiet main || fail "could not switch to main"
+    fi
     git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" || fail "could not fetch origin/main"
     git fetch --quiet --tags origin || fail "could not fetch tags (a local tag may differ from origin's; never move a published tag)"
-    BEFORE="$(git rev-parse HEAD)"
     read -r AHEAD BEHIND < <(git rev-list --left-right --count main...origin/main)
     RESUME_PUSH=false
     if (( AHEAD == 0 )); then
