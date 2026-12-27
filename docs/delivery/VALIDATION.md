@@ -2473,3 +2473,10 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - Tests written first and seen failing against stubs, then passing: 34 PostgreSQL checks. They cover unsigned, wrongly signed and wrong-environment events, six simultaneous deliveries, a rolled-back change, retries and the failed list, four workers sharing twelve jobs, a stopped worker, a lost lease, and operations that settle themselves. The hosting rules gained 49 checks.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2635 cases).
 - **Gaps:** the signature check was tested with a made-up signer, not Stripe's. No worker runs in any host yet. Photo-screening tests skipped locally (GitHub runs them).
+
+## Billing staff role and permissions (#797 part 1, D567) — 28 December 2026
+
+- New rule cases (`BillingAccessChecks`) cover isolation from every other role in both directions, each permission on its own, MFA, old sessions, closed accounts, exact names and root-only grants. New PostgreSQL checks cover an admin and the clerk being refused, an MFA sign-in over an hour old, a stale page, a permission removed during a request, the audit record, and the role given again.
+- The first migration limited the column to 32 characters, too short for all eight permissions. It was found before commit and is now covered by a check.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2650 cases). The first `scripts` run read an issue number in a page comment as a colour; the comment was reworded.
+- **Gaps:** the staff page's new form was not opened in a browser. Photo-screening tests skipped locally (GitHub runs them).

@@ -99,7 +99,7 @@
     [SupplyParameterFromQuery(Name="page")] public int Page { get; set; } = 1;
     [SupplyParameterFromQuery(Name="mfa")] public string? Mfa { get; set; }
     [SupplyParameterFromQuery(Name="since")] public string? Since { get; set; }
-    internal static readonly string[] Roles = ["support", "trustSafety", "admin", "legal", "business"];
+    internal static readonly string[] Roles = ["support", "trustSafety", "admin", "legal", "business", "billing"];
     private static readonly string[] Statuses = ["active", "locked", "suspended"];
     private static readonly string[] MfaStates = ["enabled", "setup-pending", "disabled"];
     private StaffAccountPage? accounts; private StaffWorkspace? workspace; private string? message;

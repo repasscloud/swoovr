@@ -9780,6 +9780,11 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
+                    b.Property<string>("BillingPermissions")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("billing_permissions");
+
                     b.Property<DateTimeOffset>("GrantedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("granted_at");
@@ -9812,7 +9817,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
 
                     NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("AccountId", "Role", "VenueId"), false);
 
-                    b.ToTable("role_grants");
+                    b.ToTable("role_grants", t =>
+                        {
+                            t.HasCheckConstraint("ck_role_grants_billing", "billing_permissions IS NULL OR role = 'Billing'");
+                        });
                 });
 
             modelBuilder.Entity("Swoovr.Domain.SafetyCountry", b =>
