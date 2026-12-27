@@ -46,7 +46,9 @@ public static class BillingStaffEndpoints
     public static async Task<IResult> ListAsync(string? state, Guid? account, long? before, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
     {
         var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct); if (denied is not null) return denied;
-        var rows = resolver.Db!.RefundRequests.AsNoTracking();
+        // Members this person must be kept away from (D197) are left out before the page is cut.
+        var hidden = await StaffAccessEndpoints.ExcludedAccountsAsync(resolver.Db!, actor!.Account!.Id, ct);
+        var rows = resolver.Db!.RefundRequests.AsNoTracking().Where(r => !hidden.Contains(r.AccountId));
         if (state is not null)
         {
             if (Array.Find(Enum.GetNames<RefundRequestState>(), n => Wire(n) == state) is not { } name) return Invalid();
@@ -63,8 +65,7 @@ public static class BillingStaffEndpoints
             var until = DateTimeOffset.FromUnixTimeMilliseconds(earlier); rows = rows.Where(r => r.RequestedAt < until);
         }
         var page = await rows.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.Id).Take(PageSize).ToListAsync(ct);
-        var hidden = await ConflictsAsync(resolver, actor!, page.Select(r => r.AccountId), ct);
-        return Results.Ok(page.Where(r => !hidden.Contains(r.AccountId)).Select(View).ToList());
+        return Results.Ok(page.Select(View).ToList());
     }
 
     public static async Task<IResult> AskAsync(RefundAsk request, ClaimsPrincipal user, AccountResolver resolver, TimeProvider clock, CancellationToken ct)
@@ -94,7 +95,9 @@ public static class BillingStaffEndpoints
     public static async Task<IResult> AuditAsync(Guid? account, long? before, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
     {
         var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct); if (denied is not null) return denied;
-        var rows = resolver.Db!.BillingAudit.AsNoTracking();
+        // Members this person must be kept away from (D197) are left out before the page is cut.
+        var hidden = await StaffAccessEndpoints.ExcludedAccountsAsync(resolver.Db!, actor!.Account!.Id, ct);
+        var rows = resolver.Db!.BillingAudit.AsNoTracking().Where(r => !hidden.Contains(r.AccountId));
         if (account is { } member)
         {
             if (await StaffAccessEndpoints.ExcludedAsync(resolver.Db!, actor!.Account!.Id, [member], ct)) return StaffAccessEndpoints.Conflict();
@@ -102,17 +105,8 @@ public static class BillingStaffEndpoints
         }
         if (before is { } earlier) rows = rows.Where(a => a.Id < earlier);
         var page = await rows.OrderByDescending(a => a.Id).Take(PageSize).ToListAsync(ct);
-        var hidden = await ConflictsAsync(resolver, actor!, page.Select(a => a.AccountId), ct);
-        return Results.Ok(page.Where(a => !hidden.Contains(a.AccountId)).Select(a => new BillingAuditView(a.Id, a.At, a.ActorAccountId, a.AccountId, a.Action, a.RefundRequestId, a.Reason, a.CaseNumber,
+        return Results.Ok(page.Select(a => new BillingAuditView(a.Id, a.At, a.ActorAccountId, a.AccountId, a.Action, a.RefundRequestId, a.Reason, a.CaseNumber,
             a.Before is null ? null : Wire(a.Before), Wire(a.After), a.Currency, a.AmountMinor, a.SoleApprover, a.ProviderReference)).ToList());
-    }
-
-    /// <summary>Members this person must be kept away from (D197) are left out of lists.</summary>
-    private static async Task<HashSet<Guid>> ConflictsAsync(AccountResolver resolver, CurrentAccount actor, IEnumerable<Guid> accounts, CancellationToken ct)
-    {
-        var hidden = new HashSet<Guid>();
-        foreach (var account in accounts.Distinct().ToList()) if (await StaffAccessEndpoints.ExcludedAsync(resolver.Db!, actor.Account!.Id, [account], ct)) hidden.Add(account);
-        return hidden;
     }
 
     private static IResult Answer((RefundOutcome Outcome, RefundRequest? Request) result) => result.Outcome switch

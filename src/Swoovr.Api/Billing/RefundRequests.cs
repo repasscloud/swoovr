@@ -89,19 +89,28 @@ public sealed class RefundRequests(SwoovrDbContext db, TimeProvider clock)
     private async Task<long> LeftAsync(FinancialEntry payment, Guid? except, CancellationToken cancellationToken)
     {
         var made = await UnrequestedAsync(payment.AccountId, null, payment.Id, cancellationToken);
-        // Money the bank has already taken back can't also be refunded, unless the dispute was won.
-        var disputed = await db.FinancialEntries.Where(d => d.OriginalEntryId == payment.Id && d.Kind == FinancialEntryKind.Dispute
-            && !db.FinancialEntries.Any(w => w.OriginalEntryId == d.Id && w.Kind == FinancialEntryKind.DisputeReversal)).SumAsync(d => -d.AmountMinor, cancellationToken);
+        // Money the bank has already taken back can't also be refunded, except what a won dispute returned.
+        var disputes = db.FinancialEntries.Where(d => d.OriginalEntryId == payment.Id && d.Kind == FinancialEntryKind.Dispute);
+        var disputed = -await disputes.SumAsync(d => d.AmountMinor, cancellationToken)
+            - await db.FinancialEntries.Where(w => w.Kind == FinancialEntryKind.DisputeReversal && disputes.Any(d => d.Id == w.OriginalEntryId)).SumAsync(w => w.AmountMinor, cancellationToken);
         var asked = await db.RefundRequests.Where(r => r.PaymentEntryId == payment.Id && r.Id != except && (r.State == RefundRequestState.AwaitingApproval || r.State == RefundRequestState.Approved))
             .SumAsync(r => r.AmountMinor, cancellationToken);
         return payment.AmountMinor - asked - disputed - made.Sum(e => Math.Abs(e.AmountMinor));
     }
 
-    /// <summary>Every refund to the member in the window, in Australian cents: requests still standing, and refunds made another way.</summary>
+    /// <summary>
+    /// Every refund to the member in the window, in Australian cents. A request counts from when it was asked for, while it is
+    /// still to be sent, and for 30 days after it was; refunds made another way count from their own date.
+    /// </summary>
     private async Task<List<long?>> RecentAsync(Guid account, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var since = now - RefundPolicy.Window;
-        var amounts = await db.RefundRequests.Where(r => r.AccountId == account && r.RequestedAt > since && (r.State == RefundRequestState.AwaitingApproval || r.State == RefundRequestState.Approved))
+        var sent = from o in db.BillingOperations
+                   join e in db.FinancialEntries on new { o.Provider, o.Environment, Reference = o.ProviderReference } equals new { e.Provider, e.Environment, Reference = (string?)e.ProviderReference }
+                   where e.AccountId == account && e.Kind == FinancialEntryKind.Refund
+                   select new { o.Id, e.OccurredAt };
+        var amounts = await db.RefundRequests.Where(r => r.AccountId == account && (r.State == RefundRequestState.AwaitingApproval || r.State == RefundRequestState.Approved)
+                && (r.RequestedAt > since || !sent.Any(s => s.Id == r.Id) || sent.Any(s => s.Id == r.Id && s.OccurredAt > since)))
             .Select(r => r.AudMinor).ToListAsync(cancellationToken);
         amounts.AddRange((await UnrequestedAsync(account, since, null, cancellationToken)).Select(e => e.Currency == "AUD" ? e.AmountMinor : e.SettlementCurrency == "AUD" ? e.SettlementMinor : null));
         return amounts;

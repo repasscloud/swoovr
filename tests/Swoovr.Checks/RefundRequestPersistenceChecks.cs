@@ -88,6 +88,17 @@ static class RefundRequestPersistenceChecks
             return payment!;
         }
 
+        // What #798 will leave behind once a request was sent: its operation and the ledger entry.
+        async Task Sent(RefundRequestView request, FinancialEntry payment)
+        {
+            var command = new RefundPayment(payment.ProviderReference, request.AmountMinor, payment.Currency, false); var reference = "re_" + request.Id.ToString("N");
+            await Db(async db =>
+            {
+                db.Add(new BillingOperation { Id = request.Id, AccountId = payment.AccountId, Environment = BillingEnvironment.Test, Kind = command.Kind, Payload = command.Payload(), Fingerprint = command.Fingerprint(), State = BillingOperationState.Applied, Attempts = 1, ProviderReference = reference, CreatedAt = clock.Now, UpdatedAt = clock.Now, CompletedAt = clock.Now });
+                db.Add(FinancialEntry.Linked(FinancialEntryKind.Refund, payment, new(-request.AmountMinor, payment.Currency), new(0, payment.Currency), reference, clock.Now, clock.Now)); await db.SaveChangesAsync();
+            });
+        }
+
         // Who may do it at all.
         var first = await Pay(79_99);
         Check("switched off, the routes don't exist", Status(await Ask(clerk, first, 1_00, config: off)) == 404);
@@ -119,8 +130,14 @@ static class RefundRequestPersistenceChecks
         var approved = View(await Approve(approver, split.Id));
         Check("another person approves", approved.State == "approved" && approved.DecidedBy == approver.Id && !approved.SoleApprover);
         Check("a decision is made once", Status(await Approve(approver, split.Id)) == 409 && Status(await Reject(approver, split.Id)) == 409);
+        // Asked for on day 0 and 29, still not sent on day 60; then sent, and 31 days more.
         clock.Now = clock.Now.AddDays(31);
         var later = await Pay(79_99, first.AccountId);
+        Check("a request still to be sent counts however old it is", View(await Ask(clerk, later, 1_00)).ApprovalNeeded);
+        await Sent(small, first); await Sent(approved, second);
+        Check("a refund sent today counts although it was asked for long ago", View(await Ask(clerk, later, 1_00)).ApprovalNeeded);
+        foreach (var waiting in ((IReadOnlyList<RefundRequestView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.ListAsync("awaitingApproval", first.AccountId, null, User(clerk), r, CancellationToken.None))).Value!)) await Withdraw(clerk, waiting.Id);
+        clock.Now = clock.Now.AddDays(31);
         Check("after 30 days the count starts again", !View(await Ask(clerk, later, 79_99)).ApprovalNeeded);
         Check("another member's refunds don't count", !View(await Ask(clerk, await Pay(100_00), 100_00)).ApprovalNeeded);
 
@@ -149,17 +166,35 @@ static class RefundRequestPersistenceChecks
         await Db(async db => { db.Add(FinancialEntry.Linked(FinancialEntryKind.Refund, elsewhere, new(-90_00, "AUD"), new(0, "AUD"), "re_dashboard", clock.Now, clock.Now)); await db.SaveChangesAsync(); });
         Check("a refund made elsewhere counts towards both limits", View(await Ask(clerk, elsewhere, 10_01)).ApprovalNeeded && Status(await Ask(clerk, elsewhere, 60_00)) == 409);
         var sent = await Pay(100_00); var sentRequest = View(await Ask(clerk, sent, 60_00));
-        await Db(async db =>
-        {
-            var command = new RefundPayment(sent.ProviderReference, 60_00, "AUD", false);
-            db.Add(new BillingOperation { Id = sentRequest.Id, AccountId = sent.AccountId, Environment = BillingEnvironment.Test, Kind = command.Kind, Payload = command.Payload(), Fingerprint = command.Fingerprint(), State = BillingOperationState.Applied, Attempts = 1, ProviderReference = "re_sent", CreatedAt = clock.Now, UpdatedAt = clock.Now, CompletedAt = clock.Now });
-            db.Add(FinancialEntry.Linked(FinancialEntryKind.Refund, sent, new(-60_00, "AUD"), new(0, "AUD"), "re_sent", clock.Now, clock.Now)); await db.SaveChangesAsync();
-        });
+        await Sent(sentRequest, sent);
         Check("a sent request can't be withdrawn", Status(await Withdraw(clerk, sentRequest.Id)) == 409);
         Check("a sent request counts once", View(await Ask(clerk, sent, 40_00)) is { ApprovalNeeded: false });
         var disputed = await Pay(50_00);
         await Db(async db => { db.Add(FinancialEntry.Linked(FinancialEntryKind.Dispute, disputed, new(-50_00, "AUD"), new(0, "AUD"), "dp_a", clock.Now, clock.Now)); await db.SaveChangesAsync(); });
         Check("a disputed payment can't also be refunded", Status(await Ask(clerk, disputed, 1_00)) == 409);
+
+        await Db(async db =>
+        {
+            var dispute = await db.FinancialEntries.SingleAsync(e => e.OriginalEntryId == disputed.Id && e.Kind == FinancialEntryKind.Dispute);
+            db.Add(FinancialEntry.Linked(FinancialEntryKind.DisputeReversal, dispute, new(20_00, "AUD"), new(0, "AUD"), "dr_a", clock.Now, clock.Now)); await db.SaveChangesAsync();
+        });
+        Check("only what a partly won dispute returned can be refunded", Status(await Ask(clerk, disputed, 20_01)) == 409 && Status(await Ask(clerk, disputed, 20_00)) == 200);
+
+        // A full page of another member's newer requests, kept from this person, must not hide the older ones.
+        var crowd = await Pay(5_00);
+        await Db(async db =>
+        {
+            db.StaffExclusions.Add(new StaffExclusion { StaffAccountId = reader.Id, SubjectAccountId = crowd.AccountId, Reason = "Fictional", CreatedBy = root.Id, CreatedAt = clock.Now });
+            for (var i = 0; i < BillingStaffEndpoints.PageSize; i++)
+            {
+                var row = new RefundRequest { Id = Guid.NewGuid(), PaymentEntryId = crowd.Id, CustomerId = crowd.CustomerId, AccountId = crowd.AccountId, Currency = "AUD", AmountMinor = 1, Reason = "goodwill", CaseNumber = "1", AudMinor = 1, AudRate = 1, State = RefundRequestState.Withdrawn, RequestedBy = clerk.Id, RequestedAt = clock.Now.AddMinutes(1), DecidedBy = clerk.Id, DecidedAt = clock.Now.AddMinutes(1) };
+                db.Add(row); await db.SaveChangesAsync(); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.requested", "goodwill", null, null, clock.Now)); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.withdrawn", "goodwill", null, null, clock.Now));
+            }
+            await db.SaveChangesAsync();
+        });
+        var listed = (IReadOnlyList<RefundRequestView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.ListAsync(null, null, null, User(reader), r, CancellationToken.None))).Value!;
+        var audited = (IReadOnlyList<BillingAuditView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.AuditAsync(null, null, User(reader), r, CancellationToken.None))).Value!;
+        Check("hidden rows don't use up the page", listed.Count > 0 && audited.Count > 0 && listed.All(v => v.AccountId != crowd.AccountId) && audited.All(v => v.AccountId != crowd.AccountId));
 
         // At the same moment.
         var shared = await Pay(160_00);
