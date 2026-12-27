@@ -412,6 +412,9 @@ public static class ProblemCodes
     public const string SignOffRefused = "sign-off-refused";
     /// <summary>Q218.1 A (D522): two accounts already hold Trust and Safety Leader (the owner and one deputy); remove one first.</summary>
     public const string LeaderLimit = "ts-leader-limit";
+    /// <summary>#797 (D568): more than is left of the payment, or a decision that needs another person.</summary>
+    public const string RefundTooMuch = "refund-too-much";
+    public const string RefundNeedsAnother = "refund-needs-another-person";
     /// <summary>Q207 (D522): the case is assigned to another reviewer.</summary>
     public const string CaseAssigned = "case-assigned";
     public const string ReportAttachmentLimit = "report-attachment-limit";

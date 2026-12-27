@@ -220,6 +220,19 @@ public static class StaffAccessEndpoints
     }
 
     /// <summary>Whether a conflict of interest keeps this staff member from any of these members (§5).</summary>
+    /// <summary>Everyone this person is kept away from, by the same rules as <see cref="ExcludedAsync"/>, so a list can leave them out before it is cut into pages.</summary>
+    public static async Task<HashSet<Guid>> ExcludedAccountsAsync(SwoovrDbContext db, Guid staff, CancellationToken cancellationToken)
+    {
+        var staffKey = staff.ToString();
+        // One SQL snapshot, for the same reason as below.
+        var keys = await db.StaffExclusions.Where(e => e.StaffAccountId == staff).Select(e => (string?)e.SubjectAccountId.ToString())
+            .Concat(db.StaffMemberLinks.Where(l => l.StaffAccountId == staff).Select(l => (string?)l.MemberAccountId.ToString()))
+            .Concat(db.AuditEntries.Where(a => a.Action == "staff-link.set" && a.ActorAccountId != null && a.TargetId == staffKey).Select(a => a.Detail)).ToListAsync(cancellationToken);
+        var accounts = new HashSet<Guid> { staff };
+        foreach (var key in keys) if (Guid.TryParse(key, out var account)) accounts.Add(account);
+        return accounts;
+    }
+
     public static async Task<bool> ExcludedAsync(SwoovrDbContext db, Guid staff, IReadOnlyCollection<Guid> subjects, CancellationToken cancellationToken)
     {
         if (subjects.Count == 0) return false;

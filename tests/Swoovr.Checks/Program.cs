@@ -6,7 +6,7 @@ using System.Text.Json;
 
 // The HTTP route checks for the 1 December 2026 coverage audit on their own (PostgreSQL required).
 if(args is ["--route-checks"]){await PersistenceChecks.Run(routesOnly:true);return;}
-if(args is ["--billing-checks"]){BillingAccessChecks.Run();BillingRecordChecks.Run();BillingCommandChecks.Run();await PersistenceChecks.Run(billingOnly:true);return;}
+if(args is ["--billing-checks"]){BillingAccessChecks.Run();RefundPolicyChecks.Run();BillingRecordChecks.Run();BillingCommandChecks.Run();await PersistenceChecks.Run(billingOnly:true);return;}
 if(args is ["--billing-persistence-checks"]){await PersistenceChecks.Run(billingOnly:true);return;}
 if(args is ["--founding-checks"]){FoundingPlusChecks.Run();await PersistenceChecks.Run(foundingOnly:true);return;}
 if(args is ["--founding-persistence-checks"]){await PersistenceChecks.Run(foundingOnly:true);return;}
@@ -109,7 +109,7 @@ ModerationChecks.Run();
 FoundingPlusChecks.Run();
 BillingRecordChecks.Run();
 BillingCommandChecks.Run();
-BillingAccessChecks.Run();
+BillingAccessChecks.Run();RefundPolicyChecks.Run();
 CaseSignOffChecks.Run();
 MatchingChecks.Run();
 AppParityChecks.Run();

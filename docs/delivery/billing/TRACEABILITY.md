@@ -4,10 +4,10 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 11 |
-| Partial | Something reusable exists, but not the decision itself | 30 |
-| Not built | Nothing exists | 83 |
-| Conflict | Current code, data or published wording disagrees | 4 |
+| Built | Already true in the code | 12 |
+| Partial | Something reusable exists, but not the decision itself | 32 |
+| Not built | Nothing exists | 81 |
+| Conflict | Current code, data or published wording disagrees | 3 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
 
@@ -81,12 +81,12 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B066 | Billing administration navigation | #803 | Not built |  | — |
 | B067 | Member account billing tab | #803 | Partial | Admin has a Membership tab for grants; no financial actions | — |
 | B068 | Billing staff roles | #797 | Built | Billing role with separate permissions, root admin only (D567) | `BillingAccessChecks`, `BillingAccessPersistenceChecks` |
-| B069 | Sensitive financial actions | #797 | Partial | Recent sign-in, MFA, reason and confirmation on permission changes (D567); money actions follow | `BillingAccessPersistenceChecks` |
-| B070 | Refund approval threshold | #797, #798 | Not built | Answered: Q237 (D562) | — |
-| B071 | Refund threshold conversion | #797, #798 | Not built |  | — |
+| B069 | Sensitive financial actions | #797 | Partial | Permission changes (D567) and refund requests and decisions (D568) need a recent sign-in, MFA, a reason and confirmation; other money actions follow | `BillingAccessPersistenceChecks`, `RefundRequestPersistenceChecks` |
+| B070 | Refund approval threshold | #797, #798 | Built | AUD 100 in a rolling 30 days, another person approves, owner's exception recorded (Q237, D568) | `RefundPolicyChecks`, `RefundRequestPersistenceChecks` |
+| B071 | Refund threshold conversion | #797, #798 | Partial | Settlement rate, rounded up and kept; no rate means approval (D568). Catalogue rate not connected (#791) | `RefundPolicyChecks`, `RefundRequestPersistenceChecks` |
 | B072 | Refund calculation interface | #797, #798, #803 | Not built |  | — |
-| B073 | Support ticket association | #797, #798 | Partial | Zammad billing group and FinancialRecord retention exist; no refund link | — |
-| B074 | Financial action audit history | #797, #798 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
+| B073 | Support ticket association | #797, #798 | Partial | Every refund request needs a support case number (D568); it is not looked up in the helpdesk | `RefundRequestPersistenceChecks` |
+| B074 | Financial action audit history | #797, #798 | Partial | Separate permanent audit for refund requests and decisions (D568); other financial actions follow | `RefundRequestPersistenceChecks` |
 | B075 | Financial dashboard | #803, #804 | Not built |  | — |
 | B076 | Revenue reporting currency | #804 | Not built |  | — |
 | B077 | Monthly recurring revenue calculation | #804 | Not built |  | — |
@@ -129,7 +129,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B114 | Payment data and PCI scope | #792 | Not built |  | — |
 | B115 | Financial data retention | #799, #807 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
 | B116 | Account deletion orchestration | #799 | Partial | 30-day deletion exists; no cancellation step | — |
-| B117 | API and authorisation boundaries | #790, #797 | Partial | Separate APIs; billing permissions enforced on the server (D567); no billing route yet | `BillingAccessChecks` |
+| B117 | API and authorisation boundaries | #790, #797 | Partial | Separate APIs; billing permissions enforced on the server (D567) and used by the refund request routes (D568) | `BillingAccessChecks`, `RefundRequestPersistenceChecks` |
 | B118 | Operational observability | #793, #805 | Not built |  | — |
 | B119 | Provider API versioning | #793 | Not built |  | — |
 | B120 | Implementation sequencing | #790 | Process | Applies to every billing PR | — |
@@ -148,7 +148,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B133 | Subscription lifecycle testing | #794, #808 | Not built |  | — |
 | B134 | Financial failure testing | #793, #798, #808 | Not built |  | — |
 | B135 | Entitlement compatibility testing | #795, #808 | Not built |  | — |
-| B136 | Security and permission testing | #797, #808 | Partial | Negative permission and sign-in tests for the role (D567); approvals and webhooks follow | `BillingAccessChecks` |
+| B136 | Security and permission testing | #797, #808 | Partial | Negative permission, sign-in and approval tests (D567, D568); webhooks follow | `BillingAccessChecks`, `RefundRequestPersistenceChecks` |
 | B137 | Member UI acceptance testing | #800, #808 | Not built |  | — |
 | B138 | Admin UI acceptance testing | #808 | Not built |  | — |
 | B139 | Tax and consumer compliance | #799, #807 | Process | Legal and accounting review (#807) | — |

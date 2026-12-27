@@ -1239,6 +1239,92 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BillingAuditEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_account_id");
+
+                    b.Property<string>("After")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("after");
+
+                    b.Property<long?>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("Before")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("before");
+
+                    b.Property<string>("CaseNumber")
+                        .HasMaxLength(18)
+                        .HasColumnType("character varying(18)")
+                        .HasColumnName("case_number");
+
+                    b.Property<string>("Currency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<string>("ProviderReference")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_reference");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid?>("RefundRequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("refund_request_id");
+
+                    b.Property<bool>("SoleApprover")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sole_approver");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_audit");
+
+                    b.HasIndex("RefundRequestId")
+                        .HasDatabaseName("ix_billing_audit_request");
+
+                    b.HasIndex("AccountId", "Id")
+                        .HasDatabaseName("ix_billing_audit_account");
+
+                    b.ToTable("billing_audit", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_audit_entry", "btrim(action) <> '' AND btrim(reason) <> '' AND btrim(after) <> '' AND (amount_minor IS NULL) = (currency IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BillingCustomer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9339,6 +9425,122 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.ToTable("push_devices");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.RefundRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<bool>("ApprovalNeeded")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approval_needed");
+
+                    b.Property<long?>("AudMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("aud_minor");
+
+                    b.Property<decimal?>("AudRate")
+                        .HasPrecision(24, 12)
+                        .HasColumnType("numeric(24,12)")
+                        .HasColumnName("aud_rate");
+
+                    b.Property<string>("CaseNumber")
+                        .IsRequired()
+                        .HasMaxLength(18)
+                        .HasColumnType("character varying(18)")
+                        .HasColumnName("case_number");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<Guid>("PaymentEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_entry_id");
+
+                    b.Property<string>("RateSource")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("rate_source");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("reason");
+
+                    b.Property<DateTimeOffset>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<Guid>("RequestedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by");
+
+                    b.Property<uint>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<bool>("SoleApprover")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sole_approver");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_refund_requests");
+
+                    b.HasIndex("AccountId", "RequestedAt")
+                        .HasDatabaseName("ix_billing_refund_requests_account");
+
+                    b.HasIndex("PaymentEntryId", "CustomerId")
+                        .HasDatabaseName("ix_billing_refund_requests_payment");
+
+                    b.HasIndex("State", "RequestedAt")
+                        .HasDatabaseName("ix_billing_refund_requests_state");
+
+                    b.ToTable("billing_refund_requests", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_refund_requests_amount", "amount_minor > 0 AND currency ~ '^[A-Z]{3}$' AND case_number ~ '^[0-9]{1,18}$' AND btrim(reason) <> ''");
+
+                            t.HasCheckConstraint("ck_billing_refund_requests_decision", "(decided_by IS NULL) = (decided_at IS NULL) AND (state <> 'AwaitingApproval' OR (approval_needed AND decided_by IS NULL)) AND (state NOT IN ('Rejected', 'Withdrawn') OR decided_by IS NOT NULL) AND (state <> 'Approved' OR (decided_by IS NOT NULL) = approval_needed)");
+
+                            t.HasCheckConstraint("ck_billing_refund_requests_rate", "(aud_minor IS NULL) = (aud_rate IS NULL) AND (aud_minor IS NULL) = (rate_source = 'Unknown') AND (aud_minor IS NOT NULL OR approval_needed)");
+
+                            t.HasCheckConstraint("ck_billing_refund_requests_separate", "state NOT IN ('Approved', 'Rejected') OR decided_by IS NULL OR (decided_by = requested_by) = sole_approver");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.Report", b =>
                 {
                     b.Property<Guid>("Id")
@@ -12679,6 +12881,15 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_beta_journey_days_accounts_account_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BillingAuditEntry", b =>
+                {
+                    b.HasOne("Swoovr.Domain.RefundRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RefundRequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_billing_audit_request");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.BillingSubscription", b =>
                 {
                     b.HasOne("Swoovr.Domain.BillingCustomer", null)
@@ -13994,6 +14205,17 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_push_devices_accounts_account_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.RefundRequest", b =>
+                {
+                    b.HasOne("Swoovr.Domain.FinancialEntry", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentEntryId", "CustomerId")
+                        .HasPrincipalKey("Id", "CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_refund_requests_payment");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.Report", b =>

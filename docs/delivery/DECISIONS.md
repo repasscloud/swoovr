@@ -3503,3 +3503,15 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** the permissions are stored on the role grant, so they end with the role; giving it again starts from reading only. They are read on every request, so a change applies at once.
 - **DEFAULT:** the recent sign-in window is 2 hours, like Admin and Legal (D481). MFA is required, as for every staff role.
 - **Built:** the role, the rules, the change form on the staff page and its audit record. No billing page or route uses the permissions yet: refund approval is part 2 of #797, and the console is #803. Someone with only Billing sees the staff home page.
+
+### D568 — Refund approvals and the financial audit (#797 part 2, 28 December 2026)
+
+- **CONFIRMED (B070, Q237 / D562):** once a member's refunds pass AUD 100 in total over a rolling 30 days, another person must approve. Nobody approves their own request. The one exception is the root admin, only while no other active, unconflicted approver exists; it is recorded as a sole-approver exception on the request and in the audit.
+- **CONFIRMED (B069, B073, B074):** every request and decision needs its own permission (D567), a recent sign-in with MFA, a reason code and a confirmation; a request also needs a support case number. Each one writes a permanent audit entry in the same save.
+- **DEFAULT (builder):** the total counts requests that are waiting or approved, and refunds in the ledger that didn't come from a request, such as one made in the provider's dashboard. A request counts while it is still to be sent, however old, and for 30 days after it was sent (PR 958 review). Rejected and withdrawn requests don't count. Exactly AUD 100 needs no approval.
+- **DEFAULT (B071):** other currencies use the rate the payment settled at in Australian dollars, then the approved catalogue rate, rounded up to a whole cent; the amount and rate are kept on the request. Without either rate the refund always needs approval. The catalogue rate isn't connected yet (#791).
+- **DEFAULT:** requests for one payment can't exceed what is left of it, after refunds and what disputes took and haven't returned. An approver may reject another person's request; the person who asked may withdraw their own until it is sent.
+- **DEFAULT:** staff kept away from a member (D197) can't ask, decide or see that member's requests and audit entries.
+- **DEFAULT (B074):** `billing_audit` is separate from the operational audit, which expires after 24 months (D262). The database refuses to change, remove or empty it. How long it is kept is for the legal review (#807).
+- **DEFAULT:** the database repeats the main rules: a larger refund can't be approved without a named approver, and never by the person who asked unless it is marked as the exception.
+- **Built:** the rules, two tables and the staff routes under `/api/admin/billing`, which answer 404 while billing is off. **An approved request sends no money:** that is #798. There is no page yet (#803). The support case number is checked for its form only, not looked up in the helpdesk.
