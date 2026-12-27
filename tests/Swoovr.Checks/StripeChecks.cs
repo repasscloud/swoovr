@@ -105,11 +105,12 @@ static class StripeChecks
         Expect(await Stripe((_, _) => (HttpStatusCode.NotFound, Error("invalid_request_error", "resource_missing"))).Provider.SubscriptionAsync("sub_1", default) is null, "an unknown subscription");
 
         // The catalogue.
-        string Listed(long amount, string product = "swoovr_plus", bool active = true) => JsonSerializer.Serialize(new { @object = "list", data = new[] { new { id = "price_1", @object = "price", active, product, currency = "aud", unit_amount = amount, lookup_key = "swoovr_plus_monthly_aud_v1", recurring = new { interval = "month", interval_count = 1 } } } });
+        string Listed(long amount, string product = "swoovr_plus", bool active = true, string usage = "licensed", string scheme = "per_unit", object? pack = null) => JsonSerializer.Serialize(new { @object = "list", data = new[] { new { id = "price_1", @object = "price", active, product, currency = "aud", unit_amount = amount, billing_scheme = scheme, transform_quantity = pack, lookup_key = "swoovr_plus_monthly_aud_v1", recurring = new { interval = "month", interval_count = 1, usage_type = usage } } } });
         var plus = PlanPrices.Find(Swoovr.Domain.PlanTier.Plus, BillingInterval.Month)!;
         async Task<string?> Price(string json) => await new StripeCatalogue(StripeSettings.Read("rk_test_x", null, null).Client(new HttpClient(new Answers((_, _) => (HttpStatusCode.OK, json))))).PriceAsync(plus, default);
         Expect(await Price(Listed(7_99)) == "price_1", "the approved price is used");
         Expect(await Price(Listed(9_99)) is null && await Price(Listed(7_99, "swoovr_premium")) is null && await Price(Listed(7_99, active: false)) is null && await Price("""{"object":"list","data":[]}""") is null, "a changed, moved, switched-off or missing price is refused");
+        Expect(await Price(Listed(7_99, usage: "metered")) is null && await Price(Listed(7_99, scheme: "tiered")) is null && await Price(Listed(7_99, pack: new { divide_by = 2, round = "up" })) is null, "so is one billed by use, in tiers or in packages, even at the right amount");
         Console.WriteLine($"PASS: Stripe adapter ({checks}): test keys only, approved prices, idempotent changes, clear refusals (offline).");
     }
 

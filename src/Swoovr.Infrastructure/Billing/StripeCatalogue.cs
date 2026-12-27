@@ -58,7 +58,9 @@ public sealed class StripeCatalogue(IStripeClient client)
         (await new PriceService(client).ListAsync(new PriceListOptions { LookupKeys = [plan.Key], Limit = 1 }, cancellationToken: cancellationToken)).Data.FirstOrDefault();
 
     private static bool Matches(Price price, PlanPrice plan) => price.Active && price.ProductId == Product(plan.Tier) && price.UnitAmount == plan.Price.Minor
-        && string.Equals(price.Currency, plan.Price.Currency, StringComparison.OrdinalIgnoreCase) && price.Recurring is { IntervalCount: 1 } recurring && recurring.Interval == Every(plan.Interval);
+        && string.Equals(price.Currency, plan.Price.Currency, StringComparison.OrdinalIgnoreCase) && price.Recurring is { IntervalCount: 1, UsageType: "licensed" } recurring && recurring.Interval == Every(plan.Interval)
+        // A fixed amount for each period: not by use, in tiers or in packages.
+        && price.BillingScheme == "per_unit" && price.TransformQuantity is null;
 
     private static string Product(PlanTier tier) => "swoovr_" + tier.ToString().ToLowerInvariant();
     private static string Every(BillingInterval interval) => interval == BillingInterval.Year ? "year" : "month";
