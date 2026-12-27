@@ -41,6 +41,7 @@ static class FoundingPlusPersistenceChecks
         await using (var db = new SwoovrDbContext(options))
         {
             var place = 0;
+            for (var n = 1; n <= 7; n++) db.FounderPlaces.Add(new FounderPlace { Place = n, GrantedAt = start });
             void Member(Guid id, string label, DateTimeOffset from, DateTimeOffset? endsAt, bool founder = true, AccountStatus status = AccountStatus.Active)
             {
                 db.Accounts.Add(new Account { Id = id, Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = status,
@@ -82,6 +83,12 @@ static class FoundingPlusPersistenceChecks
         check("D562 the 7-day notice sets the end seven days ahead", (await Keys(past)).SequenceEqual([FoundingPlus.Dedupe(7)]) && await Ends(past) == ends);
         check("D562 the plan shows the real end", await Plan(past, rollout) is { Tier: "plus", Source: "founding", Complimentary: true } plan && plan.EndsAt == ends);
         check("D562 a suspended founder is told too", (await Keys(barred)).Length == 1);
+        await using (var db = new SwoovrDbContext(options))
+        {
+            check("D563 a suspended founder can read the notice", (await NotificationEndpoints.CentreAsync(db, barred, true, rollout.AddHours(1), default)).Items.Any(i => i.Kind == "foundingPlusEnding" && i.Title.Contains("ends on")));
+            var number = await db.MemberProfiles.Where(p => p.AccountId == past).Select(p => p.FounderPlace).SingleAsync();
+            check("D563 the place keeps the announced end, for a restore after deletion", await db.FounderPlaces.Where(p => p.Place == number).Select(p => p.PlusEndsAt).SingleAsync() == ends);
+        }
         check("D562 quiet hours wait, and Plus waits with them", (await Keys(quiet)).Length == 0 && await Ends(quiet) is null);
         check("D562 a grant that outlasts the end needs no notice", (await Keys(covered)).Length == 0 && await Ends(covered) is null);
         check("D562 no notice to a closing account or a removed founder", (await Keys(closing)).Length == 0 && (await Keys(removed)).Length == 0);

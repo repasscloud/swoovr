@@ -38,6 +38,10 @@ static class FoundingPlusChecks
         Check("a restored founder keeps the place and dates", restored is { FoundingMember: true, FounderPlace: 7 } && restored.FoundingSince == start && restored.FounderEntitlementFrom == start);
         Check("a restore never restarts the free period", restored.FoundingPlusEndsAt == end && !FoundingPlus.Active(restored, late) && FoundingPlus.Due(restored, late) is null);
 
+        var promised = new MemberProfile();
+        FoundingPlus.Restore(promised, new FounderPlace { Place = 7, GrantedAt = start, PlusEndsAt = late.AddDays(5) });
+        Check("a restore keeps an end already announced", promised.FoundingPlusEndsAt == late.AddDays(5) && FoundingPlus.Active(promised, late));
+
         Check("each notice has its own key", FoundingPlus.Dedupe(7) != FoundingPlus.Dedupe(1));
         var title = FoundingPlus.Title(end, end.AddDays(-7));
         Check("the notice gives the date, the plan after it and the badge", title.Contains("28 February 2027") && title.Contains("Swoovr Free") && title.Contains("badge"));

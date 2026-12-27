@@ -13,7 +13,7 @@ using Swoovr.Infrastructure.Persistence;
 namespace Swoovr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(SwoovrDbContext))]
-    [Migration("20261227105713_FoundingPlusEnd")]
+    [Migration("20261227111729_FoundingPlusEnd")]
     partial class FoundingPlusEnd
     {
         /// <inheritdoc />
@@ -3488,6 +3488,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("GrantedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("granted_at");
+
+                    b.Property<DateTimeOffset?>("PlusEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("plus_ends_at");
 
                     b.HasKey("Place")
                         .HasName("pk_founder_places");

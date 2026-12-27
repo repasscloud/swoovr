@@ -3486,6 +3486,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("granted_at");
 
+                    b.Property<DateTimeOffset?>("PlusEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("plus_ends_at");
+
                     b.HasKey("Place")
                         .HasName("pk_founder_places");
 

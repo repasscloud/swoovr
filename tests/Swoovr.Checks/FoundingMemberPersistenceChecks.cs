@@ -82,6 +82,7 @@ static class FoundingMemberPersistenceChecks
         var since = profile.FoundingSince;
         check("D562 a grant stores the end of free Plus, three calendar months on", profile.FoundingPlusEndsAt == profile.FounderEntitlementFrom!.Value.AddMonths(3));
         var plusEnds = profile.FoundingPlusEndsAt;
+        check("D563 the place stores the same end", await db.FounderPlaces.Where(p => p.Place == granted.Place).Select(p => p.PlusEndsAt).SingleAsync() == plusEnds);
 
         var again = await Change(member, true);
         check("granting again is a no-op", again.Outcome == FoundingChangeOutcome.Unchanged && again.Place == granted.Place

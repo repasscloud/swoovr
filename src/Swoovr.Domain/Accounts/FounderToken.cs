@@ -12,6 +12,8 @@ public sealed class FounderPlace
 {
     public int Place { get; set; }
     public DateTimeOffset GrantedAt { get; set; }
+    /// <summary>D563: when this place's free Plus ends, kept here because the place outlives a deleted account. Null until known.</summary>
+    public DateTimeOffset? PlusEndsAt { get; set; }
 }
 
 public enum FounderTokenStatus { Valid, Invalidated }

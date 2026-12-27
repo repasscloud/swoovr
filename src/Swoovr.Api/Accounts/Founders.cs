@@ -73,12 +73,13 @@ public sealed class Founders(IServiceProvider services, IConfiguration configura
                 return (int?)0;
             var next = (await db.FounderPlaces.MaxAsync(p => (int?)p.Place, cancellationToken) ?? 0) + 1;
             if (next > Math.Min(Places, FounderEligibility.Places)) return (int?)null;
-            db.FounderPlaces.Add(new FounderPlace { Place = next, GrantedAt = now });
+            var held = new FounderPlace { Place = next, GrantedAt = now };
+            db.FounderPlaces.Add(held);
             var token = NewToken(next, account.Email, version, now);
             db.FounderTokens.Add(token);
             // D130: allocation time (FoundingSince) and entitlement start are kept apart; DEFAULT both now.
             (profile.FoundingMember, profile.FoundingSince, profile.FounderPlace, profile.FounderEntitlementFrom) = (true, now, next, now);
-            profile.FoundingPlusEndsAt = FoundingPlus.RecordedEnd(profile); // D562
+            profile.FoundingPlusEndsAt = held.PlusEndsAt = FoundingPlus.RecordedEnd(profile); // D563
             Audit.Record(db, now, actor, actor is null ? "system" : "account", "founder.granted", "account", account.Id.ToString(), $"place:{next}");
             // #665: a staff grant's reason row commits in the same transaction as the place.
             alongside?.Invoke(db, next);

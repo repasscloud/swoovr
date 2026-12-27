@@ -3460,6 +3460,6 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 
 - **CONFIRMED (owner, D562):** free founding Plus ends three calendar months after its recorded start, with notice 7 days and 1 day before (B053). A founder already past three months gets the 7-day notice first. The founding badge stays.
 - **DEFAULT (builder):** the end is stored on the profile (`founding_plus_ends_at`, nullable). A grant stores it at once. A founder from before this change has none, keeps Plus, and gets the end with the 7-day notice: the later of the recorded end and seven days from the notice.
-- **DEFAULT:** removing, reinstating or restoring a founder never moves the end. A restored founder gets the place's original dates, so one restored after the end has no free Plus and no notice.
+- **DEFAULT:** removing, reinstating or restoring a founder never moves the end. The founding place also keeps the end (`founder_places.plus_ends_at`), because it outlives a deleted account: a restored founder gets the original dates and any end already announced, and one restored after the end has no free Plus and no notice.
 - **DEFAULT:** the notice is an account notice: in the centre, by push and by email under the member's general push and email switches, with no switch of its own. Suspended founders get it too. It waits for quiet hours to end, and it isn't sent while another grant would keep the member on Plus past the end.
 - **Not included:** the 12-month founder discount and its window (#796), and buying Plus (payments stay off).

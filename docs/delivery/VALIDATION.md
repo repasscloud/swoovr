@@ -2452,6 +2452,6 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 
 ## Free founding Plus ends after three months (issue #944, D563) — 27 December 2026
 
-- Tests written first and seen failing (no end date existed), then passing: 28 rule cases (`FoundingPlusChecks`) and 54 founding PostgreSQL checks (`--founding-checks`).
-- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2,534 cases, all migrations applied).
+- Tests written first and seen failing (no end date existed), then passing: 29 rule cases (`FoundingPlusChecks`) and 57 founding PostgreSQL checks (`--founding-checks`).
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2,537 cases, all migrations applied).
 - **Gaps:** photo-screening tests skipped locally (no venv; GitHub runs them). The browser suites were not run, so the new Admin wording and the notice's appearance on a real screen are unchecked. No real push or email was sent. Not run on UAT.

@@ -53,11 +53,11 @@ public static class FoundingPlus
             : $"Your free Swoovr Plus ended on {date}. You keep your founding member badge. Open Membership & billing to see your plan.";
     }
 
-    /// <summary>D65: a restored founder keeps the place's original dates, so the free period never restarts.</summary>
+    /// <summary>D65: a restored founder keeps the place's original dates and any announced end, so the free period never restarts.</summary>
     public static void Restore(MemberProfile profile, FounderPlace place)
     {
         (profile.FoundingMember, profile.FounderPlace, profile.FoundingSince) = (true, place.Place, place.GrantedAt);
         profile.FounderEntitlementFrom ??= place.GrantedAt;
-        profile.FoundingPlusEndsAt ??= RecordedEnd(profile);
+        profile.FoundingPlusEndsAt ??= place.PlusEndsAt ?? RecordedEnd(profile);
     }
 }

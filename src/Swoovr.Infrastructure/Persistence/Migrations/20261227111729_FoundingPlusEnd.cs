@@ -16,6 +16,12 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                 table: "member_profiles",
                 type: "timestamp with time zone",
                 nullable: true);
+
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "plus_ends_at",
+                table: "founder_places",
+                type: "timestamp with time zone",
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -24,6 +30,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
             migrationBuilder.DropColumn(
                 name: "founding_plus_ends_at",
                 table: "member_profiles");
+
+            migrationBuilder.DropColumn(
+                name: "plus_ends_at",
+                table: "founder_places");
         }
     }
 }

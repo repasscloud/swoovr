@@ -566,6 +566,9 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
             var grants = await db.Entitlements.AsNoTracking().Where(e => e.AccountId == id && e.RevokedAt == null).ToListAsync(cancellationToken);
             if (EntitlementPolicy.Effective(grants, false, due.EndsAt) >= PlanTier.Plus) continue;
             if (NotificationPolicy.InQuietHours(await SettingsAsync(db, id, cancellationToken), now)) continue;
+            // The place first: it outlives a deleted account, so a restore keeps the end announced here.
+            if (founder.FoundingPlusEndsAt is null)
+                await db.FounderPlaces.Where(p => p.Place == founder.FounderPlace).ExecuteUpdateAsync(u => u.SetProperty(p => p.PlusEndsAt, due.EndsAt), cancellationToken);
             if (founder.FoundingPlusEndsAt is null && await db.MemberProfiles.Where(p => p.AccountId == id && p.FoundingMember && p.FoundingPlusEndsAt == null)
                 .ExecuteUpdateAsync(u => u.SetProperty(p => p.FoundingPlusEndsAt, due.EndsAt), cancellationToken) == 0) continue;
             await NotifyAsync(id, NotificationKind.FoundingPlusEnding, null, null, null, now, cancellationToken, dedupe: key);
