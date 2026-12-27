@@ -115,6 +115,9 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
     public DbSet<MemberNotice> MemberNotices => Set<MemberNotice>();
     public DbSet<StaffMemberLink> StaffMemberLinks => Set<StaffMemberLink>();
     public DbSet<Entitlement> Entitlements => Set<Entitlement>();
+    public DbSet<BillingCustomer> BillingCustomers => Set<BillingCustomer>();
+    public DbSet<BillingSubscription> BillingSubscriptions => Set<BillingSubscription>();
+    public DbSet<FinancialEntry> FinancialEntries => Set<FinancialEntry>();
     public DbSet<ProfileOption> ProfileOptions => Set<ProfileOption>();
     public DbSet<MemberIdentity> MemberIdentities => Set<MemberIdentity>();
     /// <summary>Issue 448 (D457): optional profile details, one row per member and detail, published per mode.</summary>
@@ -1733,6 +1736,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
         model.AddPhotoReviewWorkflows();
         model.AddSocialLinks();
         model.AddTicketing();
+        model.AddBilling();
         foreach (var entity in model.Model.GetEntityTypes())
         {
             entity.SetTableName(Snake(entity.GetTableName()!));

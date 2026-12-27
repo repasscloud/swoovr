@@ -4,9 +4,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 
 | State | Meaning | Rows |
 | --- | --- | ---: |
-| Built | Already true in the code | 2 |
-| Partial | Something reusable exists, but not the decision itself | 28 |
-| Not built | Nothing exists | 94 |
+| Built | Already true in the code | 5 |
+| Partial | Something reusable exists, but not the decision itself | 27 |
+| Not built | Nothing exists | 92 |
 | Conflict | Current code, data or published wording disagrees | 4 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
@@ -104,8 +104,8 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B089 | Billing communications history | #802 | Not built |  | — |
 | B090 | Application architecture | #790 | Not built |  | — |
 | B091 | Payment provider abstraction | #790 | Not built |  | — |
-| B092 | Billing data storage | #790 | Partial | PostgreSQL and EF migrations in use; no billing tables | — |
-| B093 | Financial transaction records | #790, #805 | Not built |  | — |
+| B092 | Billing data storage | #790 | Built | Three billing tables in PostgreSQL (D564) | — |
+| B093 | Financial transaction records | #790, #805 | Built | Append-only ledger, enforced by the database (D564) | — |
 | B094 | Stripe customer creation | #790, #792 | Not built |  | — |
 | B095 | Financial operation idempotency | #790, #793 | Not built |  | — |
 | B096 | Webhook authentication | #790, #793 | Partial | Patterns to reuse: Didit webhook checks, Zammad event worker | — |
@@ -113,7 +113,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B098 | Out-of-order webhook events | #790, #793 | Not built |  | — |
 | B099 | Background job infrastructure | #790, #793 | Partial | PostgreSQL-backed workers in use; no billing jobs | — |
 | B100 | Transactional outbox | #790, #793 | Not built |  | — |
-| B101 | Subscription state model | #790, #794 | Not built |  | — |
+| B101 | Subscription state model | #790, #794 | Partial | Subscription record with separate states (D564); provider mapping not built | — |
 | B102 | Entitlement enforcement | #795, #801 | Partial | Highest valid tier is decided on the server; paid rows, states and disputes are missing | — |
 | B103 | Entitlement caching | #795, #801 | Not built |  | — |
 | B104 | Provider outages | #793, #805 | Not built |  | — |
@@ -121,11 +121,11 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B106 | Subscription scheduling | #794 | Not built |  | — |
 | B107 | Deferred paid membership after a complimentary grant | #794 | Not built |  | — |
 | B108 | Cancellation and refund orchestration | #798 | Not built |  | — |
-| B109 | Stripe monetary amounts | #790 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
+| B109 | Stripe monetary amounts | #790 | Built | Minor units with currency, decimal arithmetic (D564) | — |
 | B110 | Pricing catalogue validation | #791 | Partial | JSON Schema and checked amounts exist; nothing reads them | — |
 | B111 | Pricing import and publication | #791 | Not built |  | — |
 | B112 | Secrets and credentials | #790 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
-| B113 | Environment isolation | #790 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
+| B113 | Environment isolation | #790 | Partial | Records separated by environment (D564); no keys or webhook endpoints yet | — |
 | B114 | Payment data and PCI scope | #792 | Not built |  | — |
 | B115 | Financial data retention | #799, #807 | Conflict | Audit records expire after 24 months (D262); the ledger needs its own store | — |
 | B116 | Account deletion orchestration | #799 | Partial | 30-day deletion exists; no cancellation step | — |

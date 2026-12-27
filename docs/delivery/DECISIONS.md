@@ -3463,3 +3463,14 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** removing, reinstating or restoring a founder never moves the end. The founding place also keeps the end (`founder_places.plus_ends_at`), because it outlives a deleted account: a restored founder gets the original dates and any end already announced, and one restored after the end has no free Plus and no notice.
 - **DEFAULT:** the notice is an account notice: in the centre, by push and by email under the member's general push and email switches, with no switch of its own. Suspended founders get it too. It waits for quiet hours to end, and it isn't sent while another grant would keep the member on Plus past the end.
 - **Not included:** the 12-month founder discount and its window (#796), and buying Plus (payments stay off).
+
+### D564 — Billing records: money, customers, subscriptions and the ledger (#790 part 1, 27 December 2026)
+
+- **CONFIRMED (owner, 27 December 2026):** #790 is built as three pull requests, merged one at a time: records, then provider operations, then the event inbox, outbox and jobs. Ledger rows keep the account ID after an account is deleted, until the legal review (#807) sets the retention period.
+- **Built (B092, B093, B101, B109, B113):** `billing_customers`, `billing_subscriptions` and `billing_entries`. Nothing writes to them yet: no Stripe package, key, price, route or page, and paid checkout stays off (B127, B130).
+- **DEFAULT (builder):** money is a whole number of minor units with its currency. An unknown currency, an amount finer than the currency allows, and mixing two currencies are refused. ISK is always whole krónur, as Stripe requires.
+- **DEFAULT:** the ledger is append-only and the database enforces it, against updates, deletes and truncation. Refunds, fees, disputes, won disputes and corrections are new entries linked to the original. Money in is positive, money out negative. The running total of several refunds is checked where refunds are made (#798).
+- **DEFAULT:** keys between the tables carry the account, provider and environment, so test and live records, or two members' records, can't be linked. A customer has at most one subscription that is active or past due.
+- **DEFAULT:** no foreign key to `accounts`. A deleted account's row is removed after two years (D170), which would otherwise fail or remove financial history. The rows hold ids, amounts and dates: no names, emails, card details or free text.
+- **DEFAULT:** Swoovr's own subscription states are Incomplete, Active, PastDue and Ended, kept beside the provider's own word. A subscription row never grants a plan; features still ask the entitlement service (D151), which paid plans join in #795.
+- **DEFAULT:** the migration only adds tables. Rolling it back is refused once any billing record exists; recovery is a forward fix.

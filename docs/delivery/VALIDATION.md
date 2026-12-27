@@ -2455,3 +2455,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - Tests written first and seen failing (no end date existed), then passing: 29 rule cases (`FoundingPlusChecks`) and 57 founding PostgreSQL checks (`--founding-checks`).
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2,537 cases, all migrations applied).
 - **Gaps:** photo-screening tests skipped locally (no venv; GitHub runs them). The browser suites were not run, so the new Admin wording and the notice's appearance on a real screen are unchecked. No real push or email was sent. Not run on UAT.
+
+## Billing records (#790 part 1, D564) — 27 December 2026
+
+- Tests written first against stubs without rules and seen failing, then passing: 265 rule cases (`BillingRecordChecks`, including all 180 catalogue prices) and 30 PostgreSQL checks (`--billing-checks`). They cover six simultaneous copies of one payment, a stale update, test and live separation, direct SQL changes to the ledger, an upgrade of a database with existing members, and an empty and a refused rollback.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2,567 cases, all migrations applied). The first `scripts` run failed because the new trigger function was missing from the reviewed restore list in `scripts/uat/uat_jobs.py`; it is listed now.
+- **Gaps:** photo-screening tests skipped locally (no venv; GitHub runs them). No provider was contacted. A UAT backup and restore with the new tables was not run.
