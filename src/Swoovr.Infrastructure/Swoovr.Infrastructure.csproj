@@ -15,6 +15,8 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.1" />
     <!-- D524 (issue 822): parsing and splitting place phone numbers (Apache-2.0, a port of Google's libphonenumber with its metadata). Pinned. -->
     <PackageReference Include="libphonenumber-csharp" Version="9.0.44" />
+    <!-- D570 (issue 792): Stripe's official library (Apache-2.0). Pinned: a version also fixes the Stripe API version it speaks. -->
+    <PackageReference Include="Stripe.net" Version="53.3.0" />
   </ItemGroup>
 
   <PropertyGroup>

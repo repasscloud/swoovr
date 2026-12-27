@@ -6,7 +6,8 @@ using System.Text.Json;
 
 // The HTTP route checks for the 1 December 2026 coverage audit on their own (PostgreSQL required).
 if(args is ["--route-checks"]){await PersistenceChecks.Run(routesOnly:true);return;}
-if(args is ["--billing-checks"]){BillingAccessChecks.Run();RefundPolicyChecks.Run();BillingRecordChecks.Run();BillingCommandChecks.Run();await PersistenceChecks.Run(billingOnly:true);return;}
+if(args is ["--stripe-test-mode"]){await StripeChecks.RunAgainstStripeTestMode();return;}
+if(args is ["--billing-checks"]){await StripeChecks.Run();BillingAccessChecks.Run();RefundPolicyChecks.Run();BillingRecordChecks.Run();BillingCommandChecks.Run();await PersistenceChecks.Run(billingOnly:true);return;}
 if(args is ["--billing-persistence-checks"]){await PersistenceChecks.Run(billingOnly:true);return;}
 if(args is ["--founding-checks"]){FoundingPlusChecks.Run();await PersistenceChecks.Run(foundingOnly:true);return;}
 if(args is ["--founding-persistence-checks"]){await PersistenceChecks.Run(foundingOnly:true);return;}
@@ -109,7 +110,7 @@ ModerationChecks.Run();
 FoundingPlusChecks.Run();
 BillingRecordChecks.Run();
 BillingCommandChecks.Run();
-BillingAccessChecks.Run();RefundPolicyChecks.Run();
+BillingAccessChecks.Run();RefundPolicyChecks.Run();await StripeChecks.Run();
 CaseSignOffChecks.Run();
 MatchingChecks.Run();
 AppParityChecks.Run();

@@ -109,6 +109,12 @@ services:
       Didit__ApiKey: ${SWOOVR_DIDIT_API_KEY:-}
       Didit__WorkflowId: ${SWOOVR_DIDIT_WORKFLOW_ID:-}
       Didit__WebhookSecret: ${SWOOVR_DIDIT_WEBHOOK_SECRET:-}
+      # D570 (issue 792): Stripe test keys only. Off unless SWOOVR_BILLING_ENABLED is true.
+      Billing__Enabled: ${SWOOVR_BILLING_ENABLED:-false}
+      Billing__Provider: stripe
+      Billing__Stripe__SecretKey: ${SWOOVR_STRIPE_SECRET_KEY:-}
+      Billing__Stripe__PublishableKey: ${SWOOVR_STRIPE_PUBLISHABLE_KEY:-}
+      Billing__Stripe__WebhookSecret: ${SWOOVR_STRIPE_WEBHOOK_SECRET:-}
       # D523 (issue 821): Google Maps place previews for staff. Off unless enabled and keyed in .local/docker.env.
       GoogleMaps__Enabled: ${SWOOVR_GOOGLE_MAPS_ENABLED:-false}
       GoogleMaps__ApiKey: ${SWOOVR_GOOGLE_MAPS_API_KEY:-}
