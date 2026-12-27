@@ -77,6 +77,8 @@ public sealed class RoleGrant
     public string? Source { get; set; }
     public const string EntraSource = "entra";
     public bool FromEntra => Source == EntraSource;
+    /// <summary>#797 (D567): what a Billing grant allows beyond reading. Always null on any other role.</summary>
+    public BillingPermission? BillingPermissions { get; set; }
 }
 
 /// <summary>
