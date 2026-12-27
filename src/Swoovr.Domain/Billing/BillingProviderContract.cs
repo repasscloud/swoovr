@@ -10,7 +10,7 @@ public enum BillingCapabilities { None = 0, Customers = 1, Renewal = 2, EndNow =
 
 /// <summary>
 /// One change at a provider. It holds provider ids and amounts only, never a name, email or card detail, because it is
-/// stored so that an interrupted operation can be finished. Checkout joins with #792, once Stripe's own rules are verified.
+/// stored so that an interrupted operation can be finished. Checkout is separate (<see cref="IBillingCheckout"/>), because starting one changes nothing.
 /// </summary>
 public abstract record BillingCommand
 {

@@ -16,7 +16,7 @@ public sealed class BillingBusyException(Guid operation) : InvalidOperationExcep
 /// as sent, and only then sent, always with the same key. When the answer is lost, or the process stopped during the call,
 /// the provider is asked what happened before anything is sent again. The account lock gives one operation at a time across
 /// API replicas; no database transaction is open during the call. The caller decides who may do this: it is not an
-/// authorisation boundary. Nothing registers it yet, so no host can reach a provider.
+/// authorisation boundary.
 /// </summary>
 public sealed class BillingOperations(SwoovrDbContext db, IBillingProvider provider, TimeProvider clock)
 {

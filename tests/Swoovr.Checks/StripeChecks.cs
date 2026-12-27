@@ -100,6 +100,10 @@ static class StripeChecks
         Expect(await Asked(new SetRenewal("sub_1", false), "active", true) == ProviderAnswer.Done && await Asked(new SetRenewal("sub_1", false), "active", false) == ProviderAnswer.NeverHappened
             && await Asked(new SetRenewal("sub_1", true), "canceled", false) == ProviderAnswer.NeverHappened, "renewal is read from the subscription");
         Expect(await Asked(new EndSubscription("sub_1"), "canceled", false) == ProviderAnswer.Done && await Asked(new EndSubscription("sub_1"), "active", false) == ProviderAnswer.NeverHappened, "and so is its end");
+        // D572: what the checkout page says a plan includes, and saves, is what the rules and prices give.
+        Expect(Swoovr.Client.BillingText.Includes("plus").Contains($"{MediaPolicy.ModeLimit(Swoovr.Domain.PlanTier.Plus)} photos") && Swoovr.Client.BillingText.Includes("plus").Contains($"{PhotoAlbumPolicy.MaxAlbums(Swoovr.Domain.PlanTier.Plus)} private albums")
+            && Swoovr.Client.BillingText.Includes("premium").Contains($"{MediaPolicy.ModeLimit(Swoovr.Domain.PlanTier.Premium)} photos") && Swoovr.Client.BillingText.Includes("premium").Contains($"{PhotoAlbumPolicy.MaxAlbums(Swoovr.Domain.PlanTier.Premium)} private albums"), "the plan texts match the rules");
+        Expect(Swoovr.Client.BillingText.Saving(new("plus", "month", "AUD", 7_99), new("plus", "year", "AUD", 79_99)) == "Save A$15.89" && Swoovr.Client.BillingText.Money("AUD", 14_99) == "A$14.99", "amounts and the yearly saving");
         // Paid invoices are the only proof of payment.
         const string price = """{"id":"price_1","object":"price","active":false,"product":"swoovr_plus","currency":"aud","unit_amount":799,"billing_scheme":"per_unit","lookup_key":"swoovr_plus_monthly_aud_v1","recurring":{"interval":"month","interval_count":1,"usage_type":"licensed"}}""";
         string Full(string status) => """{"id":"sub_1","object":"subscription","customer":"cus_1","status":"STATUS","cancel_at_period_end":false,"start_date":1700000000,"items":{"object":"list","data":[{"id":"si_1","object":"subscription_item","current_period_end":1900000000,"price":PRICE}]}}""".Replace("STATUS", status).Replace("PRICE", price);
@@ -138,7 +142,7 @@ static class StripeChecks
     public static async Task RunAgainstStripeTestMode()
     {
         var checks = 0;
-        void Expect(bool condition, string what) { if (!condition) throw new Exception("Stripe test-mode check failed: " + what); checks++; Console.WriteLine("  ok " + what); }
+        void Expect(bool condition, string what) { if (!condition) throw new Exception("Stripe test-mode check failed: " + what); Interlocked.Increment(ref checks); Console.WriteLine("  ok " + what); }
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         var client = StripeSettings.Read(Environment.GetEnvironmentVariable("SWOOVR_STRIPE_SECRET_KEY"), null, null).Client(http);
         var provider = new StripeBillingProvider(client, BillingEnvironment.Test); var catalogue = new StripeCatalogue(client);
@@ -175,6 +179,69 @@ static class StripeChecks
             Expect((await provider.FindAsync(new EndSubscription(subscription.Id), end, default)).Answer == ProviderAnswer.Done && await provider.SubscriptionAsync(subscription.Id, default) is { Billing: BillingState.Ended, Renews: false, EndedAt: not null }, "ended");
         }
         finally { await new CustomerService(client).DeleteAsync(customer); }
+        await Task.WhenAll(PlanPrices.All.Select((plan, i) => RenewAsync(client, provider, catalogue, plan, cancel: i % 2 == 1, Expect)).Append(CheckoutAsync(client, provider, catalogue, Expect)));
         Console.WriteLine($"PASS: Stripe test mode ({checks}).");
+    }
+
+    /// <summary>D572: one plan through time on Stripe's test clock: paid, renewed, then either cancelled to its end or declined. Deleting the clock deletes its customer.</summary>
+    private static async Task RenewAsync(IStripeClient client, StripeBillingProvider provider, StripeCatalogue catalogue, PlanPrice plan, bool cancel, Action<bool, string> expect)
+    {
+        var clocks = new Stripe.TestHelpers.TestClockService(client); var start = DateTime.UtcNow; var at = start;
+        DateTime Later() => at = plan.Interval == BillingInterval.Year ? at.AddYears(1) : at.AddMonths(1);
+        var clock = await clocks.CreateAsync(new() { FrozenTime = start });
+        async Task Advance()
+        {
+            // Two hours over: Stripe leaves a renewal invoice open for an hour before it charges.
+            await clocks.AdvanceAsync(clock.Id, new() { FrozenTime = Later().AddHours(2) });
+            for (var i = 0; i < 60; i++) { await Task.Delay(2000); if ((await clocks.GetAsync(clock.Id)).Status == "ready") return; }
+            throw new Exception("Stripe's test clock didn't finish.");
+        }
+        try
+        {
+            var customer = await new CustomerService(client).CreateAsync(new CustomerCreateOptions { TestClock = clock.Id });
+            async Task<string> Card(string card) => (await new PaymentMethodService(client).AttachAsync(card, new PaymentMethodAttachOptions { Customer = customer.Id })).Id;
+            var id = (await new SubscriptionService(client).CreateAsync(new SubscriptionCreateOptions { Customer = customer.Id, DefaultPaymentMethod = await Card("pm_card_visa"), Items = [new() { Price = await catalogue.PriceAsync(plan, default) }] })).Id;
+            bool Until(DateTimeOffset? paid, DateTime expected) => paid is { } p && Math.Abs((p.UtcDateTime - expected).TotalHours) < 3;
+            var bought = (await provider.SubscriptionAsync(id, default))!;
+            expect(bought.Plan == plan && bought.Payments.Single().Amount == plan.Price && Until(bought.PaidThrough, plan.Interval == BillingInterval.Year ? start.AddYears(1) : start.AddMonths(1)), plan.Key + ": bought and paid for one period");
+            await Advance(); var renewed = (await provider.SubscriptionAsync(id, default))!;
+            expect(renewed is { Billing: BillingState.Active, Payments.Count: 2 } && renewed.PaidThrough > bought.PaidThrough!.Value.AddDays(27), plan.Key + ": renewed and paid again");
+            if (cancel) await provider.ExecuteAsync(new SetRenewal(id, false), "swoovr-" + Guid.NewGuid().ToString("N"), default);
+            else await new SubscriptionService(client).UpdateAsync(id, new SubscriptionUpdateOptions { DefaultPaymentMethod = await Card("pm_card_chargeCustomerFail") });
+            await Advance(); var after = (await provider.SubscriptionAsync(id, default))!;
+            if (cancel) expect(after is { Billing: BillingState.Ended, Renews: false, Payments.Count: 2 } && after.PaidThrough == renewed.PaidThrough && PaidAccess.EndsAt(after.Billing, after.Renews, after.PaidThrough, after.EndedAt) <= after.PaidThrough, plan.Key + ": cancelled, kept to the end of the paid time, never charged again");
+            else expect(after is { Billing: BillingState.PastDue, Payments.Count: 2 } && after.PaidThrough == renewed.PaidThrough, plan.Key + ": a declined renewal adds no paid time");
+        }
+        finally { await clocks.DeleteAsync(clock.Id); }
+    }
+
+    /// <summary>D572: the checkout form and portal as members get them, a first payment that is declined, and a dispute.</summary>
+    private static async Task CheckoutAsync(IStripeClient client, StripeBillingProvider provider, StripeCatalogue catalogue, Action<bool, string> expect)
+    {
+        var checkout = new StripeCheckout(client, catalogue); var returnTo = new Uri("http://localhost:5081/account/membership");
+        var customer = await provider.ExecuteAsync(new CreateCustomer(Guid.NewGuid()), "swoovr-" + Guid.NewGuid().ToString("N"), default);
+        try
+        {
+            foreach (var plan in PlanPrices.All)
+            {
+                var one = await checkout.StartAsync(customer, plan, returnTo, default);
+                expect(one.ClientSecret.StartsWith(one.Id, StringComparison.Ordinal) && await checkout.ReadAsync(one.Id, default) is { State: CheckoutState.Open, SubscriptionId: null } read && read.CustomerId == customer, plan.Key + ": the form opens at the approved price");
+            }
+            var last = await checkout.StartAsync(customer, PlanPrices.All[0], returnTo, default);
+            expect(await checkout.CloseOpenAsync(customer, default) && await checkout.ReadAsync(last.Id, default) is { State: CheckoutState.Expired } && await checkout.ReadAsync("cs_test_unknown", default) is null, "open forms are closed");
+            expect((await checkout.ManageAsync(customer, returnTo, default)).Host == "billing.stripe.com", "the member's billing page opens");
+            var bad = await new PaymentMethodService(client).AttachAsync("pm_card_chargeCustomerFail", new PaymentMethodAttachOptions { Customer = customer });
+            var declined = await new SubscriptionService(client).CreateAsync(new SubscriptionCreateOptions { Customer = customer, DefaultPaymentMethod = bad.Id, PaymentBehavior = "allow_incomplete", Items = [new() { Price = await catalogue.PriceAsync(PlanPrices.All[0], default) }] });
+            var unpaid = (await provider.SubscriptionAsync(declined.Id, default))!;
+            expect(unpaid is { Billing: BillingState.Incomplete, PaidThrough: null, Payments.Count: 0 } && PaidAccess.EndsAt(unpaid.Billing, unpaid.Renews, unpaid.PaidThrough, unpaid.EndedAt) is null, "a declined first payment gives nothing");
+            expect((await checkout.SubscriptionsAsync(customer, default)).SequenceEqual([declined.Id]), "but it is seen, so nothing is sold beside it");
+            await provider.ExecuteAsync(new EndSubscription(declined.Id), "swoovr-" + Guid.NewGuid().ToString("N"), default);
+            var disputed = await new PaymentMethodService(client).AttachAsync("pm_card_createDispute", new PaymentMethodAttachOptions { Customer = customer });
+            var bought = await new SubscriptionService(client).CreateAsync(new SubscriptionCreateOptions { Customer = customer, DefaultPaymentMethod = disputed.Id, Items = [new() { Price = await catalogue.PriceAsync(PlanPrices.All[2], default) }] });
+            var reference = (await provider.SubscriptionAsync(bought.Id, default))!.Payments.Single().Reference; ProviderPayment? payment = null;
+            for (var i = 0; i < 20 && payment is not { Disputes.Count: 1 }; i++) { await Task.Delay(2000); payment = await provider.PaymentAsync(reference, default); }
+            expect(payment!.Disputes.Single() is { Returned: false } d && d.Amount == PlanPrices.All[2].Price, "a disputed payment is seen as taken back");
+        }
+        finally { await new CustomerService(client).DeleteAsync(customer); }
     }
 }

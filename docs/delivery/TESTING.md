@@ -83,7 +83,7 @@ Every `tests/**/*.browser.cjs` suite is listed once in `tests/browser-suites.cjs
 - `meeting: <n>` makes it regression `n` of `tests/meeting/isolated.browser.cjs`. Select it with `SWOOVR_MEETING_REGRESSION_SUITES=<path>`.
 - `adminScenario: <s>` runs it with `SWOOVR_ADMIN_TEST_SCENARIO=<s> node tests/admin/run-isolated.cjs`.
 - `via: <file>` means that runner file drives it. `runner: true` means the file is itself a runner.
-- `standalone: true` means you run it on its own, `node <path>`, against the local platform. `needsExternal` names what it needs beyond the platform (`zammad`, `image-processing`, `r2`); `slow` marks a suite that takes minutes.
+- `standalone: true` means you run it on its own, `node <path>`, against the local platform. `needsExternal` names what it needs beyond the platform (`zammad`, `image-processing`, `r2`, `stripe`); `slow` marks a suite that takes minutes.
 
 To add a suite:
 

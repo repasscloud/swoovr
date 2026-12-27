@@ -200,6 +200,7 @@ if(persistence){Swoovr.Api.Policies.PolicyEndpoints.Map(app);Swoovr.Api.Moderati
 Swoovr.Api.Moderation.StandingEndpoints.Map(app);
 Swoovr.Api.Ticketing.TicketingWebhookEndpoints.Map(app);
 if(persistence)Swoovr.Api.Billing.BillingWebhookEndpoints.Map(app);
+if(persistence)Swoovr.Api.Billing.BillingMemberEndpoints.Map(app);
 Swoovr.Api.Ticketing.TicketingEndpoints.Map(app);
 if(persistence)Swoovr.Api.Ticketing.GuestSupportEndpoints.Map(app);
 Swoovr.Api.Profiles.MatchingEndpoints.Map(app);

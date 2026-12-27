@@ -22,6 +22,9 @@ public static class BillingSetup
         services.AddSingleton<IStripeClient>(p => settings.Client(p.GetRequiredService<IHttpClientFactory>().CreateClient(HttpName)));
         services.AddSingleton<StripeCatalogue>();
         services.AddSingleton<IBillingProvider>(p => new StripeBillingProvider(p.GetRequiredService<IStripeClient>(), settings.Environment));
+        services.AddSingleton<IBillingCheckout, StripeCheckout>();
+        // A wrong address stops the host now, not a member's checkout later.
+        BillingMemberEndpoints.ReturnTo(configuration);
         services.AddScoped<BillingOperations>();
         services.AddScoped<BillingSync>();
         services.AddScoped<IBillingJobHandler, SettleOperationHandler>();

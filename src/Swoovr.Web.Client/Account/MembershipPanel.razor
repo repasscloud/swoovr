@@ -1,6 +1,7 @@
 @* issue 180: Membership & billing as its own page. The plan comes from the entitlement service (D151); founder codes are
-   redeemed here (D65). Paid plans and billing appear here once a payment provider is live (D61). *@
+   redeemed here (D65). D572 (issue 792): buying and managing a paid plan, only where the API offers it. *@
 @inject MemberClient Members
+@inject NavigationManager Navigation
 <div class="settings-page-head" data-membership-panel="@(loaded ? "ready" : "loading")">
     <h1>Membership &amp; billing</h1>
     <p>Your plan, codes and payments.</p>
@@ -19,7 +20,43 @@
             }
         </div>
     </div>
+    @if (checkoutMessage is not null) { <p class="settings-status" role="status" data-checkout-result="@checkoutState">@checkoutMessage</p> }
 </section>
+@if (billing is not null)
+{
+    <section class="settings-card" aria-labelledby="payments-title" data-billing="@(billing.Subscription?.State ?? "none")">
+        <div class="settings-card-head"><h2 id="payments-title">Payments</h2></div>
+        @if (billing.Subscription is { } own)
+        {
+            <div class="settings-row">
+                <div class="settings-row-text">
+                    <p class="settings-row-label">Paid plan</p>
+                    <p class="settings-row-value">@BillingText.Plan(own.Tier), @BillingText.Price(own.Currency, own.AmountMinor, own.Interval)</p>
+                    <p class="settings-row-help">@BillingText.Subscription(own)</p>
+                </div>
+            </div>
+        }
+        else if (billing.CanBuy)
+        {
+            <div class="settings-row">
+                <div class="settings-row-text">
+                    <p class="settings-row-label">Paid plans</p>
+                    <p class="settings-row-value">Plus and Premium, paid monthly or yearly</p>
+                    <p class="settings-row-help">Safety and verification are always free.</p>
+                </div>
+                <a class="settings-row-action" href="/account/membership/checkout" data-enhance-nav="false" data-see-plans>See plans</a>
+            </div>
+        }
+        <div class="settings-row">
+            <div class="settings-row-text">
+                <p class="settings-row-label">Cards, invoices and cancelling</p>
+                <p class="settings-row-help">Opens your billing page at Stripe, our payment provider.</p>
+            </div>
+            <button type="button" class="settings-row-action" disabled="@busy" @onclick="ManageAsync" data-manage-billing>Manage</button>
+        </div>
+        <p class="settings-status" role="status" aria-live="polite">@manageMessage</p>
+    </section>
+}
 <section class="settings-card" aria-labelledby="coupon-heading" id="coupon-code">
     <div class="settings-card-head">
         <h2 id="coupon-heading">Coupon code</h2>
@@ -35,16 +72,44 @@
 @code {
     private bool loaded, busy;
     private PlanView? plan;
-    private string? coupon, couponMessage, couponResult;
+    private MemberBillingView? billing;
+    private string? coupon, couponMessage, couponResult, checkoutMessage, checkoutState, manageMessage;
+
+    [SupplyParameterFromQuery(Name = "checkout")] private string? Checkout { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
+        // Back from Stripe: the server asks Stripe what happened. The address itself proves nothing.
+        if (!string.IsNullOrEmpty(Checkout))
+        {
+            try
+            {
+                var result = await Members.CheckCheckoutAsync(Checkout);
+                if (result.Status != 404) { checkoutState = result.Value?.State ?? "pending"; checkoutMessage = BillingText.Result(checkoutState); }
+            }
+            catch (HttpRequestException) { checkoutState = "pending"; checkoutMessage = BillingText.Result(checkoutState); }
+        }
         try { plan = (await Members.PlanAsync()).Value; }
+        catch (HttpRequestException) { }
+        try { billing = (await Members.BillingAsync()).Value; }
         catch (HttpRequestException) { }
         loaded = true;
     }
 
     private static string TierLabel(string tier) => tier switch { "plus" => "Swoovr Plus", "premium" => "Swoovr Premium", "free" => "Swoovr Free", _ => tier };
+
+    private async Task ManageAsync()
+    {
+        (busy, manageMessage) = (true, null);
+        try
+        {
+            var link = await Members.BillingPortalAsync();
+            if (link.Value is { } portal) { Navigation.NavigateTo(portal.Url, forceLoad: true); return; }
+            manageMessage = link.Code == BillingProblems.NothingToManage ? "There is nothing to manage yet." : "We couldn't open your billing page. Try again later.";
+        }
+        catch (HttpRequestException) { manageMessage = "We couldn't open your billing page. Try again later."; }
+        busy = false;
+    }
 
     private async Task RedeemAsync()
     {

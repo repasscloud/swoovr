@@ -1268,6 +1268,10 @@ public static class Entitlements
         var founding = FoundingPlus.Active(profile, now);
         var foundingEnd = FoundingPlus.ShownEnd(profile, now);
         var foundingLonger = founding && tier == PlanTier.Plus && valid?.EndsAt is { } grantEnd && (foundingEnd is null || foundingEnd > grantEnd);
+        // D572: a paid plan that renews has no end to show; its stored end includes the days of grace (D571).
+        if (valid is { Source: EntitlementSource.Paid } && valid.Tier == tier && !foundingLonger
+            && await db.BillingSubscriptions.AnyAsync(s => s.Id == valid.BillingSubscriptionId && s.Renews && s.State != BillingState.Ended, cancellationToken))
+            return new(AccountEndpoints.Wire(tier), AccountEndpoints.Wire(valid.Source), null, false);
         if (valid is not null && valid.Tier == tier && !foundingLonger)
             return new(AccountEndpoints.Wire(tier), AccountEndpoints.Wire(valid.Source), valid.EndsAt, valid.Source == EntitlementSource.AdminGrant);
         return new(AccountEndpoints.Wire(tier), "founding", foundingEnd, true);

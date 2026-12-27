@@ -1,0 +1,140 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Stripe;
+using Swoovr.Api.Accounts;
+using Swoovr.Api.Moderation;
+using Swoovr.Contracts;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Billing;
+using Swoovr.Infrastructure.Persistence;
+using Account = Swoovr.Domain.Account;
+using PlanTier = Swoovr.Domain.PlanTier;
+
+namespace Swoovr.Api.Billing;
+
+/// <summary>
+/// D572 (issue 792; B029, B040, B048, B049, B107, B114): a member buys a plan in Stripe's form and manages it on Stripe's page. The
+/// server decides the plan, price, customer and return address; coming back from Stripe gives nothing by itself. Without billing
+/// there are no such routes.
+/// </summary>
+public static class BillingMemberEndpoints
+{
+    public const string ReturnPath = "account/membership";
+
+    public static void Map(WebApplication app)
+    {
+        if (!BillingSetup.Enabled(app.Configuration)) return;
+        var billing = app.MapGroup("/api/me/billing").RequireAuthorization();
+        billing.MapGet("", ViewAsync);
+        billing.MapPost("/checkout", StartAsync);
+        billing.MapPost("/checkout/{id}", CheckAsync);
+        billing.MapPost("/portal", PortalAsync);
+    }
+
+    /// <summary>Where Stripe sends the member back to: from configuration only, never from the request.</summary>
+    public static Uri? ReturnTo(IConfiguration configuration) => configuration["Billing:ReturnOrigin"] is not { Length: > 0 } value ? null
+        : Uri.TryCreate(value, UriKind.Absolute, out var origin) && (origin.Scheme == "https" || origin.Scheme == "http" && origin.IsLoopback) && origin is { AbsolutePath: "/", Query: "", Fragment: "", UserInfo: "" }
+            ? new Uri(origin, ReturnPath) : throw new InvalidOperationException("Billing:ReturnOrigin must be the web address without a path, HTTPS unless it is localhost.");
+
+    // A suspended member can still see and cancel what they pay for.
+    public static async Task<IResult> ViewAsync(ClaimsPrincipal user, AccountResolver accounts, StripeSettings settings, IConfiguration configuration, CancellationToken cancellationToken)
+    {
+        var (current, denied) = await AccountEndpoints.MemberAsync(user, accounts, cancellationToken, barredExempt: true);
+        if (denied is not null) return denied;
+        var own = await CurrentAsync(accounts.Db!, current!.Account!.Id, settings.Environment, cancellationToken);
+        return Results.Ok(new MemberBillingView(own is null && settings.PublishableKey is not null && ReturnTo(configuration) is not null,
+            PlanPrices.All.Select(p => new PlanOffer(AccountEndpoints.Wire(p.Tier), AccountEndpoints.Wire(p.Interval), p.Price.Currency, p.Price.Minor)).ToList(),
+            own is null ? null : new(AccountEndpoints.Wire(own.Tier), AccountEndpoints.Wire(own.Interval), own.Currency, own.PriceMinor, AccountEndpoints.Wire(own.State), own.Renews, own.PaidThrough)));
+    }
+
+    public static async Task<IResult> StartAsync(CheckoutRequest request, ClaimsPrincipal user, AccountResolver accounts, BillingOperations operations, IBillingCheckout checkout, BillingSync sync, StripeSettings settings,
+        IConfiguration configuration, TimeProvider clock, ILoggerFactory logs, CancellationToken cancellationToken)
+    {
+        var (current, denied) = await AccountEndpoints.MemberAsync(user, accounts, cancellationToken);
+        if (denied is not null) return denied;
+        if (PlanPrices.All.SingleOrDefault(p => AccountEndpoints.Wire(p.Tier) == request.Tier && AccountEndpoints.Wire(p.Interval) == request.Interval) is not { } plan)
+            return AccountEndpoints.Problem(400, BillingProblems.InvalidPlan, "Choose a plan.");
+        if (settings.PublishableKey is not { } key || ReturnTo(configuration) is not { } returnTo) return Unavailable();
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        try
+        {
+            if (await operations.EnsureCustomerAsync(me, cancellationToken) is not { } customer) return Unavailable();
+            // One checkout at a time for a member, across tabs and API replicas.
+            await using var lease = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
+            if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
+            if (await CurrentAsync(db, me, settings.Environment, cancellationToken) is not null) return Subscribed();
+            // B107: no charge for what the member already has for free, and none beside it without their clear agreement.
+            var have = await Entitlements.PlanAsync(db, current.Profile!, clock.GetUtcNow(), cancellationToken);
+            if (have.Complimentary)
+            {
+                if (Enum.Parse<PlanTier>(have.Tier, true) >= plan.Tier) return AccountEndpoints.Problem(409, BillingProblems.Complimentary, "You already have this plan for free.");
+                if (!request.BesideComplimentary) return AccountEndpoints.Problem(409, BillingProblems.ComplimentaryLower, "Confirm that you want to pay now while your complimentary plan is running.");
+            }
+            // Closing open forms first means a payment finished meanwhile is in the list that follows (B029).
+            if (!await checkout.CloseOpenAsync(customer.ProviderCustomerId, cancellationToken)) return AccountEndpoints.Problem(409, BillingProblems.PaymentPending, "A payment is still being processed.");
+            var there = await checkout.SubscriptionsAsync(customer.ProviderCustomerId, cancellationToken);
+            if (there.Count > 0)
+            {
+                // Paid for, but its event hasn't come: record it now, so the member gets the plan instead of a second charge.
+                try { foreach (var id in there) await sync.SubscriptionAsync(id, cancellationToken); } catch (BillingJobException) { }
+                return Subscribed();
+            }
+            var started = await checkout.StartAsync(customer.ProviderCustomerId, plan, returnTo, cancellationToken);
+            return Results.Ok(new CheckoutStarted(started.ClientSecret, key));
+        }
+        catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "start", error); }
+    }
+
+    /// <summary>
+    /// Asked when the member comes back. Stripe is read again here, so the plan is there at once even if the event is late; the
+    /// address the browser came with proves nothing.
+    /// </summary>
+    public static async Task<IResult> CheckAsync(string id, ClaimsPrincipal user, AccountResolver accounts, IBillingCheckout checkout, IBillingProvider provider, BillingSync sync, TimeProvider clock, ILoggerFactory logs, CancellationToken cancellationToken)
+    {
+        var (current, denied) = await AccountEndpoints.MemberAsync(user, accounts, cancellationToken);
+        if (denied is not null) return denied;
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        if (!id.StartsWith("cs_", StringComparison.Ordinal) || id.Length > 200) return NotFound();
+        try
+        {
+            var customer = await db.BillingCustomers.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == me && c.Provider == provider.Provider && c.Environment == provider.Environment, cancellationToken);
+            // Someone else's checkout looks the same as none.
+            if (customer is null || await checkout.ReadAsync(id, cancellationToken) is not { } status || status.CustomerId != customer.ProviderCustomerId) return NotFound();
+            if (status.State != CheckoutState.Complete) return Results.Ok(new CheckoutResult(AccountEndpoints.Wire(status.State)));
+            if (status.SubscriptionId is not { } subscription) return Results.Ok(new CheckoutResult("pending"));
+            await sync.SubscriptionAsync(subscription, cancellationToken);
+            var now = clock.GetUtcNow();
+            var given = await db.Entitlements.AsNoTracking().AnyAsync(e => e.AccountId == me && e.RevokedAt == null && e.EndsAt > now
+                && db.BillingSubscriptions.Any(s => s.Id == e.BillingSubscriptionId && s.ProviderSubscriptionId == subscription), cancellationToken);
+            return Results.Ok(new CheckoutResult(given ? "paid" : "pending"));
+        }
+        // The event, and its job on the failed list, still stand.
+        catch (BillingJobException) { return Results.Ok(new CheckoutResult("pending")); }
+        catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "check", error); }
+    }
+
+    public static async Task<IResult> PortalAsync(ClaimsPrincipal user, AccountResolver accounts, IBillingCheckout checkout, IBillingProvider provider, IConfiguration configuration, ILoggerFactory logs, CancellationToken cancellationToken)
+    {
+        var (current, denied) = await AccountEndpoints.MemberAsync(user, accounts, cancellationToken, barredExempt: true);
+        if (denied is not null) return denied;
+        if (ReturnTo(configuration) is not { } returnTo) return Unavailable();
+        var customer = await accounts.Db!.BillingCustomers.AsNoTracking().SingleOrDefaultAsync(c => c.AccountId == current!.Account!.Id && c.Provider == provider.Provider && c.Environment == provider.Environment, cancellationToken);
+        if (customer is null) return AccountEndpoints.Problem(404, BillingProblems.NothingToManage, "There is nothing to manage yet.");
+        try { return Results.Ok(new BillingPortalLink((await checkout.ManageAsync(customer.ProviderCustomerId, returnTo, cancellationToken)).AbsoluteUri)); }
+        catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "portal", error); }
+    }
+
+    private static Task<BillingSubscription?> CurrentAsync(SwoovrDbContext db, Guid account, BillingEnvironment environment, CancellationToken cancellationToken) => db.BillingSubscriptions.AsNoTracking()
+        .SingleOrDefaultAsync(s => s.AccountId == account && s.Environment == environment && (s.State == BillingState.Active || s.State == BillingState.PastDue), cancellationToken);
+
+    private static bool Outage(Exception error, CancellationToken cancellationToken) => error is StripeException or HttpRequestException or BillingRefusedException or BillingBusyException || error is TaskCanceledException && !cancellationToken.IsCancellationRequested;
+    private static IResult Failed(ILoggerFactory logs, string step, Exception error)
+    {
+        // Never Stripe's message: it can repeat what was sent.
+        logs.CreateLogger("Swoovr.Api.Billing.Member").LogWarning("Billing {Step} failed: {Error} {Code}.", step, error.GetType().Name, (error as StripeException)?.StripeError?.Code ?? (error as BillingRefusedException)?.Code ?? "none");
+        return Unavailable();
+    }
+    private static IResult Subscribed() => AccountEndpoints.Problem(409, BillingProblems.AlreadySubscribed, "You already have a paid plan.");
+    private static IResult Unavailable() => AccountEndpoints.Problem(503, BillingProblems.Unavailable, "Payments aren't available right now.");
+    private static IResult NotFound() => AccountEndpoints.Problem(404, ProblemCodes.NotAvailable, "That checkout isn't available.");
+}
