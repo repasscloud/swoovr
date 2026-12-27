@@ -1239,6 +1239,182 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BillingCustomer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("environment");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderCustomerId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_customer_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_customers");
+
+                    b.HasAlternateKey("Id", "AccountId", "Provider", "Environment")
+                        .HasName("ak_billing_customers_owner");
+
+                    b.HasIndex("Provider", "Environment", "AccountId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_customers_account");
+
+                    b.HasIndex("Provider", "Environment", "ProviderCustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_customers_provider");
+
+                    b.ToTable("billing_customers", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_customers_reference", "btrim(provider_customer_id) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.BillingSubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("environment");
+
+                    b.Property<string>("Interval")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("interval");
+
+                    b.Property<DateTimeOffset?>("PaidThrough")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("paid_through");
+
+                    b.Property<long>("PriceMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("price_minor");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderPriceId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_price_id");
+
+                    b.Property<string>("ProviderState")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider_state");
+
+                    b.Property<string>("ProviderSubscriptionId")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_subscription_id");
+
+                    b.Property<bool>("Renews")
+                        .HasColumnType("boolean")
+                        .HasColumnName("renews");
+
+                    b.Property<uint>("Revision")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("state");
+
+                    b.Property<string>("Tier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("tier");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_subscriptions");
+
+                    b.HasAlternateKey("Id", "CustomerId")
+                        .HasName("ak_billing_subscriptions_customer");
+
+                    b.HasIndex("CustomerId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_subscriptions_current")
+                        .HasFilter("state IN ('Active', 'PastDue')");
+
+                    b.HasIndex("Provider", "Environment", "ProviderSubscriptionId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_subscriptions_provider");
+
+                    b.HasIndex("CustomerId", "AccountId", "Provider", "Environment")
+                        .HasDatabaseName("ix_billing_subscriptions_customer");
+
+                    b.ToTable("billing_subscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_subscriptions_price", "price_minor >= 0 AND currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_billing_subscriptions_reference", "btrim(provider_subscription_id) <> '' AND btrim(provider_price_id) <> '' AND btrim(provider_state) <> ''");
+
+                            t.HasCheckConstraint("ck_billing_subscriptions_tier", "tier <> 'Free'");
+                        });
+                });
+
             modelBuilder.Entity("Swoovr.Domain.Block", b =>
                 {
                     b.Property<Guid>("BlockerAccountId")
@@ -3473,6 +3649,131 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_filter_presets_slot", "slot >= 1 AND slot <= 5");
 
                             t.HasCheckConstraint("ck_filter_presets_snapshot", "jsonb_typeof(snapshot) = 'object'");
+                        });
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.FinancialEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("AmountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_minor");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<long>("DiscountMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("discount_minor");
+
+                    b.Property<string>("Environment")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("environment");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<Guid?>("OriginalEntryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("original_entry_id");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ProviderReference")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("provider_reference");
+
+                    b.Property<DateTimeOffset>("RecordedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("recorded_at");
+
+                    b.Property<string>("SettlementCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("settlement_currency");
+
+                    b.Property<long?>("SettlementMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("settlement_minor");
+
+                    b.Property<decimal?>("SettlementRate")
+                        .HasPrecision(24, 12)
+                        .HasColumnType("numeric(24,12)")
+                        .HasColumnName("settlement_rate");
+
+                    b.Property<Guid?>("SubscriptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_id");
+
+                    b.Property<long>("TaxMinor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tax_minor");
+
+                    b.HasKey("Id")
+                        .HasName("pk_billing_entries");
+
+                    b.HasAlternateKey("Id", "CustomerId")
+                        .HasName("ak_billing_entries_customer");
+
+                    b.HasIndex("AccountId", "OccurredAt")
+                        .HasDatabaseName("ix_billing_entries_account");
+
+                    b.HasIndex("OriginalEntryId", "CustomerId")
+                        .HasDatabaseName("ix_billing_entries_original");
+
+                    b.HasIndex("SubscriptionId", "CustomerId")
+                        .HasDatabaseName("ix_billing_entries_subscription");
+
+                    b.HasIndex("CustomerId", "AccountId", "Provider", "Environment")
+                        .HasDatabaseName("ix_billing_entries_customer");
+
+                    b.HasIndex("Provider", "Environment", "Kind", "ProviderReference")
+                        .IsUnique()
+                        .HasDatabaseName("ix_billing_entries_provider");
+
+                    b.ToTable("billing_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_billing_entries_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_billing_entries_link", "(kind = 'Payment') = (original_entry_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_billing_entries_parts", "abs(tax_minor) <= abs(amount_minor) AND (tax_minor = 0 OR (tax_minor > 0) = (amount_minor > 0)) AND discount_minor >= 0 AND (discount_minor = 0 OR kind = 'Payment')");
+
+                            t.HasCheckConstraint("ck_billing_entries_reference", "btrim(provider_reference) <> ''");
+
+                            t.HasCheckConstraint("ck_billing_entries_settlement", "num_nonnulls(settlement_currency, settlement_minor, settlement_rate) IN (0, 3) AND (settlement_currency IS NULL OR settlement_currency ~ '^[A-Z]{3}$') AND (settlement_rate IS NULL OR settlement_rate > 0)");
+
+                            t.HasCheckConstraint("ck_billing_entries_sign", "amount_minor <> 0 AND (kind = 'Correction' OR (amount_minor > 0) = (kind IN ('Payment', 'DisputeReversal')))");
                         });
                 });
 
@@ -12135,6 +12436,17 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_beta_journey_days_accounts_account_id");
                 });
 
+            modelBuilder.Entity("Swoovr.Domain.BillingSubscription", b =>
+                {
+                    b.HasOne("Swoovr.Domain.BillingCustomer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId", "AccountId", "Provider", "Environment")
+                        .HasPrincipalKey("Id", "AccountId", "Provider", "Environment")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_subscriptions_customer");
+                });
+
             modelBuilder.Entity("Swoovr.Domain.Block", b =>
                 {
                     b.HasOne("Swoovr.Domain.Account", null)
@@ -12649,6 +12961,31 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_filter_presets_connection_modes_mode_id");
+                });
+
+            modelBuilder.Entity("Swoovr.Domain.FinancialEntry", b =>
+                {
+                    b.HasOne("Swoovr.Domain.FinancialEntry", null)
+                        .WithMany()
+                        .HasForeignKey("OriginalEntryId", "CustomerId")
+                        .HasPrincipalKey("Id", "CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_billing_entries_original");
+
+                    b.HasOne("Swoovr.Domain.BillingSubscription", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionId", "CustomerId")
+                        .HasPrincipalKey("Id", "CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_billing_entries_subscription");
+
+                    b.HasOne("Swoovr.Domain.BillingCustomer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId", "AccountId", "Provider", "Environment")
+                        .HasPrincipalKey("Id", "AccountId", "Provider", "Environment")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_entries_customer");
                 });
 
             modelBuilder.Entity("Swoovr.Domain.FounderToken", b =>
