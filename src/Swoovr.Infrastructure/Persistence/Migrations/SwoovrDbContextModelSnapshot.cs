@@ -6463,6 +6463,10 @@ namespace Swoovr.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("founding_member");
 
+                    b.Property<DateTimeOffset?>("FoundingPlusEndsAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("founding_plus_ends_at");
+
                     b.Property<DateTimeOffset?>("FoundingSince")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("founding_since");

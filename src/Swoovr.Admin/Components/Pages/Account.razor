@@ -187,7 +187,7 @@ else
     private string PlanDetail()
     {
         var grant = account!.Entitlements.FirstOrDefault(e => e.Valid && e.Source == "adminGrant");
-        return grant is not null ? $"Complimentary until {grant.EndsAt:d MMM yyyy}" : account.Founder ? "Founding member" : "No complimentary access";
+        return grant is not null ? $"Complimentary until {grant.EndsAt:d MMM yyyy}" : account.Founder ? AccountLabels.Founding(account.FoundingPlusEndsAt, DateTimeOffset.UtcNow) : "No complimentary access";
     }
 
     private string Href(string key) => key == "overview" ? $"/accounts/{Id}" : $"/accounts/{Id}/{key}";

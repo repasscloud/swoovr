@@ -3,8 +3,8 @@
    service applies the highest valid tier (D151). *@
 @{ var active = Account.Entitlements.FirstOrDefault(e => e.Valid && e.Source == "adminGrant"); }
 <div class="ad-strip ad-strip-3">
-    <div class="ad-stat"><span>Effective plan</span><b data-plan="@Account.Plan">@AccountLabels.Plan(Account.Plan)</b><small>@(active is not null ? $"Complimentary until {active.EndsAt:d MMM yyyy}" : Account.Founder ? "Founding member" : "No complimentary access")</small></div>
-    <div class="ad-stat"><span>Paid subscription</span><b>@(Account.Entitlements.Any(e => e.Valid && e.Source == "subscription") ? "Active" : "None")</b><small>Not changed by complimentary access</small></div>
+    <div class="ad-stat"><span>Effective plan</span><b data-plan="@Account.Plan">@AccountLabels.Plan(Account.Plan)</b><small>@(active is not null ? $"Complimentary until {active.EndsAt:d MMM yyyy}" : Account.Founder ? AccountLabels.Founding(Account.FoundingPlusEndsAt, DateTimeOffset.UtcNow) : "No complimentary access")</small></div>
+    <div class="ad-stat"><span>Paid subscription</span><b>@(Account.Entitlements.Any(e => e.Valid && e.Source == "paid") ? "Active" : "None")</b><small>Not changed by complimentary access</small></div>
     <div class="ad-stat"><span>Precedence</span><b>Highest tier applies</b><small>Paid billing continues unchanged</small></div>
 </div>
 <section class="ui-card">

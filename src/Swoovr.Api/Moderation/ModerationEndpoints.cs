@@ -1229,7 +1229,7 @@ public static class ModerationEndpoints
         var profile = await db.MemberProfiles.FindAsync([id], cancellationToken);
         var sanctions = await db.Sanctions.Where(s => s.AccountId == id).OrderByDescending(s => s.StartsAt).ToListAsync(cancellationToken);
         var grants = await db.Entitlements.Where(e => e.AccountId == id).OrderByDescending(e => e.CreatedAt).ToListAsync(cancellationToken);
-        var plan = profile is null ? PlanTier.Free : EntitlementPolicy.Effective(grants, profile.FoundingMember, profile.FounderEntitlementFrom, now);
+        var plan = profile is null ? PlanTier.Free : EntitlementPolicy.Effective(grants, FoundingPlus.Active(profile, now), now);
         return new(id, Wire(account.Realm), Wire(account.Status), profile?.DisplayName, profile is null ? null : Wire(profile.AgeStatus),
             profile is null ? null : Wire(profile.IdStatus), profile?.CanRequestIdVerification ?? false, profile?.Bot ?? false, profile?.Employee ?? false,
             profile?.FoundingMember ?? false, profile?.HomeMarketId, profile?.HomeMarketMovedAt, Wire(plan), sanctions.Select(s => View(s, now)).ToList(),
@@ -1242,7 +1242,8 @@ public static class ModerationEndpoints
             // D191: only that a verified identity is on file, when and from which country; never the fields.
             await db.VerifiedIdentities.Where(i => i.AccountId == id).Select(i => (DateTimeOffset?)i.VerifiedAt).SingleOrDefaultAsync(cancellationToken),
             await db.VerifiedIdentities.Where(i => i.AccountId == id).Select(i => i.IssuingCountry).SingleOrDefaultAsync(cancellationToken),
-            profile?.DateOfBirth is{}date?AgePolicy.YearsOn(date,DateOnly.FromDateTime(now.UtcDateTime)):null);
+            profile?.DateOfBirth is{}date?AgePolicy.YearsOn(date,DateOnly.FromDateTime(now.UtcDateTime)):null,
+            FoundingPlusEndsAt: profile is null ? null : FoundingPlus.ShownEnd(profile, now));
     }
 }
 
@@ -1255,7 +1256,7 @@ public static class Entitlements
 {
     public static async Task<PlanTier> TierAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken) =>
         EntitlementPolicy.Effective(await db.Entitlements.Where(e => e.AccountId == profile.AccountId && e.RevokedAt == null).ToListAsync(cancellationToken),
-            profile.FoundingMember, profile.FounderEntitlementFrom, now);
+            FoundingPlus.Active(profile, now), now);
 
     public static async Task<PlanView> PlanAsync(SwoovrDbContext db, MemberProfile profile, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -1263,9 +1264,13 @@ public static class Entitlements
             .Where(e => EntitlementPolicy.Valid(e, now)).OrderByDescending(e => e.Tier).ThenByDescending(e => e.EndsAt).FirstOrDefault();
         var tier = await TierAsync(db, profile, now, cancellationToken);
         if (tier == PlanTier.Free) return new("free", null, null, false);
-        if (valid is not null && valid.Tier == tier)
+        // D562: when a Plus grant and founding Plus overlap, show whichever lasts longer.
+        var founding = FoundingPlus.Active(profile, now);
+        var foundingEnd = FoundingPlus.ShownEnd(profile, now);
+        var foundingLonger = founding && tier == PlanTier.Plus && valid?.EndsAt is { } grantEnd && (foundingEnd is null || foundingEnd > grantEnd);
+        if (valid is not null && valid.Tier == tier && !foundingLonger)
             return new(AccountEndpoints.Wire(tier), AccountEndpoints.Wire(valid.Source), valid.EndsAt, valid.Source == EntitlementSource.AdminGrant);
-        return new(AccountEndpoints.Wire(tier), "founding", null, true);
+        return new(AccountEndpoints.Wire(tier), "founding", foundingEnd, true);
     }
 
     public static EntitlementView View(Entitlement e, DateTimeOffset now) => new(e.Id, AccountEndpoints.Wire(e.Tier), AccountEndpoints.Wire(e.Source), e.StartsAt, e.EndsAt,

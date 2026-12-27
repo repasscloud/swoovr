@@ -8,8 +8,9 @@ namespace Swoovr.Domain;
 /// D487 (issue 719): ReportReceived tells the reporter, at once and in the centre only, that their report arrived.
 /// D542 (issue 835): ProfileReminder privately suggests reviewing a profile nobody has changed for a while (ProfileFreshness).
 /// D543 (issue 839): MeetupFeedback privately asks how an accepted meet-up went (MeetupFeedbackPolicy); its subject is the meet-up.
-/// D545 (issue 831): InactivityReminder privately says the member's profile is still shown while they're away (InactivityPolicy).</remarks>
-public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision, ProfileReminder, MeetupFeedback, InactivityReminder }
+/// D545 (issue 831): InactivityReminder privately says the member's profile is still shown while they're away (InactivityPolicy).
+/// D562 (issue 944): FoundingPlusEnding tells a founder when their free Plus ends (FoundingPlus); an account notice, so it has no switch of its own.</remarks>
+public enum NotificationKind { Message, Request, Connection, Travel, Account, ConversationEnded, MeetingSafety, ReportOutcome, PolicyChange, PhotoDecision, Support, Announcement, PhotoVerified, ReportReceived, SocialLinkDecision, ProfileReminder, MeetupFeedback, InactivityReminder, FoundingPlusEnding }
 
 /// <summary>
 /// D487 (issue 719): "we've received your report". One centre item per report (the dedupe key is the report's id), for the
@@ -193,18 +194,18 @@ public static class NotificationPolicy
         // account-notice email go by their own email and SMS paths, never through these settings.
         if (EssentialSecurity(f.Kind)) return new(true, Send, Send);
         // Support stays open to barred members (like notices and appeals), so its replies do too.
-        if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PhotoDecision or NotificationKind.Support)) return NotificationDecision.None;
+        if (f.RecipientBarred && f.Kind is not(NotificationKind.Account or NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PhotoDecision or NotificationKind.Support or NotificationKind.FoundingPlusEnding)) return NotificationDecision.None;
         if (f.HasActor && !f.ActorAllowed) return NotificationDecision.None;
         // D516 (issue 817, owner): while the member is online (a live connection to Swoovr), a chat message makes no notification
         // and no push; the chat list's unread count shows it. Offline, messages still group per chat and sender (D207).
         if (f.Kind == NotificationKind.Message && f.RecipientOnline) return NotificationDecision.None;
         // D454 (#530): a Photo Verified decision is a centre item only, like a photo decision.
         if(f.Kind is NotificationKind.ReportOutcome or NotificationKind.ReportReceived or NotificationKind.PolicyChange or NotificationKind.PhotoDecision or NotificationKind.PhotoVerified)return new(true,NotForKind,NotForKind);
-        var always = f.Kind is NotificationKind.Account or NotificationKind.Support;
+        var always = f.Kind is NotificationKind.Account or NotificationKind.Support or NotificationKind.FoundingPlusEnding;
         // D554: global switches first, then the kind, then the mode's own switch for that channel; quiet hours hold what's left.
         string Channel(bool on, bool modeOff, bool forKind) => !forKind ? NotForKind : !on || !always && (!f.KindOn || modeOff) ? Off : f.QuietNow ? Quiet : Send;
         // Account notices are emailed by D135's own notice email; messages are never emailed.
-        return new(true, Channel(f.PushOn, f.ModePushOff, true), Channel(f.EmailOn, f.ModeEmailOff, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder or NotificationKind.InactivityReminder));
+        return new(true, Channel(f.PushOn, f.ModePushOff, true), Channel(f.EmailOn, f.ModeEmailOff, f.Kind is NotificationKind.Request or NotificationKind.Connection or NotificationKind.Travel or NotificationKind.ProfileReminder or NotificationKind.InactivityReminder or NotificationKind.FoundingPlusEnding));
     }
 
     /// <summary>
@@ -288,6 +289,8 @@ public static class NotificationPolicy
         if (kind == NotificationKind.MeetupFeedback) return ("Swoovr", MeetupFeedbackPolicy.PromptLine);
         // D545: the same private line whatever the preview setting; never a mode, a name or a count.
         if (kind == NotificationKind.InactivityReminder) return ("Swoovr", InactivityPolicy.ReminderLine);
+        // D562: the same line whatever the preview setting; the date is in the centre.
+        if (kind == NotificationKind.FoundingPlusEnding) return ("Swoovr", FoundingPlus.PushLine);
         if (privatePreviews || kind == NotificationKind.Account)
             return ("Swoovr", kind switch
             {
@@ -315,6 +318,7 @@ public static class NotificationPolicy
             NotificationKind.Connection => "a new connection",
             NotificationKind.ProfileReminder => "a reminder to review your profile",
             NotificationKind.InactivityReminder => InactivityPolicy.EmailWhat,
+            NotificationKind.FoundingPlusEnding => FoundingPlus.EmailWhat,
             _ => "a travel reminder",
         }} on Swoovr. Sign in to Swoovr to see it.
 

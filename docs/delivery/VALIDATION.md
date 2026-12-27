@@ -2449,3 +2449,9 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - Documents only. The price catalogue was checked by script: 45 currencies, 180 prices equal to their Stripe amounts, annual savings 16.4% to 17.0%, 29 currencies with a multiplier below 1. All 147 decisions have an owner issue and an acceptance row.
 - `./scripts/check.sh` (`scripts`, `images`, `dotnet`): exit 0. PostgreSQL persistence and photo screening were skipped locally (no database, no venv); the Checks workflow runs both on the PR.
 - **Gaps:** no full JSON Schema validation (no validator installed), no UAT data read, no contact with Stripe.
+
+## Free founding Plus ends after three months (issue #944, D563) — 27 December 2026
+
+- Tests written first and seen failing (no end date existed), then passing: 28 rule cases (`FoundingPlusChecks`) and 54 founding PostgreSQL checks (`--founding-checks`).
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11 (2,534 cases, all migrations applied).
+- **Gaps:** photo-screening tests skipped locally (no venv; GitHub runs them). The browser suites were not run, so the new Admin wording and the notice's appearance on a real screen are unchecked. No real push or email was sent. Not run on UAT.

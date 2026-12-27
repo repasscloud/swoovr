@@ -67,7 +67,10 @@ public static class AccountLabels
     };
     public static string Plan(string? plan) => plan switch { "free" => "Free", "plus" => "Plus", "premium" => "Premium", null => "Free", _ => Title(plan) };
     public static string Realm(string realm) => realm switch { "members" => "Member", "venues" => "Venue partner", "staff" => "Staff", _ => Title(realm) };
-    public static string Source(string source) => source switch { "adminGrant" => "Staff grant", "founder" => "Founder", "subscription" => "Paid subscription", _ => Title(source) };
+    public static string Source(string source) => source switch { "adminGrant" => "Staff grant", "founding" => "Founding member", "paid" => "Paid subscription", _ => Title(source) };
+    /// <summary>D562 (issue 944): founding membership with the end of its free Plus.</summary>
+    public static string Founding(DateTimeOffset? endsAt, DateTimeOffset now) => endsAt is not { } end ? "Founding member"
+        : end > now ? $"Founding member, free Plus until {end:d MMM yyyy}" : $"Founding member, free Plus ended {end:d MMM yyyy}";
     public static string Attempt(string state) => state switch
     {
         "created" => "Created", "inProgress" => "In progress", "inReview" => "In review", "approved" => "Approved", "declined" => "Declined",

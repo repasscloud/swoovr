@@ -5,9 +5,9 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | State | Meaning | Rows |
 | --- | --- | ---: |
 | Built | Already true in the code | 2 |
-| Partial | Something reusable exists, but not the decision itself | 26 |
-| Not built | Nothing exists | 95 |
-| Conflict | Current code, data or published wording disagrees | 5 |
+| Partial | Something reusable exists, but not the decision itself | 28 |
+| Not built | Nothing exists | 94 |
+| Conflict | Current code, data or published wording disagrees | 4 |
 | Process | A way of working or an approval gate, not a feature | 9 |
 | Deferred | Waits for the Flutter apps | 10 |
 
@@ -65,7 +65,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B050 | Purchase confirmation | #800, #802 | Partial | Email delivery exists; no billing messages | — |
 | B051 | Upcoming monthly renewals | #802 | Not built |  | — |
 | B052 | Upcoming annual renewals | #802 | Not built |  | — |
-| B053 | Complimentary entitlement expiry | #802 | Not built |  | — |
+| B053 | Complimentary entitlement expiry | #802 | Partial | Founding Plus notices 7 days and 1 day before (D563); admin grants have none | — |
 | B054 | Founding discount expiry | #802 | Not built |  | — |
 | B055 | Failed payment notifications | #802 | Not built |  | — |
 | B056 | Cancellation confirmation | #800, #802 | Not built |  | — |
@@ -140,7 +140,7 @@ One row for each approved billing decision (B001–B147). Full wording: [decisio
 | B125 | UAT financial environment | #792, #808 | Not built |  | — |
 | B126 | Initial billing market | #791, #809 | Not built |  | — |
 | B127 | Production billing activation | #792, #806, #809 | Partial | Environment secrets and `HostingPolicy` exist; no Stripe keys | — |
-| B128 | Founding membership migration | #789, #795 | Conflict | Answered (D562); founders get Plus with no end date | — |
+| B128 | Founding membership migration | #789, #795 | Partial | Free Plus now ends after three months, with notices (D563); discount window not built | — |
 | B129 | Existing complimentary grants | #789, #795 | Built | Grants are preserved; the new compatibility rules are still to add | — |
 | B130 | Membership availability during beta | #809 | Built | No checkout exists; grants and founding benefits work | — |
 | B131 | Automated test coverage | #808 | Not built |  | — |

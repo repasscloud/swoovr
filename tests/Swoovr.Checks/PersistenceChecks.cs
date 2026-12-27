@@ -10,7 +10,7 @@ using Swoovr.Infrastructure.Persistence;
 /// </summary>
 static class PersistenceChecks
 {
-    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false, bool placesOnly=false, bool botHandoffsOnly=false)
+    public static async Task Run(bool policiesOnly=false, bool ticketingOnly=false, bool staffOnly=false, bool routesOnly=false, bool placesOnly=false, bool botHandoffsOnly=false, bool foundingOnly=false)
     {
         var admin = Environment.GetEnvironmentVariable("SWOOVR_TEST_DATABASE");
         if (string.IsNullOrWhiteSpace(admin))
@@ -34,6 +34,8 @@ static class PersistenceChecks
             if(placesOnly) { await SwoovrPlacePersistenceChecks.Run(options,Check); await PlaceOwnershipPersistenceChecks.Run(options,Check); await PlaceCoverPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped Swoovr place, ownership and place cover PostgreSQL checks (owned disposable database).");return; }
             // D555/D556 (#893): the bot request checks on their own (--bot-handoff-checks): the thread, links, photos and the photo pipeline.
             if(botHandoffsOnly) { await BotHandoffPersistenceChecks.Run(options,Check); await BotHandoffPhotoPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped bot request PostgreSQL checks (owned disposable databases).");return; }
+            // D562 (#944): founding membership and its free Plus on their own (--founding-checks).
+            if(foundingOnly) { await using(var migrate=new SwoovrDbContext(options)) await migrate.Database.MigrateAsync(); await FoundingMemberPersistenceChecks.Run(options,Check); await FoundingPlusPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped founding PostgreSQL checks (owned disposable databases)."); return; }
             if(routesOnly) { await UncoveredRoutePersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped API route PostgreSQL checks (owned disposable database).");return; }
             if(staffOnly) { await StaffManagementPersistenceChecks.Run(options,Check); await MfaPersistenceChecks.Run(options,Check); Console.WriteLine($"PASS: {count} scoped staff management PostgreSQL checks.");return; }
             if(ticketingOnly)
@@ -184,6 +186,7 @@ static class PersistenceChecks
             await ReturningMatchPersistenceChecks.Run(options, Check);
             await StaffConflictPersistenceChecks.Run(options, Check);
             await FoundingMemberPersistenceChecks.Run(options, Check);
+            await FoundingPlusPersistenceChecks.Run(options, Check);
             await PhotoManualExpiryPersistenceChecks.Run(options, Check);
             await SessionRetirementChecks.Persistence(options, Check);
             await BannedIdentifierPersistenceChecks.Run(options, Check);

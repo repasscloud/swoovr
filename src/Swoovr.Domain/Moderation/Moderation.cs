@@ -467,16 +467,16 @@ public sealed class Entitlement
 /// <summary>
 /// The one place that decides a member's effective tier (D137, D151): the highest valid entitlement among grants,
 /// promotions, founding membership and paid plans. Features ask this, never Stripe. DEFAULT: founding membership gives
-/// Plus (D63: founders keep Plus free).
+/// Plus for its free period (FoundingPlus, D562).
 /// </summary>
 public static class EntitlementPolicy
 {
     public static bool Valid(Entitlement e, DateTimeOffset now) => e.RevokedAt is null && e.StartsAt <= now && (e.EndsAt is null || e.EndsAt > now);
 
-    public static PlanTier Effective(IEnumerable<Entitlement> entitlements, bool founder, DateTimeOffset? founderFrom, DateTimeOffset now)
+    public static PlanTier Effective(IEnumerable<Entitlement> entitlements, bool foundingPlus, DateTimeOffset now)
     {
         var tier = entitlements.Where(e => Valid(e, now)).Select(e => e.Tier).DefaultIfEmpty(PlanTier.Free).Max();
-        if (founder && (founderFrom is null || founderFrom <= now) && tier < PlanTier.Plus) tier = PlanTier.Plus;
+        if (foundingPlus && tier < PlanTier.Plus) tier = PlanTier.Plus;
         return tier;
     }
 

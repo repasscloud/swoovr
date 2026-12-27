@@ -471,6 +471,6 @@ public static class MediaEndpoints
     {
         var profiles = await db.MemberProfiles.Where(p => accounts.Contains(p.AccountId)).ToListAsync(cancellationToken);
         var grants = await db.Entitlements.Where(e => accounts.Contains(e.AccountId) && e.RevokedAt == null).ToListAsync(cancellationToken);
-        return profiles.ToDictionary(p => p.AccountId, p => MediaPolicy.ModeLimit(EntitlementPolicy.Effective(grants.Where(e => e.AccountId == p.AccountId), p.FoundingMember, p.FounderEntitlementFrom, now)));
+        return profiles.ToDictionary(p => p.AccountId, p => MediaPolicy.ModeLimit(EntitlementPolicy.Effective(grants.Where(e => e.AccountId == p.AccountId), FoundingPlus.Active(p, now), now)));
     }
 }

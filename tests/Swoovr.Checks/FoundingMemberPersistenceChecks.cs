@@ -80,6 +80,8 @@ static class FoundingMemberPersistenceChecks
             && audit.All(a => a.Detail is null || !a.Detail.Contains("Fictional", StringComparison.Ordinal)));
         check("the badge shows through BadgePolicy", BadgePolicy.For(profile, now).Any(b => b.Badge == Badge.Founder));
         var since = profile.FoundingSince;
+        check("D562 a grant stores the end of free Plus, three calendar months on", profile.FoundingPlusEndsAt == profile.FounderEntitlementFrom!.Value.AddMonths(3));
+        var plusEnds = profile.FoundingPlusEndsAt;
 
         var again = await Change(member, true);
         check("granting again is a no-op", again.Outcome == FoundingChangeOutcome.Unchanged && again.Place == granted.Place
@@ -106,7 +108,16 @@ static class FoundingMemberPersistenceChecks
             && profile.FoundingMember && profile.FounderPlace == granted.Place && profile.FoundingSince == since && await db.FounderPlaces.CountAsync(p => p.Place > before) == 1);
         check("reinstating makes the code valid again (one valid token) and emails it", await db.FounderTokens.CountAsync(t => t.Place == granted.Place && t.Status == FounderTokenStatus.Valid) == 1
             && reinstated.EmailSent && sink.Sent.Count == mails + 1 && await db.AuditEntries.AnyAsync(a => a.Action == "founder.reinstated" && a.ActorAccountId == admin));
-        check("founding history keeps each change", await db.VerificationOverrides.CountAsync(o => o.AccountId == member && o.Badge == VerificationBadge.Founding) == 3);
+        check("D562 a reinstatement keeps the end of free Plus", profile.FoundingPlusEndsAt == plusEnds);
+        // A founder restored before D562 has no recorded start: reinstating must not begin a new free period.
+        await Change(member, false, "Fictional: removed again for the start check.");
+        profile = await Read(member);
+        (profile.FoundingSince, profile.FounderEntitlementFrom) = (now.AddMonths(-5), null);
+        await db.SaveChangesAsync();
+        await Change(member, true, "Fictional: reinstated again for the start check.");
+        profile = await Read(member);
+        check("D562 a reinstatement without a recorded start uses the allocation time", profile.FounderEntitlementFrom == profile.FoundingSince && profile.FoundingSince < now.AddMonths(-4));
+        check("founding history keeps each change", await db.VerificationOverrides.CountAsync(o => o.AccountId == member && o.Badge == VerificationBadge.Founding) == 5);
     }
 
     private sealed class Sink : IEmailSender

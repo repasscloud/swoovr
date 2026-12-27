@@ -31,6 +31,8 @@ public static class NotificationLinks
         NotificationKind.ProfileReminder => "/me/profile",
         // Issue 831 (D545): the member's own profile, where each mode's card offers Pause (D535).
         NotificationKind.InactivityReminder => "/me/profile",
+        // D562 (issue 944): the member's plan and its end.
+        NotificationKind.FoundingPlusEnding => "/account/membership",
         // Issue 839 (D543): My meet-ups opens the question for that meet-up.
         NotificationKind.MeetupFeedback => n.SubjectId is { } meetup ? $"/me/meetups?feedback={meetup}" : "/me/meetups",
         NotificationKind.Support => SupportNotice.Ticket(n.SubjectId) is { } ticket ? $"/me/support/{ticket}" : "/me/support",
@@ -317,6 +319,9 @@ public static class NotificationEndpoints
         var publications=await db.Set<PolicyNoticePublication>().AsNoTracking().Where(p=>publicationIds.Contains(p.Id)).ToDictionaryAsync(p=>p.Id,cancellationToken);
         var ownPublicationIds=await db.Set<PolicyNoticeRecipient>().Where(r=>r.AccountId==me&&r.Status=="centre-recorded"&&publicationIds.Contains(r.PublicationId)).Select(r=>r.PublicationId).ToListAsync(cancellationToken);
         // Issue 835 (D542): a review reminder the member has since acted on (a meaningful update after it) no longer shows.
+        // D562: the end is read now, so the notice always gives the current date; none once founding membership is removed.
+        var foundingEnds = rows.Any(n => n.Kind == NotificationKind.FoundingPlusEnding)
+            ? await db.MemberProfiles.Where(p => p.AccountId == me && p.FoundingMember).Select(p => p.FoundingPlusEndsAt).SingleOrDefaultAsync(cancellationToken) : null;
         var updatedAt = rows.Any(n => n.Kind == NotificationKind.ProfileReminder)
             ? await db.MemberProfiles.Where(p => p.AccountId == me).Select(p => p.PublicContentUpdatedAt).SingleOrDefaultAsync(cancellationToken) : null;
         // Issue 839 (D543): the "How did it go?" item shows only while that question is still open for the member.
@@ -356,6 +361,7 @@ public static class NotificationEndpoints
                 NotificationKind.ProfileReminder => ProfileFreshness.ReminderLine,
                 NotificationKind.MeetupFeedback => MeetupFeedbackPolicy.PromptLine,
                 NotificationKind.InactivityReminder => InactivityPolicy.ReminderLine,
+                NotificationKind.FoundingPlusEnding => foundingEnds is { } foundingEnd ? FoundingPlus.Title(foundingEnd, now) : null,
                 NotificationKind.Support => "Swoovr support replied to your request. Open Support to read it.",
                 NotificationKind.ReportOutcome => "There is an update to a report you submitted. Open Notices and reports to review it.",
                 NotificationKind.ReportReceived => ReportReceivedNotice.Title(ownReceived[n.SubjectId!.Value]),

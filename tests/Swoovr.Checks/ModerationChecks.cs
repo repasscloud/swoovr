@@ -121,14 +121,14 @@ static class ModerationChecks
         // Entitlements (D151).
         Entitlement E(PlanTier tier, int fromDays, int? toDays, bool revoked = false) =>
             new() { Tier = tier, StartsAt = now.AddDays(fromDays), EndsAt = toDays is { } t ? now.AddDays(t) : null, RevokedAt = revoked ? now : null };
-        Expect(EntitlementPolicy.Effective([], false, null, now) == PlanTier.Free, "free by default");
-        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30)], false, null, now) == PlanTier.Plus, "a valid grant");
-        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -40, -1)], false, null, now) == PlanTier.Free, "a lapsed grant falls back to Free");
-        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30, revoked: true)], false, null, now) == PlanTier.Free, "a revoked grant");
-        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, 2, 30)], false, null, now) == PlanTier.Free, "a future grant");
-        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30), E(PlanTier.Premium, -1, 5)], false, null, now) == PlanTier.Premium, "the highest valid tier");
-        Expect(EntitlementPolicy.Effective([], true, now.AddDays(-1), now) == PlanTier.Plus, "founders get Plus");
-        Expect(EntitlementPolicy.Effective([], true, now.AddDays(1), now) == PlanTier.Free, "founding Plus from its start");
+        Expect(EntitlementPolicy.Effective([], false, now) == PlanTier.Free, "free by default");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30)], false, now) == PlanTier.Plus, "a valid grant");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -40, -1)], false, now) == PlanTier.Free, "a lapsed grant falls back to Free");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30, revoked: true)], false, now) == PlanTier.Free, "a revoked grant");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, 2, 30)], false, now) == PlanTier.Free, "a future grant");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Plus, -1, 30), E(PlanTier.Premium, -1, 5)], false, now) == PlanTier.Premium, "the highest valid tier");
+        Expect(EntitlementPolicy.Effective([], true, now) == PlanTier.Plus, "founders get Plus during their free period");
+        Expect(EntitlementPolicy.Effective([E(PlanTier.Premium, -1, 5)], true, now) == PlanTier.Premium, "founding Plus never lowers a higher grant");
         Expect(EntitlementPolicy.ValidGrant(PlanTier.Plus, now, now.AddDays(90), "beta tester"), "a valid grant request");
         Expect(!EntitlementPolicy.ValidGrant(PlanTier.Free, now, now.AddDays(90), "x"), "granting Free");
         Expect(!EntitlementPolicy.ValidGrant(PlanTier.Plus, now, null, "x"), "an open-ended grant");

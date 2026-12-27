@@ -21,7 +21,7 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     {
         var what = kind switch { NotificationKind.Request => "a new request", NotificationKind.Connection => "a new connection",
             NotificationKind.ProfileReminder => "a reminder to review your profile",
-            NotificationKind.InactivityReminder => InactivityPolicy.EmailWhat, _ => "a travel reminder" };
+            NotificationKind.InactivityReminder => InactivityPolicy.EmailWhat, NotificationKind.FoundingPlusEnding => FoundingPlus.EmailWhat, _ => "a travel reminder" };
         return EmailHtml.Page(branding, "Sign in to Swoovr to see it.", "You have " + what,
             EmailHtml.P($"You have {what} on Swoovr. Sign in to Swoovr to see it.")
             + EmailHtml.Button("Open Swoovr", branding.Member("/"))
@@ -118,6 +118,8 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
         NotificationKind.InactivityReminder => services.GetRequiredService<IConfiguration>().GetValue<bool>(InactivityPolicy.Switch)
             && !InactivityPolicy.Handled(notification.CreatedAt,
             await Db.Accounts.Where(a => a.Id == notification.AccountId).Select(a => (DateTimeOffset?)a.LastSeenAt).SingleOrDefaultAsync(cancellationToken)),
+        // D562: only while the founding membership and its free Plus last.
+        NotificationKind.FoundingPlusEnding => await Db.MemberProfiles.AnyAsync(p => p.AccountId == notification.AccountId && p.FoundingMember && p.FoundingPlusEndsAt > now, cancellationToken),
         NotificationKind.MeetupFeedback => notification.SubjectId is { } meetup
             && (await Connections.MeetupFeedbackEndpoints.OpenForAsync(Db, notification.AccountId, [meetup], now,
                 Connections.MeetupFeedbackEndpoints.Enabled(services.GetRequiredService<IConfiguration>()), cancellationToken)).Contains(meetup),
@@ -542,6 +544,37 @@ public sealed class Notifier(IServiceProvider services, IPushSender push, IEmail
     }
 
     /// <summary>
+    /// Issue 944 (D562, B053): tells founders 7 days and 1 day before their free Plus ends. A founder from before D562 has no
+    /// stored end: their 7-day notice stores it, at least seven days ahead, so nobody loses Plus unannounced. Skipped while
+    /// another grant would keep them on Plus past the end. Waits for quiet hours to end. The dedupe key keeps the sweep
+    /// idempotent; the end is stored before the notice, so a failed notice is written by the next sweep. At most 1,000
+    /// founders exist (D130), so they are read in one go. Returns how many were written.
+    /// </summary>
+    public async Task<int> FoundingPlusNoticesAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var db = Db;
+        var week = now.AddDays(7);
+        var founders = await db.MemberProfiles.AsNoTracking()
+            .Where(p => p.FoundingMember && !p.Bot && (p.FoundingPlusEndsAt == null || p.FoundingPlusEndsAt > now && p.FoundingPlusEndsAt <= week)
+                && db.Accounts.Any(a => a.Id == p.AccountId && a.Status == AccountStatus.Active)).ToListAsync(cancellationToken);
+        var sent = 0;
+        foreach (var founder in founders)
+        {
+            if (FoundingPlus.Due(founder, now) is not { } due) continue;
+            var (id, key) = (founder.AccountId, FoundingPlus.Dedupe(due.Days));
+            if (await db.Notifications.AnyAsync(n => n.AccountId == id && n.DedupeKey == key, cancellationToken)) continue;
+            var grants = await db.Entitlements.AsNoTracking().Where(e => e.AccountId == id && e.RevokedAt == null).ToListAsync(cancellationToken);
+            if (EntitlementPolicy.Effective(grants, false, due.EndsAt) >= PlanTier.Plus) continue;
+            if (NotificationPolicy.InQuietHours(await SettingsAsync(db, id, cancellationToken), now)) continue;
+            if (founder.FoundingPlusEndsAt is null && await db.MemberProfiles.Where(p => p.AccountId == id && p.FoundingMember && p.FoundingPlusEndsAt == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.FoundingPlusEndsAt, due.EndsAt), cancellationToken) == 0) continue;
+            await NotifyAsync(id, NotificationKind.FoundingPlusEnding, null, null, null, now, cancellationToken, dedupe: key);
+            if (await db.Notifications.AnyAsync(n => n.AccountId == id && n.DedupeKey == key, cancellationToken)) sent++;
+        }
+        return sent;
+    }
+
+    /// <summary>
     /// Issue 839 (D543): the private "How did it go?" question after an accepted meet-up, once per member per meet-up, three hours
     /// after its planned end (MeetupFeedbackPolicy) and for 14 days after that. Only while <c>Meetups:Feedback:Enabled</c> is on;
     /// never to a member whose "After a meet-up" switch is off, who already answered, whose chat they no longer list, or whose
@@ -607,6 +640,8 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, TimeProvider
             {
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<Notifier>().TravelRemindersAsync(clock.GetUtcNow(), stoppingToken);
+                // Issue 944 (D562): notices before free founding Plus ends.
+                await scope.ServiceProvider.GetRequiredService<Notifier>().FoundingPlusNoticesAsync(clock.GetUtcNow(), stoppingToken);
                 // Issue 831 (D545): inactivity reminders, before profile review reminders so they take the 14-day slot first.
                 await scope.ServiceProvider.GetRequiredService<Notifier>().InactivityRemindersAsync(clock.GetUtcNow(), stoppingToken);
                 // Issue 835 (D542): profile review reminders, in the same sweep.
