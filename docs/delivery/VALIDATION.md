@@ -2492,3 +2492,10 @@ Owner-supplied revisions to seven policy documents, shared privacy/terms text an
 - New PostgreSQL checks (`PhotoAlbumLimitPersistenceChecks`) go through the member route: four for Free and Plus, eight for Premium, six requests at once making only the four left, a downgrade keeping all eight, and room again only below four. `PhotoAlbumChecks` covers the numbers and wording.
 - `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
 - **Gaps:** the Photos page was not opened in a browser with eight albums or after a downgrade. Photo-screening tests skipped locally (GitHub runs them).
+
+## Stripe connection (#792 part 1, D570) — 28 December 2026
+
+- New offline cases (`StripeChecks`) cover the settings (a live key is refused), the four approved prices, exactly what is sent, which failures are final, looking up a lost result, and a price changed in Stripe being refused.
+- **Against Stripe's test side** (`dotnet Swoovr.Checks.dll --stripe-test-mode`, the owner's restricted test key, 28 December 2026): PASS, 14 checks. The test products and prices were made; one customer without a name or email was made once and found again; a paid subscription, renewal off and on, a part refund made once, a refund over the remainder refused, and an immediate end. The test customer was removed afterwards. This run is not part of `check.sh` or GitHub, which have no key.
+- `./scripts/check.sh scripts`, `images` and `dotnet`: exit 0, with persistence on a throwaway PostgreSQL 17.11.
+- **Gaps:** no member can reach it yet. The webhook and checkout follow (#793, #792). Photo-screening tests skipped locally (GitHub runs them).

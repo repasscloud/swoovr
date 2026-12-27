@@ -158,6 +158,11 @@ only. Missing/disabled known-content checks never prove an image is clean.
 Optional Didit **test** settings in the managed env are
 `SWOOVR_DIDIT_API_KEY`, `SWOOVR_DIDIT_WORKFLOW_ID`,
 `SWOOVR_DIDIT_WEBHOOK_SECRET`; restart with `up --reuse` after changing them.
+
+Optional Stripe **test** settings (D570) are `SWOOVR_STRIPE_SECRET_KEY` (a restricted
+`rk_test_` key), `SWOOVR_STRIPE_PUBLISHABLE_KEY` and `SWOOVR_STRIPE_WEBHOOK_SECRET`.
+Billing stays off until `SWOOVR_BILLING_ENABLED` is `true`. A live key stops the API.
+Make the test products and prices once with the API command `billing catalogue`.
 Without them ID verification remains unavailable. See the
 [provider walkthrough](LOCAL-PLATFORM-WALKTHROUGH.md#7-provider-dependent-features-and-background-work).
 Social providers, real SMS/email/push, actual ID completion, native iOS/Android,

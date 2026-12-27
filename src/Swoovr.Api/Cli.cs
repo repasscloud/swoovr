@@ -54,6 +54,7 @@ public static class Cli
         builder.Services.AddScoped<Founders>();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSwoovrProviders(builder.Configuration);
+        Billing.BillingSetup.AddSwoovrBilling(builder.Services, builder.Configuration);
         builder.Services.AddSwoovrApplicationEmail(builder.Configuration,builder.Environment.IsDevelopment(),builder.Environment.EnvironmentName);
         BetaInvitationDelivery.PublicOrigin(builder.Configuration,builder.Environment.IsDevelopment());
         var persistence = builder.Services.AddSwoovrPersistence(builder.Configuration.GetConnectionString("Swoovr"));
@@ -183,6 +184,13 @@ public static class Cli
             }
             // #797 (D567): give (or remove) the Billing role with exactly the permissions named; without any it only reads. This is
             // also how the root admin gets it, since nobody edits the root account in Admin.
+            // D570 (issue 792): makes the plans' products and prices in Stripe's test side, once. It changes nothing that exists.
+            case ["billing", "catalogue"]:
+            {
+                if (scope.ServiceProvider.GetService<Swoovr.Infrastructure.Billing.StripeCatalogue>() is not { } catalogue) { Console.Error.WriteLine("Billing is switched off."); return 1; }
+                foreach (var line in await catalogue.EnsureAsync(CancellationToken.None)) Console.WriteLine(line);
+                return 0;
+            }
             case ["billing", "grant" or "revoke", var subject, .. var wanted]:
             {
                 var permissions = BillingAccess.Parse(wanted);

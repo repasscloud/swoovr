@@ -3523,3 +3523,13 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **CONFIRMED:** after a downgrade, every album stays, private as before, and none is deleted. No new album can be made until the member has fewer than the plan allows.
 - **DEFAULT (builder):** albums over the limit can still be opened, changed and shared or stopped by their owner, like the others. The Photos page says why there is no *New album* button.
 - The server decides the number from the member's effective plan (D151), so grants and founding Plus count as they do elsewhere.
+
+### D570 — Stripe connection, test side only (#792 part 1, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026):** build and test with the Peach Freestyle Stripe account's **test** keys while Stripe's approval (Q239) is pending. For testing, both Plus and Premium can be bought; which plans open at launch (Q238) is still the owner's decision.
+- **Built (B091, B094; B112, B113, B124 in part):** Stripe's official library, pinned, behind the provider contract (D565): customers, renewal on and off, ending a subscription, refunds, and looking up an unclear result. Nothing in the app calls it yet; checkout comes next.
+- **DEFAULT (builder):** only a Stripe **test** key is accepted, on any host. A live key stops the host from starting. Hosted apps still refuse `Billing:Enabled` (D566).
+- **DEFAULT:** Stripe receives the account's id and nothing else about the member. The operation's key is both the idempotency key and a label on what is made, so a lost answer can be looked up.
+- **DEFAULT:** a refusal is final only when Stripe clearly refuses the request. A wrong key, a rate limit, a clash or a Stripe fault leaves the operation open, to be settled later.
+- **DEFAULT:** each plan is one Stripe product with a fixed id, and each price has our own key with a version. `billing catalogue` makes what is missing and changes nothing. A price that differs from the approved amount (D63) is refused, not charged. Prices include tax; Stripe Tax stays off until the tax setup (#807).
+- Other currencies come with #791. Settings and commands: [local launcher](LOCAL-DOCKER-LAUNCHER.md).

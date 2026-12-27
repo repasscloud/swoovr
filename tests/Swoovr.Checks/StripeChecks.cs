@@ -1,0 +1,161 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Stripe;
+using Swoovr.Api.Billing;
+using Swoovr.Domain;
+using Swoovr.Infrastructure.Billing;
+
+/// <summary>D570 (#792; B094, B095, B109, B112, B113): settings, prices, what is sent to Stripe, and how its answers are read. Offline: made-up answers only.</summary>
+static class StripeChecks
+{
+    private sealed class Answers(Func<HttpRequestMessage, string, (HttpStatusCode, string)> answer) : HttpMessageHandler
+    {
+        public List<(string Method, string Path, string Body, string? Key)> Sent { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            Sent.Add((request.Method.Method, Uri.UnescapeDataString(request.RequestUri!.PathAndQuery), Uri.UnescapeDataString(body), request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null));
+            var (status, json) = answer(request, body);
+            return new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
+    public static async Task Run()
+    {
+        var checks = 0;
+        void Expect(bool condition, string what) { if (!condition) throw new Exception("Stripe check failed: " + what); checks++; }
+        static bool Throws<T>(Action act) where T : Exception { try { act(); return false; } catch (T) { return true; } }
+
+        // Settings.
+        Expect(StripeSettings.Read("rk_test_x", "pk_test_x", "whsec_x").Environment == BillingEnvironment.Test, "a test key is the test side");
+        foreach (var bad in new[] { null, "", " ", "rk_live_x", "sk_live_x", "pk_test_x", "rk_test_", "x" }) Expect(Throws<InvalidOperationException>(() => StripeSettings.Read(bad, null, null)), $"secret key '{bad}' is refused");
+        Expect(Throws<InvalidOperationException>(() => StripeSettings.Read("rk_test_x", "pk_live_x", null)) && Throws<InvalidOperationException>(() => StripeSettings.Read("rk_test_x", null, "x")), "a live publishable key or a wrong webhook secret is refused");
+        Expect(!StripeSettings.Read("rk_test_hidden", null, null).ToString()!.Contains("hidden"), "printing the settings shows no key");
+        ServiceProvider Host(params (string, string)[] values)
+        {
+            var configuration = new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Item1, v => (string?)v.Item2)).Build();
+            return new ServiceCollection().AddSwoovrBilling(configuration).BuildServiceProvider();
+        }
+        Expect(Host(("Billing:Stripe:SecretKey", "rk_test_x")).GetService<IBillingProvider>() is null, "keys alone switch nothing on");
+        Expect(Host(("Billing:Enabled", "true"), ("Billing:Stripe:SecretKey", "rk_test_x")).GetService<IBillingProvider>() is StripeBillingProvider { Environment: BillingEnvironment.Test }, "switched on with a test key");
+        Expect(Throws<InvalidOperationException>(() => Host(("Billing:Enabled", "true"))) && Throws<InvalidOperationException>(() => Host(("Billing:Enabled", "true"), ("Billing:Stripe:SecretKey", "sk_live_x")))
+            && Throws<InvalidOperationException>(() => Host(("Billing:Enabled", "true"), ("Billing:Provider", "fake"), ("Billing:Stripe:SecretKey", "rk_test_x"))), "no key, a live key or another provider stops the host");
+
+        // Prices: equal to the approved catalogue, each with its own key.
+        var root = Directory.GetCurrentDirectory();
+        while (!System.IO.File.Exists(Path.Combine(root, "Swoovr.Local.sln"))) root = Path.GetDirectoryName(root)!;
+        var aud = JsonDocument.Parse(System.IO.File.ReadAllText(Path.Combine(root, "docs/product/pricing/swoovr-pricing-all-currencies.json"))).RootElement.GetProperty("currencies").GetProperty("AUD").GetProperty("stripeAmounts");
+        foreach (var plan in PlanPrices.All)
+            Expect(plan.Price == new Money(aud.GetProperty(plan.Tier.ToString().ToLowerInvariant() + (plan.Interval == BillingInterval.Year ? "Yearly" : "Monthly")).GetInt64(), "AUD"), plan.Key + " is the approved price");
+        Expect(PlanPrices.All.Count == 4 && PlanPrices.All.Select(p => p.Key).Distinct().Count() == 4 && PlanPrices.Find(Swoovr.Domain.PlanTier.Free, BillingInterval.Month) is null, "four prices, none for Free");
+        Expect(PlanPrices.Find(Swoovr.Domain.PlanTier.Plus, BillingInterval.Year)!.Key == "swoovr_plus_yearly_aud_v1", "the key is stable");
+
+        // What is sent.
+        (StripeBillingProvider Provider, Answers Http) Stripe(Func<HttpRequestMessage, string, (HttpStatusCode, string)> answer)
+        {
+            var http = new Answers(answer);
+            return (new(StripeSettings.Read("rk_test_x", null, null).Client(new HttpClient(http)), BillingEnvironment.Test), http);
+        }
+        var account = Guid.NewGuid();
+        var (provider, sent) = Stripe((r, _) => (HttpStatusCode.OK, r.RequestUri!.AbsolutePath switch
+        {
+            "/v1/customers" => """{"id":"cus_1","object":"customer"}""",
+            "/v1/refunds" => """{"id":"re_1","object":"refund"}""",
+            _ => """{"id":"sub_1","object":"subscription","status":"active","cancel_at_period_end":true}""",
+        }));
+        Expect(await provider.ExecuteAsync(new CreateCustomer(account), "swoovr-k1", default) == "cus_1", "a customer is made");
+        Expect(sent.Sent[0] is { Method: "POST", Path: "/v1/customers", Key: "swoovr-k1" } c && c.Body.Split('&').Order().SequenceEqual(new[] { $"metadata[swoovr_account]={account}", "metadata[swoovr_operation]=swoovr-k1" }.Order()), "with the account id and nothing else");
+        await provider.ExecuteAsync(new SetRenewal("sub_1", false), "swoovr-k2", default);
+        Expect(sent.Sent[1] is { Method: "POST", Path: "/v1/subscriptions/sub_1", Body: "cancel_at_period_end=true", Key: "swoovr-k2" }, "turning renewal off");
+        await provider.ExecuteAsync(new EndSubscription("sub_1"), "swoovr-k3", default);
+        Expect(sent.Sent[2] is { Method: "DELETE", Key: "swoovr-k3" } e && e.Path.StartsWith("/v1/subscriptions/sub_1") && (e.Path + e.Body).Contains("prorate=false", StringComparison.OrdinalIgnoreCase), "ending refunds nothing");
+        await provider.ExecuteAsync(new RefundPayment("pi_1", 7_99, "AUD", true), "swoovr-k4", default);
+        Expect(sent.Sent[3] is { Path: "/v1/refunds", Key: "swoovr-k4" } f && f.Body.Contains("payment_intent=pi_1") && f.Body.Contains("amount=799") && f.Body.Contains("metadata[swoovr_operation]=swoovr-k4"), "a refund names its payment, amount and operation");
+
+        // How failures are read: only a clear refusal is final.
+        async Task<string> Outcome(HttpStatusCode status, string error)
+        {
+            try { await Stripe((_, _) => (status, error)).Provider.ExecuteAsync(new RefundPayment("pi_1", 1, "AUD", false), "swoovr-k", default); return "ok"; }
+            catch (BillingRefusedException refused) { return "refused:" + refused.Code; }
+            catch (StripeException) { return "unclear"; }
+        }
+        string Error(string type, string? code = null) => JsonSerializer.Serialize(new { error = new { type, code, message = "secret words" } });
+        Expect(await Outcome(HttpStatusCode.BadRequest, Error("invalid_request_error", "charge_already_refunded")) == "refused:charge_already_refunded", "a clear refusal, by its code");
+        Expect(await Outcome(HttpStatusCode.PaymentRequired, Error("card_error")) == "refused:card_error" && await Outcome(HttpStatusCode.NotFound, Error("invalid_request_error", "resource_missing")) == "refused:resource_missing", "a card error or a missing object");
+        foreach (var (status, error) in new[] { (HttpStatusCode.Unauthorized, Error("invalid_request_error")), (HttpStatusCode.Forbidden, Error("invalid_request_error")), (HttpStatusCode.Conflict, Error("idempotency_error")), (HttpStatusCode.BadRequest, Error("idempotency_error")),
+            (HttpStatusCode.TooManyRequests, Error("invalid_request_error", "rate_limit")), (HttpStatusCode.InternalServerError, Error("api_error")), (HttpStatusCode.BadGateway, "<html>") })
+            Expect(await Outcome(status, error) == "unclear", $"{(int)status} stays unclear");
+
+        // Looking an earlier command up.
+        Expect(await Stripe((_, _) => (HttpStatusCode.OK, """{"object":"search_result","data":[]}""")).Provider.FindAsync(new CreateCustomer(account), "k", default) == new ProviderFinding(ProviderAnswer.NeverHappened), "no such customer");
+        Expect(await Stripe((_, _) => (HttpStatusCode.OK, """{"object":"search_result","data":[{"id":"cus_9","object":"customer"}]}""")).Provider.FindAsync(new CreateCustomer(account), "k", default) == new ProviderFinding(ProviderAnswer.Done, "cus_9"), "a customer found by its operation");
+        const string refunds = """{"object":"list","has_more":false,"data":[{"id":"re_other","object":"refund","metadata":{}},{"id":"re_mine","object":"refund","metadata":{"swoovr_operation":"k"}}]}""";
+        Expect((await Stripe((_, _) => (HttpStatusCode.OK, refunds)).Provider.FindAsync(new RefundPayment("pi_1", 1, "AUD", false), "k", default)).Reference == "re_mine"
+            && (await Stripe((_, _) => (HttpStatusCode.OK, refunds)).Provider.FindAsync(new RefundPayment("pi_1", 1, "AUD", false), "z", default)).Answer == ProviderAnswer.NeverHappened, "a refund is found by its own operation only");
+        string Sub(string status, bool ending) => JsonSerializer.Serialize(new { id = "sub_1", @object = "subscription", customer = "cus_1", status, cancel_at_period_end = ending, items = new { @object = "list", data = new[] { new { id = "si_1", @object = "subscription_item", current_period_end = 1800000000 } } } });
+        async Task<ProviderAnswer> Asked(BillingCommand command, string status, bool ending) => (await Stripe((_, _) => (HttpStatusCode.OK, Sub(status, ending))).Provider.FindAsync(command, "k", default)).Answer;
+        Expect(await Asked(new SetRenewal("sub_1", false), "active", true) == ProviderAnswer.Done && await Asked(new SetRenewal("sub_1", false), "active", false) == ProviderAnswer.NeverHappened
+            && await Asked(new SetRenewal("sub_1", true), "canceled", false) == ProviderAnswer.NeverHappened, "renewal is read from the subscription");
+        Expect(await Asked(new EndSubscription("sub_1"), "canceled", false) == ProviderAnswer.Done && await Asked(new EndSubscription("sub_1"), "active", false) == ProviderAnswer.NeverHappened, "and so is its end");
+        Expect(await Stripe((_, _) => (HttpStatusCode.OK, Sub("active", false))).Provider.SubscriptionAsync("sub_1", default) is { CustomerId: "cus_1", State: "active", Renews: true, PaidThrough: { } until } && until == DateTimeOffset.FromUnixTimeSeconds(1800000000), "an active subscription is paid to the end of its period");
+        Expect(await Stripe((_, _) => (HttpStatusCode.OK, Sub("past_due", false))).Provider.SubscriptionAsync("sub_1", default) is { PaidThrough: null }, "one with a failed renewal isn't");
+        Expect(await Stripe((_, _) => (HttpStatusCode.NotFound, Error("invalid_request_error", "resource_missing"))).Provider.SubscriptionAsync("sub_1", default) is null, "an unknown subscription");
+
+        // The catalogue.
+        string Listed(long amount, string product = "swoovr_plus", bool active = true) => JsonSerializer.Serialize(new { @object = "list", data = new[] { new { id = "price_1", @object = "price", active, product, currency = "aud", unit_amount = amount, lookup_key = "swoovr_plus_monthly_aud_v1", recurring = new { interval = "month", interval_count = 1 } } } });
+        var plus = PlanPrices.Find(Swoovr.Domain.PlanTier.Plus, BillingInterval.Month)!;
+        async Task<string?> Price(string json) => await new StripeCatalogue(StripeSettings.Read("rk_test_x", null, null).Client(new HttpClient(new Answers((_, _) => (HttpStatusCode.OK, json))))).PriceAsync(plus, default);
+        Expect(await Price(Listed(7_99)) == "price_1", "the approved price is used");
+        Expect(await Price(Listed(9_99)) is null && await Price(Listed(7_99, "swoovr_premium")) is null && await Price(Listed(7_99, active: false)) is null && await Price("""{"object":"list","data":[]}""") is null, "a changed, moved, switched-off or missing price is refused");
+        Console.WriteLine($"PASS: Stripe adapter ({checks}): test keys only, approved prices, idempotent changes, clear refusals (offline).");
+    }
+
+    /// <summary>
+    /// Against Stripe's own test side, only when asked for with --stripe-test-mode and a test key in SWOOVR_STRIPE_SECRET_KEY. It
+    /// makes the test catalogue, one customer and its subscription, and removes the customer again.
+    /// </summary>
+    public static async Task RunAgainstStripeTestMode()
+    {
+        var checks = 0;
+        void Expect(bool condition, string what) { if (!condition) throw new Exception("Stripe test-mode check failed: " + what); checks++; Console.WriteLine("  ok " + what); }
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        var client = StripeSettings.Read(Environment.GetEnvironmentVariable("SWOOVR_STRIPE_SECRET_KEY"), null, null).Client(http);
+        var provider = new StripeBillingProvider(client, BillingEnvironment.Test); var catalogue = new StripeCatalogue(client);
+        foreach (var line in await catalogue.EnsureAsync(default)) Console.WriteLine("  " + line);
+        Expect((await catalogue.EnsureAsync(default)).All(l => l.EndsWith("(already there)")), "the catalogue is made once");
+        foreach (var plan in PlanPrices.All) Expect(await catalogue.PriceAsync(plan, default) is not null, plan.Key + " matches");
+
+        string Key() => "swoovr-" + Guid.NewGuid().ToString("N");
+        var made = Key(); var customer = await provider.ExecuteAsync(new CreateCustomer(Guid.NewGuid()), made, default);
+        try
+        {
+            var stored = await new CustomerService(client).GetAsync(customer);
+            Expect(!stored.Livemode && stored.Email is null && stored.Name is null, "a test customer without a name or email");
+            var fields = stored.Metadata[StripeBillingProvider.AccountMetadata];
+            Expect(await provider.ExecuteAsync(new CreateCustomer(Guid.Parse(fields)), made, default) == customer, "the same key gives the same customer");
+            ProviderFinding found = new(ProviderAnswer.NeverHappened);
+            for (var i = 0; i < 20 && found.Answer != ProviderAnswer.Done; i++) { await Task.Delay(3000); found = await provider.FindAsync(new CreateCustomer(Guid.Parse(fields)), made, default); }
+            Expect(found.Reference == customer, "it is found by its operation");
+            await new PaymentMethodService(client).AttachAsync("pm_card_visa", new PaymentMethodAttachOptions { Customer = customer });
+            var method = (await new CustomerPaymentMethodService(client).ListAsync(customer)).Data[0].Id;
+            var subscription = await new SubscriptionService(client).CreateAsync(new SubscriptionCreateOptions { Customer = customer, DefaultPaymentMethod = method, Items = [new() { Price = await catalogue.PriceAsync(PlanPrices.All[0], default) }], Expand = ["latest_invoice.payments"] });
+            Expect(await provider.SubscriptionAsync(subscription.Id, default) is { State: "active", Renews: true, PaidThrough: not null } s && s.CustomerId == customer, "an active subscription");
+            var off = Key(); await provider.ExecuteAsync(new SetRenewal(subscription.Id, false), off, default);
+            Expect(await provider.SubscriptionAsync(subscription.Id, default) is { State: "active", Renews: false } && (await provider.FindAsync(new SetRenewal(subscription.Id, false), off, default)).Answer == ProviderAnswer.Done, "renewal off, still active");
+            await provider.ExecuteAsync(new SetRenewal(subscription.Id, true), Key(), default);
+            Expect(await provider.SubscriptionAsync(subscription.Id, default) is { Renews: true }, "renewal on again");
+            var intent = subscription.LatestInvoice.Payments.Data[0].Payment.PaymentIntentId;
+            var part = Key(); var refund = await provider.ExecuteAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default);
+            Expect((await provider.FindAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default)).Reference == refund && await provider.ExecuteAsync(new RefundPayment(intent, 3_00, "AUD", false), part, default) == refund, "a part refund is made once and found");
+            var refused = false; try { await provider.ExecuteAsync(new RefundPayment(intent, 7_99, "AUD", false), Key(), default); } catch (BillingRefusedException) { refused = true; }
+            Expect(refused, "more than is left is refused");
+            var end = Key(); await provider.ExecuteAsync(new EndSubscription(subscription.Id), end, default);
+            Expect((await provider.FindAsync(new EndSubscription(subscription.Id), end, default)).Answer == ProviderAnswer.Done && await provider.SubscriptionAsync(subscription.Id, default) is { State: "canceled", Renews: false, PaidThrough: null }, "ended");
+        }
+        finally { await new CustomerService(client).DeleteAsync(customer); }
+        Console.WriteLine($"PASS: Stripe test mode ({checks}).");
+    }
+}
