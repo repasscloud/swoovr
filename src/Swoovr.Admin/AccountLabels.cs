@@ -37,7 +37,6 @@ public static class AccountLabels
         "staff.security-completed" => "Security action completed",
         "staff.security-unconfirmed" => "Security action not confirmed",
         "staff.roles-synced" => "Roles updated from Microsoft Entra",
-        "staff.billing-permissions" => "Billing permissions changed",
         "staff.revoked" => "Access revoked",
         "staff.affiliated" => "Member link updated",
         "mfa.reset-requested" => "MFA reset requested",
@@ -79,7 +78,7 @@ public static class AccountLabels
     };
     public static string Sanction(string kind) => kind switch { "warning" => "Warning", "restriction" => "Restricted", "suspension" => "Suspended", "termination" => "Terminated", _ => Title(kind) };
     public static string Reason(string? code) => AccountReasons.Label(code);
-    public static string Role(string? role) => role switch { "business" => "Business", "billing" => "Billing", "admin" => "Admin", "trustSafety" => "Trust & Safety", "support" => "Support", "legal" => "Legal", null => "", _ => Title(role) };
+    public static string Role(string? role) => role switch { "business" => "Business", "admin" => "Admin", "trustSafety" => "Trust & Safety", "support" => "Support", "legal" => "Legal", null => "", _ => Title(role) };
     private static string Title(string value)
     {
         if (string.IsNullOrEmpty(value)) return value;

@@ -3,8 +3,8 @@ namespace Swoovr.Domain;
 // Internal application types, not provider claim names or public wire contracts.
 // Legal: the security / legal officer of policy §11 (D189); holds, evidence exports and identity retrieval only.
 /// <summary>Staff roles (D322, owner 4 November 2026): Support; TrustSafety = all Support capabilities plus specialist
-/// investigations and enforcement up to 90 days; Admin; Legal; Business; Billing (#797, D567), which no other role includes. Application records only, never Keycloak roles.</summary>
-public enum AccountRole { Unknown, Member, VenuePartner, Admin, Support, Legal, TrustSafety, Business, Billing }
+/// investigations and enforcement up to 90 days; Admin; Legal. Application records only, never Keycloak roles.</summary>
+public enum AccountRole { Unknown, Member, VenuePartner, Admin, Support, Legal, TrustSafety, Business }
 public enum AccountRealm { Unknown, Members, Venues, Staff }
 public enum SignInMethod { Unknown, Apple, Google, EmailPassword, EmailLink, Passkey, CorporateSso }
 
@@ -56,7 +56,7 @@ public sealed class AccountAccessPolicy(bool localPasswordStaff = false)
                 && session.Method is SignInMethod.EmailPassword or SignInMethod.EmailLink
                 && venueId is { } id && id != Guid.Empty && session.VenueIds.Contains(id);
 
-        if (area is not (AccountRole.Admin or AccountRole.Support or AccountRole.Legal or AccountRole.TrustSafety or AccountRole.Business or AccountRole.Billing) || venueId is not null
+        if (area is not (AccountRole.Admin or AccountRole.Support or AccountRole.Legal or AccountRole.TrustSafety or AccountRole.Business) || venueId is not null
             || session.Realm != AccountRealm.Staff)
             return false;
 
@@ -65,8 +65,8 @@ public sealed class AccountAccessPolicy(bool localPasswordStaff = false)
         // Employees use RePass Cloud Entra SSO (D32); the root admin uses password + OTP (D36).
         return session.Method == SignInMethod.CorporateSso && !session.IsRootAdmin
             || localPasswordStaff && !session.IsRootAdmin && session.Method == SignInMethod.EmailPassword
-            // The root admin may also hold a granted `legal` (D189) or `billing` (D567) role; same password + OTP evidence.
-            || area is (AccountRole.Admin or AccountRole.Legal or AccountRole.Billing) && session.IsRootAdmin
+            // The root admin may also hold a granted `legal` role (D189); same password + OTP evidence.
+            || area is (AccountRole.Admin or AccountRole.Legal) && session.IsRootAdmin
                 && session.Method == SignInMethod.EmailPassword && session.MultiFactor;
     }
 }

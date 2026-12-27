@@ -181,27 +181,6 @@ public static class Cli
                 Console.WriteLine(args[1] == "grant" ? "Legal role granted." : "Legal role revoked.");
                 return 0;
             }
-            // #797 (D567): give (or remove) the Billing role with exactly the permissions named; without any it only reads. This is
-            // also how the root admin gets it, since nobody edits the root account in Admin.
-            case ["billing", "grant" or "revoke", var subject, .. var wanted]:
-            {
-                var permissions = BillingAccess.Parse(wanted);
-                if (permissions is null || args[1] == "revoke" && wanted.Length > 0)
-                { Console.Error.WriteLine("Permissions must be from: " + string.Join(", ", BillingAccess.Names.Select(n => n.Name)) + "."); return 2; }
-                var staff = await db.Accounts.Where(a => a.Realm == AccountRealm.Staff && a.Subject == subject).ToListAsync();
-                if (staff.Count != 1) { Console.Error.WriteLine("No single staff-realm account has that subject; sign in once first."); return 1; }
-                await using var staffAuthority = await Accounts.AccountLifecycleLease.AcquireAsync(db, staff[0].Id, CancellationToken.None);
-                await db.Entry(staff[0]).ReloadAsync();
-                staff[0].StaffRevision++;
-                var existing = await db.RoleGrants.SingleOrDefaultAsync(g => g.AccountId == staff[0].Id && g.Role == AccountRole.Billing);
-                if (args[1] == "revoke") { if (existing is not null) db.RoleGrants.Remove(existing); }
-                else if (existing is null) db.RoleGrants.Add(new RoleGrant { Id = Guid.NewGuid(), AccountId = staff[0].Id, Role = AccountRole.Billing, GrantedAt = now, BillingPermissions = permissions });
-                else existing.BillingPermissions = permissions;
-                Audit.Record(db, now, null, "cli", "billing." + (args[1] == "grant" ? "granted" : "revoked"), "account", staff[0].Id.ToString(), string.Join(',', wanted));
-                await db.SaveChangesAsync();
-                Console.WriteLine(args[1] == "grant" ? "Billing role granted." : "Billing role revoked.");
-                return 0;
-            }
             // Q207 (D522): the Trust and Safety Leader, who signs off decisions on cases about staff. CLI only (like the root admin,
             // D36), and only for a staff account that holds the Admin role, so it can see the Admin queue. A root admin holds Admin
             // without a role grant (AccountResolver), so qualifies too (PR 858 review).

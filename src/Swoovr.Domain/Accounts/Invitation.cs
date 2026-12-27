@@ -30,7 +30,7 @@ public static class InvitationPolicy
     public static AccountRealm RealmFor(AccountRole role) => role switch
     {
         AccountRole.VenuePartner => AccountRealm.Venues,
-        AccountRole.Admin or AccountRole.Support or AccountRole.Legal or AccountRole.TrustSafety or AccountRole.Business or AccountRole.Billing => AccountRealm.Staff,
+        AccountRole.Admin or AccountRole.Support or AccountRole.Legal or AccountRole.TrustSafety or AccountRole.Business => AccountRealm.Staff,
         _ => AccountRealm.Unknown,
     };
 

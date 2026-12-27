@@ -11,7 +11,7 @@ namespace Swoovr.Domain;
 /// </summary>
 public static class RecentSignInPolicy
 {
-    /// <summary>Admin, root admin, Legal and Trust &amp; Safety (D481, CONFIRMED); Billing, because it can move money (D567, DEFAULT).</summary>
+    /// <summary>Admin, root admin, Legal and Trust &amp; Safety (D481, CONFIRMED).</summary>
     public static readonly TimeSpan Privileged = TimeSpan.FromHours(2);
     /// <summary>Support and any other staff-realm role (D481, CONFIRMED for Support; DEFAULT for Business).</summary>
     public static readonly TimeSpan Staff = TimeSpan.FromHours(4);
@@ -28,7 +28,7 @@ public static class RecentSignInPolicy
     /// <summary>The window for one role, or null when the role isn't a staff role.</summary>
     public static TimeSpan? RoleWindow(AccountRole role) => role switch
     {
-        AccountRole.Admin or AccountRole.Legal or AccountRole.TrustSafety or AccountRole.Billing => Privileged,
+        AccountRole.Admin or AccountRole.Legal or AccountRole.TrustSafety => Privileged,
         AccountRole.Support or AccountRole.Business => Staff,
         _ => null,
     };

@@ -745,8 +745,6 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
             grant.HasOne<Account>().WithMany().HasForeignKey(g => g.AccountId).OnDelete(DeleteBehavior.Cascade);
             grant.HasIndex(g => new { g.AccountId, g.Role, g.VenueId }).IsUnique().AreNullsDistinct(false);
             grant.Property(g => g.Source).HasMaxLength(16);
-            // #797 (D567): stored as names, like every other enum, and only ever on a Billing grant.
-            grant.ToTable(t => t.HasCheckConstraint("ck_role_grants_billing", "billing_permissions IS NULL OR role = 'Billing'"));
         });
         model.Entity<Invitation>(invitation =>
         {
@@ -1751,8 +1749,7 @@ public sealed class SwoovrDbContext(DbContextOptions<SwoovrDbContext> options) :
                 if (property.GetColumnName() != "xmin") property.SetColumnName(Snake(property.Name));
                 var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
                 if (type.IsEnum) property.SetProviderClrType(typeof(string));
-                // Several flags are stored together, so they need more room than one name.
-                if (type.IsEnum) property.SetMaxLength(type == typeof(BillingPermission) ? 160 : 32);
+                if (type.IsEnum) property.SetMaxLength(32);
             }
             foreach (var key in entity.GetKeys()) key.SetName(Snake(key.GetName()!));
             foreach (var foreignKey in entity.GetForeignKeys()) foreignKey.SetConstraintName(Snake(foreignKey.GetConstraintName()!));
