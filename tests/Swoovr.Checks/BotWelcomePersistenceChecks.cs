@@ -31,7 +31,7 @@ static class BotWelcomePersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         const string friends = ConnectionModeIds.Friends, dating = ConnectionModeIds.Dating;
         const string hello = "Hi! I'm the fictional Swoovr guide.\nAsk me anything about getting started.";
         Guid guide = Guid.NewGuid(), quiet = Guid.NewGuid(), human = Guid.NewGuid();

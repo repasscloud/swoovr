@@ -9,7 +9,7 @@ internal static class TicketingPersistenceChecks
     {
         await using var db = new SwoovrDbContext(options);
         await db.Database.MigrateAsync();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var account = Guid.NewGuid();
         db.Add(new TicketingIdentity {AccountId = account, ProviderUserId = 123456789, State = TicketingOperationState.Applied, CreatedAt = now, UpdatedAt = now});
         var delivery = Guid.NewGuid().ToString();

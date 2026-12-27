@@ -500,7 +500,7 @@ Nothing to do here. Go to section 5.
 
 ### Option B: refresh to a new version
 
-Use this when there is new code on `main` that UAT should run after the refresh.
+Use this when there is new code on `main` that UAT should run after the refresh. Code on `dev` must reach `main` by a merged `dev` → `main` PR first (D559).
 
 1. Find the next version number:
 

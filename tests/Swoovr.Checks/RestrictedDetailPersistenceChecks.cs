@@ -43,7 +43,7 @@ static class RestrictedDetailPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid owner = Guid.NewGuid(), staff = Guid.NewGuid();
         await using var db = new SwoovrDbContext(options);
         db.Accounts.Add(new Account { Id = owner, Issuer = "https://issuer.example.test/realms/members", Subject = "restricted-" + owner, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });

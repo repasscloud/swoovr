@@ -19,7 +19,7 @@ static class SocialLinkPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         await using var db = new SwoovrDbContext(options);
         Guid Staff(string label)
         {

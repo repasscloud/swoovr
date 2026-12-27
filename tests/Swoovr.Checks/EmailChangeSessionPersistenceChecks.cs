@@ -34,7 +34,7 @@ static class EmailChangeSessionPersistenceChecks
         var founders = new Founders(root, config, new Mail(), NullLogger<Founders>.Instance);
         var keys = new ContactHistoryKeys(config, founders);
         var bans = new BannedIdentifierKeys(config, new Development(), founders);
-        var start = DateTimeOffset.UtcNow;
+        var start = PgClock.UtcNow;
 
         async Task<(Guid Id, string Subject)> Member(string email)
         {

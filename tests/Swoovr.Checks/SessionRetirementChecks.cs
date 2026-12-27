@@ -14,7 +14,7 @@ static class SessionRetirementChecks
     {
         var count = 0;
         void Check(bool condition, string name) { if (!condition) throw new Exception("session retirement: " + name); count++; }
-        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // token times are whole seconds
+        var now = DateTimeOffset.FromUnixTimeSeconds(PgClock.UtcNow.ToUnixTimeSeconds()); // token times are whole seconds
         string Iat(DateTimeOffset at) => at.ToUnixTimeSeconds().ToString();
 
         // #198 registry: the cutoff closes only connections opened with a sign-in before it.
@@ -54,7 +54,7 @@ static class SessionRetirementChecks
     public static async Task Persistence(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options);
-        var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()); // token times are whole seconds
+        var now = DateTimeOffset.FromUnixTimeSeconds(PgClock.UtcNow.ToUnixTimeSeconds()); // token times are whole seconds
         var (kept, revoked, suspended, missing) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Account Member(Guid id, AccountStatus status, DateTimeOffset? cutoff) => new()
         {

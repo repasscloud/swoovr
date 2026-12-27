@@ -12,7 +12,7 @@ static class PhotoManualExpiryPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options);
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var (due, current, revoked) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         foreach (var id in new[] { due, current, revoked })
             db.Accounts.Add(new Account { Id = id, Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-" + id, Realm = AccountRealm.Members,

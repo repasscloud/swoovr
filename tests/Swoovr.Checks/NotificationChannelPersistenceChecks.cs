@@ -36,7 +36,7 @@ static class NotificationChannelPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid stays = Guid.NewGuid(), travels = Guid.NewGuid(), partial = Guid.NewGuid();
         await using (var db = new SwoovrDbContext(options))
         {

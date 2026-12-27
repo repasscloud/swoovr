@@ -9,7 +9,7 @@ static class BannedIdentifierPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options);
-        var now = new DateTimeOffset(DateTimeOffset.UtcNow.UtcTicks / 10 * 10, TimeSpan.Zero);var member = Guid.NewGuid();var staff = Guid.NewGuid();var review = Guid.NewGuid();
+        var now = new DateTimeOffset(PgClock.UtcNow.UtcTicks / 10 * 10, TimeSpan.Zero);var member = Guid.NewGuid();var staff = Guid.NewGuid();var review = Guid.NewGuid();
         db.Accounts.Add(new Account { Id = member, Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-ban-" + member, Realm = AccountRealm.Members, Status = AccountStatus.Deleted, CreatedAt = now, LastSeenAt = now });
         db.ModerationCases.Add(new ModerationCase { Id = review, SubjectAccountId = member, Status = CaseStatus.Closed, Queue = CaseQueue.Admin, CreatedAt = now, UpdatedAt = now, ClosedAt = now });
         await db.SaveChangesAsync();

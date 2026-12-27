@@ -12,7 +12,7 @@ static class ReturningMatchPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options);
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Account Member() => new() { Id = Guid.NewGuid(), Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-returning-" + Guid.NewGuid(),
             Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         var (fresh, reported, urgent) = (Member(), Member(), Member());

@@ -7,7 +7,8 @@
 #  4. Check:       every version file holds X.Y.Z, release tooling reads it, release tests, ./scripts/check.sh.
 #  5. Commit:      "updating to vX.Y.Z", pushed to origin/main (fast-forward only) and verified on the remote.
 #  6. Tag:         annotated vX.Y.Z on that exact commit, verified, pushed (an existing tag is never moved).
-#  7. Deploy:      find the Deploy UAT run for that tag and commit, watch it, exit non-zero if it fails.
+#  7. Sync dev:    merge main back into dev so it has the version commit (never forced; a conflict only prints a notice).
+#  8. Deploy:      find the Deploy UAT run for that tag and commit, watch it, exit non-zero if it fails.
 #
 # Re-running after an interruption resumes instead of duplicating: a version commit that failed to push is pushed
 # again, and a pushed version commit without its tag is tagged. Nothing published is ever rewritten.
@@ -35,7 +36,7 @@ main() {
     cd "$ROOT"
     RV=(python3 scripts/release_version.py)
 
-    STAGE="" ; REUSE_TAG=false ; LOCAL_COMMIT="" ; COMMIT_PUBLISHED="" ; TAG_PUBLISHED=false ; LOCK="" ; RESTORE_FILES=false
+    STAGE="" ; REUSE_TAG=false ; LOCAL_COMMIT="" ; COMMIT_PUBLISHED="" ; TAG_PUBLISHED=false ; LOCK="" ; RESTORE_FILES=false ; DEV_NOTICE=""
     trap on_error ERR
     trap cleanup EXIT
 
@@ -73,6 +74,8 @@ main() {
         rmdir "$LOCK"; LOCK=""; trap - EXIT ERR
         SWOOVR_RELEASE_REEXEC=1 exec "$ROOT/scripts/update-release.sh" "$REQUESTED"
     fi
+
+    warn_unreleased_dev
 
     # ---- 2. Validate the requested version ------------------------------------------------------------------------
     CURRENT="$("${RV[@]}" show origin/main)"
@@ -203,7 +206,12 @@ $(tail -n 15 "$LOG")"
     pass
     echo
 
-    # ---- 7. Watch the deployment ----------------------------------------------------------------------------------
+    # ---- 7. Merge main back into dev (D560) -----------------------------------------------------------------------
+    stage "Merging main back into dev"
+    sync_dev || true            # the release is already published: a problem here is reported, never fatal
+    echo
+
+    # ---- 8. Watch the deployment ----------------------------------------------------------------------------------
     echo "GitHub Actions: Deploy UAT"
     stage "Finding workflow run"
     RUN_ID=""
@@ -219,6 +227,7 @@ $(tail -n 15 "$LOG")"
     STAGE="Deploy UAT"
     gh run watch "$RUN_ID" --exit-status --compact --interval 10 > /dev/null 2>&1 || true
     CONCLUSION="$(gh run view "$RUN_ID" --json conclusion | python3 -c 'import json,sys; print(json.load(sys.stdin).get("conclusion") or "unknown")')"
+    [[ -z "$DEV_NOTICE" ]] || echo "Remember: $DEV_NOTICE"
     if [[ "$CONCLUSION" != success ]]; then
         echo "Status: $(tr '[:lower:]' '[:upper:]' <<< "$CONCLUSION")"
         gh run view "$RUN_ID" --log-failed 2> /dev/null | grep -E '##\[error\]|error:' | tail -n 5 | sed 's/^/  /' >&2 || true
@@ -233,6 +242,36 @@ $(tail -n 15 "$LOG")"
 
 latest_tag() {
     printf '%s\n' "$@" $(git tag --list 'v*') | grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' | sort -V | tail -n 1 || true
+}
+
+has_dev() { [[ -n "$(git ls-remote origin refs/heads/dev)" ]] && git fetch --quiet origin "+refs/heads/dev:refs/remotes/origin/dev"; }
+
+warn_unreleased_dev() {
+    local count
+    has_dev || return 0
+    count="$(git rev-list --count --no-merges origin/main..origin/dev)"
+    (( count == 0 )) || echo "WARN: dev has $count commit(s) that are not on main, so they are not in this release (merge a dev -> main PR first to include them)"
+}
+
+# Merges origin/main into dev on the remote without touching the working tree. Fast-forwards when dev has not moved.
+sync_dev() {
+    local tree commit
+    if ! has_dev; then echo " SKIP (no dev branch on origin)"; return 0; fi
+    if git merge-base --is-ancestor origin/main origin/dev; then pass; return 0; fi
+    if git merge-base --is-ancestor origin/dev origin/main; then
+        commit="$(git rev-parse origin/main)"
+    else
+        tree="$(git merge-tree --write-tree origin/dev origin/main 2> /dev/null)" || { dev_not_synced "main conflicts with dev"; return 1; }
+        commit="$(git commit-tree "$tree" -p origin/dev -p origin/main -m "Merge main ($VERSION) into dev")" || { dev_not_synced "could not create the merge commit"; return 1; }
+    fi
+    git push --quiet origin "$commit:refs/heads/dev" || { dev_not_synced "the push to dev was rejected"; return 1; }
+    pass
+}
+
+dev_not_synced() {
+    DEV_NOTICE="dev does not have $VERSION yet ($1). Run: git switch dev && git pull --ff-only && git fetch origin && git merge origin/main && git push origin dev"
+    echo " WARN"
+    echo "  $DEV_NOTICE"
 }
 
 stage() { STAGE="$1"; printf '%-34s' "$1..."; }

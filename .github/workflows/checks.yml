@@ -1,0 +1,120 @@
+# Pull request checks (D560, owner, 27 December 2026). Every pull request into dev, and every dev -> main release pull
+# request, runs the whole ./scripts/check.sh gate, one section per job. Read-only token, no secrets, nothing deployed.
+# "Checks passed" is the one job to require in branch rules; it fails unless every other job succeeded.
+name: Checks
+on:
+  pull_request:
+    # edited: re-run when a pull request is moved to another base branch.
+    types: [opened, reopened, synchronize, edited]
+    branches: [dev, main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  base:
+    name: Base branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Only dev may go into main
+        id: guard
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE" == main && ( "$HEAD" != dev || "$HEAD_REPO" != "$REPO" ) ]]; then
+            echo "::error::Only this repository's dev branch goes into main. Change this pull request's base branch to dev."
+            exit 1
+          fi
+          echo "$HEAD_REPO:$HEAD -> $BASE is allowed."
+
+  scripts:
+    name: Scripts, release and deployment tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - run: ./scripts/check.sh scripts
+
+  images:
+    name: Photo screening tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SWOOVR_REQUIRE_IMAGE_MODERATION: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Create the service's virtual environment
+        working-directory: services/image-moderation
+        run: python -m venv .venv && .venv/bin/pip install --quiet -r requirements.in -r requirements-dev.txt
+      - run: ./scripts/check.sh images
+
+  dotnet:
+    name: .NET build, checks and smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      # Same image as compose.yaml. A throwaway database that only this job can reach, so it has no password.
+      postgres:
+        image: postgres:17.11-alpine@sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb
+        env:
+          POSTGRES_DB: swoovr
+          POSTGRES_USER: swoovr
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U swoovr -d swoovr" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SWOOVR_TEST_DATABASE: Host=127.0.0.1;Port=5433;Database=swoovr;Username=swoovr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - run: ./scripts/check.sh dotnet
+
+  passed:
+    name: Checks passed
+    if: always()
+    needs: [base, scripts, images, dotnet]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do [[ "$result" == success ]] || { echo "::error::A check did not succeed."; exit 1; }; done

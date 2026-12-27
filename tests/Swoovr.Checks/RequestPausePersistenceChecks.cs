@@ -12,7 +12,7 @@ static class RequestPausePersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var (owner, other) = (Guid.NewGuid(), Guid.NewGuid());
         await using (var db = new SwoovrDbContext(options))
         {

@@ -55,7 +55,7 @@ static class ReportEvidencePersistenceChecks
         await using var scope = provider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
         var keys = scope.ServiceProvider.GetRequiredService<EvidenceKeys>();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var token = CancellationToken.None;
         const string secret = "Fictional reported message text Q206";
 

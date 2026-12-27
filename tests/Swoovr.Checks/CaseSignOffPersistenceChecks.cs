@@ -48,7 +48,7 @@ static class CaseSignOffPersistenceChecks
     /// two-leader count. The shared leader lease (API and CLI) serialises them across connections.</summary>
     private static async Task LeaderAppointmentsAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         await using (var setup = new SwoovrDbContext(options))
         {
             await setup.Accounts.ExecuteUpdateAsync(u => u.SetProperty(a => a.TrustSafetyLeader, false));
@@ -98,7 +98,7 @@ static class CaseSignOffPersistenceChecks
 
     private static async Task RunAsync(SwoovrDbContext db, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid subject = Guid.NewGuid(), proposer = Guid.NewGuid(), leader = Guid.NewGuid();
         db.Accounts.Add(new Account { Id = subject, Issuer = "https://issuer.example.test/realms/members", Subject = "sign-off-" + subject, Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now });
         db.MemberProfiles.Add(new MemberProfile { AccountId = subject, PublicId = Guid.NewGuid(), DisplayName = "Fictional staff member", AgeStatus = AgeStatus.Attested, DateOfBirth = new DateOnly(1990, 1, 1), Employee = true });

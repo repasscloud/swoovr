@@ -21,7 +21,7 @@ static class MeetupFeedbackPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var (me, ada) = (Guid.NewGuid(), Guid.NewGuid());
         var (low, high) = me.CompareTo(ada) < 0 ? (me, ada) : (ada, me);
         var conversation = Guid.NewGuid();

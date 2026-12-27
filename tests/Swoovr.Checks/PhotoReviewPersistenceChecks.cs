@@ -13,7 +13,7 @@ static class PhotoReviewPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        await using var db = new SwoovrDbContext(options); var now = DateTimeOffset.UtcNow;
+        await using var db = new SwoovrDbContext(options); var now = PgClock.UtcNow;
         Account Account(AccountRealm realm) => new() { Id = Guid.NewGuid(), Realm = realm, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         var owner = Account(AccountRealm.Members); var first = Account(AccountRealm.Staff); var second = Account(AccountRealm.Staff);
         db.Accounts.AddRange(owner, first, second); await db.SaveChangesAsync();

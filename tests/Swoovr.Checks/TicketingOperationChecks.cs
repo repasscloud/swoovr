@@ -58,7 +58,7 @@ internal static class TicketingOperationChecks
         check("concurrent identical ticket operation writes once", tickets.All(ticket=>ticket.Id==99) && concurrentProvider.TicketCreates==1);
         await using(var lifecycle=new SwoovrDbContext(options))
         {
-            var now=DateTimeOffset.UtcNow;
+            var now=PgClock.UtcNow;
             lifecycle.Add(new Account{Id=account,Issuer="https://fictional-lifecycle.invalid",Subject=account.ToString(),Realm=AccountRealm.Members,Email="changed@example.test",Status=AccountStatus.PendingDeletion,CreatedAt=now,LastSeenAt=now});
             await lifecycle.SaveChangesAsync();
             var service=new TicketingOperations(lifecycle,fake,fake,TimeProvider.System);
@@ -89,7 +89,7 @@ internal static class TicketingOperationChecks
         {Customer=Customer! with {Email=email,Active=active};return Task.FromResult(Customer);}
         public Task<SupportTicket> CreateTicketAsync(SupportTicketDraft draft,CancellationToken ct)
         {
-            TicketCreates++; Ticket=new(99,"99001",draft.Title,draft.CustomerId,draft.GroupId,1,1,1,DateTimeOffset.UtcNow,draft.OperationReference);
+            TicketCreates++; Ticket=new(99,"99001",draft.Title,draft.CustomerId,draft.GroupId,1,1,1,PgClock.UtcNow,draft.OperationReference);
             if(LoseTicketResponse){LoseTicketResponse=false;throw new TicketingProviderException("lost",true);}
             return Task.FromResult(Ticket);
         }

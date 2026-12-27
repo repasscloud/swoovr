@@ -8,7 +8,7 @@ How to build, run and test Swoovr locally, end to end, the way the overnight run
 - Each run works in its own worktree under `.claude/worktrees/`, created **without an upstream** and with the main checkout's `.local` symlinked in:
 
   ```sh
-  cd ~/Developer/wanderconnect-brief && git fetch -q origin && git worktree add --no-track -b <branch> .claude/worktrees/<name> origin/main && ln -s ~/Developer/wanderconnect-brief/.local .claude/worktrees/<name>/.local
+  cd ~/Developer/wanderconnect-brief && git fetch -q origin && git worktree add --no-track -b <branch> .claude/worktrees/<name> origin/dev && ln -s ~/Developer/wanderconnect-brief/.local .claude/worktrees/<name>/.local
   ```
 
   The run starting 29 October 2026 uses **`.claude/worktrees/next-run`** on branch **`feature/swoovr-notifications-standing-attachments`** (already created).
@@ -16,10 +16,10 @@ How to build, run and test Swoovr locally, end to end, the way the overnight run
 
   ```sh
   git -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin refs/heads/<branch>:refs/heads/<branch>
-  git ls-remote origin refs/heads/<branch> refs/heads/main
+  git ls-remote origin refs/heads/<branch> refs/heads/dev
   ```
 
-  Never push to `main`; merge only when the owner asks. `.local/` is shared with main through the symlink: back a file up before changing it.
+  Open the PR into `dev` (`gh pr create --base dev`; GitHub's default is `main`). Never push to `main` or `dev`; merge only when the owner asks. `.local/` is shared with main through the symlink: back a file up before changing it.
 - Remove a worktree once its PR is merged: `git worktree remove .claude/worktrees/<name> && git branch -d <branch>` from the main checkout (after `git pull --ff-only`).
 
 ## Before anything

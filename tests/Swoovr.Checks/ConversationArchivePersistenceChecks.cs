@@ -13,7 +13,7 @@ static class ConversationArchivePersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid ana = Guid.NewGuid(), ben = Guid.NewGuid(), cal = Guid.NewGuid();
         var (abLow, abHigh) = ConnectionRequest.Pair(ana, ben);
         var (acLow, acHigh) = ConnectionRequest.Pair(ana, cal);

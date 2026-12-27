@@ -2,7 +2,9 @@
 name: Auto Request PR Review
 
 on:
-  pull_request_target:
+  # Not pull_request_target: GitHub blocks that on public repositories by default (every run failed at startup from
+  # 3 December 2026). Pull requests from this repository's own branches get the same write token from pull_request.
+  pull_request:
     types:
       - opened
       - reopened
@@ -17,9 +19,10 @@ jobs:
     name: Request bot-rpc Review
     runs-on: ubuntu-latest
 
-    # Skip draft PRs and PRs created by bot-rpc.
+    # Skip draft PRs, PRs created by bot-rpc, and forks (their token is read-only).
     if: |
       github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'bot-rpc'
 
     steps:

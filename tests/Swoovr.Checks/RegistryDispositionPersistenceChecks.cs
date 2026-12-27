@@ -9,7 +9,7 @@ static class RegistryDispositionPersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options,Action<string,bool> check)
     {
         await using var db=new SwoovrDbContext(options);
-        var now=new DateTimeOffset(DateTimeOffset.UtcNow.UtcTicks/10*10,TimeSpan.Zero);
+        var now=new DateTimeOffset(PgClock.UtcNow.UtcTicks/10*10,TimeSpan.Zero);
         var owner=Guid.NewGuid();var staff=Guid.NewGuid();var review=Guid.NewGuid();
         db.Accounts.Add(new Account{Id=owner,Issuer="https://issuer.example.test",Subject="fictional-disposition-"+owner,Realm=AccountRealm.Members,Status=AccountStatus.Active,CreatedAt=now.AddYears(-4),LastSeenAt=now});
         db.ModerationCases.Add(new ModerationCase{Id=review,SubjectAccountId=owner,Status=CaseStatus.Closed,Queue=CaseQueue.Admin,CreatedAt=now.AddYears(-4),UpdatedAt=now.AddYears(-4),ClosedAt=now.AddYears(-4),EvidencePurgedAt=now.AddYears(-3)});

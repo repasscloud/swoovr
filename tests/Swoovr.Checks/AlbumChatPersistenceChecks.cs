@@ -18,7 +18,7 @@ static class AlbumChatPersistenceChecks
 {
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Guid sender = Guid.NewGuid(), recipient = Guid.NewGuid(), stranger = Guid.NewGuid();
         await using var db = new SwoovrDbContext(options);
         foreach (var id in new[] { sender, recipient, stranger })

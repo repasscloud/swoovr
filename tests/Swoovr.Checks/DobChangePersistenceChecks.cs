@@ -20,7 +20,7 @@ static class DobChangePersistenceChecks
         var key=RandomNumberGenerator.GetBytes(32);
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["IdentityStore:Keys:1"]=Convert.ToBase64String(key)}).Build();
         var keys=new IdentityKeys(config,new Founders(services,config,new UnconfiguredEmailSender(),NullLogger<Founders>.Instance));
-        var now=DateTimeOffset.UtcNow;
+        var now=PgClock.UtcNow;
         var owner=new Account{Id=Guid.NewGuid(),Realm=AccountRealm.Members,Issuer="https://issuer.example.test",Subject=Guid.NewGuid().ToString(),Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now};
         var previous=new DateOnly(1990,1,1);var corrected=new DateOnly(1991,2,2);
         var profile=new MemberProfile{AccountId=owner.Id,PublicId=Guid.NewGuid(),DateOfBirth=previous,AgeStatus=AgeStatus.SelfDeclaredAdult};

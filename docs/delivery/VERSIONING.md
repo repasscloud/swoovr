@@ -38,10 +38,12 @@ Separate things that are **not** the product version:
 
 ## Releasing
 
-One command, from a clean `main`: `./scripts/update-release.sh X.Y.Z`. In order, it:
+First merge a `dev` → `main` PR with a **merge commit** (D559), then run `git switch main && git pull --ff-only`.
+
+Then one command, from a clean `main`: `./scripts/update-release.sh X.Y.Z`. In order, it:
 
 1. **Synchronises.** It refuses another branch, a dirty tree, unpushed commits or a concurrent run, fetches `origin/main`
-   and tags, and fast-forwards (never resets or force-pushes). If that brought a new release script, it restarts with it.
+   and tags, and fast-forwards (never resets or force-pushes). It warns if `dev` has commits that aren't on `main`. If that brought a new release script, it restarts with it.
 2. **Validates** X.Y.Z: well formed, newer than the committed version and newer than every local or remote `vX.Y.Z` tag.
 3. **Updates** `Directory.Build.props` and the Keycloak theme's `swoovrVersion` (`release_version.py set`). Nothing
    else holds a version: the projects, API `/version` and footers read the props.
@@ -51,7 +53,9 @@ One command, from a clean `main`: `./scripts/update-release.sh X.Y.Z`. In order,
 5. **Commits** `updating to vX.Y.Z` and pushes it to `origin/main` (fast-forward only), then confirms the remote has it.
 6. **Tags** that exact commit with an annotated `vX.Y.Z` (signed when `user.signingkey` is set). It verifies the tagged
    commit holds X.Y.Z, sets `DEPLOYMENT_MODE=upgrade`, and pushes the tag.
-7. **Watches** the Deploy UAT run for that tag and commit, and exits non-zero unless it succeeds.
+7. **Merges `main` back into `dev`** (D560), so `dev` has the version commit. It never forces. If the two conflict or the
+   push is refused, it prints the commands to run and carries on, because the release is already published.
+8. **Watches** the Deploy UAT run for that tag and commit, and exits non-zero unless it succeeds.
 
 The workflow checks again: the tag must point at a commit on `main` whose version files hold exactly X.Y.Z.
 
@@ -77,4 +81,4 @@ docker build --build-arg SWOOVR_VERSION=$(python3 scripts/release_version.py for
 - **Rebuilding a release:** rebuilding or redeploying a tagged commit (`for-head`) keeps its version.
 - **Drift:** `scripts/check_version.py` fails if the version files disagree or anything hard-codes a version.
 
-GitHub Actions stays disabled (AGENTS.md). [.github/workflow-templates/release.yml](../../.github/workflow-templates/release.yml) holds the fully commented release steps for when the owner enables minutes.
+The release itself runs locally; GitHub Actions builds and deploys the tag. [.github/workflow-templates/release.yml](../../.github/workflow-templates/release.yml) holds the fully commented release steps for when the owner enables minutes.

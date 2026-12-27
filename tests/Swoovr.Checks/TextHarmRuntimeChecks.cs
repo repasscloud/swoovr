@@ -372,7 +372,7 @@ static class TextHarmRuntimeChecks
         public ValueTask<TextHarmAssessment> DetectAsync(TextHarmInput input,CancellationToken token){Inputs.Add(input);return inner.DetectAsync(input,token);}
     }
     private sealed class Clock:TimeProvider
-    {public DateTimeOffset Now=DateTimeOffset.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
+    {public DateTimeOffset Now=PgClock.UtcNow;public override DateTimeOffset GetUtcNow()=>Now;}
     private sealed class Development:IHostEnvironment
     {public string EnvironmentName{get;set;}="Development";public string ApplicationName{get;set;}="Swoovr.Checks";public string ContentRootPath{get;set;}=".";public IFileProvider ContentRootFileProvider{get;set;}=new NullFileProvider();}
     private sealed class Sink:IEmailSender

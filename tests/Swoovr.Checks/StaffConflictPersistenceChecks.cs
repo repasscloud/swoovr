@@ -37,7 +37,7 @@ static class StaffConflictPersistenceChecks
         {
             await using var scope = provider.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<SwoovrDbContext>();
-            var now = DateTimeOffset.UtcNow;var member = Guid.NewGuid();var staff = Guid.NewGuid();var independent = Guid.NewGuid();
+            var now = PgClock.UtcNow;var member = Guid.NewGuid();var staff = Guid.NewGuid();var independent = Guid.NewGuid();
             db.Accounts.AddRange(new Account { Id = member, Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-" + member,
                 Email = "fictional.conflict@example.test", Realm = AccountRealm.Members, Status = AccountStatus.PendingDeletion, CreatedAt = now.AddYears(-3), LastSeenAt = now.AddYears(-3),
                 DeletionRequestedAt = now.AddDays(-31), DeletionDueAt = now.AddMinutes(-1), DeletionRestoreStatus = AccountStatus.Active },

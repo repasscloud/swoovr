@@ -58,7 +58,7 @@ static class BotFlowEditorPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var keycloak = new KeycloakOptions { BaseUrl = "https://bot-flow-editor.example.test" };
         Account A(AccountRealm realm, bool bot = false) => new()
         {

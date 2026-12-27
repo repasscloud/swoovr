@@ -39,7 +39,7 @@ static class UncoveredRoutePersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options); await db.Database.MigrateAsync();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var keycloak = new KeycloakOptions { BaseUrl = "https://routes.example.test" };
         var surname = "Routecheck" + Guid.NewGuid().ToString("N")[..8];
         Account A(AccountRealm realm, bool root = false, string? email = null) => new()
@@ -785,7 +785,7 @@ static class UncoveredRoutePersistenceChecks
         public List<(string Subject, string Session)> Ended { get; } = [];
         public bool Configured => true;
         public Task<IdentitySignIns?> SignInsAsync(string subject, CancellationToken ct) => Task.FromResult<IdentitySignIns?>(Sessions.TryGetValue(subject, out var ids)
-            ? new IdentitySignIns(ids.Select(id => new IdentitySession(id, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow, ["swoovr-web"])).ToList(), [], true, false) : null);
+            ? new IdentitySignIns(ids.Select(id => new IdentitySession(id, PgClock.UtcNow.AddDays(-1), PgClock.UtcNow, ["swoovr-web"])).ToList(), [], true, false) : null);
         public Task<bool> EndSessionAsync(string subject, string sessionId, CancellationToken ct)
         {
             Ended.Add((subject, sessionId));

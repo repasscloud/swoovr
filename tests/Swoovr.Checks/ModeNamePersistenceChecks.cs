@@ -11,7 +11,7 @@ static class ModeNamePersistenceChecks
     public static async Task Run(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
         await using var db = new SwoovrDbContext(options);
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var owner = new Account { Id = Guid.NewGuid(), Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         var viewer = new Account { Id = Guid.NewGuid(), Realm = AccountRealm.Members, Issuer = owner.Issuer, Subject = Guid.NewGuid().ToString(), Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         db.Accounts.AddRange(owner, viewer);

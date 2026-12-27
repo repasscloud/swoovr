@@ -66,7 +66,7 @@ static class BotHandoffPhotoPersistenceChecks
         var store = scope.ServiceProvider.GetRequiredService<IMediaStore>();
         var screener = new SwitchScreening();
         var pipeline = new MediaPipeline(scope.ServiceProvider, new PhotoProcessor(), screener, new MediaSettings(true, null, true), new MediaQueue(), NullLogger<MediaPipeline>.Instance);
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var token = CancellationToken.None;
 
         Guid sender = Guid.NewGuid(), bot = Guid.NewGuid(), staff = Guid.NewGuid();

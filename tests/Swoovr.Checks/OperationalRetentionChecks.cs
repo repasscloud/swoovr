@@ -29,7 +29,7 @@ static class OperationalRetentionChecks
             var founders=new Founders(services,config,new Sink(),NullLogger<Founders>.Instance);
             var evidence=new EvidencePreservation(services,new EvidenceKeys(config,founders),new ContactHistoryKeys(config,founders));
             var purge=new OperationalRetention(db,evidence,new SafetyRetention(db,evidence));
-            var now=DateTimeOffset.UtcNow;var member=Guid.NewGuid();var actor=Guid.NewGuid();
+            var now=PgClock.UtcNow;var member=Guid.NewGuid();var actor=Guid.NewGuid();
             var hold=new LegalHold{Id=Guid.NewGuid(),Status=LegalHoldStatus.Released,Reason="Fictional obsolete operational reason",PlacedByRole=AccountRole.Legal,
                 PlacedAt=now.AddYears(-4),ReviewDue=now.AddYears(-4).AddDays(1),ReleasedAt=now.AddYears(-3),ReleasedBy=actor,
                 RelatedAccountIds=[member],RetentionCaseIds=[],NoReviewRetentionConfirmedAt=now.AddYears(-3),NoReviewRetentionConfirmedBy=actor};

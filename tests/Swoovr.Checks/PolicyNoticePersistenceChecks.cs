@@ -80,10 +80,10 @@ static class PolicyNoticePersistenceChecks
             var premature=false;try{await db.Set<PolicyNoticeRecipient>().Where(r=>r.PublicationId==id).ExecuteDeleteAsync();}catch(PostgresException e)when(e.SqlState=="23514"){premature=true;}
             check("database prevents premature recipient group disposal",premature);
             // A historical fictional source permits testing actual database time gates without bypassing guards.
-            clock.Now=DateTimeOffset.UtcNow.AddDays(-70);var historicMember=Guid.NewGuid();db.Accounts.Add(Account(historicMember,AccountRealm.Members));await db.SaveChangesAsync();
+            clock.Now=PgClock.UtcNow.AddDays(-70);var historicMember=Guid.NewGuid();db.Accounts.Add(Account(historicMember,AccountRealm.Members));await db.SaveChangesAsync();
             var historical=await publisher.StageAsync("fictional-expiry","Fictional historic public guidance","/safety",staff,default);await publisher.PublishAsync(historical,staff,true,default);await publisher.RunBatchAsync(historical,default);
             var abandoned=await publisher.StageAsync("fictional-abandoned","Fictional never-published staging","/safety",staff,default);
-            clock.Now=DateTimeOffset.UtcNow;
+            clock.Now=PgClock.UtcNow;
             using var services=new ServiceCollection().AddSingleton(db).AddSingleton<IConfiguration>(config).AddSingleton<TimeProvider>(clock).AddSingleton<IHostEnvironment>(new Development()).AddLogging().BuildServiceProvider();
             var founders=new Founders(services,config,new Sink(),NullLogger<Founders>.Instance);
             var evidence=new EvidencePreservation(services,new EvidenceKeys(config,founders),new ContactHistoryKeys(config,founders));

@@ -76,7 +76,7 @@ static class ReportAttachmentPersistenceChecks
         var store = scope.ServiceProvider.GetRequiredService<IMediaStore>();
         var screener = new SwitchScreening();
         var pipeline = new MediaPipeline(scope.ServiceProvider, new PhotoProcessor(), screener, new MediaSettings(true, null, true), new MediaQueue(), NullLogger<MediaPipeline>.Instance);
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var token = CancellationToken.None;
 
         Guid reporter = Guid.NewGuid(), subject = Guid.NewGuid(), stranger = Guid.NewGuid(), flagger = Guid.NewGuid(), held = Guid.NewGuid(), victim = Guid.NewGuid(), offender = Guid.NewGuid(), staff = Guid.NewGuid(), leaver = Guid.NewGuid(), leaverSubject = Guid.NewGuid();

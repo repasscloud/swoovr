@@ -18,7 +18,7 @@ static class TextHarmPersistenceChecks
         var services=new ServiceCollection();services.AddLogging();services.AddSingleton<IConfiguration>(config);services.AddSingleton<IEmailSender>(new Sink());services.AddScoped<Founders>();services.AddScoped<EvidenceKeys>();
         await using var provider=services.BuildServiceProvider();await using var scope=provider.CreateAsyncScope();
         var keys=scope.ServiceProvider.GetRequiredService<EvidenceKeys>();
-        var id=Guid.NewGuid();var now=DateTimeOffset.UtcNow;
+        var id=Guid.NewGuid();var now=PgClock.UtcNow;
         await using(var db=new SwoovrDbContext(options))
         {
             db.Accounts.Add(new(){Id=id,Issuer="https://issuer.example.test",Subject="fictional-text-"+id,Realm=AccountRealm.Members,Status=AccountStatus.Active,CreatedAt=now,LastSeenAt=now});

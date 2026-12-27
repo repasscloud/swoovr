@@ -17,7 +17,9 @@ MARKER_DIR = '/var/lib/swoovr-freshness'
 def load(path):
     if not shutil.which('ruby'):
         raise unittest.SkipTest('ruby is needed to parse YAML')
-    out = subprocess.run(['ruby', '-ryaml', '-rjson', '-e', 'puts JSON.dump(YAML.load_file(ARGV[0]))', str(path)],
+    # Psych 4+ refuses the aliases in compose.yaml from load_file; these are our own files, so the unsafe loader is fine.
+    ruby = 'puts JSON.dump(YAML.respond_to?(:unsafe_load_file) ? YAML.unsafe_load_file(ARGV[0]) : YAML.load_file(ARGV[0]))'
+    out = subprocess.run(['ruby', '-ryaml', '-rjson', '-e', ruby, str(path)],
                          check=True, capture_output=True, text=True).stdout
     return json.loads(out)
 

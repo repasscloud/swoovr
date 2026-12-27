@@ -14,7 +14,7 @@ static class SupportReferenceSearchPersistenceChecks
     {
         await using var db = new SwoovrDbContext(options);
         await db.Database.MigrateAsync();
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Account Member() => new() { Id = Guid.NewGuid(), Issuer = "https://issuer.example.test/realms/members", Subject = "fictional-reference-" + Guid.NewGuid(),
             Realm = AccountRealm.Members, Status = AccountStatus.Active, CreatedAt = now, LastSeenAt = now };
         var (reporter, subject, serious) = (Member(), Member(), Member());

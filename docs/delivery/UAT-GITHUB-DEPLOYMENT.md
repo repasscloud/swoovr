@@ -18,7 +18,7 @@ The superseded `images.yml` (Docker Hub, multi-arch, manual bundle download; D35
 ### What the deploy workflow checks before touching the server
 
 1. The tag is exactly `vX.Y.Z` (digits, no leading zeros, no suffix). `v1.0.0-rc1`, `v01.0.0`, `v1.0` and `1.0.0` are refused.
-2. The tag points at the commit being built, and that commit is reachable from `origin/main` (`git merge-base --is-ancestor`). A tag on another branch fails.
+2. The tag points at the commit being built, and that commit is reachable from `origin/main` (`git merge-base --is-ancestor`). A tag on another branch fails, including one on `dev`: merge `dev` into `main` first (D559).
 3. The tagged commit's version files hold exactly `X.Y.Z` (`scripts/release_version.py msbuild-args` and `verify`, D383), and `scripts/check_version.py` passes. The images are compiled as version `X.Y.Z` (D320).
 4. `DEPLOYMENT_MODE` is read **once** in `validate` and checked with an if/elif/else: empty or `upgrade` means upgrade, `refresh` means refresh, and anything else stops the run before any build or SSH. The checked value is passed to the deploy job as a job output; nothing reads the variable again.
 

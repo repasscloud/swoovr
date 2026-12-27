@@ -16,7 +16,7 @@ static class ImageProcessingChecks
     public static void Run()
     {
         var count = 0; void Expect(bool ok, string name) { if (!ok) throw new Exception(name); count++; }
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         Expect(!MediaPolicy.Stalled(MediaPolicy.StallAttempts - 1, now.AddHours(-23), now), "not stalled before the attempt and age limits");
         Expect(MediaPolicy.Stalled(MediaPolicy.StallAttempts, now, now), "stalled at the attempt limit");
         Expect(MediaPolicy.Stalled(0, now - MediaPolicy.StallAge, now), "stalled at the age limit");
@@ -39,7 +39,7 @@ static class ImageProcessingChecks
 
     public static async Task RunPersistence(DbContextOptions<SwoovrDbContext> options, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         await using var db = new SwoovrDbContext(options);
         Account Member(AccountStatus status) => new() { Id = Guid.NewGuid(), Realm = AccountRealm.Members, Issuer = "https://issuer.example.test", Subject = Guid.NewGuid().ToString(), Status = status, CreatedAt = now, LastSeenAt = now };
         var member = Member(AccountStatus.Active);

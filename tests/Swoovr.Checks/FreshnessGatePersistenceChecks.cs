@@ -20,7 +20,7 @@ static class FreshnessGatePersistenceChecks
         try
         {
             var marker = Path.Combine(directory.FullName, ".swoovr-last-check");
-            var start = DateTimeOffset.UtcNow;
+            var start = PgClock.UtcNow;
             File.WriteAllText(marker, $"checked_at={start.AddDays(-5).UtcDateTime:yyyy-MM-dd'T'HH:mm:ss'Z'}\ndaily=28200\nresult=ok\n");
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {

@@ -34,7 +34,7 @@ static class ActivityFilterPersistenceChecks
 
     private static async Task RunAsync(DbContextOptions<SwoovrDbContext> options, string connection, Action<string, bool> check)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = PgClock.UtcNow;
         var today = ActivityPolicy.Today(now);
         const string friends = ConnectionModeIds.Friends, activities = ConnectionModeIds.Activities, market = "adelaide";
         var on = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Explore:OnlineStatus"] = "true", ["Explore:Activity:Enabled"] = "true" }).Build();

@@ -22,7 +22,7 @@ static class BetaInvitationChecks
             var connection=new NpgsqlConnectionStringBuilder(original){Database=name,Pooling=false}.ConnectionString;
             var options=new DbContextOptionsBuilder<SwoovrDbContext>().UseNpgsql(connection).Options;
             await using var db=new SwoovrDbContext(options);await db.Database.MigrateAsync();
-            var now=DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());var clock=new Clock(now);
+            var now=DateTimeOffset.FromUnixTimeMilliseconds(PgClock.UtcNow.ToUnixTimeMilliseconds());var clock=new Clock(now);
             var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"Beta:Invitations:Enabled","true"},{"Beta:Invitations:PublicBaseUrl","https://beta.example.test/"}}).Build();
             check("disabled invitations require no public origin",BetaInvitationDelivery.PublicOrigin(new ConfigurationBuilder().Build(),false) is null);
             foreach(var invalid in new[]{"http://beta.example.test/","https://beta.example.test/account","https://beta.example.test/?private=value","https://user:secret@beta.example.test/"})
