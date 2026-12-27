@@ -191,6 +191,49 @@ class RefreshUatTests(unittest.TestCase):
                      f"--ref {self.next_tag} -f action=admin-finalize", "zammad-admin-login off"):
             self.assertIn(text, out)
 
+    def branch(self):
+        return subprocess.run(["git", "-C", str(self.work), "symbolic-ref", "--short", "HEAD"], check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit_on_dev(self, path, text):
+        self.git(self.work, "checkout", "-q", "-b", "dev")
+        with open(self.work / path, "a") as handle: handle.write(text)
+        self.git(self.work, "add", "-A")
+        self.git(self.work, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "dev work")
+
+    def test_run_from_dev_switches_to_main(self):
+        self.commit_on_dev("dev-only.txt", "x")
+        code, out = self.refresh("--confirm-refresh", self.next_tag)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.branch(), "main")
+        self.assertNotIn("restarting", out)
+        self.assertEqual(self.released.read_text().split(), [self.next_tag[1:]])
+
+    def test_mains_own_script_runs_when_devs_differs(self):
+        self.commit_on_dev("scripts/refresh-uat.sh", "echo 'dev copy ran to the end'\n")
+        code, out = self.refresh("--confirm-refresh", self.next_tag)
+        self.assertEqual(code, 0, out)
+        self.assertIn("restarting with it", out)
+        self.assertNotIn("dev copy ran", out)
+        self.assertEqual(self.released.read_text().split(), [self.next_tag[1:]], "released once, arguments kept")
+        self.assertEqual(self.state()["modes"], ["refresh", "upgrade"])
+
+    def test_dirty_tree_is_refused_without_switching(self):
+        self.commit_on_dev("dev-only.txt", "x")
+        (self.work / "stray.txt").write_text("x")
+        code, out = self.refresh("--confirm-refresh", self.next_tag)
+        self.assertNotEqual(code, 0)
+        self.assertIn("not clean", out)
+        self.assertEqual(self.branch(), "dev")
+        self.assert_nothing_changed()
+
+    def test_existing_tag_stays_on_the_current_branch(self):
+        self.commit_on_dev("dev-only.txt", "x")
+        self.set_state(tag=self.latest)
+        code, out = self.refresh("--existing", self.latest, "--confirm-refresh", self.latest)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.branch(), "dev")
+
     def test_existing_tag_skips_the_release(self):
         self.set_state(tag=self.latest)
         code, out = self.refresh("--existing", self.latest, "--confirm-refresh", self.latest)

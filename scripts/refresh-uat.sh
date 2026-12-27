@@ -19,14 +19,17 @@
 #  7. Prepare SOP 9: copies the temporary Keycloak administrator password to the clipboard (never printed), checks
 #     the Firefox profile, and prints the remaining manual steps (9 to 14) with the tag filled in.
 #
-# Run it from the repository root on main with a clean tree. The SSH target is SWOOVR_UAT_SSH (default: the
+# Run it from the repository root, on any branch, with a clean tree: a new release switches to main, updates it and
+# stays there (--existing changes no branch). The SSH target is SWOOVR_UAT_SSH (default: the
 # `swoovr-uat-root` host alias from ~/.ssh/config, for root on the UAT server).
 #
-# The whole script is one function, so bash parses all of it before update-release.sh fast-forwards main.
+# The whole script is one function, so bash parses all of it before main is checked out and
+# fast-forwarded. If main has a different copy of this script, that copy is started instead, before anything else happens.
 
 main() {
     set -Eeuo pipefail
 
+    local original=("$@") before
     EXISTING="" ; CONFIRM=""
     while (( $# )); do
         case "$1" in
@@ -67,9 +70,20 @@ main() {
 
     if [[ -z "$EXISTING" ]]; then
         stage "Repository"
-        [[ "$(git symbolic-ref --short -q HEAD || true)" == main ]] || fail "check out main first"
         [[ -z "$(git status --porcelain)" ]] || fail "the working tree is not clean; commit, stash or remove your changes first"
+        before="$(git rev-parse HEAD)"
+        if [[ "$(git symbolic-ref --short -q HEAD || true)" != main ]]; then
+            git switch --quiet main || fail "could not switch to main"
+        fi
+        git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" || fail "could not fetch origin/main"
+        git merge --quiet --ff-only origin/main || fail "could not fast-forward main to origin/main"
         pass
+        if [[ -z "${SWOOVR_REFRESH_REEXEC:-}" ]] && ! git diff --quiet "$before" HEAD -- scripts/refresh-uat.sh; then
+            echo "main has a different refresh-uat.sh; restarting with it"
+            echo
+            trap - EXIT ERR INT TERM
+            SWOOVR_REFRESH_REEXEC=1 exec bash "$ROOT/scripts/refresh-uat.sh" ${original[@]+"${original[@]}"}
+        fi
     fi
 
     stage "No deployment running"
@@ -137,9 +151,7 @@ $(grep '^ *MISSING' <<< "$settings")"
         pass
     else
         stage "Next minor version"
-        git fetch --quiet origin "+refs/heads/main:refs/remotes/origin/main" || fail "could not fetch origin/main"
         git fetch --quiet --tags origin || fail "could not fetch tags"
-        git merge --quiet --ff-only origin/main || fail "could not fast-forward main to origin/main"
         TAG="v$(python3 scripts/release_version.py next-minor)"
         pass
         echo "  latest release: $(git tag --list 'v*' --sort=-v:refname | head -1)   new version: $TAG"
