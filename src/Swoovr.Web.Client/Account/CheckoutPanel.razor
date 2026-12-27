@@ -14,14 +14,14 @@ else
     <section class="settings-card" aria-labelledby="choose-title" hidden="@paying">
         <div class="settings-card-head"><h2 id="choose-title">Plan</h2></div>
         <div class="settings-form">
-            <fieldset class="checkout-choices">
+            <fieldset class="checkout-choices" disabled="@busy">
                 <legend class="visually-hidden">Plan</legend>
                 @foreach (var one in Tiers)
                 {
                     <label class="settings-check"><input type="radio" name="tier" value="@one" checked="@(tier == one)" @onchange="() => Choose(one, interval)" /><span><strong>@BillingText.Plan(one)</strong><br />@BillingText.Includes(one)</span></label>
                 }
             </fieldset>
-            <fieldset class="checkout-choices">
+            <fieldset class="checkout-choices" disabled="@busy">
                 <legend>How often you pay</legend>
                 @foreach (var one in Intervals)
                 {
@@ -79,7 +79,8 @@ else
         loaded = true;
     }
 
-    private void Choose(string t, string i) => (tier, interval, agreed, message) = (t, i, false, null);
+    // The summary must stay what the payment form was opened for (PR 962 review).
+    private void Choose(string t, string i) { if (!busy && !paying) (tier, interval, agreed, message) = (t, i, false, null); }
 
     private async Task PayAsync()
     {

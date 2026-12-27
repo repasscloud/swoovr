@@ -78,6 +78,14 @@ async function until(read, what, seconds = 60) { for (let i = 0; i < seconds * 2
     ok(await a.page.locator('[data-due-today]').innerText() === 'A$7.99', 'the order shows what is due today');
     await a.page.check('input[name=interval][value=year]'); ok(await a.page.locator('[data-due-today]').innerText() === 'A$79.99', 'and changes with the choice');
     await a.page.check('input[name=interval][value=month]'); await a.page.screenshot({ path: shots + '/choose.png', fullPage: true });
+    // A slow connection: the choice can't change while the form is being opened.
+    let go; const held = new Promise(resolve => { go = resolve; });
+    await a.page.route('**/me/billing/checkout', async route => { await held; await route.continue(); });
+    await a.page.click('[data-checkout-pay]');
+    await until(async () => await a.page.locator('.checkout-choices input:enabled').count() === 0, 'the choice is fixed while the form opens');
+    go(); await a.page.waitForSelector('[data-checkout-form] iframe', { timeout: 40000 }); await a.page.unroute('**/me/billing/checkout');
+    ok(await a.page.locator('[data-due-today]').innerText() === 'A$7.99', 'and the order is what was chosen');
+    await a.page.click('[data-checkout-change]'); await a.page.check('input[name=interval][value=year]'); await a.page.check('input[name=interval][value=month]');
     const refused = await pay(a.page, '4000000000000002');
     await refused.getByText(/declined/i).first().waitFor({ timeout: 40000 }); ok(await plans(alex) === '', 'a declined card gives nothing');
     await a.page.screenshot({ path: shots + '/declined.png', fullPage: true });
