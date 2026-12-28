@@ -22,21 +22,29 @@
     </div>
     @if (checkoutMessage is not null) { <p class="settings-status" role="status" data-checkout-result="@checkoutState">@checkoutMessage</p> }
 </section>
-@if (billing is not null)
+@if (billing is { } b && (b.CanBuy || b.HasPortal || b.Subscriptions.Count > 0))
 {
-    <section class="settings-card" aria-labelledby="payments-title" data-billing="@(billing.Subscription?.State ?? "none")">
+    <section class="settings-card" aria-labelledby="payments-title" data-billing="@(billing.Subscriptions.FirstOrDefault()?.State ?? "none")">
         <div class="settings-card-head"><h2 id="payments-title">Payments</h2></div>
-        @if (billing.Subscription is { } own)
+        @foreach (var own in billing.Subscriptions)
         {
-            <div class="settings-row">
+            <div class="settings-row" data-subscription="@own.Provider">
                 <div class="settings-row-text">
                     <p class="settings-row-label">Paid plan</p>
                     <p class="settings-row-value">@BillingText.Plan(own.Tier), @BillingText.Price(own.Currency, own.AmountMinor, own.Interval)</p>
                     <p class="settings-row-help">@BillingText.Subscription(own)</p>
                 </div>
             </div>
+            <div class="settings-row" data-billed-by="@own.Provider">
+                <div class="settings-row-text">
+                    <p class="settings-row-label">Billed by</p>
+                    <p class="settings-row-value">@BillingText.BilledBy(own.Provider)</p>
+                    @if (own.ManageUrl is not null) { <p class="settings-row-help">@BillingText.ManageHelp(own.Provider)</p> }
+                </div>
+                @if (own.ManageUrl is { } store) { <a class="settings-row-action" href="@store" target="_blank" rel="noopener noreferrer" data-manage-store>@BillingText.ManageLabel(own.Provider)</a> }
+            </div>
         }
-        else if (billing.CanBuy)
+        @if (billing.CanBuy)
         {
             <div class="settings-row">
                 <div class="settings-row-text">
@@ -47,13 +55,17 @@
                 <a class="settings-row-action" href="/account/membership/checkout" data-enhance-nav="false" data-see-plans>See plans</a>
             </div>
         }
-        <div class="settings-row">
-            <div class="settings-row-text">
-                <p class="settings-row-label">Cards, invoices and cancelling</p>
-                <p class="settings-row-help">Opens your billing page at Stripe, our payment provider.</p>
+        @* Also after changing to a store: invoices from an earlier Stripe plan are still there. *@
+        @if (billing.HasPortal)
+        {
+            <div class="settings-row">
+                <div class="settings-row-text">
+                    <p class="settings-row-label">Cards, invoices and cancelling</p>
+                    <p class="settings-row-help">Opens your billing page at Stripe, our payment provider.</p>
+                </div>
+                <button type="button" class="settings-row-action" disabled="@busy" @onclick="ManageAsync" data-manage-billing>Manage</button>
             </div>
-            <button type="button" class="settings-row-action" disabled="@busy" @onclick="ManageAsync" data-manage-billing>Manage</button>
-        </div>
+        }
         <p class="settings-status" role="status" aria-live="polite">@manageMessage</p>
     </section>
 }

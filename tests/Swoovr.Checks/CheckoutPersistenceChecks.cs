@@ -89,7 +89,7 @@ static class CheckoutPersistenceChecks
         try
         {
             var (ann, annUser) = await Member(); var before = await View(annUser);
-            Check("a member sees the four approved prices", before is { CanBuy: true, Subscription: null } && before.Plans.Select(p => $"{p.Tier} {p.Interval} {p.Currency} {p.AmountMinor}").SequenceEqual(["plus month AUD 799", "plus year AUD 7999", "premium month AUD 1499", "premium year AUD 14999"]));
+            Check("a member sees the four approved prices", before is { CanBuy: true, Subscriptions: [], HasPortal: false } && before.Plans.Select(p => $"{p.Tier} {p.Interval} {p.Currency} {p.AmountMinor}").SequenceEqual(["plus month AUD 799", "plus year AUD 7999", "premium month AUD 1499", "premium year AUD 14999"]));
             Check("there is nothing to manage before buying", Code(await Manage(annUser)) == BillingProblems.NothingToManage);
             Check("only those plans exist", Code(await Buy(annUser, "free")) == BillingProblems.InvalidPlan && Code(await Buy(annUser, "plus", "week")) == BillingProblems.InvalidPlan && Code(await Buy(annUser, "Plus")) == BillingProblems.InvalidPlan);
             var started = await Buy(annUser, "plus"); var annCustomer = await Customer(ann.Id); var first = Open(annCustomer);
@@ -114,7 +114,7 @@ static class CheckoutPersistenceChecks
             Check("a cancelled one shows the end of the paid time", (await Shown()).EndsAt == through);
             provider.Subscriptions[annSub] = provider.Subscriptions[annSub] with { Renews = true }; await Sync();
             Check("a second subscription is refused", Code(await Buy(annUser, "premium", "year")) == BillingProblems.AlreadySubscribed && Code(await Buy(annUser, "plus")) == BillingProblems.AlreadySubscribed);
-            Check("the page shows what they have instead", await View(annUser) is { CanBuy: false, Subscription: { Tier: "premium", Interval: "month", AmountMinor: 14_99, State: "active", Renews: true, PaidThrough: not null } });
+            Check("the page shows what they have instead", await View(annUser) is { CanBuy: false, Subscriptions: [{ Tier: "premium", Interval: "month", AmountMinor: 14_99, State: "active", Renews: true, PaidThrough: not null, Provider: "stripe", ManageUrl: null }], HasPortal: true });
             Check("and opens Stripe's page for their own customer", Value<BillingPortalLink>(await Manage(annUser))?.Url == "https://billing.example.test/" + annCustomer);
 
             // The browser was closed after paying, and the event is late.
@@ -130,6 +130,28 @@ static class CheckoutPersistenceChecks
             Check("nobody pays for the plan they have for free, even when they agree", Code(await Buy(deeUser, "plus")) == BillingProblems.Complimentary && Code(await Buy(deeUser, "plus", beside: true)) == BillingProblems.Complimentary);
             Check("a higher one needs a clear yes", Code(await Buy(deeUser, "premium")) == BillingProblems.ComplimentaryLower && Status(await Buy(deeUser, "premium", beside: true)) == 200);
 
+            // Paid through a phone's store (D574). Nothing writes such records yet, so these are made here.
+            async Task Store(Guid account, BillingProvider store, PlanTier tier, bool renews = true)
+            {
+                var plan = PlanPrices.Find(tier, BillingInterval.Month)!; var id = store + "-" + Guid.NewGuid().ToString("N");
+                await Db(async db =>
+                {
+                    var customer = new BillingCustomer { Id = Guid.NewGuid(), AccountId = account, Provider = store, Environment = BillingEnvironment.Test, ProviderCustomerId = "buyer-" + id, CreatedAt = now }; db.Add(customer); await db.SaveChangesAsync();
+                    var row = new BillingSubscription { Id = Guid.NewGuid(), CustomerId = customer.Id, AccountId = account, Provider = store, Environment = BillingEnvironment.Test, ProviderSubscriptionId = id, ProviderPriceId = plan.Key, Tier = tier,
+                        Interval = BillingInterval.Month, Currency = "AUD", PriceMinor = plan.Price.Minor, ProviderState = "active", State = BillingState.Active, Renews = renews, PaidThrough = now.AddDays(20), CreatedAt = now.AddDays(-10), UpdatedAt = now.AddDays(-10) }; db.Add(row); await db.SaveChangesAsync();
+                    db.Add(new Entitlement { Id = Guid.NewGuid(), AccountId = account, Tier = tier, Source = EntitlementSource.Paid, BillingSubscriptionId = row.Id, StartsAt = now.AddDays(-10), EndsAt = now.AddDays(27), Reason = "subscription", CreatedAt = now }); await db.SaveChangesAsync();
+                });
+            }
+            var (eve, eveUser) = await Member(); await Store(eve.Id, BillingProvider.Apple, PlanTier.Plus); var (fin, finUser) = await Member(); await Store(fin.Id, BillingProvider.Google, PlanTier.Premium);
+            Check("a member billed by Apple is told so, with Apple's page", await View(eveUser) is { CanBuy: false, HasPortal: false, Subscriptions: [{ Provider: "apple", ManageUrl: "https://apps.apple.com/account/subscriptions", Tier: "plus", Renews: true }] } && await Tier(eve.Id) == PlanTier.Plus);
+            Check("and one billed by Google, with Google's", await View(finUser) is { CanBuy: false, HasPortal: false, Subscriptions: [{ Provider: "google", ManageUrl: "https://play.google.com/store/account/subscriptions", Tier: "premium" }] });
+            var customers = 0; await Db(async db => customers = await db.BillingCustomers.CountAsync(c => (c.AccountId == eve.Id || c.AccountId == fin.Id) && c.Provider == BillingProvider.Stripe));
+            Check("a member who pays through a store can't also buy here, nor open Stripe's page", customers == 0 && Code(await Buy(eveUser, "premium")) == BillingProblems.AlreadySubscribed && Code(await Buy(finUser, "plus")) == BillingProblems.AlreadySubscribed);
+            await Store(eve.Id, BillingProvider.Google, PlanTier.Premium);
+            Check("two stores at once are both shown, the higher plan first", (await View(eveUser)).Subscriptions.Select(s => s.Provider).SequenceEqual(["google", "apple"]));
+            await Db(db => db.Accounts.Where(a => a.Id == fin.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.PendingDeletion)));
+            await Db(async db => { await SyncSubscriptionHandler.AddDueAsync(db, provider, PgClock.UtcNow, default); Check("Stripe is never asked about a store's subscription", !await db.BillingJobs.AnyAsync(j => db.BillingSubscriptions.Any(s => s.Id == j.SubjectId && s.Provider != BillingProvider.Stripe))); });
+
             // Stripe is down, or not fully set up.
             checkout.Failure = new HttpRequestException("fictional outage");
             Check("an outage says so and changes nothing", Code(await Buy(deeUser, "premium", beside: true)) == BillingProblems.Unavailable && Code(await Manage(annUser)) == BillingProblems.Unavailable && await Tier(ann.Id) == PlanTier.Premium); checkout.Failure = null;
@@ -137,12 +159,12 @@ static class CheckoutPersistenceChecks
 
             // A suspended member can still stop paying, but not start.
             await Db(async db => { db.Sanctions.Add(new Sanction { Id = Guid.NewGuid(), AccountId = ann.Id, Kind = SanctionKind.Suspension, StartsAt = now.AddDays(-1), CreatedByRole = AccountRole.Admin, Reason = "Fictional" }); await db.SaveChangesAsync(); });
-            Check("a suspended member can manage but not buy", Status(await Manage(annUser)) == 200 && (await View(annUser)).Subscription is not null && Status(await Buy(annUser, "plus")) == 403);
+            Check("a suspended member can manage but not buy", Status(await Manage(annUser)) == 200 && (await View(annUser)).Subscriptions.Count == 1 && Status(await Buy(annUser, "plus")) == 403);
 
             // Deleting the account.
             await Db(db => db.Accounts.Where(a => a.Id == bob.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.PendingDeletion)));
             Check("while an account is being deleted nothing can be bought", Status(await Buy(bobUser, "plus")) == 403);
-            var due = 0; await Db(async db => due = await SyncSubscriptionHandler.AddDueAsync(db, PgClock.UtcNow, default));
+            var due = 0; await Db(async db => due = await SyncSubscriptionHandler.AddDueAsync(db, provider, PgClock.UtcNow, default));
             await Db(async db => await new BillingSync(db, provider, new BillingOperations(db, provider, TimeProvider.System), TimeProvider.System).SubscriptionAsync(bobSub, default));
             await Db(async db => Check("and its renewal is turned off", due >= 1 && await db.BillingOperations.CountAsync(o => o.AccountId == bob.Id && o.Kind == SetRenewal.Name && o.State == BillingOperationState.Applied) == 1 && await db.BillingJobs.AnyAsync(j => j.Kind == SyncSubscriptionHandler.Name)));
             Check("the paid time itself isn't taken away", await Tier(bob.Id) == PlanTier.Plus);

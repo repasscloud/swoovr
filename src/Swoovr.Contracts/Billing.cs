@@ -10,11 +10,20 @@ public sealed record RefundRequestView(Guid Id, Guid AccountId, Guid PaymentEntr
 public sealed record BillingAuditView(long Id, DateTimeOffset At, Guid ActorAccountId, Guid AccountId, string Action, Guid? RefundRequestId, string Reason, string? CaseNumber,
     string? Before, string After, string? Currency, long? AmountMinor, bool SoleApprover, string? ProviderReference);
 
-/// <summary>D572 (#792): what a member can buy and what they have. <c>CanBuy</c> is false while they have a subscription, or while checkout isn't available.</summary>
-public sealed record MemberBillingView(bool CanBuy, IReadOnlyList<PlanOffer> Plans, MemberSubscriptionView? Subscription);
+/// <summary>
+/// D572 (#792): what a member can buy and what they have. <c>CanBuy</c> is false while they have a subscription from any provider, or
+/// while checkout isn't available. D574: the answer is the same on the web, iOS and Android, so each app can say who bills the member.
+/// There is normally one subscription; a store can sell a second one without asking us, and then both are listed. <c>HasPortal</c>:
+/// Stripe's page has something to show, now or from an earlier plan.
+/// </summary>
+public sealed record MemberBillingView(bool CanBuy, IReadOnlyList<PlanOffer> Plans, IReadOnlyList<MemberSubscriptionView> Subscriptions, bool HasPortal);
 public sealed record PlanOffer(string Tier, string Interval, string Currency, long AmountMinor);
-/// <summary><c>State</c> is "active" or "pastDue"; the plan itself comes from <see cref="PlanView"/>.</summary>
-public sealed record MemberSubscriptionView(string Tier, string Interval, string Currency, long AmountMinor, string State, bool Renews, DateTimeOffset? PaidThrough);
+/// <summary>
+/// <c>State</c> is "active" or "pastDue"; the plan itself comes from <see cref="PlanView"/>. <c>Provider</c> is "stripe", "apple" or
+/// "google". <c>ManageUrl</c> is the store's own page; null for Stripe, where the portal route makes one.
+/// </summary>
+public sealed record MemberSubscriptionView(string Tier, string Interval, string Currency, long AmountMinor, string State, bool Renews, DateTimeOffset? PaidThrough,
+    string Provider, string? ManageUrl);
 /// <summary><c>BesideComplimentary</c>: the member agreed to pay now while a lower complimentary plan is still running (B107).</summary>
 public sealed record CheckoutRequest(string Tier, string Interval, bool BesideComplimentary = false);
 public sealed record CheckoutStarted(string ClientSecret, string PublishableKey);

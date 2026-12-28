@@ -1,7 +1,19 @@
 namespace Swoovr.Domain;
 
-/// <summary>Who takes the payment (B091). Stripe is the only one approved; Apple and Google come with their own issues (#810, #811).</summary>
-public enum BillingProvider { Stripe }
+/// <summary>Who takes the payment (B091). Only Stripe is connected; nothing writes Apple or Google records until #810 and #811 (D574).</summary>
+public enum BillingProvider { Stripe, Apple, Google }
+
+/// <summary>D574 (B031): a store's subscriptions are changed and cancelled in the store only, on any device signed in to that store account.</summary>
+public static class BillingStores
+{
+    /// <summary>Each store's own page for the person's subscriptions. Null for Stripe, whose page is made for each visit.</summary>
+    public static string? ManageUrl(BillingProvider provider) => provider switch
+    {
+        BillingProvider.Apple => "https://apps.apple.com/account/subscriptions",
+        BillingProvider.Google => "https://play.google.com/store/account/subscriptions",
+        _ => null,
+    };
+}
 
 /// <summary>B113: a provider's test and live sides are separate worlds; no record may refer across them.</summary>
 public enum BillingEnvironment { Test, Live }

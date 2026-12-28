@@ -3564,3 +3564,12 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **CONFIRMED (owner, 28 December 2026):** a refund or dispute whose event was missed is found even after its subscription has ended.
 - **DEFAULT (builder; B104, extends D571):** an ended subscription is read again once a week until 180 days after its paid time. Refunds, disputes and won disputes are entered in the ledger, once each. The plan isn't given back. Current subscriptions are always read first.
 - A refund made later than that still arrives by its own event; only one whose event is also missed would not be found.
+
+### D574 — The member's account says who bills them (#800 part 1, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026; B030, B031):** the account shows who takes the payment: Stripe, Apple or Google. A member billed by Stripe manages it from the web. One billed by a store is told which one, and to manage it there or on their device. The API gives the same answer on the web, iOS and Android, so an Android app can say that Apple bills the member, and the reverse.
+- **Built:** `GET /api/me/billing` lists each current subscription with its `provider` (`stripe`, `apple`, `google`) and `manageUrl`: Apple's or Google's own subscriptions page, or null for Stripe, whose page is made by the portal route. `hasPortal` says whether Stripe's page has anything to show, including invoices from an earlier plan.
+- **DEFAULT (builder):** a subscription from any provider stops another being bought here. A store can still sell one without asking Swoovr; then both are listed, the higher plan first, and the highest valid plan counts (D151).
+- **DEFAULT:** the store pages open with whichever Apple or Google account the browser uses, so the text says to use the same account as the purchase.
+- **DEFAULT:** Stripe's jobs never read or change a store's subscription.
+- **Not included:** buying, verifying, restoring or renewing through Apple or Google (#810, #811). Nothing writes those records yet; the checks make fictional ones. There are no phone apps yet.

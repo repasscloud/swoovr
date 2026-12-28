@@ -121,7 +121,7 @@ public sealed class BillingSync(SwoovrDbContext db, IBillingProvider provider, B
                               where s.Renews && s.State != BillingState.Ended
                               select new { Operation = d.Id, s.ProviderSubscriptionId }).AsNoTracking().ToListAsync(cancellationToken);
         if (renewing.Count == 0)
-            renewing = (await db.BillingSubscriptions.AsNoTracking().Where(s => s.AccountId == account && s.Renews && s.State != BillingState.Ended && db.Accounts.Any(a => a.Id == account && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted)))
+            renewing = (await db.BillingSubscriptions.AsNoTracking().Where(s => s.AccountId == account && s.Provider == provider.Provider && s.Environment == provider.Environment && s.Renews && s.State != BillingState.Ended && db.Accounts.Any(a => a.Id == account && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted)))
                 .Select(s => s.ProviderSubscriptionId).ToListAsync(cancellationToken)).Select(id => new { Operation = Guid.NewGuid(), ProviderSubscriptionId = id }).ToList();
         db.ChangeTracker.Clear();
         foreach (var item in renewing)
@@ -168,12 +168,13 @@ public sealed class SyncSubscriptionHandler(SwoovrDbContext db, BillingSync sync
 
     /// <summary>
     /// Adds a job for each current subscription whose paid period is over, that wasn't read for a day, or that still renews for an
-    /// account being deleted, and for each recently ended one that wasn't read for a week. One each six hours at most.
+    /// account being deleted, and for each recently ended one that wasn't read for a week. One each six hours at most. Only this
+    /// provider's: it knows nothing of a store's subscriptions (D574).
     /// </summary>
-    public static async Task<int> AddDueAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken cancellationToken)
+    public static async Task<int> AddDueAsync(SwoovrDbContext db, IBillingProvider provider, DateTimeOffset now, CancellationToken cancellationToken)
     {
         DateTimeOffset recent = now - Every, day = now - TimeSpan.FromDays(1), week = now - EndedEvery, oldest = now - EndedFor;
-        var due = await db.BillingSubscriptions.AsNoTracking().Where(s => (s.State == BillingState.Active || s.State == BillingState.PastDue)
+        var due = await db.BillingSubscriptions.AsNoTracking().Where(s => s.Provider == provider.Provider && s.Environment == provider.Environment).Where(s => (s.State == BillingState.Active || s.State == BillingState.PastDue)
                 && (s.UpdatedAt < recent && (s.PaidThrough < now || s.UpdatedAt < day) || s.Renews && db.Accounts.Any(a => a.Id == s.AccountId && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted)))
                 || s.State == BillingState.Ended && s.UpdatedAt < week && s.PaidThrough > oldest)
             // Current ones first, so ended ones never hold them up.
@@ -205,7 +206,7 @@ public sealed class BillingWorker(IServiceScopeFactory scopes, TimeProvider cloc
                 await using var scope = scopes.CreateAsyncScope();
                 if (clock.GetUtcNow() - swept >= TimeSpan.FromMinutes(15))
                 {
-                    await SyncSubscriptionHandler.AddDueAsync(scope.ServiceProvider.GetRequiredService<SwoovrDbContext>(), clock.GetUtcNow(), stoppingToken);
+                    await SyncSubscriptionHandler.AddDueAsync(scope.ServiceProvider.GetRequiredService<SwoovrDbContext>(), scope.ServiceProvider.GetRequiredService<IBillingProvider>(), clock.GetUtcNow(), stoppingToken);
                     swept = clock.GetUtcNow();
                 }
                 taken = await scope.ServiceProvider.GetRequiredService<BillingJobRunner>().RunDueAsync(20, stoppingToken);

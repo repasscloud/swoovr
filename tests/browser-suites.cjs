@@ -102,6 +102,7 @@ const suites = Object.freeze([
   Object.freeze({ name: 'auth-intake-public', path: 'tests/auth/intake-public.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-intake-theme', path: 'tests/auth/intake-theme.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-mobile-client', path: 'tests/auth/mobile-client.browser.cjs', standalone: true }),
+  Object.freeze({ name: 'billing-provider', path: 'tests/accounts/billing-provider.browser.cjs', standalone: true }),
   Object.freeze({ name: 'checkout', path: 'tests/accounts/checkout.browser.cjs', standalone: true, needsExternal: 'stripe', slow: true }),
   Object.freeze({ name: 'auth-root-admin', path: 'tests/auth/root-admin.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-sign-ins', path: 'tests/auth/sign-ins.browser.cjs', standalone: true, slow: true }),

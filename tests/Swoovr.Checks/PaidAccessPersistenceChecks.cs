@@ -170,14 +170,14 @@ static class PaidAccessPersistenceChecks
         Check("and the event is handled afterwards", await Tier(gus) == PlanTier.Plus);
         clock.Now = clock.Now.AddMonths(1).AddDays(1); provider.Payments["pi_missed"] = new("pi_missed", gusCustomer, null, [], []);
         Now(gusSub, s => s with { Payments = [.. s.Payments, Paid("pi_missed", plus)], PaidThrough = clock.Now.AddMonths(1) });
-        await Db(async db => { Check("a renewal without an event is looked for", await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default) >= 1); Check("once", await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default) == 0); });
+        await Db(async db => { Check("a renewal without an event is looked for", await SyncSubscriptionHandler.AddDueAsync(db, provider, clock.Now, default) >= 1); Check("once", await SyncSubscriptionHandler.AddDueAsync(db, provider, clock.Now, default) == 0); });
         await Work(); Check("and found", await Tier(gus, clock.Now.AddDays(20)) == PlanTier.Plus);
 
         // Refunds and disputes whose own events never came (PR 961 review).
         var (hal, halCustomer) = await Member(); var halSub = Bought(halCustomer, plus);
         await Send("customer.subscription.created", halSub); await Work();
         var halPayment = provider.Subscriptions[halSub].Payments[0].Reference;
-        async Task Later() { clock.Now = clock.Now.AddHours(25); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default)); await Work(); }
+        async Task Later() { clock.Now = clock.Now.AddHours(25); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, provider, clock.Now, default)); await Work(); }
         provider.Payments[halPayment] = provider.Payments[halPayment] with { Refunds = [new("re_missed", new(1_00, "AUD"), clock.Now)], Disputes = [new("dp_missed", new(6_99, "AUD"), clock.Now, false)] };
         await Later();
         Check("a missed refund and dispute are found, and the plan is taken away", await Tier(hal) == PlanTier.Free && await Count<FinancialEntry>(e => e.AccountId == hal && e.Kind == FinancialEntryKind.Refund && e.AmountMinor == -1_00) == 1 && await Count<BillingOperation>(o => o.AccountId == hal && o.Kind == SetRenewal.Name && o.State == BillingOperationState.Applied) == 1);
@@ -202,7 +202,7 @@ static class PaidAccessPersistenceChecks
         var ivyRow = Guid.Empty; await Db(async db => ivyRow = await db.BillingSubscriptions.Where(s => s.ProviderSubscriptionId == ivySub).Select(s => s.Id).SingleAsync());
         Task<int> Looks() => Count<BillingJob>(j => j.Kind == SyncSubscriptionHandler.Name && j.SubjectId == ivyRow);
         var looked = await Looks(); await Later(); Check("an ended subscription isn't read every day", await Looks() == looked);
-        async Task Week() { clock.Now = clock.Now.AddDays(7).AddHours(1); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default)); await Work(); }
+        async Task Week() { clock.Now = clock.Now.AddDays(7).AddHours(1); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, provider, clock.Now, default)); await Work(); }
         await Week();
         Check("but each week, so its missed refund and dispute are found", await Looks() == looked + 1 && await Count<FinancialEntry>(e => e.AccountId == ivy && e.Kind == FinancialEntryKind.Refund && e.AmountMinor == -2_00) == 1 && await Count<FinancialEntry>(e => e.AccountId == ivy && e.Kind == FinancialEntryKind.Dispute) == 1);
         provider.Payments[ivyPayment] = provider.Payments[ivyPayment] with { Disputes = [new("dp_ended", new(5_99, "AUD"), clock.Now, true)] };
