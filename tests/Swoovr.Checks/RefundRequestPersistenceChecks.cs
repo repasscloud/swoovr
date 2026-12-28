@@ -245,6 +245,12 @@ static class RefundRequestPersistenceChecks
             db.Add(row); await db.SaveChangesAsync(); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.requested", "goodwill", null, null, clock.Now)); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.withdrawn", "withdrawn", RefundRequestState.AwaitingApproval, null, clock.Now)); await db.SaveChangesAsync();
         });
         Check("refund requests on the other side aren't listed", ((IReadOnlyList<RefundRequestView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.ListAsync(null, payer.Id, null, User(reader), r, CancellationToken.None))).Value!).Count == 0);
+        // Two accounts can hold one email address (D55): staff must not be shown whichever comes first.
+        var twin = new Account { Id = Guid.NewGuid(), Issuer = keycloak.Issuer(keycloak.MembersRealm), Subject = Guid.NewGuid().ToString(), Realm = AccountRealm.Members, Status = AccountStatus.Active, Email = payer.Email, CreatedAt = clock.Now, LastSeenAt = clock.Now };
+        await Db(async db => { db.Accounts.Add(twin); await db.SaveChangesAsync(); });
+        Check("an email address that two members share opens neither", Status(await Find(reader, payer.Email!)) == 409 && Status(await Find(reader, payer.Id.ToString())) == 200);
+        await Db(db => db.Accounts.Where(a => a.Id == twin.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, AccountStatus.Deleted)));
+        Check("a deleted account's address doesn't count", Status(await Find(reader, payer.Email!)) == 200);
         Check("only the Billing role may look up", Status(await Find(support, payer.Email!)) == 403 && Status(await Find(adminOnly, payer.Email!)) == 403);
 
         // At the same moment.

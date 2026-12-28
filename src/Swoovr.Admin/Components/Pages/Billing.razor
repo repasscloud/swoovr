@@ -29,6 +29,8 @@ else if (Id is { } id)
     {
         var found = await Admin.FindBillingAsync(Field("query").Trim());
         if (found.Value is { } member) { Navigation.NavigateTo($"/billing/{member.AccountId}"); return; }
-        (title, message) = found.Status == 404 ? ("No member found", "Check it and try again. It must match exactly.") : ("Look-up unavailable", found.Status == 400 ? "Enter an account ID, an email address or a reference." : AdminText.Refusal(found.Status, found.Code));
+        (title, message) = found.Status == 404 ? ("No member found", "Check it and try again. It must match exactly.")
+            : found.Code == ProblemCodes.BillingSharedEmail ? ("More than one member found", "They share this email address. Use the account ID or a payment provider's reference.")
+            : ("Look-up unavailable", found.Status == 400 ? "Enter an account ID, an email address or a reference." : AdminText.Refusal(found.Status, found.Code));
     }
 }

@@ -415,6 +415,8 @@ public static class ProblemCodes
     /// <summary>#797 (D568): more than is left of the payment, or a decision that needs another person.</summary>
     public const string RefundTooMuch = "refund-too-much";
     public const string RefundNeedsAnother = "refund-needs-another-person";
+    /// <summary>D575: more than one member has this email address.</summary>
+    public const string BillingSharedEmail = "billing-shared-email";
     /// <summary>Q207 (D522): the case is assigned to another reviewer.</summary>
     public const string CaseAssigned = "case-assigned";
     public const string ReportAttachmentLimit = "report-attachment-limit";

@@ -149,7 +149,12 @@ public static class BillingStaffEndpoints
         if (Guid.TryParse(asked, out var id))
             found = await db.Accounts.AnyAsync(a => a.Id == id && a.Realm == AccountRealm.Members, ct) || await db.BillingCustomers.AnyAsync(c => c.AccountId == id && c.Environment == here, ct) ? id : null;
         else if (EmailAddress.Normalise(asked) is { } email)
-            found = await db.Accounts.Where(a => a.Realm == AccountRealm.Members && a.Email == email && a.Status != AccountStatus.Deleted).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
+        {
+            // An email address isn't unique, so two matches are never answered with one of them.
+            var matches = await db.Accounts.Where(a => a.Realm == AccountRealm.Members && a.Email == email && a.Status != AccountStatus.Deleted).Select(a => a.Id).Take(2).ToListAsync(ct);
+            if (matches.Count > 1) return Problem(409, ProblemCodes.BillingSharedEmail, "More than one member has this email address. Use the account ID or a payment provider's reference.");
+            found = matches.Count == 1 ? matches[0] : null;
+        }
         else
             found = await db.BillingCustomers.Where(c => c.Environment == here && c.ProviderCustomerId == asked).Select(c => (Guid?)c.AccountId).FirstOrDefaultAsync(ct)
                 ?? await db.BillingSubscriptions.Where(s => s.Environment == here && s.ProviderSubscriptionId == asked).Select(s => (Guid?)s.AccountId).FirstOrDefaultAsync(ct)

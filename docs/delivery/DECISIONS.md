@@ -3578,7 +3578,7 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 
 - **CONFIRMED (owner, 28 December 2026):** Support and Admin see a member's plan, who bills it, its state, whether it renews and how long it is paid for. Only the Billing role sees amounts, payments, refunds, disputes and provider references.
 - **Built, read only:** `GET /api/admin/accounts/{id}/billing`, shown on the member's **Membership** tab, and a **Member billing** page for the Billing role, which opens no member page (D567). It finds one member by an exact account ID, email or provider reference and learns only the account ID.
-- **DEFAULT (builder):** the look-up sends its text in the request body, so an email address never lands in a proxy's log.
+- **DEFAULT (builder):** the look-up sends its text in the request body, so an email address never lands in a proxy's log. An email address that two members share opens neither; staff then use the account ID or a reference (PR 965 review).
 - **DEFAULT:** staff kept away from a member (D197) can't see or find their billing. Only the side this host uses (test or live) is shown. While billing is off, none of this exists.
 - **DEFAULT:** a member's subscriptions include ended ones, current first; the ledger shows the newest 100 lines.
 - **Not included:** any change from Admin, lists across members, disputes and payouts pages, reports, and the failed-job list (rest of #803).
