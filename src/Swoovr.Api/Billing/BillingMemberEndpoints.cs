@@ -41,10 +41,14 @@ public static class BillingMemberEndpoints
     {
         var (current, denied) = await AccountEndpoints.MemberAsync(user, accounts, cancellationToken, barredExempt: true);
         if (denied is not null) return denied;
-        var own = await CurrentAsync(accounts.Db!, current!.Account!.Id, settings.Environment, cancellationToken);
-        return Results.Ok(new MemberBillingView(own is null && settings.PublishableKey is not null && ReturnTo(configuration) is not null,
+        var (db, me) = (accounts.Db!, current!.Account!.Id);
+        // Whoever takes the payment: a member who pays through a store can't buy the same thing again here.
+        var own = await Current(db, me, settings.Environment).OrderByDescending(s => s.PaidThrough).ToListAsync(cancellationToken);
+        var portal = await db.BillingCustomers.AsNoTracking().AnyAsync(c => c.AccountId == me && c.Provider == BillingProvider.Stripe && c.Environment == settings.Environment, cancellationToken);
+        return Results.Ok(new MemberBillingView(own.Count == 0 && settings.PublishableKey is not null && ReturnTo(configuration) is not null,
             PlanPrices.All.Select(p => new PlanOffer(AccountEndpoints.Wire(p.Tier), AccountEndpoints.Wire(p.Interval), p.Price.Currency, p.Price.Minor)).ToList(),
-            own is null ? null : new(AccountEndpoints.Wire(own.Tier), AccountEndpoints.Wire(own.Interval), own.Currency, own.PriceMinor, AccountEndpoints.Wire(own.State), own.Renews, own.PaidThrough)));
+            own.OrderByDescending(s => s.Tier).Select(s => new MemberSubscriptionView(AccountEndpoints.Wire(s.Tier), AccountEndpoints.Wire(s.Interval), s.Currency, s.PriceMinor, AccountEndpoints.Wire(s.State), s.Renews, s.PaidThrough,
+                AccountEndpoints.Wire(s.Provider), BillingStores.ManageUrl(s.Provider))).ToList(), portal));
     }
 
     public static async Task<IResult> StartAsync(CheckoutRequest request, ClaimsPrincipal user, AccountResolver accounts, BillingOperations operations, IBillingCheckout checkout, BillingSync sync, StripeSettings settings,
@@ -58,18 +62,13 @@ public static class BillingMemberEndpoints
         var (db, me) = (accounts.Db!, current!.Account!.Id);
         try
         {
+            // Refused before anything is made at Stripe, so a member who can't buy never gets an empty billing page there; asked again below, under the lease.
+            if (await RefusedAsync() is { } early) return early;
             if (await operations.EnsureCustomerAsync(me, cancellationToken) is not { } customer) return Unavailable();
             // One checkout at a time for a member, across tabs and API replicas.
             await using var lease = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
             if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
-            if (await CurrentAsync(db, me, settings.Environment, cancellationToken) is not null) return Subscribed();
-            // B107: no charge for what the member already has for free, and none beside it without their clear agreement.
-            var have = await Entitlements.PlanAsync(db, current.Profile!, clock.GetUtcNow(), cancellationToken);
-            if (have.Complimentary)
-            {
-                if (Enum.Parse<PlanTier>(have.Tier, true) >= plan.Tier) return AccountEndpoints.Problem(409, BillingProblems.Complimentary, "You already have this plan for free.");
-                if (!request.BesideComplimentary) return AccountEndpoints.Problem(409, BillingProblems.ComplimentaryLower, "Confirm that you want to pay now while your complimentary plan is running.");
-            }
+            if (await RefusedAsync() is { } refused) return refused;
             // Closing open forms first means a payment finished meanwhile is in the list that follows (B029).
             if (!await checkout.CloseOpenAsync(customer.ProviderCustomerId, cancellationToken)) return AccountEndpoints.Problem(409, BillingProblems.PaymentPending, "A payment is still being processed.");
             var there = await checkout.SubscriptionsAsync(customer.ProviderCustomerId, cancellationToken);
@@ -83,6 +82,16 @@ public static class BillingMemberEndpoints
             return Results.Ok(new CheckoutStarted(started.ClientSecret, key));
         }
         catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "start", error); }
+
+        async Task<IResult?> RefusedAsync()
+        {
+            if (await Current(db, me, settings.Environment).AnyAsync(cancellationToken)) return Subscribed();
+            // B107: no charge for what the member already has for free, and none beside it without their clear agreement.
+            var have = await Entitlements.PlanAsync(db, current.Profile!, clock.GetUtcNow(), cancellationToken);
+            if (!have.Complimentary) return null;
+            if (Enum.Parse<PlanTier>(have.Tier, true) >= plan.Tier) return AccountEndpoints.Problem(409, BillingProblems.Complimentary, "You already have this plan for free.");
+            return request.BesideComplimentary ? null : AccountEndpoints.Problem(409, BillingProblems.ComplimentaryLower, "Confirm that you want to pay now while your complimentary plan is running.");
+        }
     }
 
     /// <summary>
@@ -124,8 +133,8 @@ public static class BillingMemberEndpoints
         catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "portal", error); }
     }
 
-    private static Task<BillingSubscription?> CurrentAsync(SwoovrDbContext db, Guid account, BillingEnvironment environment, CancellationToken cancellationToken) => db.BillingSubscriptions.AsNoTracking()
-        .SingleOrDefaultAsync(s => s.AccountId == account && s.Environment == environment && (s.State == BillingState.Active || s.State == BillingState.PastDue), cancellationToken);
+    private static IQueryable<BillingSubscription> Current(SwoovrDbContext db, Guid account, BillingEnvironment environment) => db.BillingSubscriptions.AsNoTracking()
+        .Where(s => s.AccountId == account && s.Environment == environment && (s.State == BillingState.Active || s.State == BillingState.PastDue));
 
     private static bool Outage(Exception error, CancellationToken cancellationToken) => error is StripeException or HttpRequestException or BillingRefusedException or BillingBusyException || error is TaskCanceledException && !cancellationToken.IsCancellationRequested;
     private static IResult Failed(ILoggerFactory logs, string step, Exception error)

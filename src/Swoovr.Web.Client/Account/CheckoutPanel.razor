@@ -8,7 +8,7 @@
 </div>
 @if (!loaded) { <p role="status">Loading…</p> }
 else if (billing is null) { <section class="settings-card"><p role="status">Payments aren't available right now. Try again later.</p></section> }
-else if (!billing.CanBuy) { <section class="settings-card"><p role="status" data-checkout-blocked>@(billing.Subscription is null ? "Payments aren't available right now. Try again later." : "You already have a paid plan. You can manage it on Membership & billing.")</p></section> }
+else if (!billing.CanBuy) { <section class="settings-card"><p role="status" data-checkout-blocked>@(billing.Subscriptions.Count == 0 ? "Payments aren't available right now. Try again later." : "You already have a paid plan. You can manage it on Membership & billing.")</p></section> }
 else
 {
     <section class="settings-card" aria-labelledby="choose-title" hidden="@paying">
