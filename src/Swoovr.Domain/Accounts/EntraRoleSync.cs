@@ -15,6 +15,8 @@ public static class EntraRoleSync
         ["TrustSafety"] = AccountRole.TrustSafety,
         ["Admin"] = AccountRole.Admin,
         ["Legal"] = AccountRole.Legal,
+        // D578 (#797): the group gives reading only. The root admin adds each further permission in Admin, and it ends with the role.
+        ["Billing"] = AccountRole.Billing,
     };
 
     public sealed record Plan(IReadOnlyList<AccountRole> Add, IReadOnlyList<RoleGrant> Remove)

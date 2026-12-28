@@ -58,7 +58,12 @@ static class BillingAccessChecks
         Expect(Manage(true, [], [AccountRole.Billing]) && Manage(true, [AccountRole.Billing], []), "the root admin can");
         Expect(!StaffManagementPolicy.CanManage(target.Id, true, target, [], [AccountRole.Billing]), "never to oneself");
         Expect(StaffAccountEndpoints.Roles(["support", "trustSafety", "admin", "legal", "business", "billing"], out _), "all six roles can be held");
-        Expect(!EntraRoleSync.Values.Values.Contains(AccountRole.Billing), "Microsoft Entra can't give Billing");
+        // D578: the Entra group gives the role and never a permission; leaving the group takes both away.
+        var fromEntra = EntraRoleSync.Compute([], EntraRoleSync.Parse(["Billing"]));
+        Expect(fromEntra.Add.SequenceEqual([AccountRole.Billing]) && EntraRoleSync.Parse(["billing", "Billing:requestRefunds", "Refunds"]).Count == 0, "Microsoft Entra gives Billing by its exact name, and no permission");
+        var widened = new RoleGrant { Id = Guid.NewGuid(), Role = AccountRole.Billing, Source = RoleGrant.EntraSource, BillingPermissions = BillingPermission.Refunds };
+        Expect(!EntraRoleSync.Compute([widened], EntraRoleSync.Parse(["Billing"])).Changes, "the root admin's permissions stay at the next sign-in");
+        Expect(EntraRoleSync.Compute([widened], EntraRoleSync.Parse([])).Remove.SequenceEqual([widened]), "leaving the group removes the role with its permissions");
         Expect(InvitationPolicy.RealmFor(AccountRole.Billing) == AccountRealm.Staff, "Billing is a staff role");
         Expect(RecentSignInPolicy.RoleWindow(AccountRole.Billing) == TimeSpan.FromHours(2), "recent sign-in within 2 hours");
 

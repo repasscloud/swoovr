@@ -3597,3 +3597,11 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **Test keys only:** the deployment checks the keys before anything changes and refuses a live key, even while billing is off. The API refuses it again when it starts (D570).
 - **DEFAULT (builder):** on UAT the API doesn't start with half a set-up. It needs the secret key, the publishable key, the webhook secret and the return address, so no payment is taken that it would never hear about.
 - **Where it is set:** GitHub `uat` environment: secrets `UAT_STRIPE_SECRET_KEY` and `UAT_STRIPE_WEBHOOK_SECRET`; variables `UAT_BILLING_ENABLED` and `UAT_STRIPE_PUBLISHABLE_KEY`. Unset means off. Setting the switch to `false` turns it off at the next deployment.
+
+### D578 — The Billing role from a Microsoft Entra group (#797 part 3, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026):** Billing is given the way the other staff roles are: a security group in Entra, or by hand in Admin by the root admin. This replaces "Microsoft Entra roles can't give it" in D567.
+- **Built:** the Entra app role `Billing` gives the Billing role at the person's next Microsoft sign-in (D363).
+- **CONFIRMED (same answer):** the group gives reading only. Each further permission is still given by the root admin in Admin (D567), so nobody who can edit an Entra group can hand out refunds.
+- **DEFAULT (builder):** leaving the group removes the role together with its permissions. Joining again starts from reading only. A role given in Admin is not changed by Entra.
+- **Unchanged:** only the root admin gives or removes Billing in Admin. The root account itself gets it through the server command.
