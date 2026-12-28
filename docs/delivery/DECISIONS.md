@@ -3590,3 +3590,10 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT (builder):** turning renewal off is queued as soon as deletion is asked for. Before, it waited for the next look, up to six hours. The regular look stays as the safety net (D572).
 - **DEFAULT:** the paid plan doesn't stop anyone deleting their account; stores require that anyone can leave.
 - **CONFIRMED (Q235):** a member who cancels the deletion turns renewal on again themselves.
+
+### D577 — Payments can be switched on in UAT, with Stripe test keys (#792 part 2, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026):** UAT may turn billing on. This replaces "no hosted app" in D566 for UAT only. Production and every other hosted environment still refuse to start with it on.
+- **Test keys only:** the deployment checks the keys before anything changes and refuses a live key, even while billing is off. The API refuses it again when it starts (D570).
+- **DEFAULT (builder):** on UAT the API doesn't start with half a set-up. It needs the secret key, the publishable key, the webhook secret and the return address, so no payment is taken that it would never hear about.
+- **Where it is set:** GitHub `uat` environment: secrets `UAT_STRIPE_SECRET_KEY` and `UAT_STRIPE_WEBHOOK_SECRET`; variables `UAT_BILLING_ENABLED` and `UAT_STRIPE_PUBLISHABLE_KEY`. Unset means off. Setting the switch to `false` turns it off at the next deployment.

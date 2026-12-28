@@ -268,6 +268,8 @@ services:
       Notifications__Inactivity__Enabled: "true"
       # D546 (#836, Q229): staff-requested Photo Verified reverification is on locally and in UAT (D321). Production needs the notice revision that describes it (0.27, in force from 6 December 2026, D553; HostingPolicy).
       Verification__PhotoVerified__Reverification__Enabled: "true"
+      # D577 (#792): where Stripe returns a member after paying. Billing itself is switched in env/api.env and env/web.env.
+      Billing__ReturnOrigin: https://uat.swoovr.app/
       Ticketing__Zammad__BaseUrl: http://swoovr-zammad:8080/
       Attachments__Scanning__ClamAv__Host: clamav
       Attachments__Scanning__ClamAv__Port: "3310"

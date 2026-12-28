@@ -45,6 +45,8 @@ import importlib.util, json, sys
 spec = importlib.util.spec_from_file_location('envtool', sys.argv[1]); envtool = importlib.util.module_from_spec(spec); spec.loader.exec_module(envtool)
 special = {'UAT_API_MAIL_SERVICE': 'postmark', 'UAT_KEYCLOAK_MAIL_SERVICE': 'postmark', 'UAT_SMS_SERVICE': 'mailpit',
            'UAT_POSTMARK_MESSAGE_STREAM': 'outbound',
+           'UAT_BILLING_ENABLED': 'true', 'UAT_STRIPE_SECRET_KEY': 'rk_test_fictional', 'UAT_STRIPE_PUBLISHABLE_KEY': 'pk_test_fictional',
+           'UAT_STRIPE_WEBHOOK_SECRET': 'whsec_fictional',
            'UAT_SMTP_PORT': '587', 'UAT_ZAMMAD_IMAP_PORT': '993', 'UAT_ZAMMAD_IMAP_SECURITY': 'ssl',
            'UAT_ZAMMAD_IMAP_KEEP_ON_SERVER': 'true', 'UAT_ZAMMAD_IMAP_FOLDER': 'INBOX', 'UAT_ZAMMAD_IMAP_HOST': '-',
            'UAT_MAIL_FROM': 'hello@example.test', 'UAT_MAIL_FROM_NAME': 'Swoovr', 'UAT_MAIL_HELPDESK_FROM_NAME': 'Swoovr Helpdesk',
@@ -109,7 +111,7 @@ ls /opt/swoovr/backups/*-pre-upgrade-v1.0.4/swoovr.dump /opt/swoovr/backups/*-pr
 grep -q 'SWOOVR_RESULT initial-admin=granted' "$work/out.log" && ok 'verified admin granted in stage 2' || bad 'verified admin granted in stage 2'
 grep -q 'ps -aq image-moderation' "$FAKE_LOG" && ok 'upgrade waits for image-moderation' || bad 'upgrade waits for image-moderation'
 cmp -s "$live/release.env.previous" "$r1/release.env" && ok 'previous release manifest kept for rollback' || bad 'previous release manifest kept for rollback'
-[[ "$(grep -c '"result": "success"' "$live/state/releases.jsonl")" == 2 ]] && grep -q '"failed_stage": "preflight"' "$live/state/releases.jsonl" && tail -1 "$live/state/releases.jsonl" | grep -q '"previous": {"commit": "'"$c1"'", "tag": "v1.0.3"}' "$live/state/releases.jsonl" && ok 'history records both releases and the previous one' || bad 'history records both releases and the previous one'
+[[ "$(grep -c '"result": "success"' "$live/state/releases.jsonl")" == 2 ]] && grep -q '"failed_stage": "preflight"' "$live/state/releases.jsonl" && tail -1 "$live/state/releases.jsonl" | grep -q '"previous": {"commit": "'"$c1"'", "tag": "v1.0.3"}' "$live/state/releases.jsonl" && ok 'history records both releases and the previous one' || { cat "$live/state/releases.jsonl"; bad 'history records both releases and the previous one'; }
 
 "$live/bin/swoovr" history > "$work/history.log" 2>&1 && [[ "$(wc -l < "$work/history.log")" == 3 ]] && tail -1 "$work/history.log" | grep -qE 'v1\.0\.4 +2{12} +upgrade +success' && ok 'history command prints every release' || bad 'history command prints every release'
 

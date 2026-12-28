@@ -32,8 +32,10 @@ public static class HostingPolicy
         var uat=string.Equals(environment,"Uat",StringComparison.OrdinalIgnoreCase);
         foreach(var key in new[]{"Email:Provider","Sms:Provider"})if(Read(key)=="mailpit"&&!uat)errors.Add("uat-only:"+key);
         if(Read("Email:Provider")=="smtp"&&!Has("Email:Smtp:Username"))errors.Add("development-only:Email:Provider");
-        // D566 (issue 790): paid billing isn't approved (B127, B130), so no hosted app starts with it switched on. Stripe is the only provider.
-        if(Flag("Billing:Enabled"))errors.Add("not-approved:Billing:Enabled");
+        // D577 (issue 792; was D566): paid billing may be switched on in UAT, where StripeSettings accepts test keys only. It isn't approved
+        // anywhere else hosted (B127, B130). Stripe is the only provider.
+        var billing=Flag("Billing:Enabled");
+        if(billing&&!uat)errors.Add("not-approved:Billing:Enabled");
         if(Has("Billing:Provider")&&Read("Billing:Provider")!="stripe")errors.Add("unknown:Billing:Provider");
         if(!serving)return errors.Distinct(StringComparer.Ordinal).ToArray();
         Url("Hosting:PublicOrigin");
@@ -50,6 +52,8 @@ public static class HostingPolicy
             return errors.Distinct(StringComparer.Ordinal).ToArray();
         }
         Require("ConnectionStrings:Swoovr");Url("Keycloak:BaseUrl");
+        // Half a set-up would take a payment it never hears about, so the serving API needs all of it.
+        if(billing&&uat){foreach(var key in new[]{"SecretKey","PublishableKey","WebhookSecret"})Require("Billing:Stripe:"+key);Url("Billing:ReturnOrigin");}
         foreach(var realm in new[]{"Members","Venues","Staff"})if(Read("Keycloak:"+realm+"Realm")!="swoovr-"+realm.ToLowerInvariant())errors.Add("hosted-realm:Keycloak:"+realm+"Realm");
         Require("Keycloak:StaffSsoAlias");Require("MemberAdmin:ClientId");Require("MemberAdmin:ClientSecret");
         foreach(var key in new[]{"Phone:Required","Retention:Worker","Media:Screening:Worker"})if(!Flag(key,true))errors.Add("required-enabled:"+key);
