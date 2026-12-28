@@ -104,24 +104,27 @@ export async function applyRealm(api, name, profile = generatedProfile, publicCl
 // created by `./scripts/docker-local.sh init`). It isn't in the generated import, which allows no service accounts for
 // sign-in clients; hosted environments configure it the same way, outside these local scripts.
 export const accountsClientId = 'swoovr-api-accounts';
+// D578 (issue 797): the same client in the staff realm, so an admin can edit staff accounts locally as on UAT (scripts/uat/
+// keycloak_reconcile.py). Its secret is SWOOVR_STAFF_API_ADMIN_SECRET.
+export const staffClientId = 'swoovr-api-staff';
 export const accountsClientRoles = ['view-users', 'manage-users'];
 
-export async function applyAccountsClient(api, secret) {
-  if (!secret) return ['accounts client skipped (run ./scripts/docker-local.sh init)'];
+export async function applyAccountsClient(api, secret, clientId = accountsClientId, name = 'Swoovr API account deletion') {
+  if (!secret) return [(clientId === staffClientId ? 'staff' : 'accounts') + ' client skipped (run ./scripts/docker-local.sh init)'];
   const changes = [];
-  let [client] = await api('/clients?clientId=' + accountsClientId);
+  let [client] = await api('/clients?clientId=' + clientId);
   const wanted = {
-    clientId: accountsClientId, name: 'Swoovr API account deletion', enabled: true, protocol: 'openid-connect', publicClient: false,
+    clientId, name, enabled: true, protocol: 'openid-connect', publicClient: false,
     clientAuthenticatorType: 'client-secret', secret, serviceAccountsEnabled: true, standardFlowEnabled: false,
     implicitFlowEnabled: false, directAccessGrantsEnabled: false, redirectUris: [], webOrigins: [],
   };
   if (!client) {
     await api('/clients', 'POST', wanted);
-    [client] = await api('/clients?clientId=' + accountsClientId);
-    changes.push('client ' + accountsClientId);
+    [client] = await api('/clients?clientId=' + clientId);
+    changes.push('client ' + clientId);
   } else if ((await api('/clients/' + client.id + '/client-secret')).value !== secret) {
     await api('/clients/' + client.id, 'PUT', { ...client, secret });
-    changes.push('secret ' + accountsClientId);
+    changes.push('secret ' + clientId);
   }
   const user = await api('/clients/' + client.id + '/service-account-user');
   const [management] = await api('/clients?clientId=realm-management');
@@ -214,13 +217,14 @@ async function localSecret(key) {
   return env.split('\n').find(line => line.startsWith(key + '='))?.split('=')[1];
 }
 
-export async function applyAll({ open = realm => localRealmApi({ realm }), secret = () => localSecret('SWOOVR_MEMBERS_API_ADMIN_SECRET'), managedMfa = process.argv.includes('--managed-mfa') } = {}) {
+export async function applyAll({ open = realm => localRealmApi({ realm }), secret = () => localSecret('SWOOVR_MEMBERS_API_ADMIN_SECRET'), staffSecret = () => localSecret('SWOOVR_STAFF_API_ADMIN_SECRET'), managedMfa = process.argv.includes('--managed-mfa') } = {}) {
   const result = {};
   for (const name of realms) {
     const api = await open(name);
     result[name] = [...await applyRealm(api, name), ...await applyStaffMfa(api, name)];
     if (managedMfa) result[name].push(...await applyMfaSelfServiceBoundary(api, name));
     if (name === 'swoovr-members-dev') result[name].push(...await applyAccountsClient(api, await secret()));
+    if (name === 'swoovr-staff-dev') result[name].push(...await applyAccountsClient(api, await staffSecret(), staffClientId, 'Swoovr API staff administration'));
   }
   return result;
 }

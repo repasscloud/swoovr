@@ -105,6 +105,8 @@ const suites = Object.freeze([
   Object.freeze({ name: 'billing-provider', path: 'tests/accounts/billing-provider.browser.cjs', standalone: true }),
   // Issue 803 (D575): what Support and the Billing role see of a member's billing.
   Object.freeze({ name: 'admin-billing', path: 'tests/admin/billing.browser.cjs', standalone: true }),
+  // Issue 797 (D567, D578): the root admin gives Billing and its permissions on a staff account.
+  Object.freeze({ name: 'admin-staff-billing', path: 'tests/admin/staff-billing.browser.cjs', standalone: true }),
   Object.freeze({ name: 'checkout', path: 'tests/accounts/checkout.browser.cjs', standalone: true, needsExternal: 'stripe', slow: true }),
   Object.freeze({ name: 'auth-root-admin', path: 'tests/auth/root-admin.browser.cjs', standalone: true }),
   Object.freeze({ name: 'auth-sign-ins', path: 'tests/auth/sign-ins.browser.cjs', standalone: true, slow: true }),

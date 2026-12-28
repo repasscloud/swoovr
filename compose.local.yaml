@@ -100,6 +100,7 @@ services:
       Keycloak__BaseUrl: http://localhost:8180
       Founders__Secrets__1: ${SWOOVR_FOUNDER_SECRET_V1}
       MemberAdmin__ClientSecret: ${SWOOVR_MEMBERS_API_ADMIN_SECRET}
+      StaffAdmin__ClientSecret: ${SWOOVR_STAFF_API_ADMIN_SECRET}
       Staff__LocalPasswords: "true"
       Email__Provider: smtp
       Email__Smtp__Host: 127.0.0.1

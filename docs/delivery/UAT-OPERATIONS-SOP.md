@@ -2,7 +2,7 @@
 
 Plain-language procedures for running the Swoovr UAT environment day to day. Run every terminal command from your checkout (`cd ~/Developer/wanderconnect-brief`): `gh` takes the repository from it. Written for the owner, who doesn't work on the back end. Every procedure says **what to run**, **what you should see** and **what to do if you see something else**.
 
-Technical detail lives in the [server runbook](../../deploy/vultr-uat/README.md) and [GitHub deployment](UAT-GITHUB-DEPLOYMENT.md). Decisions: D362 (deployment), D363 (staff roles from Entra), D364 (break-glass root admin).
+Technical detail lives in the [server runbook](../../deploy/vultr-uat/README.md) and [GitHub deployment](UAT-GITHUB-DEPLOYMENT.md). Payments with Stripe test keys: [UAT billing](UAT-BILLING.md). Decisions: D362 (deployment), D363 (staff roles from Entra), D364 (break-glass root admin).
 
 ## Contents
 
@@ -132,7 +132,7 @@ Staff sign in with **Sign in with Microsoft**. Two things in Entra decide what h
 | In Entra | Effect |
 | --- | --- |
 | Member of the group **Swoovr UAT** (assigned to the app with Default Access) | May sign in at all |
-| Member of **Swoovr UAT Support / Trust & Safety / Admin / Legal** (each assigned to the app with its app role) | Gets that role in Swoovr |
+| Member of **Swoovr UAT Support / Trust & Safety / Admin / Legal / Billing** (each assigned to the app with its app role) | Gets that role in Swoovr |
 
 - **Adding someone:** add them to **Swoovr UAT**, then to the role group they need. Entra lets anyone in *any* assigned group sign in, so always add to Swoovr UAT first as a habit.
 - **Changes apply at their next Microsoft sign-in.** Removing someone from a role group removes that role then.
@@ -142,9 +142,9 @@ Staff sign in with **Sign in with Microsoft**. Two things in Entra decide what h
 
 ### Giving someone a role through Entra, step by step (example: Trust & Safety)
 
-Use this when you need to test as Trust & Safety yourself, or when you give the role to someone else. Support, Admin and Legal work the same way: change the group name and the role value.
+Use this when you need to test as Trust & Safety yourself, or when you give the role to someone else. Support, Admin, Legal and Billing work the same way: change the group name and the role value.
 
-1. **App registration** (**Swoovr UAT staff**) → **App roles**: check that `TrustSafety` exists and is enabled, with allowed member types Users/Groups. The **Value** must be exactly `TrustSafety` (case-sensitive). The other values are `Support`, `Admin` and `Legal`.
+1. **App registration** (**Swoovr UAT staff**) → **App roles**: check that `TrustSafety` exists and is enabled, with allowed member types Users/Groups. The **Value** must be exactly `TrustSafety` (case-sensitive). The other values are `Support`, `Admin`, `Legal` and `Billing`.
 2. **Security group "Swoovr UAT Trust & Safety"**: add the person as a **direct** member. Roles don't pass through nested groups.
 3. **Enterprise app → Users and groups**: check that "Swoovr UAT Trust & Safety" is assigned with the **TrustSafety** role.
 4. **Group "Swoovr UAT"** (Default Access): the person must be in it too. Assignment required is Yes, and this group is the one that decides who may sign in.
@@ -153,6 +153,7 @@ Use this when you need to test as Trust & Safety yourself, or when you give the 
 
 Things to know:
 
+- **Billing** from its group reads billing records and nothing else (D578). For refunds, disputes and the other permissions, the root admin opens **Staff accounts** → the person → **Billing permissions**. Leaving the group removes the role and those permissions at the next sign-in. The root admin can also tick **Billing** there without the group; Entra then never removes it.
 - The role belongs to the **staff** account (Microsoft sign-in on `admin-uat`). A **member** account in the member app (`uat.swoovr.app`) is a separate account and never gets staff roles, even with the same email address.
 - If your staff account is **linked to your own member test account**, Swoovr treats that as a conflict of interest (D197). Moderation actions against that member are refused ("A conflict of interest keeps you away from this member's records."). Reports and cases about other test accounts work normally, so test with a second member account.
 - **Without Entra** (fallback only), on the server: `./bin/swoovr job api-command staff-role grant <subject> trust-safety` (also `support`, `admin`, `business`; Billing has its own command, `billing grant <subject> [permissions]`, D567; `revoke` takes the role away). `<subject>` is the person's staff-realm Keycloak user ID, and they must have signed in once first. A role granted this way is a **Swoovr** grant: Entra never removes it, so take it away again in Admin or with `revoke`. Day to day, use Entra.

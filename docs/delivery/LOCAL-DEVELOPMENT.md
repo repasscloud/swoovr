@@ -161,6 +161,8 @@ The API needs `Staff__LocalPasswords=true` for fictional local support/admin use
 
 Deletion needs the API's service-account client in the members realm (D169): `./scripts/docker-local.sh init` adds `SWOOVR_MEMBERS_API_ADMIN_SECRET` to `.local/docker.env` (existing values are kept) and `./scripts/docker-local.sh realms` creates `swoovr-api-accounts` with only realm-management `view-users` and `manage-users`. The hosts get it as `MemberAdmin__ClientSecret` (`.local/run-hosts.sh`). Without it a deletion request still deactivates the account, but final deletion waits (`accounts purge` reports "waiting for Keycloak" and exits 1).
 
+Editing staff accounts in Admin needs the same kind of client in the staff realm (D578): the same two commands add `SWOOVR_STAFF_API_ADMIN_SECRET` and create `swoovr-api-staff`, and the API gets it as `StaffAdmin__ClientSecret`. The managed platform does this by itself. Without it a staff account opens read-only.
+
 Final deletion runs from `dotnet src/Swoovr.Api/bin/Debug/net10.0/Swoovr.Api.dll accounts purge` with the API's connection string, founder secret, `MemberAdmin__ClientSecret` and Didit settings (D170; hourly cron in hosted environments, for example `0 * * * *`). It prints counts only.
 
 Legal holds (D189, D192) need an evidence key: `Evidence__Keys__1` (base64, 32 bytes) or, as locally, one derived from `Founders__Secrets__1`. The security / legal officer is a staff-realm user given the `legal` role by the root admin's invitation or by `dotnet src/Swoovr.Api/bin/Debug/net10.0/Swoovr.Api.dll legal grant <staff subject>` after their first sign-in. `tests/evidence/holds.browser.cjs` runs against the same test hosts as the deletion suite.

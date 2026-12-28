@@ -9,8 +9,8 @@ static class EntraRoleSyncChecks
         void Check(bool value, string name) { if (!value) throw new Exception("entra role sync: " + name); checks++; }
         RoleGrant Grant(AccountRole role, string? source = null) => new() { Id = Guid.NewGuid(), Role = role, Source = source };
 
-        var parsed = EntraRoleSync.Parse(["Admin", "TrustSafety", "Support", "Legal"]);
-        Check(parsed.SetEquals([AccountRole.Admin, AccountRole.TrustSafety, AccountRole.Support, AccountRole.Legal]), "the four app role values map");
+        var parsed = EntraRoleSync.Parse(["Admin", "TrustSafety", "Support", "Legal", "Billing"]);
+        Check(parsed.SetEquals([AccountRole.Admin, AccountRole.TrustSafety, AccountRole.Support, AccountRole.Legal, AccountRole.Billing]), "the five app role values map");
         Check(EntraRoleSync.Parse(["admin", "Root", "RootAdmin", "Member", "VenuePartner", "Business", " Admin", ""]).Count == 0,
             "values are exact and case-sensitive; root, member, venue and business are never Entra roles");
 
