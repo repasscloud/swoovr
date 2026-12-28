@@ -148,6 +148,7 @@ static class CheckoutPersistenceChecks
             var customers = 0; await Db(async db => customers = await db.BillingCustomers.CountAsync(c => (c.AccountId == eve.Id || c.AccountId == fin.Id) && c.Provider == BillingProvider.Stripe));
             Check("a member who pays through a store can't also buy here, nor open Stripe's page", customers == 0 && Code(await Buy(eveUser, "premium")) == BillingProblems.AlreadySubscribed && Code(await Buy(finUser, "plus")) == BillingProblems.AlreadySubscribed);
             await Store(eve.Id, BillingProvider.Google, PlanTier.Premium);
+            Check("being refused leaves nothing at Stripe, so no empty billing page is offered", (await View(finUser)).HasPortal == false);
             Check("two stores at once are both shown, the higher plan first", (await View(eveUser)).Subscriptions.Select(s => s.Provider).SequenceEqual(["google", "apple"]));
             await Db(db => db.Accounts.Where(a => a.Id == fin.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.PendingDeletion)));
             await Db(async db => { await SyncSubscriptionHandler.AddDueAsync(db, provider, PgClock.UtcNow, default); Check("Stripe is never asked about a store's subscription", !await db.BillingJobs.AnyAsync(j => db.BillingSubscriptions.Any(s => s.Id == j.SubjectId && s.Provider != BillingProvider.Stripe))); });

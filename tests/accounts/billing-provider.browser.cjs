@@ -47,14 +47,15 @@ let passed = 0; const ok = (value, what) => { assert.ok(value, what); passed++; 
     for (const [email, provider, wire, tier, minor, name, url] of stores) {
       const { page, ask } = await signIn(email); await clear(email);
       await membership(page); ok(await page.locator('[data-see-plans]').count() === 1 && await page.locator('[data-billed-by]').count() === 0, `${provider}: before buying, plans are offered`);
+      const stripe = () => sql(`SELECT count(*) FROM billing_customers WHERE provider = 'Stripe' AND account_id = ${account(email)}`), before = await stripe();
       await buy(email, provider, tier, minor);
       const seen = (await ask('GET', 'me/billing')).body;
       ok(seen.canBuy === false && seen.subscriptions.length === 1 && seen.subscriptions[0].provider === wire && seen.subscriptions[0].manageUrl === url, `${provider}: the API names the provider and its page, whoever asks`);
       await membership(page); const billed = page.locator(`[data-billed-by=${wire}]`);
       ok((await billed.innerText()).includes(name) && await billed.locator('[data-manage-store]').getAttribute('href') === url, `${provider}: the website says who bills them and links there`);
-      ok(await page.locator('[data-see-plans]').count() === 0 && await page.locator('[data-manage-billing]').count() === 0, `${provider}: nothing to buy, and no Stripe page`);
+      ok(await page.locator('[data-see-plans]').count() === 0 && await page.locator('[data-manage-billing]').count() === (before === '0' ? 0 : 1), `${provider}: nothing to buy, and no Stripe page unless they paid there before`);
       ok(await page.locator('[data-plan]').getAttribute('data-plan') === tier.toLowerCase(), `${provider}: the plan works on the web`);
-      ok((await ask('POST', 'me/billing/checkout', { tier: 'premium', interval: 'year' })).body.code === 'billing-already-subscribed', `${provider}: a second plan is refused`);
+      ok((await ask('POST', 'me/billing/checkout', { tier: 'premium', interval: 'year' })).body.code === 'billing-already-subscribed' && await stripe() === before, `${provider}: a second plan is refused, and nothing is made at Stripe`);
       await page.screenshot({ path: `${shots}/${wire}.png`, fullPage: true });
       await page.setViewportSize({ width: 375, height: 800 }); await membership(page);
       ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${provider}: it fits a phone`); await page.screenshot({ path: `${shots}/${wire}-phone.png`, fullPage: true });

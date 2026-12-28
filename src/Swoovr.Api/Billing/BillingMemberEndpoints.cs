@@ -62,18 +62,13 @@ public static class BillingMemberEndpoints
         var (db, me) = (accounts.Db!, current!.Account!.Id);
         try
         {
+            // Refused before anything is made at Stripe, so a member who can't buy never gets an empty billing page there; asked again below, under the lease.
+            if (await RefusedAsync() is { } early) return early;
             if (await operations.EnsureCustomerAsync(me, cancellationToken) is not { } customer) return Unavailable();
             // One checkout at a time for a member, across tabs and API replicas.
             await using var lease = await AccountLifecycleLease.AcquireAsync(db, me, cancellationToken);
             if (!await db.Accounts.AsNoTracking().AnyAsync(a => a.Id == me && a.Status == AccountStatus.Active, cancellationToken)) return Results.Forbid();
-            if (await Current(db, me, settings.Environment).AnyAsync(cancellationToken)) return Subscribed();
-            // B107: no charge for what the member already has for free, and none beside it without their clear agreement.
-            var have = await Entitlements.PlanAsync(db, current.Profile!, clock.GetUtcNow(), cancellationToken);
-            if (have.Complimentary)
-            {
-                if (Enum.Parse<PlanTier>(have.Tier, true) >= plan.Tier) return AccountEndpoints.Problem(409, BillingProblems.Complimentary, "You already have this plan for free.");
-                if (!request.BesideComplimentary) return AccountEndpoints.Problem(409, BillingProblems.ComplimentaryLower, "Confirm that you want to pay now while your complimentary plan is running.");
-            }
+            if (await RefusedAsync() is { } refused) return refused;
             // Closing open forms first means a payment finished meanwhile is in the list that follows (B029).
             if (!await checkout.CloseOpenAsync(customer.ProviderCustomerId, cancellationToken)) return AccountEndpoints.Problem(409, BillingProblems.PaymentPending, "A payment is still being processed.");
             var there = await checkout.SubscriptionsAsync(customer.ProviderCustomerId, cancellationToken);
@@ -87,6 +82,16 @@ public static class BillingMemberEndpoints
             return Results.Ok(new CheckoutStarted(started.ClientSecret, key));
         }
         catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "start", error); }
+
+        async Task<IResult?> RefusedAsync()
+        {
+            if (await Current(db, me, settings.Environment).AnyAsync(cancellationToken)) return Subscribed();
+            // B107: no charge for what the member already has for free, and none beside it without their clear agreement.
+            var have = await Entitlements.PlanAsync(db, current.Profile!, clock.GetUtcNow(), cancellationToken);
+            if (!have.Complimentary) return null;
+            if (Enum.Parse<PlanTier>(have.Tier, true) >= plan.Tier) return AccountEndpoints.Problem(409, BillingProblems.Complimentary, "You already have this plan for free.");
+            return request.BesideComplimentary ? null : AccountEndpoints.Problem(409, BillingProblems.ComplimentaryLower, "Confirm that you want to pay now while your complimentary plan is running.");
+        }
     }
 
     /// <summary>
