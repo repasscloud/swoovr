@@ -51,7 +51,9 @@ public static class BillingStaffEndpoints
         var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct); if (denied is not null) return denied;
         // Members this person must be kept away from (D197) are left out before the page is cut.
         var hidden = await StaffAccessEndpoints.ExcludedAccountsAsync(resolver.Db!, actor!.Account!.Id, ct);
-        var rows = resolver.Db!.RefundRequests.AsNoTracking().Where(r => !hidden.Contains(r.AccountId));
+        // Test and live records can share a database: only this host's side is listed, as everywhere in billing (D575).
+        var (db, here) = (resolver.Db!, resolver.Services.GetRequiredService<IBillingProvider>().Environment);
+        var rows = db.RefundRequests.AsNoTracking().Where(r => !hidden.Contains(r.AccountId) && db.FinancialEntries.Any(e => e.Id == r.PaymentEntryId && e.Environment == here));
         if (state is not null)
         {
             if (Array.Find(Enum.GetNames<RefundRequestState>(), n => Wire(n) == state) is not { } name) return Invalid();
