@@ -3558,3 +3558,9 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **CONFIRMED (B004, B116), in part:** while an account is being deleted, and after, its renewal is turned off and tried again until Stripe shows it. **Not built:** the warning about paid time on the deletion page.
 - **DEFAULT:** only the checkout page may load anything from Stripe, and Stripe's script is loaded only when the member goes on to pay. Stripe can show its own test label inside its form while test keys are used; it isn't ours to remove.
 - **Not included:** live payments (Q239), other currencies (#791), discounts (#796), tax lines (#807), confirmation emails (#800), and billing history of our own (#803).
+
+### D573 — Ended subscriptions are still read for missed refunds (#793, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026):** a refund or dispute whose event was missed is found even after its subscription has ended.
+- **DEFAULT (builder; B104, extends D571):** an ended subscription is read again once a week until 180 days after its paid time. Refunds, disputes and won disputes are entered in the ledger, once each. The plan isn't given back. Current subscriptions are always read first.
+- A refund made later than that still arrives by its own event; only one whose event is also missed would not be found.

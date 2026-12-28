@@ -163,16 +163,21 @@ public sealed class SyncSubscriptionHandler(SwoovrDbContext db, BillingSync sync
     public async Task HandleAsync(BillingJob job, CancellationToken cancellationToken) =>
         await sync.SubscriptionAsync(await db.BillingSubscriptions.Where(s => s.Id == job.SubjectId).Select(s => s.ProviderSubscriptionId).SingleAsync(cancellationToken), cancellationToken, missed: true);
 
+    /// <summary>D573: how often, and for how long after its paid time, a subscription that ended is still read, for refunds and disputes whose events were missed.</summary>
+    public static readonly TimeSpan EndedEvery = TimeSpan.FromDays(7), EndedFor = TimeSpan.FromDays(180);
+
     /// <summary>
     /// Adds a job for each current subscription whose paid period is over, that wasn't read for a day, or that still renews for an
-    /// account being deleted. One each six hours at most.
+    /// account being deleted, and for each recently ended one that wasn't read for a week. One each six hours at most.
     /// </summary>
     public static async Task<int> AddDueAsync(SwoovrDbContext db, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        DateTimeOffset recent = now - Every, day = now - TimeSpan.FromDays(1);
+        DateTimeOffset recent = now - Every, day = now - TimeSpan.FromDays(1), week = now - EndedEvery, oldest = now - EndedFor;
         var due = await db.BillingSubscriptions.AsNoTracking().Where(s => (s.State == BillingState.Active || s.State == BillingState.PastDue)
-                && (s.UpdatedAt < recent && (s.PaidThrough < now || s.UpdatedAt < day) || s.Renews && db.Accounts.Any(a => a.Id == s.AccountId && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted))))
-            .OrderBy(s => s.UpdatedAt).Select(s => s.Id).Take(200).ToListAsync(cancellationToken);
+                && (s.UpdatedAt < recent && (s.PaidThrough < now || s.UpdatedAt < day) || s.Renews && db.Accounts.Any(a => a.Id == s.AccountId && (a.Status == AccountStatus.PendingDeletion || a.Status == AccountStatus.Deleted)))
+                || s.State == BillingState.Ended && s.UpdatedAt < week && s.PaidThrough > oldest)
+            // Current ones first, so ended ones never hold them up.
+            .OrderBy(s => s.State == BillingState.Ended).ThenBy(s => s.UpdatedAt).Select(s => s.Id).Take(200).ToListAsync(cancellationToken);
         var added = 0;
         foreach (var id in due)
         {
