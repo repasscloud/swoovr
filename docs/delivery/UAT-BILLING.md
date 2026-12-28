@@ -49,6 +49,11 @@ It applies at the person's next Microsoft sign-in and gives reading only. The ro
    ```
 
    It should print four lines: Plus at AUD 7.99 and 79.99, Premium at AUD 14.99 and 149.99.
+5. Check that Stripe can reach UAT. An unsigned call must answer `400`; `404` means billing is still off:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://api-uat.swoovr.app/api/webhooks/stripe -d '{}'
+   ```
 
 ## 5. Test script
 
