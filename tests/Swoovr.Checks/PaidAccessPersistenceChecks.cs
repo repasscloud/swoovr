@@ -191,6 +191,25 @@ static class PaidAccessPersistenceChecks
         await Db(async db => { await db.Entitlements.Where(e => e.AccountId == gus).ExecuteDeleteAsync(); await db.Accounts.Where(a => a.Id == gus).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.Deleted)); });
         await Send("customer.subscription.updated", gusSub); await Work();
         Check("a deleted account gets no plan back, and its ledger stays", await Count<Entitlement>(e => e.AccountId == gus) == 0 && await Count<FinancialEntry>(e => e.AccountId == gus) == 2);
+        // The same after the subscription has ended (D573).
+        var (ivy, ivyCustomer) = await Member(); var ivySub = Bought(ivyCustomer, plus);
+        await Send("customer.subscription.created", ivySub); await Work();
+        var ivyPayment = provider.Subscriptions[ivySub].Payments[0].Reference;
+        Now(ivySub, s => s with { State = "canceled", Billing = BillingState.Ended, Renews = false, EndedAt = clock.Now });
+        await Send("customer.subscription.deleted", ivySub); await Work();
+        Check("an ended subscription gives nothing", await Tier(ivy) == PlanTier.Free);
+        provider.Payments[ivyPayment] = provider.Payments[ivyPayment] with { Refunds = [new("re_ended", new(2_00, "AUD"), clock.Now)], Disputes = [new("dp_ended", new(5_99, "AUD"), clock.Now, false)] };
+        var ivyRow = Guid.Empty; await Db(async db => ivyRow = await db.BillingSubscriptions.Where(s => s.ProviderSubscriptionId == ivySub).Select(s => s.Id).SingleAsync());
+        Task<int> Looks() => Count<BillingJob>(j => j.Kind == SyncSubscriptionHandler.Name && j.SubjectId == ivyRow);
+        var looked = await Looks(); await Later(); Check("an ended subscription isn't read every day", await Looks() == looked);
+        async Task Week() { clock.Now = clock.Now.AddDays(7).AddHours(1); await Db(async db => await SyncSubscriptionHandler.AddDueAsync(db, clock.Now, default)); await Work(); }
+        await Week();
+        Check("but each week, so its missed refund and dispute are found", await Looks() == looked + 1 && await Count<FinancialEntry>(e => e.AccountId == ivy && e.Kind == FinancialEntryKind.Refund && e.AmountMinor == -2_00) == 1 && await Count<FinancialEntry>(e => e.AccountId == ivy && e.Kind == FinancialEntryKind.Dispute) == 1);
+        provider.Payments[ivyPayment] = provider.Payments[ivyPayment] with { Disputes = [new("dp_ended", new(5_99, "AUD"), clock.Now, true)] };
+        await Week(); Check("a won dispute is entered and gives no plan back", await Count<FinancialEntry>(e => e.AccountId == ivy && e.Kind == FinancialEntryKind.DisputeReversal) == 1 && await Tier(ivy) == PlanTier.Free);
+        clock.Now = clock.Now.AddDays(220); looked = await Looks(); await Week();
+        Check("and no longer once 180 days have passed", await Looks() == looked);
+
         async Task<bool> Refused(string sql) { try { await Db(async db => await db.Database.ExecuteSqlRawAsync(sql)); return false; } catch (PostgresException) { return true; } }
         Check("the database refuses a paid plan without its subscription", await Refused($"UPDATE entitlements SET billing_subscription_id = NULL WHERE account_id = '{fay}'") && await Refused($"UPDATE entitlements SET ends_at = NULL WHERE account_id = '{fay}'"));
     }
