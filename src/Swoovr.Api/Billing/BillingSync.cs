@@ -163,6 +163,18 @@ public sealed class SyncSubscriptionHandler(SwoovrDbContext db, BillingSync sync
     public async Task HandleAsync(BillingJob job, CancellationToken cancellationToken) =>
         await sync.SubscriptionAsync(await db.BillingSubscriptions.Where(s => s.Id == job.SubjectId).Select(s => s.ProviderSubscriptionId).SingleAsync(cancellationToken), cancellationToken, missed: true);
 
+    /// <summary>
+    /// D576 (B004): the member has just asked to delete their account, so renewal is turned off now rather than at the next look
+    /// (<see cref="AddDueAsync"/> still finds it if this isn't saved). Asking again after cancelling is a new job.
+    /// </summary>
+    public static async Task AddForDeletionAsync(SwoovrDbContext db, IBillingProvider provider, Account account, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (account is not { Status: AccountStatus.PendingDeletion, DeletionRequestedAt: { } asked }) return;
+        var renewing = await db.BillingSubscriptions.AsNoTracking().Where(s => s.AccountId == account.Id && s.Provider == provider.Provider && s.Environment == provider.Environment && s.Renews && s.State != BillingState.Ended).Select(s => s.Id).ToListAsync(cancellationToken);
+        foreach (var id in renewing) BillingJobRunner.Add(db, Name, id, $"deletion:{id:N}:{asked.ToUnixTimeMilliseconds()}", now, now);
+        if (renewing.Count > 0) await db.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>D573: how often, and for how long after its paid time, a subscription that ended is still read, for refunds and disputes whose events were missed.</summary>
     public static readonly TimeSpan EndedEvery = TimeSpan.FromDays(7), EndedFor = TimeSpan.FromDays(180);
 

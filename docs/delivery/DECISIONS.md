@@ -3582,3 +3582,11 @@ Reversible: point feature PRs back at `main` and delete `dev`.
 - **DEFAULT:** staff kept away from a member (D197) can't see or find their billing. Only the side this host uses (test or live) is shown. While billing is off, none of this exists.
 - **DEFAULT:** a member's subscriptions include ended ones, current first; the ledger shows the newest 100 lines.
 - **Not included:** any change from Admin, lists across members, disputes and payouts pages, reports, and the failed-job list (rest of #803).
+
+### D576 — Deleting an account with a paid plan (#799 part 1, 28 December 2026)
+
+- **CONFIRMED (owner, 28 December 2026; B004, Q235):** the deletion page's refund text (D343) is replaced on UAT: renewal is turned off, support handles refunds, and nothing is refunded automatically. **OPEN:** legal approval of the new text before live payments (#807).
+- **Built:** `GET /api/me/deletion` lists what the member still pays for, from any provider. The page shows the plan, the date it is paid until, that the time left can't be used, and that renewal stops. For Apple and Google it says to cancel in the store first, with a link, and says so again while deletion is pending.
+- **DEFAULT (builder):** turning renewal off is queued as soon as deletion is asked for. Before, it waited for the next look, up to six hours. The regular look stays as the safety net (D572).
+- **DEFAULT:** the paid plan doesn't stop anyone deleting their account; stores require that anyone can leave.
+- **CONFIRMED (Q235):** a member who cancels the deletion turns renewal on again themselves.

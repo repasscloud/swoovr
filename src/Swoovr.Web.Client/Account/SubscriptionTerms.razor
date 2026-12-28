@@ -1,17 +1,15 @@
-@* Issue 258 (D343): the owner's subscription cancellation and refund wording, word for word, in a section the member
-   opens. Stripe billing isn't built yet (Plus is granted by admins, D151); when it is, deleting an account must cancel the
-   Stripe subscription and apply these refund rules (requirement recorded in D343). *@
+@* Issue 799 (D576): replaces the refund wording of issue 258 (D343) with the owner's later decision (B004, Q235): renewal is turned
+   off, support handles refunds, nothing is refunded automatically. For UAT; legal approval is still needed before live (issue 807). *@
 <details class="data-disclosure" data-subscription-terms>
     <summary>@DeletionText.SubscriptionsHeading <Swoovr.Web.Client.UI.Icon Name="back" Size="18" /></summary>
     <div class="data-terms">
-        <p>If you choose to delete your Swoovr account, any active subscription purchased through our website using Stripe will be automatically cancelled.</p>
-        <p>The following refund conditions apply:</p>
+        <p>If you delete your Swoovr account while you have a subscription bought on our website through Stripe:</p>
         <ul>
-            <li><strong>Monthly subscriptions:</strong> Your subscription will be cancelled, and any remaining time in your current billing period will be forfeited. No refund will be issued.</li>
-            <li><strong>Quarterly subscriptions:</strong> Your subscription will be cancelled, and a prorated refund will be calculated for the unused portion of your subscription, effective from the end of your current monthly billing cycle.</li>
-            <li><strong>Annual subscriptions:</strong> Your subscription will be cancelled, and a prorated refund will be calculated for the unused portion of your subscription, effective from the end of your current monthly billing cycle.</li>
+            <li>We turn off its renewal, so you aren't charged for another period.</li>
+            <li>You can't use the time you've already paid for once your account is switched off. We don't refund it automatically.</li>
+            <li>To ask for a refund, contact Swoovr support, before you delete your account if you can. Any refund goes to your original payment method.</li>
+            <li>If you cancel the deletion within 30 days, your plan comes back for the time you've paid for. Renewal stays off until you turn it on again.</li>
         </ul>
-        <p>Refunds will be returned to your original payment method, subject to applicable processing times.</p>
         <h3>Apple App Store and Google Play subscriptions</h3>
         <p>If you purchased your Swoovr subscription through the Apple App Store or Google Play, you must cancel your subscription directly through your Apple or Google account.</p>
         <p><strong>Deleting your Swoovr account does not automatically cancel subscriptions purchased through Apple or Google Play.</strong> You may continue to be charged until you cancel the subscription through the relevant store.</p>
@@ -20,7 +18,7 @@
             <li><strong>Google Play:</strong> Open the <strong>Google Play Store → Profile → Payments &amp; subscriptions → Subscriptions → Swoovr → Cancel subscription</strong>.</li>
         </ul>
         <p>Any refund requests for subscriptions purchased through Apple or Google Play must be submitted directly to the respective store and are subject to its refund policies.</p>
-        <p><strong>Important:</strong> Swoovr can only automatically cancel and process eligible refunds for subscriptions purchased directly through our website using Stripe. We cannot directly cancel or refund subscriptions managed by Apple or Google Play.</p>
+        <p><strong>Important:</strong> Swoovr can only cancel and refund subscriptions bought on our website through Stripe. We cannot directly cancel or refund subscriptions managed by Apple or Google Play.</p>
         <p class="data-terms-note">Your statutory rights under Australian Consumer Law are not affected.</p>
     </div>
 </details>

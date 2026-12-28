@@ -33,6 +33,19 @@ public static class DeletionText
     public const string FactWindowBody = "Cancel any time before final deletion begins and everything comes back. Final deletion removes your sign-in and ordinary account data.";
     public const string FactKeptTitle = "Some records are kept";
     public const string FactKeptBody = "Safety, investigation and legal records are kept separately for their documented purpose and retention period. They can include material you reported or shared.";
+    /// <summary>D576 (issue 799; B004, B031): what deleting the account means for a plan the member still pays for.</summary>
+    public static string PaidTitle(MemberSubscriptionView s) => s.Provider == "stripe" ? $"You'll lose your paid {BillingText.Plan(s.Tier)}" : $"Cancel {BillingText.Plan(s.Tier)} in {BillingText.Store(s.Provider)} first";
+    public static string PaidBody(MemberSubscriptionView s, DateTimeOffset now)
+    {
+        if (s.Provider != "stripe") return $"{BillingText.BilledBy(s.Provider)} bills you for this plan. Deleting your Swoovr account doesn't cancel it, and you keep being charged until you cancel it there.";
+        var left = s.PaidThrough is { } paid && paid > now ? $"It's paid until {paid.ToLocalTime().ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}, and you can't use the time that's left. We don't refund it automatically; contact support first if you want to ask for a refund. " : "";
+        return left + (s.Renews ? "We'll turn off renewal, so you won't be charged for another period." : "It's already set not to renew.");
+    }
+    /// <summary>While the deletion is pending.</summary>
+    public static string PaidPending(MemberSubscriptionView s) => s.Provider != "stripe"
+        ? $"{BillingText.BilledBy(s.Provider)} still bills you for {BillingText.Plan(s.Tier)}. Cancel it there, or you keep being charged."
+        : $"{BillingText.Plan(s.Tier)}: {(s.Renews ? "we're turning off renewal" : "renewal is off")}. If you cancel the deletion, your plan comes back for the time you've paid for, and you can turn renewal on again under Membership & billing.";
+
     public const string SubscriptionsHeading = "Subscription cancellation and refunds";
     public const string SignInAgainExport = "For your security, confirm it's you before downloading. You'll come straight back here.";
     public const string SignInAgainContinue = "For your security, confirm it's you before continuing. You'll come straight back here.";

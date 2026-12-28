@@ -25,6 +25,10 @@ else if (view is not null)
         <section class="settings-card data-card" aria-label="Pending deletion" data-pending-deletion="true">
             @if (view.SignedOutEverywhere) { <p class="data-note">You've been signed out on your other devices.</p> }
             @if (view.FounderCodeEmailed) { <p class="data-note" data-founder-code-emailed="true">We've emailed your founder recovery code.</p> }
+            @foreach (var paid in view.Subscriptions ?? [])
+            {
+                <p class="data-note" data-paid-pending="@paid.Provider">@DeletionText.PaidPending(paid) @if (paid.ManageUrl is { } store) { @(" ")<a href="@store" target="_blank" rel="noopener noreferrer">@BillingText.ManageLabel(paid.Provider)</a> }</p>
+            }
             @if (view.FinalizingAt is null)
             {
                 <div class="data-actions data-actions-start">
@@ -72,6 +76,11 @@ else if (view is not null)
                 <p>@DeletionText.DeleteIntro</p>
             </div>
             <ul class="data-facts">
+                @* Issue 799 (D576): a plan they still pay for comes first; it's what costs them something. *@
+                @foreach (var paid in view.Subscriptions ?? [])
+                {
+                    <li data-paid-plan="@paid.Provider"><Swoovr.Web.Client.UI.Icon Name="alert" Size="20" /><div><strong>@DeletionText.PaidTitle(paid)</strong><span>@DeletionText.PaidBody(paid, DateTimeOffset.UtcNow) @if (paid.ManageUrl is { } store) { @(" ")<a href="@store" target="_blank" rel="noopener noreferrer">@BillingText.ManageLabel(paid.Provider)</a> } else { @(" ")<a href="@StandingText.SupportUrl">Contact support</a> }</span></div></li>
+                }
                 <li><Swoovr.Web.Client.UI.Icon Name="x" Size="20" /><div><strong>@DeletionText.FactOffTitle</strong><span>@DeletionText.FactOffBody</span></div></li>
                 <li><Swoovr.Web.Client.UI.Icon Name="calendar" Size="20" /><div><strong>@DeletionText.FactWindowTitle</strong><span>@DeletionText.FactWindowBody</span></div></li>
                 <li><Swoovr.Web.Client.UI.Icon Name="shield" Size="20" /><div><strong>@DeletionText.FactKeptTitle</strong><span>@DeletionText.FactKeptBody <a href="/privacy">Privacy Notice</a></span></div></li>

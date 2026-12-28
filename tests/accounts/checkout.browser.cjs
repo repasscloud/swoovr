@@ -121,6 +121,9 @@ async function until(read, what, seconds = 60) { for (let i = 0; i < seconds * 2
     await bought(s, 'plus', 'year', 'Plus yearly'); await end(sam); await until(async () => await plans(sam) === '', 'ended again');
     await bought(s, 'premium', 'year', 'Premium yearly');
 
+    await s.page.goto(web + '/account/data'); await s.page.waitForSelector('[data-paid-plan=stripe]', { timeout: 30000 });
+    ok(/paid until \d+ \w+ \d{4}/.test(await s.page.locator('[data-paid-plan]').innerText()), 'the deletion page shows the paid time that would be lost'); await s.page.screenshot({ path: shots + '/delete.png', fullPage: true });
+
     // The page's own policy: Stripe only there, and nothing blocked while paying.
     const policy = async path => (await s.page.goto(web + path)).headers()['content-security-policy'];
     ok((await policy('/account/membership/checkout')).includes('js.stripe.com') && !(await policy('/account/membership')).includes('stripe'), 'only the checkout page may load Stripe');

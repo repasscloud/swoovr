@@ -84,6 +84,13 @@ static class DeletionChecks
         Expect(DeletionText.PendingTitle(new DeletionView("pending", now, now, false, false)) == "Your account is being deleted", "delete now reads as in progress");
         Expect(DeletionText.PendingTitle(new DeletionView("pending", now, now.AddDays(30), false, false)) == "Your account will be deleted", "the recovery period reads as scheduled");
 
+        // D576 (#799): a plan the member still pays for.
+        MemberSubscriptionView Paid(string provider, bool renews, int days) => new("plus", "month", "AUD", 7_99, "active", renews, now.AddDays(days), provider, provider == "stripe" ? null : "https://store.example.test");
+        Expect(DeletionText.PaidBody(Paid("stripe", true, 9), now) is var body && body.Contains(now.AddDays(9).ToLocalTime().ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)) && body.Contains("don't refund it automatically") && body.Contains("turn off renewal"), "paid time that is lost, refunds and renewal are explained");
+        Expect(DeletionText.PaidBody(Paid("stripe", false, -1), now) is var over && !over.Contains("paid until") && over.Contains("already set not to renew"), "no paid time is claimed once it's over");
+        foreach (var (store, name) in new[] { ("apple", "App Store"), ("google", "Google Play") })
+            Expect(DeletionText.PaidTitle(Paid(store, true, 9)).Contains(name) && DeletionText.PaidBody(Paid(store, true, 9), now).Contains("doesn't cancel it") && !DeletionText.PaidBody(Paid(store, true, 9), now).Contains("turn off renewal") && DeletionText.PaidPending(Paid(store, true, 9)).Contains("still bills you"), "a store's plan is never said to be cancelled: " + store);
+
         var finalizing = new Account { Status = AccountStatus.PendingDeletion, DeletionDueAt = now, DeletionFinalizingAt = now };
         Expect(!AccountDeletionPolicy.Cancel(finalizing) && finalizing.Status == AccountStatus.PendingDeletion, "irreversible purge cannot be cancelled after an uncertain provider outcome");
         Expect(AccountDeletionPolicy.Due(finalizing, now), "uncertain provider outcome remains due for idempotent retry");
