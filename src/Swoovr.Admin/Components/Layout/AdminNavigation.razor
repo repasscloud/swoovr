@@ -38,6 +38,13 @@
 <a href="/registry" class="@(IsActive("/registry") ? "nav-link active" : "nav-link")" aria-current="@(IsActive("/registry") ? "page" : null)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v18H4z M8 8h8 M8 12h5 M8 16h3" /></svg><span>Identifier review</span></a>
 </div>
 }
+@if (workspace?.Billing == true)
+{
+@* Issue 803 (D575): read only; changes and the full console come later. *@
+<div class="nav-group"><p class="nav-heading">Billing</p>
+<a href="/billing" class="@(IsActive("/billing") ? "nav-link active" : "nav-link")" aria-current="@(IsActive("/billing") ? "page" : null)" data-nav-billing><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3z M3 10h18 M7 15h4" /></svg><span>Member billing</span></a>
+</div>
+}
 @if (workspace is { MemberOperations: true } or { Legal: true })
 {
 <div class="nav-group"><p class="nav-heading">Governance</p>

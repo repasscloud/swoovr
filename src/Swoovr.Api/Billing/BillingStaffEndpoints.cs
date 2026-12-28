@@ -24,10 +24,12 @@ public static class BillingStaffEndpoints
         billing.MapPost("/refund-requests/{id:guid}/reject", RejectAsync);
         billing.MapPost("/refund-requests/{id:guid}/withdraw", WithdrawAsync);
         billing.MapGet("/audit", AuditAsync);
+        billing.MapPost("/find", FindAsync);
+        app.MapGet("/api/admin/accounts/{id:guid}/billing", MemberAsync).RequireAuthorization();
     }
 
-    /// <summary><see cref="BillingPermission.None"/> reads; anything else is a change.</summary>
-    public static async Task<(CurrentAccount? Actor, IResult? Denied)> AuthorizeAsync(ClaimsPrincipal user, AccountResolver resolver, BillingPermission needed, CancellationToken ct)
+    /// <summary><see cref="BillingPermission.None"/> reads; anything else is a change. <paramref name="orSupport"/> lets Support and Admin in too, for what they may read (D575).</summary>
+    public static async Task<(CurrentAccount? Actor, IResult? Denied)> AuthorizeAsync(ClaimsPrincipal user, AccountResolver resolver, BillingPermission needed, CancellationToken ct, bool orSupport = false)
     {
         var config = resolver.Services.GetRequiredService<IConfiguration>();
         if (!config.GetValue("Billing:Enabled", false)) return (null, Results.NotFound());
@@ -37,7 +39,7 @@ public static class BillingStaffEndpoints
         await resolver.Db.Entry(current.Account).ReloadAsync(ct);
         var now = resolver.Services.GetRequiredService<TimeProvider>().GetUtcNow();
         if (SessionRevocationPolicy.Refuses(current.Account.SessionsRevokedAt, current.Facts.AuthenticatedAt, user.FindFirstValue("iat"), now)) return (null, Results.Unauthorized());
-        if (!current.AllowsBilling(needed)) return (null, Results.Forbid());
+        if (!current.AllowsBilling(needed) && !(orSupport && (current.Allows(AccountRole.Support) || current.Allows(AccountRole.Admin)))) return (null, Results.Forbid());
         if (needed == BillingPermission.None) return (current, null);
         if (!current.RecentlyAuthenticated(now)) return (null, Problem(403, ProblemCodes.StaleSession, "Sign in again with MFA before changing billing."));
         return await MfaElevationService.HasAsync(current, user, resolver.Db, config, now, ct) ? (current, null) : (null, MfaElevationService.Required());
@@ -109,6 +111,49 @@ public static class BillingStaffEndpoints
         var page = await rows.OrderByDescending(a => a.Id).Take(PageSize).ToListAsync(ct);
         return Results.Ok(page.Select(a => new BillingAuditView(a.Id, a.At, a.ActorAccountId, a.AccountId, a.Action, a.RefundRequestId, a.Reason, a.CaseNumber,
             a.Before is null ? null : Wire(a.Before), Wire(a.After), a.Currency, a.AmountMinor, a.SoleApprover, a.ProviderReference)).ToList());
+    }
+
+    /// <summary>
+    /// D575 (issue 803): one member's billing. Support and Admin learn the plan, who bills it, its state and how long it is paid for, to
+    /// answer a member; amounts, payments, refunds and provider references are for the Billing role.
+    /// </summary>
+    public static async Task<IResult> MemberAsync(Guid id, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
+    {
+        var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct, orSupport: true); if (denied is not null) return denied;
+        var (db, here, detailed) = (resolver.Db!, resolver.Services.GetRequiredService<IBillingProvider>().Environment, actor!.AllowsBilling(BillingPermission.None));
+        if (await StaffAccessEndpoints.ExcludedAsync(db, actor.Account!.Id, [id], ct)) return StaffAccessEndpoints.Conflict();
+        // A deleted account's row goes after two years (D170); its financial records stay.
+        if (!await db.Accounts.AnyAsync(a => a.Id == id && a.Realm == AccountRealm.Members, ct) && !await db.BillingCustomers.AnyAsync(c => c.AccountId == id && c.Environment == here, ct)) return Results.NotFound();
+        var subscriptions = await db.BillingSubscriptions.AsNoTracking().Where(s => s.AccountId == id && s.Environment == here).ToListAsync(ct);
+        var customers = detailed ? await db.BillingCustomers.AsNoTracking().Where(c => c.AccountId == id && c.Environment == here).OrderBy(c => c.CreatedAt).ToListAsync(ct) : [];
+        var entries = detailed ? await db.FinancialEntries.AsNoTracking().Where(e => e.AccountId == id && e.Environment == here).OrderByDescending(e => e.OccurredAt).ThenByDescending(e => e.RecordedAt).Take(PageSize).ToListAsync(ct) : [];
+        return Results.Ok(new StaffBillingView(id, detailed,
+            subscriptions.OrderBy(s => s.State is BillingState.Active or BillingState.PastDue ? 0 : 1).ThenByDescending(s => s.CreatedAt).Select(s => new StaffSubscriptionView(s.Id, AccountEndpoints.Wire(s.Provider), AccountEndpoints.Wire(s.Tier), AccountEndpoints.Wire(s.State),
+                s.Renews, s.PaidThrough, detailed ? AccountEndpoints.Wire(s.Interval) : null, detailed ? s.Currency : null, detailed ? s.PriceMinor : null, detailed ? s.ProviderSubscriptionId : null, detailed ? s.CreatedAt : null)).ToList(),
+            customers.Select(c => new StaffCustomerView(AccountEndpoints.Wire(c.Provider), c.ProviderCustomerId)).ToList(),
+            entries.Select(e => new StaffBillingEntryView(e.Id, AccountEndpoints.Wire(e.Kind), e.OccurredAt, e.Currency, e.AmountMinor, e.TaxMinor, AccountEndpoints.Wire(e.Provider), e.ProviderReference, e.OriginalEntryId)).ToList()));
+    }
+
+    /// <summary>
+    /// D575: the Billing role has no member search, so it finds one member by an exact account id, email or provider reference (customer,
+    /// subscription, payment, refund or dispute). It answers with the account id only.
+    /// </summary>
+    public static async Task<IResult> FindAsync(StaffBillingSearch request, ClaimsPrincipal user, AccountResolver resolver, CancellationToken ct)
+    {
+        var (actor, denied) = await AuthorizeAsync(user, resolver, BillingPermission.None, ct); if (denied is not null) return denied;
+        var (db, here, asked) = (resolver.Db!, resolver.Services.GetRequiredService<IBillingProvider>().Environment, request.Query?.Trim() ?? "");
+        if (asked.Length is 0 or > FinancialEntry.ReferenceMax) return Problem(400, ProblemCodes.InvalidRequest, "Enter an account ID, an email address or a payment provider's reference.");
+        Guid? found = null;
+        if (Guid.TryParse(asked, out var id))
+            found = await db.Accounts.AnyAsync(a => a.Id == id && a.Realm == AccountRealm.Members, ct) || await db.BillingCustomers.AnyAsync(c => c.AccountId == id && c.Environment == here, ct) ? id : null;
+        else if (EmailAddress.Normalise(asked) is { } email)
+            found = await db.Accounts.Where(a => a.Realm == AccountRealm.Members && a.Email == email && a.Status != AccountStatus.Deleted).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
+        else
+            found = await db.BillingCustomers.Where(c => c.Environment == here && c.ProviderCustomerId == asked).Select(c => (Guid?)c.AccountId).FirstOrDefaultAsync(ct)
+                ?? await db.BillingSubscriptions.Where(s => s.Environment == here && s.ProviderSubscriptionId == asked).Select(s => (Guid?)s.AccountId).FirstOrDefaultAsync(ct)
+                ?? await db.FinancialEntries.Where(e => e.Environment == here && e.ProviderReference == asked).Select(e => (Guid?)e.AccountId).FirstOrDefaultAsync(ct);
+        if (found is not { } account) return Results.NotFound();
+        return await StaffAccessEndpoints.ExcludedAsync(db, actor!.Account!.Id, [account], ct) ? StaffAccessEndpoints.Conflict() : Results.Ok(new StaffBillingFound(account));
     }
 
     private static IResult Answer((RefundOutcome Outcome, RefundRequest? Request) result) => result.Outcome switch
