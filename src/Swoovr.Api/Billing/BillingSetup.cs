@@ -4,7 +4,7 @@ using Swoovr.Infrastructure.Billing;
 
 namespace Swoovr.Api.Billing;
 
-/// <summary>D570 (issue 792; B127): connects the payment provider, only while <c>Billing:Enabled</c> is on. No hosted app may switch it on (HostingPolicy).</summary>
+/// <summary>D570 (issue 792; B127): connects the payment provider, only while <c>Billing:Enabled</c> is on. Of the hosted apps only UAT may switch it on (D577, HostingPolicy).</summary>
 public static class BillingSetup
 {
     private const string HttpName = "swoovr-stripe";

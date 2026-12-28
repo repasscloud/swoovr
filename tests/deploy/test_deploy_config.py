@@ -184,6 +184,23 @@ class InventoryChecks(unittest.TestCase):
                      'Email__Postmark__ServerToken: ${SWOOVR_MAIL_POSTMARK_SERVER_TOKEN:-}', 'KC_SPI_EMAIL_SENDER__SWOOVR_EMAIL__POSTMARK_SERVER_TOKEN: ${SWOOVR_MAIL_POSTMARK_SERVER_TOKEN:-}']:
             self.assertIn(line, compose)
 
+    def test_billing_takes_only_a_complete_set_of_stripe_test_keys(self):
+        # D577 (#792).
+        keys = {'Billing__Stripe__SecretKey': 'rk_test_x', 'Billing__Stripe__PublishableKey': 'pk_test_x', 'Billing__Stripe__WebhookSecret': 'whsec_x'}
+        on = {'Billing__Enabled': 'true'}
+        self.assertEqual(envtool.billing_problems({}, {}), [])
+        self.assertEqual(envtool.billing_problems({**on, **keys}, on), [])
+        for key in keys:
+            self.assertEqual(envtool.billing_problems({**on, **keys, key: ''}, on), [f'api.env: {key} is empty while billing is on'])
+        for key, live in [('Billing__Stripe__SecretKey', 'rk_live_secret'), ('Billing__Stripe__SecretKey', 'sk_live_secret'), ('Billing__Stripe__PublishableKey', 'pk_live_secret')]:
+            for api, web in [({**on, **keys, key: live}, on), ({**keys, key: live}, {})]:
+                found = envtool.billing_problems(api, web)
+                self.assertEqual(len(found), 1, live)
+                self.assertIn(key, found[0])
+                self.assertNotIn(live, found[0])
+        self.assertTrue(envtool.billing_problems({**on, **keys}, {}))
+        self.assertTrue(envtool.billing_problems({'Billing__Enabled': 'yes'}, {'Billing__Enabled': 'yes'}))
+
     def test_mapping_targets_existing_template_keys(self):
         templates = ROOT / 'deploy/vultr-uat/env'
         for name, targets in envtool.PROVIDER_VALUES.items():

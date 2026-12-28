@@ -144,6 +144,7 @@ def check(mode=None):
         problems.append('mail.env is missing (envtool.py init)')
     elif not any(problem.startswith('mail.env:') for problem in problems):
         problems.extend('mail.env: ' + problem for problem in mail_problems(read_pairs(mail), read_pairs(ENV / 'api.env')))
+    problems.extend(billing_problems(read_pairs(ENV / 'api.env'), read_pairs(ENV / 'web.env')))
     release = ROOT / 'release.env'
     if not release.exists():
         problems.append('release.env is missing')
@@ -198,6 +199,26 @@ def provision_input():
 
 def zammad_manages_mail(values):
     return values.get('SWOOVR_ZAMMAD_MANAGE_MAIL', 'false').strip().lower() == 'true'
+
+
+def billing_problems(api, web):
+    """D577 (issue 792): payments on UAT, with Stripe test keys only. A live key is refused even while billing is off.
+    Problems name the setting, never its value."""
+    problems = []
+    on = api.get('Billing__Enabled', 'false')
+    if on not in ('true', 'false'):
+        problems.append('api.env: Billing__Enabled must be true or false')
+    if web.get('Billing__Enabled', 'false') != on:
+        problems.append('web.env: Billing__Enabled must be the same as in api.env')
+    for name, prefixes, what in [('SecretKey', ('rk_test_', 'sk_test_'), 'a Stripe test key (rk_test_...)'),
+                                 ('PublishableKey', ('pk_test_',), 'a Stripe test key (pk_test_...)'),
+                                 ('WebhookSecret', ('whsec_',), 'a webhook signing secret (whsec_...)')]:
+        value = api.get('Billing__Stripe__' + name, '')
+        if value and not value.startswith(prefixes):
+            problems.append(f'api.env: Billing__Stripe__{name} must be {what}; live keys are not approved')
+        elif not value and on == 'true':
+            problems.append(f'api.env: Billing__Stripe__{name} is empty while billing is on')
+    return problems
 
 
 def mail_problems(values, api=None):
@@ -307,6 +328,8 @@ PROVIDER_VALUES = {
     'UAT_DIDIT_API_KEY': [('api.env', 'Didit__ApiKey')],
     'UAT_DIDIT_WEBHOOK_SECRET': [('api.env', 'Didit__WebhookSecret')],
     'UAT_GOOGLE_MAPS_API_KEY': [('api.env', 'GoogleMaps__ApiKey')],
+    'UAT_STRIPE_SECRET_KEY': [('api.env', 'Billing__Stripe__SecretKey')],
+    'UAT_STRIPE_WEBHOOK_SECRET': [('api.env', 'Billing__Stripe__WebhookSecret')],
     'UAT_R2_ACCESS_KEY_ID': [('api.env', 'Media__R2__AccessKeyId')],
     'UAT_R2_SECRET_ACCESS_KEY': [('api.env', 'Media__R2__SecretAccessKey')],
     'UAT_ARACHNID_USERNAME': [('image-moderation.env', 'ARACHNID_API_USERNAME')],
@@ -331,6 +354,8 @@ PROVIDER_VALUES = {
     'UAT_DIDIT_WORKFLOW_ID': [('api.env', 'Didit__WorkflowId')],
     'UAT_DIDIT_IMAGE_HOSTS': [('api.env', 'Didit__IdImages__Hosts')],
     'UAT_GOOGLE_MAPS_ENABLED': [('api.env', 'GoogleMaps__Enabled')],
+    'UAT_BILLING_ENABLED': [('api.env', 'Billing__Enabled'), ('web.env', 'Billing__Enabled')],
+    'UAT_STRIPE_PUBLISHABLE_KEY': [('api.env', 'Billing__Stripe__PublishableKey')],
     'UAT_R2_ENDPOINT': [('api.env', 'Media__R2__Endpoint')],
     'UAT_R2_BUCKET': [('api.env', 'Media__R2__Bucket')],
     'UAT_TWILIO_SMS_FROM': [('api.env', 'Sms__Twilio__From')],

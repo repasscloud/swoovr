@@ -155,10 +155,16 @@ static class HostingPolicyChecks
         foreach(var key in new[]{"Email:Provider","Sms:Provider"})
         {var c=Api();c[key]="mailpit";c["Mailpit:Host"]="mailpit";Expect(Errors(c).Length==0,"UAT may use the Mailpit sink: "+key);Expect(Errors(c,env:"Production").Contains("uat-only:"+key),"Production refuses the Mailpit sink: "+key);Expect(Errors(c,env:"Production",serving:false).Contains("uat-only:"+key),"one-shot Production commands refuse it too: "+key);c.Remove("Mailpit:Host");Expect(Errors(c).Contains("required:Mailpit:Host"),"sink host required: "+key);}
         {var c=Api();c["Sms:Provider"]="simulated";Expect(Errors(c).Contains("development-only:Sms:Provider"),"UAT still refuses the development simulated sender");}
-        // D566 (#790): billing can't be switched on anywhere hosted, and a stand-in provider is never accepted.
-        foreach(var env in new[]{"Uat","Production","Staging"})foreach(var host in Enum.GetValues<HostKind>())foreach(var serving in new[]{true,false})
+        // D577 (#792): billing can be switched on in UAT only, complete, and a stand-in provider is never accepted.
+        foreach(var env in new[]{"Production","Staging"})foreach(var host in Enum.GetValues<HostKind>())foreach(var serving in new[]{true,false})
         {var c=Api();c["Billing:Enabled"]="true";Expect(Errors(c,host,env,serving).Contains("not-approved:Billing:Enabled"),"billing switched on is refused");
          c=Api();c["Billing:Provider"]="fake";Expect(Errors(c,host,env,serving).Contains("unknown:Billing:Provider"),"a stand-in billing provider is refused");}
+        {Dictionary<string,string?> Paid(){var c=Api();c["Billing:Enabled"]="true";c["Billing:Stripe:SecretKey"]="rk_test_fictional";c["Billing:Stripe:PublishableKey"]="pk_test_fictional";c["Billing:Stripe:WebhookSecret"]="whsec_fictional";c["Billing:ReturnOrigin"]="https://uat.swoovr.app/";return c;}
+         Expect(Errors(Paid()).Length==0,"UAT may switch billing on");Expect(Errors(Paid(),env:"Production").Contains("not-approved:Billing:Enabled"),"Production still can't");
+         foreach(var key in new[]{"SecretKey","PublishableKey","WebhookSecret"}){var c=Paid();c.Remove("Billing:Stripe:"+key);Expect(Errors(c).Contains("required:Billing:Stripe:"+key),"UAT billing needs "+key);}
+         foreach(var value in new string?[]{null,"http://uat.swoovr.app/","https://localhost/"}){var c=Paid();c["Billing:ReturnOrigin"]=value;Expect(Errors(c).Contains("unsafe-url:Billing:ReturnOrigin"),"UAT billing needs a public return address");}
+         {var c=Paid();c["Billing:Provider"]="fake";Expect(Errors(c).Contains("unknown:Billing:Provider"),"a stand-in billing provider is refused on UAT");}
+         foreach(var host in new[]{HostKind.Web,HostKind.Admin})Expect(!Errors(Paid(),host).Any(e=>e.Contains("Billing")),"the web hosts need only the switch");}
         {var c=Api();c["Billing:Enabled"]="false";c["Billing:Provider"]="stripe";Expect(Errors(c).Length==0,"billing named and switched off is fine");}
         Console.WriteLine($"PASS hosted configuration policy: {count} pure checks; no provider/network/hosted readiness claim.");
     }
