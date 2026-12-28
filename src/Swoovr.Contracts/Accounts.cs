@@ -61,10 +61,12 @@ public sealed record OnboardingStepUpdate(bool? ShareAbout = null);
 
 /// <summary>
 /// The member's account deletion (D144, D170): "none" or "pending" with when it was asked for and when final deletion
-/// runs. Founder says whether a founder recovery code applies (D173).
+/// runs. Founder says whether a founder recovery code applies (D173). Subscriptions (D576) are the plans the member still pays
+/// for, from any provider; null while billing is off.
 /// </summary>
 public sealed record DeletionView(string State, DateTimeOffset? RequestedAt, DateTimeOffset? DueAt, bool Founder, bool DeleteFounderToken,
-    bool SignedOutEverywhere = false, bool FounderCodeEmailed = false, DateTimeOffset? FinalizingAt = null);
+    bool SignedOutEverywhere = false, bool FounderCodeEmailed = false, DateTimeOffset? FinalizingAt = null,
+    IReadOnlyList<MemberSubscriptionView>? Subscriptions = null);
 
 /// <summary>Confirm must be true. Immediately skips the 30-day recovery period; DeleteFounderToken also removes the founder token (#22).</summary>
 public sealed record DeletionRequest(bool Confirm, bool Immediately, bool DeleteFounderToken);

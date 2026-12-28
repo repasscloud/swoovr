@@ -43,12 +43,11 @@ public static class BillingMemberEndpoints
         if (denied is not null) return denied;
         var (db, me) = (accounts.Db!, current!.Account!.Id);
         // Whoever takes the payment: a member who pays through a store can't buy the same thing again here.
-        var own = await Current(db, me, settings.Environment).OrderByDescending(s => s.PaidThrough).ToListAsync(cancellationToken);
+        var own = await SubscriptionsAsync(db, me, settings.Environment, cancellationToken);
         var portal = await db.BillingCustomers.AsNoTracking().AnyAsync(c => c.AccountId == me && c.Provider == BillingProvider.Stripe && c.Environment == settings.Environment, cancellationToken);
         return Results.Ok(new MemberBillingView(own.Count == 0 && settings.PublishableKey is not null && ReturnTo(configuration) is not null,
             PlanPrices.All.Select(p => new PlanOffer(AccountEndpoints.Wire(p.Tier), AccountEndpoints.Wire(p.Interval), p.Price.Currency, p.Price.Minor)).ToList(),
-            own.OrderByDescending(s => s.Tier).Select(s => new MemberSubscriptionView(AccountEndpoints.Wire(s.Tier), AccountEndpoints.Wire(s.Interval), s.Currency, s.PriceMinor, AccountEndpoints.Wire(s.State), s.Renews, s.PaidThrough,
-                AccountEndpoints.Wire(s.Provider), BillingStores.ManageUrl(s.Provider))).ToList(), portal));
+            own, portal));
     }
 
     public static async Task<IResult> StartAsync(CheckoutRequest request, ClaimsPrincipal user, AccountResolver accounts, BillingOperations operations, IBillingCheckout checkout, BillingSync sync, StripeSettings settings,
@@ -132,6 +131,12 @@ public static class BillingMemberEndpoints
         try { return Results.Ok(new BillingPortalLink((await checkout.ManageAsync(customer.ProviderCustomerId, returnTo, cancellationToken)).AbsoluteUri)); }
         catch (Exception error) when (Outage(error, cancellationToken)) { return Failed(logs, "portal", error); }
     }
+
+    /// <summary>What the member pays for now, from any provider, the higher plan first.</summary>
+    public static async Task<IReadOnlyList<MemberSubscriptionView>> SubscriptionsAsync(SwoovrDbContext db, Guid account, BillingEnvironment environment, CancellationToken cancellationToken) =>
+        (await Current(db, account, environment).ToListAsync(cancellationToken)).OrderByDescending(s => s.Tier).ThenByDescending(s => s.PaidThrough)
+            .Select(s => new MemberSubscriptionView(AccountEndpoints.Wire(s.Tier), AccountEndpoints.Wire(s.Interval), s.Currency, s.PriceMinor, AccountEndpoints.Wire(s.State), s.Renews, s.PaidThrough,
+                AccountEndpoints.Wire(s.Provider), BillingStores.ManageUrl(s.Provider))).ToList();
 
     private static IQueryable<BillingSubscription> Current(SwoovrDbContext db, Guid account, BillingEnvironment environment) => db.BillingSubscriptions.AsNoTracking()
         .Where(s => s.AccountId == account && s.Environment == environment && (s.State == BillingState.Active || s.State == BillingState.PastDue));

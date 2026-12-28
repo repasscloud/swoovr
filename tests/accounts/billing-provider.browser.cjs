@@ -57,6 +57,16 @@ let passed = 0; const ok = (value, what) => { assert.ok(value, what); passed++; 
       ok(await page.locator('[data-plan]').getAttribute('data-plan') === tier.toLowerCase(), `${provider}: the plan works on the web`);
       ok((await ask('POST', 'me/billing/checkout', { tier: 'premium', interval: 'year' })).body.code === 'billing-already-subscribed' && await stripe() === before, `${provider}: a second plan is refused, and nothing is made at Stripe`);
       await page.screenshot({ path: `${shots}/${wire}.png`, fullPage: true });
+      // D576 (issue 799): the page that deletes the account.
+      const data = async () => { await page.goto(web + '/account/data'); await page.waitForFunction(() => /none|pending|error/.test(document.querySelector('[data-data-panel]')?.dataset.dataPanel || ''), null, { timeout: 30000 }); };
+      await data(); const warned = page.locator(`[data-delete-form] [data-paid-plan=${wire}]`);
+      ok(/doesn't cancel it.* there\. Open /.test(await warned.innerText()) && await warned.locator('a').getAttribute('href') === url, `${provider}: the deletion page says to cancel in the store first`);
+      ok(!/[Qq]uarterly|prorated/.test(await page.locator('[data-subscription-terms]').textContent()), `${provider}: the old refund promise is gone`);
+      await page.screenshot({ path: `${shots}/${wire}-delete.png`, fullPage: true });
+      // Fixture only: the deletion was asked for. Nothing is purged: it is due in 30 days, and undone below.
+      await sql(`UPDATE accounts SET status = 'PendingDeletion', deletion_requested_at = now(), deletion_due_at = now() + interval '30 days' WHERE id = ${account(email)}`);
+      try { await data(); ok(/still bills you/.test(await page.locator(`[data-paid-pending=${wire}]`).innerText()), `${provider}: and again while deletion is pending`); await page.screenshot({ path: `${shots}/${wire}-pending.png`, fullPage: true }); }
+      finally { await sql(`UPDATE accounts SET status = 'Active', deletion_requested_at = NULL, deletion_due_at = NULL WHERE id = ${account(email)}`); }
       await page.setViewportSize({ width: 375, height: 800 }); await membership(page);
       ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${provider}: it fits a phone`); await page.screenshot({ path: `${shots}/${wire}-phone.png`, fullPage: true });
     }

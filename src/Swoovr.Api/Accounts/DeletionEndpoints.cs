@@ -29,7 +29,7 @@ public static class DeletionEndpoints
         me.MapGet("/deletion", async (ClaimsPrincipal user, AccountResolver accounts, CancellationToken cancellationToken) =>
         {
             var (current, denied) = await OwnerAsync(user, accounts, cancellationToken);
-            return denied ?? Results.Ok(View(current!.Account!, current.Profile));
+            return denied ?? Results.Ok(await ViewAsync(accounts, current!.Account!, current.Profile, cancellationToken));
         });
 
         me.MapPost("/deletion", async (DeletionRequest request, ClaimsPrincipal user, AccountResolver accounts, AccountDeletion deletion,
@@ -41,12 +41,16 @@ public static class DeletionEndpoints
             var now = clock.GetUtcNow();
             var outcome = await deletion.RequestAsync(current!.Account!, current.Profile, Fresh(current, configuration, now), request.Immediately,
                 request.DeleteFounderToken, now, cancellationToken);
+            // The deletion itself is saved: a renewal that can't be queued now is found by the worker's next look.
+            if (outcome.Error == DeletionRequestError.None && accounts.Services.GetService<IBillingProvider>() is { } billing)
+                try { await Billing.SyncSubscriptionHandler.AddForDeletionAsync(accounts.Db!, billing, current.Account!, now, cancellationToken); }
+                catch (DbUpdateException) { accounts.Db!.ChangeTracker.Clear(); }
             return outcome.Error switch
             {
                 DeletionRequestError.StaleSession => Stale(),
                 DeletionRequestError.AlreadyPending => Problem(StatusCodes.Status409Conflict, ProblemCodes.DeletionAlreadyPending, "Your account is already being deleted."),
                 DeletionRequestError.NotAllowed => Problem(StatusCodes.Status409Conflict, ProblemCodes.DeletionNotAllowed, "This account can't be deleted here. Contact Swoovr support."),
-                _ => Results.Ok(View(current.Account!, current.Profile) with { SignedOutEverywhere = outcome.SignedOutEverywhere, FounderCodeEmailed = outcome.FounderCodeEmailed }),
+                _ => Results.Ok(await ViewAsync(accounts, current.Account!, current.Profile, cancellationToken) with { SignedOutEverywhere = outcome.SignedOutEverywhere, FounderCodeEmailed = outcome.FounderCodeEmailed }),
             };
         });
 
@@ -64,7 +68,7 @@ public static class DeletionEndpoints
             AccountDeletionPolicy.DeleteNow(account, now);
             Audit.Record(db, now, account.Id, "account", "account.deletion-now", "account", account.Id.ToString());
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(View(account, current.Profile));
+            return Results.Ok(await ViewAsync(accounts, account, current.Profile, cancellationToken));
         });
 
         me.MapDelete("/deletion", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -80,7 +84,7 @@ public static class DeletionEndpoints
             AccountDeletionPolicy.Cancel(account);
             Audit.Record(db, now, account.Id, "account", "account.deletion-cancelled", "account", account.Id.ToString());
             await db.SaveChangesAsync(cancellationToken);
-            return Results.Ok(View(account, current.Profile));
+            return Results.Ok(await ViewAsync(accounts, account, current.Profile, cancellationToken));
         });
 
         me.MapPost("/export", async (ClaimsPrincipal user, AccountResolver accounts, IConfiguration configuration, TimeProvider clock, CancellationToken cancellationToken) =>
@@ -172,6 +176,14 @@ public static class DeletionEndpoints
 
     private static IResult Stale() => Problem(StatusCodes.Status403Forbidden, ProblemCodes.StaleSession, "Sign in again to do this.");
     private static IResult NotPending() => Problem(StatusCodes.Status409Conflict, ProblemCodes.DeletionNotPending, "Your account isn't being deleted.");
+
+    /// <summary>D576 (issue 799; B004): with what the member still pays for, whoever bills it, so the page can say what deleting means for it.</summary>
+    public static async Task<DeletionView> ViewAsync(AccountResolver accounts, Account account, MemberProfile? profile, CancellationToken cancellationToken)
+    {
+        var view = View(account, profile);
+        return accounts.Services.GetService<Swoovr.Infrastructure.Billing.StripeSettings>() is not { } billing ? view
+            : view with { Subscriptions = await Billing.BillingMemberEndpoints.SubscriptionsAsync(accounts.Db!, account.Id, billing.Environment, cancellationToken) };
+    }
 
     public static DeletionView View(Account account, MemberProfile? profile) => new(
         account.Status == AccountStatus.PendingDeletion ? "pending" : "none", account.DeletionRequestedAt, account.DeletionDueAt,

@@ -75,7 +75,7 @@ static class CheckoutPersistenceChecks
         async Task<IResult> Call(Func<AccountResolver, IServiceProvider, Task<IResult>> run, IConfiguration? other = null)
         {
             await using var db = new SwoovrDbContext(options); var c = other ?? config;
-            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(c).AddSingleton(TimeProvider.System).AddSingleton<IBillingProvider>(provider).AddSingleton<BillingOperations>().AddSingleton<BillingSync>().BuildServiceProvider();
+            await using var services = new ServiceCollection().AddSingleton(db).AddSingleton(c).AddSingleton(TimeProvider.System).AddSingleton<IBillingProvider>(provider).AddSingleton(settings).AddSingleton<BillingOperations>().AddSingleton<BillingSync>().BuildServiceProvider();
             return await run(new AccountResolver(services, keycloak, new SessionEvidencePolicy(new()), TimeProvider.System, c, new DevEnvironment(), NullLogger<AccountResolver>.Instance), services);
         }
         var logs = NullLoggerFactory.Instance;
@@ -165,6 +165,10 @@ static class CheckoutPersistenceChecks
             // Deleting the account.
             await Db(db => db.Accounts.Where(a => a.Id == bob.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, AccountStatus.PendingDeletion)));
             Check("while an account is being deleted nothing can be bought", Status(await Buy(bobUser, "plus")) == 403);
+            async Task<DeletionView> Leaving(Guid id) { DeletionView? view = null; await Call(async (a, s) => { view = await DeletionEndpoints.ViewAsync(a, await a.Db!.Accounts.SingleAsync(x => x.Id == id), null, default); return Results.Ok(); }); return view!; }
+            Check("the deletion page is told what is still paid for, by whoever bills it, while deletion is pending too", (await Leaving(bob.Id)) is { State: "pending", Subscriptions: [{ Provider: "stripe", Tier: "plus", PaidThrough: not null }] } && (await Leaving(fin.Id)) is { State: "pending", Subscriptions: [{ Provider: "google", ManageUrl: not null }] });
+            async Task<int> Asked(DateTimeOffset at) { await Db(async db => { await db.Accounts.Where(a => a.Id == bob.Id || a.Id == fin.Id).ExecuteUpdateAsync(u => u.SetProperty(a => a.DeletionRequestedAt, at)); foreach (var id in new[] { bob.Id, fin.Id }) await SyncSubscriptionHandler.AddForDeletionAsync(db, provider, await db.Accounts.SingleAsync(a => a.Id == id), at, default); }); var n = 0; await Db(async db => n = await db.BillingJobs.CountAsync(j => j.DedupeKey.StartsWith("deletion:"))); return n; }
+            Check("asking to delete queues the end of renewal at once, for Stripe only, and again when asked again", await Asked(now) == 1 && await Asked(now.AddMinutes(5)) == 2);
             var due = 0; await Db(async db => due = await SyncSubscriptionHandler.AddDueAsync(db, provider, PgClock.UtcNow, default));
             await Db(async db => await new BillingSync(db, provider, new BillingOperations(db, provider, TimeProvider.System), TimeProvider.System).SubscriptionAsync(bobSub, default));
             await Db(async db => Check("and its renewal is turned off", due >= 1 && await db.BillingOperations.CountAsync(o => o.AccountId == bob.Id && o.Kind == SetRenewal.Name && o.State == BillingOperationState.Applied) == 1 && await db.BillingJobs.AnyAsync(j => j.Kind == SyncSubscriptionHandler.Name)));
