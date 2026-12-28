@@ -23,7 +23,7 @@ export function parseEnv(text) {
 }
 const optional = ['SWOOVR_DIDIT_API_KEY', 'SWOOVR_DIDIT_WORKFLOW_ID', 'SWOOVR_DIDIT_WEBHOOK_SECRET', 'SWOOVR_SCREENING_IMAGE',
   'SWOOVR_BILLING_ENABLED', 'SWOOVR_STRIPE_SECRET_KEY', 'SWOOVR_STRIPE_PUBLISHABLE_KEY', 'SWOOVR_STRIPE_WEBHOOK_SECRET'];
-const secrets = ['KC_BOOTSTRAP_ADMIN_PASSWORD', 'SWOOVR_MEMBERS_WEB_SECRET', 'SWOOVR_VENUES_WEB_SECRET', 'SWOOVR_STAFF_WEB_SECRET', 'SWOOVR_DB_PASSWORD', 'SWOOVR_FOUNDER_SECRET_V1', 'SWOOVR_MEMBERS_API_ADMIN_SECRET', 'SWOOVR_LOCAL_ADMIN_PASSWORD', 'SWOOVR_LOCAL_MEMBER_PASSWORD'];
+const secrets = ['KC_BOOTSTRAP_ADMIN_PASSWORD', 'SWOOVR_MEMBERS_WEB_SECRET', 'SWOOVR_VENUES_WEB_SECRET', 'SWOOVR_STAFF_WEB_SECRET', 'SWOOVR_DB_PASSWORD', 'SWOOVR_FOUNDER_SECRET_V1', 'SWOOVR_MEMBERS_API_ADMIN_SECRET', 'SWOOVR_STAFF_API_ADMIN_SECRET', 'SWOOVR_LOCAL_ADMIN_PASSWORD', 'SWOOVR_LOCAL_MEMBER_PASSWORD'];
 export async function initialize(dir = '.local', input = '.env') {
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
@@ -172,7 +172,7 @@ export function staffFixtureName(role) {
 }
 async function bootstrap() {
   const values = await env();
-  const changes = await applyAll({ managedMfa: true, open: realmApi, secret: async () => values.SWOOVR_MEMBERS_API_ADMIN_SECRET });
+  const changes = await applyAll({ managedMfa: true, open: realmApi, secret: async () => values.SWOOVR_MEMBERS_API_ADMIN_SECRET, staffSecret: async () => values.SWOOVR_STAFF_API_ADMIN_SECRET });
   console.log('Local realm flows and service account configured: ' + Object.keys(changes).length + ' realms.');
   const root = await ensureUser('swoovr-staff-dev', values.SWOOVR_LOCAL_ADMIN_EMAIL, values.SWOOVR_LOCAL_ADMIN_PASSWORD, true);
   const fixture = JSON.parse(await readFile('.local/admin.json', 'utf8').catch(e => { if (e.code !== 'ENOENT') throw e; return '{}'; }));

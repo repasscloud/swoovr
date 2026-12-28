@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRealm, applyAll, applyAccountsClient, accountsClientRoles, amrReferences, amrMaxAgeSeconds, realms, generatedProfile, generatedPublicClients } from '../../scripts/auth/realms.mjs';
+import { applyRealm, applyAll, applyAccountsClient, accountsClientRoles, staffClientId, amrReferences, amrMaxAgeSeconds, realms, generatedProfile, generatedPublicClients } from '../../scripts/auth/realms.mjs';
 
 // In-memory stand-in for the Admin REST paths realms.mjs uses; no provider is contacted.
 function fakeRealm(name, { terms = 'REQUIRED', environment = 'local-development-only', foreignConfig = false } = {}) {
@@ -179,6 +179,15 @@ test('the deletion client (D169): created once with only view-users and manage-u
   assert.deepEqual(await applyAccountsClient(api, 's1'), [], 'idempotent');
   assert.deepEqual(await applyAccountsClient(api, 's2'), ['secret swoovr-api-accounts']);
   assert.equal(state.secret, 's2');
+  // D578: the staff realm's client is the same, under its own name.
+  const staff = [], asStaff = async (path, method = 'GET', body) => {
+    if (path === '/clients?clientId=swoovr-api-staff') return staff;
+    if (path === '/clients' && method === 'POST') { staff.push({ ...structuredClone(body), id: 'acc' }); return; }
+    return api(path, method, body);
+  };
+  state.mappings.length = 0;
+  assert.deepEqual(await applyAccountsClient(asStaff, 's3', staffClientId, 'Staff'), ['client swoovr-api-staff', 'roles view-users manage-users']);
+  assert.deepEqual([staff[0].clientId, staff[0].standardFlowEnabled, staff[0].directAccessGrantsEnabled], ['swoovr-api-staff', false, false]);
 });
 
 

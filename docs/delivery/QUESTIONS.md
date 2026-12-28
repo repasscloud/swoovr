@@ -3377,3 +3377,11 @@ Asked on #257 in three rounds: [Q141–Q148](https://github.com/repasscloud/wand
 - B019 says exchange rates only, with no affordability discount. In the imported catalogue 29 of 45 currencies still use a multiplier below 1 (from 0.40 to 0.95). AUD is not affected, so this does not block an Australian launch.
 - **240.1** The 29 currencies. **A (recommended):** import them as drafts that cannot be published, and recalculate each market at 1.00 before it opens. **B:** approve the current lower prices as overrides under B025, with a reason for each.
 - **Answer (owner, 27 December 2026): A.** The 29 currencies are imported as drafts that cannot be published; each market is recalculated at a multiplier of 1.00 before it opens.
+
+### Q241 — Testing billing in UAT: the switch, the refund text, what Support sees and the Billing role
+
+- Issue: [#966](https://github.com/repasscloud/swoovr/issues/966) (affects #792, #797, #799, #803). Status: **ANSWERED** (D575–D578).
+- **241.1** May UAT switch billing on, with Stripe test keys only? **Answer (owner, 28 December 2026): yes.** Production and live keys stay refused (D577).
+- **241.2** May the deletion page's refund text (D343) be replaced on UAT with "support handles refunds" before legal approval? **Answer (owner, 28 December 2026): yes.** Legal approval is still needed before live payments (#807; D576).
+- **241.3** What does Support see of a member's billing? **Answer (owner, 28 December 2026): yes** to the proposal. Support and Admin see the plan, provider, state and paid-until date. Only the Billing role sees amounts, payments, refunds, disputes and references (D575).
+- **241.4** How is the Billing role given? **Answer (owner, 28 December 2026):** through the normal channels. That means a security group in Entra, or by hand in Admin by the root admin (D578).
