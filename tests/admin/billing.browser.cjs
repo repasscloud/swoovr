@@ -47,7 +47,7 @@ let passed = 0; const ok = (value, what) => { assert.ok(value, what); passed++; 
     ok(await billing.locator('[data-nav-billing]').count() > 0 && await billing.locator('nav a[href="/accounts"]').count() === 0, 'the Billing role gets its page, and no member pages');
     const find = async text => { await billing.goto(admin + '/billing'); await billing.fill('[data-billing-find] input[name=query]', text); await billing.click('[data-billing-find] button[type=submit]'); await billing.waitForSelector('[data-billing-card], [data-billing-result]'); };
     for (const text of [email.toUpperCase(), id, 'cus_fictional' + mark, 'sub_fictional' + mark, 're_fictional' + mark]) { await find(text); ok(await billing.locator(`[data-billing-account="${id}"]`).count() === 1, 'finds the member by ' + (text === id ? 'account ID' : /@/.test(text) ? 'email' : text.split('_')[0])); }
-    ok(!billing.url().includes('@') && billing.url().endsWith('/billing/' + id), 'no email address in the address bar');
+    ok(!billing.url().includes('@') && billing.url().endsWith('/billing/' + id), 'no email address in the address bar'); ok(/Member billing/.test(await billing.locator('header').first().innerText()), 'the top bar names the page');
     const full = await billing.locator('main').innerText();
     ok(await billing.locator('[data-billing-card=full]').count() === 1 && await billing.locator('[data-entry=payment]').count() === 1 && await billing.locator('[data-entry=refund]').count() === 1, 'sees the subscription, the payment and the refund');
     ok(full.includes('A$7.99') && full.includes('−A$2.00') && full.includes('pi_fictional' + mark), 'with amounts and references');
