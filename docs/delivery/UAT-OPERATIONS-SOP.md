@@ -2,7 +2,7 @@
 
 Plain-language procedures for running the Swoovr UAT environment day to day. Run every terminal command from your checkout (`cd ~/Developer/wanderconnect-brief`): `gh` takes the repository from it. Written for the owner, who doesn't work on the back end. Every procedure says **what to run**, **what you should see** and **what to do if you see something else**.
 
-Technical detail lives in the [server runbook](../../deploy/vultr-uat/README.md) and [GitHub deployment](UAT-GITHUB-DEPLOYMENT.md). Decisions: D362 (deployment), D363 (staff roles from Entra), D364 (break-glass root admin).
+Technical detail lives in the [server runbook](../../deploy/vultr-uat/README.md) and [GitHub deployment](UAT-GITHUB-DEPLOYMENT.md). Payments with Stripe test keys: [UAT billing](UAT-BILLING.md). Decisions: D362 (deployment), D363 (staff roles from Entra), D364 (break-glass root admin).
 
 ## Contents
 
