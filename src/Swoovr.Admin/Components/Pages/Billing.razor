@@ -1,0 +1,36 @@
+@page "/billing"
+@page "/billing/{Id:guid}"
+@inject AdminClient Admin
+@inject NavigationManager Navigation
+@* Issue 803 (D575): the Billing role opens no member page, so it finds one member by an exact reference and sees billing only. *@
+<PageTitle>Billing — Swoovr admin</PageTitle>
+<h1 class="ui-h1">Billing</h1>
+<p class="help ui-lede">Find a member by account ID, email address or a payment provider's reference.</p>
+<section class="ui-card" aria-label="Find a member">
+    <form method="post" @formname="billing-find" @onsubmit="FindAsync" class="ui-big-search" data-billing-find data-enhance="true">
+        <AntiforgeryToken />
+        <label class="ui-field beta-search"><span class="sr-only">Account ID, email or reference</span><input name="query" type="search" maxlength="255" required autocomplete="off" value="@Field("query")" /></label>
+        <button type="submit">Find</button>
+    </form>
+</section>
+@if (message is not null) { <div class="ui-empty" role="status" data-billing-result="none"><strong>@title</strong>@message</div> }
+else if (Id is { } id)
+{
+    <p class="beta-ref" data-billing-account="@id">Account <code>@id</code><CopyButton Value="@id.ToString()" /></p>
+    <AccountBilling AccountId="id" Alone="true" />
+}
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [CascadingParameter] private HttpContext? Context { get; set; }
+    private string? title, message;
+    private string Field(string name) => Context?.Request.HasFormContentType == true ? Context.Request.Form[name].ToString() : "";
+
+    private async Task FindAsync()
+    {
+        var found = await Admin.FindBillingAsync(Field("query").Trim());
+        if (found.Value is { } member) { Navigation.NavigateTo($"/billing/{member.AccountId}"); return; }
+        (title, message) = found.Status == 404 ? ("No member found", "Check it and try again. It must match exactly.")
+            : found.Code == ProblemCodes.BillingSharedEmail ? ("More than one member found", "They share this email address. Use the account ID or a payment provider's reference.")
+            : ("Look-up unavailable", found.Status == 400 ? "Enter an account ID, an email address or a reference." : AdminText.Refusal(found.Status, found.Code));
+    }
+}

@@ -133,7 +133,8 @@ app.Use(async (context, next) =>
         && !System.IO.Path.HasExtension(path.Value))
     {
         var workspace = await context.RequestServices.GetRequiredService<Swoovr.Client.AdminClient>().WorkspaceAsync(context.RequestAborted);
-        if (!workspace.Ok || workspace.Value is { HomeOnly: true })
+        // D575 (#803): the Billing role's look-up is the one page it opens beside the overview.
+        if (!workspace.Ok || workspace.Value is { HomeOnly: true } && !(workspace.Value.Billing && path.StartsWithSegments("/billing")))
         {
             context.Response.StatusCode = workspace.Ok ? 403 : workspace.Status;
             context.Response.Headers.CacheControl = "no-store";

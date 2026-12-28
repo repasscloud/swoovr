@@ -67,7 +67,7 @@ static class RefundRequestPersistenceChecks
         async Task<IResult> Call(Func<AccountResolver, Task<IResult>> run, IConfiguration? config = null)
         {
             await using var own = new SwoovrDbContext(options);
-            using var services = new ServiceCollection().AddSingleton(own).AddSingleton(config ?? on).AddSingleton<TimeProvider>(clock).BuildServiceProvider();
+            using var services = new ServiceCollection().AddSingleton(own).AddSingleton(config ?? on).AddSingleton<TimeProvider>(clock).AddSingleton<IBillingProvider>(new FakeBillingProvider()).BuildServiceProvider();
             return await run(new AccountResolver(services, keycloak, new SessionEvidencePolicy(new()), clock, config ?? on, new DevEnvironment(), NullLogger<AccountResolver>.Instance));
         }
         Task<IResult> Ask(Account who, FinancialEntry payment, long amount, Guid? id = null, string reason = "goodwill", string number = "120045", int minutesAgo = 0, bool confirm = true, IConfiguration? config = null) =>
@@ -208,6 +208,50 @@ static class RefundRequestPersistenceChecks
         await Db(async db => Check("pages neither skip nor repeat a request", pages.Count == pages.Distinct().Count() && pages.Count == await db.RefundRequests.CountAsync()));
         Check("an unknown or hidden place to start from is refused", Status(await Call(r => BillingStaffEndpoints.ListAsync(null, null, Guid.NewGuid(), User(clerk), r, CancellationToken.None))) == 400
             && Status(await Call(r => BillingStaffEndpoints.ListAsync(null, null, pages[0], User(reader), r, CancellationToken.None))) == 400);
+
+        // One member's billing (D575, #803).
+        Task<IResult> Member(Account who, Guid id, IConfiguration? config = null) => Call(r => BillingStaffEndpoints.MemberAsync(id, User(who), r, CancellationToken.None), config);
+        Task<IResult> Find(Account who, string q) => Call(r => BillingStaffEndpoints.FindAsync(new(q), User(who), r, CancellationToken.None));
+        StaffBillingView Shown(IResult result) => (StaffBillingView)((IValueHttpResult)result).Value!;
+        var payer = new Account { Id = Guid.NewGuid(), Issuer = keycloak.Issuer(keycloak.MembersRealm), Subject = Guid.NewGuid().ToString(), Realm = AccountRealm.Members, Status = AccountStatus.Active, Email = "fictional.payer." + Guid.NewGuid().ToString("N")[..8] + "@example.test", CreatedAt = clock.Now, LastSeenAt = clock.Now };
+        await Db(async db => { db.Accounts.Add(payer); await db.SaveChangesAsync(); });
+        var bought = await Pay(7_99, payer.Id); var paidId = "sub_" + payer.Id.ToString("N");
+        await Db(async db =>
+        {
+            BillingSubscription Row(string id, BillingState state, PlanTier tier, BillingEnvironment side, Guid customer) => new() { Id = Guid.NewGuid(), CustomerId = customer, AccountId = payer.Id, Environment = side, ProviderSubscriptionId = id, ProviderPriceId = "price", Tier = tier, Interval = BillingInterval.Month, Currency = "AUD", PriceMinor = 7_99, ProviderState = "x", State = state, Renews = state == BillingState.Active, PaidThrough = clock.Now.AddDays(9), CreatedAt = state == BillingState.Active ? clock.Now.AddDays(-9) : clock.Now, UpdatedAt = clock.Now };
+            var live = new BillingCustomer { Id = Guid.NewGuid(), AccountId = payer.Id, Environment = BillingEnvironment.Live, ProviderCustomerId = "cus_live", CreatedAt = clock.Now }; db.Add(live); await db.SaveChangesAsync();
+            db.AddRange(Row(paidId, BillingState.Active, PlanTier.Plus, BillingEnvironment.Test, bought.CustomerId), Row("sub_old", BillingState.Ended, PlanTier.Premium, BillingEnvironment.Test, bought.CustomerId), Row("sub_live", BillingState.Active, PlanTier.Premium, BillingEnvironment.Live, live.Id));
+            db.Add(FinancialEntry.Linked(FinancialEntryKind.Refund, bought, new(-2_00, "AUD"), new(0, "AUD"), "re_shown", clock.Now.AddMinutes(1), clock.Now)); await db.SaveChangesAsync();
+        });
+        var full = Shown(await Member(reader, payer.Id));
+        Check("the Billing role sees one member's subscriptions, payments and references, the current one first", full is { Detailed: true, Subscriptions: [{ Provider: "stripe", Tier: "plus", State: "active", AmountMinor: 7_99 }, { State: "ended" }], Customers.Count: 1, Entries: [{ Kind: "refund", AmountMinor: -2_00, Reference: "re_shown" }, { Kind: "payment", AmountMinor: 7_99 }] }
+            && full.Subscriptions[0].Reference == paidId && full.Entries[0].OriginalEntryId == bought.Id);
+        foreach (var (who, what) in new[] { (support, "Support"), (adminOnly, "an admin") })
+            Check($"{what} sees the plan and who bills it, without amounts or references", Shown(await Member(who, payer.Id)) is { Detailed: false, Customers: [], Entries: [], Subscriptions: [{ Provider: "stripe", Tier: "plus", State: "active", Renews: true, PaidThrough: not null, AmountMinor: null, Currency: null, Reference: null, Interval: null }, _] });
+        var outsider = Staff(); await Db(async db => { db.Accounts.Add(outsider); db.RoleGrants.Add(Grant(outsider, AccountRole.Business)); await db.SaveChangesAsync(); });
+        Check("nobody else does, and nobody while billing is off", Status(await Member(outsider, payer.Id)) == 403 && Status(await Member(reader, payer.Id, off)) == 404 && Status(await Member(support, payer.Id, off)) == 404);
+        Check("nor someone kept away from the member", Status(await Member(reader, crowd.AccountId)) == 403 && Status(await Find(reader, crowd.ProviderReference)) == 403);
+        Check("a staff account and an unknown one have no billing", Status(await Member(reader, clerk.Id)) == 404 && Status(await Member(reader, Guid.NewGuid())) == 404);
+        Check("a member who never paid shows as empty, and a deleted one's records stay", Shown(await Member(reader, first.AccountId)).Entries.Count > 0);
+        foreach (var asked in new[] { payer.Id.ToString(), " " + payer.Email!.ToUpperInvariant() + " ", full.Customers[0].Reference, paidId, bought.ProviderReference, "re_shown" })
+            Check("one exact answer for the Billing role: " + (asked.Contains('@') ? "email" : asked.Split('_')[0].Length < 5 ? asked.Split('_')[0] : "account"), ((IValueHttpResult)await Find(reader, asked)).Value is StaffBillingFound f && f.AccountId == payer.Id);
+        Check("part of a reference, nothing, or the other side's finds nobody", Status(await Find(reader, "sub_")) == 404 && Status(await Find(reader, " ")) == 400 && Status(await Find(reader, "sub_live")) == 404 && Status(await Find(reader, new string('x', 300))) == 400);
+        // A refund of a live payment, in the same database as the test side this host uses.
+        await Db(async db =>
+        {
+            var live = await db.BillingCustomers.SingleAsync(c => c.AccountId == payer.Id && c.Environment == BillingEnvironment.Live);
+            var paid = FinancialEntry.Payment(live, null, new(7_99, "AUD"), new(73, "AUD"), new(0, "AUD"), "in_live", clock.Now, clock.Now); db.Add(paid); await db.SaveChangesAsync();
+            var row = new RefundRequest { Id = Guid.NewGuid(), PaymentEntryId = paid.Id, CustomerId = paid.CustomerId, AccountId = paid.AccountId, Currency = "AUD", AmountMinor = 1, Reason = "goodwill", CaseNumber = "1", AudMinor = 1, AudRate = 1, State = RefundRequestState.Withdrawn, RequestedBy = clerk.Id, RequestedAt = clock.Now, DecidedBy = clerk.Id, DecidedAt = clock.Now };
+            db.Add(row); await db.SaveChangesAsync(); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.requested", "goodwill", null, null, clock.Now)); db.BillingAudit.Add(BillingAuditEntry.For(row, clerk.Id, "refund.withdrawn", "withdrawn", RefundRequestState.AwaitingApproval, null, clock.Now)); await db.SaveChangesAsync();
+        });
+        Check("refund requests on the other side aren't listed", ((IReadOnlyList<RefundRequestView>)((IValueHttpResult)await Call(r => BillingStaffEndpoints.ListAsync(null, payer.Id, null, User(reader), r, CancellationToken.None))).Value!).Count == 0);
+        // Two accounts can hold one email address (D55): staff must not be shown whichever comes first.
+        var twin = new Account { Id = Guid.NewGuid(), Issuer = keycloak.Issuer(keycloak.MembersRealm), Subject = Guid.NewGuid().ToString(), Realm = AccountRealm.Members, Status = AccountStatus.Active, Email = payer.Email, CreatedAt = clock.Now, LastSeenAt = clock.Now };
+        await Db(async db => { db.Accounts.Add(twin); await db.SaveChangesAsync(); });
+        Check("an email address that two members share opens neither", Status(await Find(reader, payer.Email!)) == 409 && Status(await Find(reader, payer.Id.ToString())) == 200);
+        await Db(db => db.Accounts.Where(a => a.Id == twin.Id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, AccountStatus.Deleted)));
+        Check("a deleted account's address doesn't count", Status(await Find(reader, payer.Email!)) == 200);
+        Check("only the Billing role may look up", Status(await Find(support, payer.Email!)) == 403 && Status(await Find(adminOnly, payer.Email!)) == 403);
 
         // At the same moment.
         var shared = await Pay(160_00);

@@ -1,0 +1,89 @@
+@inject AdminClient Admin
+@* Issue 803 (D575): one member's billing, read only. The API decides how much this person sees: Support and Admin the plan and who
+   bills it, the Billing role also amounts, payments and references. While billing is off it answers 404 and nothing is drawn. *@
+@if (view is { } v)
+{
+    <section class="ui-card" data-billing-card="@(v.Detailed ? "full" : "summary")">
+        <div class="ui-card-head"><h2>Billing</h2></div>
+        @if (v.Subscriptions.Count == 0) { <p class="ui-help" data-subscriptions="0">No paid subscription, now or before.</p> }
+        else
+        {
+            <div class="ui-table table-scroll" role="region" aria-label="Subscriptions" tabindex="0">
+                <table data-subscriptions="@v.Subscriptions.Count">
+                    <thead><tr><th scope="col">Plan</th><th scope="col">Billed by</th><th scope="col">State</th><th scope="col">Paid until</th><th scope="col">Renewal</th>@if (v.Detailed) { <th scope="col">Price</th><th scope="col">Reference</th> }</tr></thead>
+                    <tbody>
+                        @foreach (var s in v.Subscriptions)
+                        {
+                            <tr data-subscription="@s.Provider" data-state="@s.State">
+                                <td><strong>@AccountLabels.Plan(s.Tier)</strong></td><td>@Provider(s.Provider)</td>
+                                <td><span class="ui-pill" data-tone="@(s.State == "active" ? "approve" : s.State == "pastDue" ? "escalate" : "quiet")">@State(s.State)</span></td>
+                                <td>@(s.PaidThrough?.ToString("d MMM yyyy") ?? "—")</td><td>@(s.State == "ended" ? "—" : s.Renews ? "Renews" : "Won't renew")</td>
+                                @if (v.Detailed) { <td>@BillingText.Price(s.Currency!, s.AmountMinor!.Value, s.Interval!)</td><td><span class="beta-ref"><code>@s.Reference</code><CopyButton Value="@(s.Reference!)" /></span></td> }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        @if (v.Subscriptions.Any(s => s.State != "ended" && s.Provider is "apple" or "google")) { <p class="ui-help">A subscription billed by Apple or Google can only be changed, cancelled or refunded there.</p> }
+        @if (!v.Detailed) { <p class="ui-help">Amounts, payments and refunds are for the Billing role.</p> }
+    </section>
+    @if (v.Detailed)
+    {
+        <section class="ui-card" data-billing-entries="@v.Entries.Count">
+            <div class="ui-card-head"><h2>Payments and refunds</h2></div>
+            @foreach (var c in v.Customers) { <p class="ui-help">@Provider(c.Provider) customer <span class="beta-ref"><code>@c.Reference</code><CopyButton Value="@c.Reference" /></span></p> }
+            @if (v.Entries.Count == 0) { <p class="ui-help">Nothing has been paid.</p> }
+            else
+            {
+                <div class="ui-table table-scroll" role="region" aria-label="Payments and refunds" tabindex="0">
+                    <table>
+                        <thead><tr><th scope="col">Date</th><th scope="col">What</th><th scope="col">Amount</th><th scope="col">Tax in it</th><th scope="col">Billed by</th><th scope="col">Reference</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in v.Entries)
+                            {
+                                <tr data-entry="@e.Kind"><td>@e.At.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</td><td>@Kind(e.Kind)</td><td>@Amount(e.Currency, e.AmountMinor)</td><td>@Amount(e.Currency, e.TaxMinor)</td><td>@Provider(e.Provider)</td><td><span class="beta-ref"><code>@e.Reference</code><CopyButton Value="@e.Reference" /></span></td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @if (v.Entries.Count >= 100) { <p class="ui-help">The newest 100.</p> }
+            }
+        </section>
+        @if (refunds is { Count: > 0 })
+        {
+            <section class="ui-card" data-billing-refund-requests="@refunds.Count">
+                <div class="ui-card-head"><h2>Refund requests</h2></div>
+                <div class="ui-table table-scroll" role="region" aria-label="Refund requests" tabindex="0">
+                    <table>
+                        <thead><tr><th scope="col">Asked</th><th scope="col">Amount</th><th scope="col">Support case</th><th scope="col">State</th></tr></thead>
+                        <tbody>@foreach (var r in refunds) { <tr><td>@r.RequestedAt.ToUniversalTime().ToString("d MMM yyyy HH:mm") UTC</td><td>@Amount(r.Currency, r.AmountMinor)</td><td>@r.CaseNumber</td><td>@Refund(r.State)</td></tr> }</tbody>
+                    </table>
+                </div>
+            </section>
+        }
+    }
+}
+else if (problem is not null) { <p class="notice" role="status" data-billing-card="unavailable">@problem</p> }
+@code {
+    [Parameter, EditorRequired] public Guid AccountId { get; set; }
+    /// <summary>On a page of its own, say why there is nothing; on the member's page, billing that is switched off is simply not there.</summary>
+    [Parameter] public bool Alone { get; set; }
+    private StaffBillingView? view;
+    private List<RefundRequestView>? refunds;
+    private string? problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var result = await Admin.MemberBillingAsync(AccountId);
+        view = result.Value;
+        if (view is null && (Alone || result.Status != 404)) problem = result.Status == 404 ? "No member with that ID." : AdminText.Refusal(result.Status, result.Code);
+        if (view?.Detailed == true) refunds = (await Admin.RefundRequestsAsync(AccountId)).Value;
+    }
+
+    private static string Amount(string currency, long minor) => (minor < 0 ? "−" : "") + BillingText.Money(currency, Math.Abs(minor));
+    private static string Provider(string p) => p switch { "apple" => "Apple", "google" => "Google Play", _ => "Stripe" };
+    private static string State(string s) => s switch { "active" => "Active", "pastDue" => "Payment overdue", "incomplete" => "Not paid yet", _ => "Ended" };
+    private static string Kind(string k) => k switch { "payment" => "Payment", "refund" => "Refund", "fee" => "Fee", "dispute" => "Dispute", "disputeReversal" => "Dispute won", _ => "Correction" };
+    private static string Refund(string s) => s switch { "awaitingApproval" => "Waiting for approval", "approved" => "Approved, not sent", "rejected" => "Rejected", "withdrawn" => "Withdrawn", _ => s };
+}

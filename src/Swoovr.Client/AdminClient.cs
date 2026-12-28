@@ -255,6 +255,14 @@ public sealed partial class AdminClient(HttpClient transport)
     public Task<ApiResult<List<MarketAdminView>>> MarketsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<List<MarketAdminView>>(HttpMethod.Get, "api/admin/markets", null, cancellationToken);
 
+    // D575 (#803): a member's billing, and the Billing role's exact look-up.
+    public Task<ApiResult<StaffBillingView>> MemberBillingAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync<StaffBillingView>(HttpMethod.Get, $"api/admin/accounts/{id}/billing", null, cancellationToken);
+    public Task<ApiResult<StaffBillingFound>> FindBillingAsync(string query, CancellationToken cancellationToken = default) =>
+        SendAsync<StaffBillingFound>(HttpMethod.Post, "api/admin/billing/find", new StaffBillingSearch(query), cancellationToken);
+    public Task<ApiResult<List<RefundRequestView>>> RefundRequestsAsync(Guid account, CancellationToken cancellationToken = default) =>
+        SendAsync<List<RefundRequestView>>(HttpMethod.Get, $"api/admin/billing/refund-requests?account={account}", null, cancellationToken);
+
     // #190 account detail (D322, D323).
     public Task<ApiResult<AccountPermissionsView>> AccountPermissionsAsync(Guid id, CancellationToken cancellationToken = default) =>
         SendAsync<AccountPermissionsView>(HttpMethod.Get, $"api/admin/accounts/{id}/permissions", null, cancellationToken);

@@ -34,7 +34,7 @@ public sealed record StaffWorkspace(bool Business, bool MemberOperations, bool A
     int? PhotoVerifiedWaiting = null, int? NameReviewsWaiting = null, int? BotHandoffsWaiting = null, StaffSocialLinkCounts? SocialLinks = null,
     int? MeetupFeedbackWaiting = null, bool Billing = false)
 {
-    /// <summary>#797: Business and Billing on their own open no member, moderation, legal or staff page.</summary>
+    /// <summary>#797: Business and Billing on their own open no member, moderation, legal or staff page; Billing has its own look-up (D575).</summary>
     public bool HomeOnly => (Business || Billing) && !MemberOperations && !Administration && !Legal;
 }
 // Issue 839 (D543): MeetupFeedbackWaiting counts "something felt off" answers waiting for Trust & Safety that this member may see.
